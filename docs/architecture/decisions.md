@@ -970,3 +970,40 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
   the maintainer has merged the pull request (for example when the maintainer says to release
   0.4.1). Never without that instruction.
+
+## Iteration 5: the native title bar on Windows
+
+Decided by the maintainer on 2026-12-11 (decision 10 of the iteration 5 interview): force the
+system's own title bar dark and colour it to match the application. It is not a self-drawn bar, and
+the window keeps its native bar (`appears_transparent` stays false). Everything below that says
+"working choice" is the author's, not the maintainer's.
+
+- **Mechanism.** The code is `crates/gitmedussa/src/title_bar.rs`. On Windows it calls
+  `DwmSetWindowAttribute` on the window's `HWND` (taken from GPUI's `Window` through
+  `raw-window-handle`) with three attributes, in this order: `DWMWA_USE_IMMERSIVE_DARK_MODE` set
+  to TRUE (dark bar and light buttons; Windows 10 from build 18985 and Windows 11),
+  `DWMWA_CAPTION_COLOR` and `DWMWA_TEXT_COLOR` (Windows 11, build 22000 and later).
+- **Why a call of our own.** GPUI at the pinned commit sets only the dark-mode switch, from the
+  system's appearance, so a Windows in light mode gets a white bar above the dark interface. It
+  never sets the two colours for the main window and has no way to force dark.
+- **When it runs.** Once, after the window's first frame (in `wire`, where the other window
+  connections are made), and again from `observe_window_appearance`. GPUI re-applies its own switch
+  in the handler of the system's theme change (`ImmersiveColorSet`) and only spawns the task that
+  tells the observers, so the observer runs after GPUI's call and the bar stays dark. This order is
+  read from the GPUI source, not seen on a Windows machine.
+- **Colours (working choice).** The bar takes the colour of the tab strip right below it
+  (`theme::background`, `#16181d`) and the title takes the primary text colour (`theme::text`).
+  The window border (`DWMWA_BORDER_COLOR`) is left to the system: setting it would be one more
+  thing to check on a machine we cannot see, and the system's border follows dark mode.
+- **Windows 10 (working choice).** The two colour calls fail with an error code and are ignored,
+  one by one, without a notice and without a version check. The dark switch still works, so the bar
+  is dark with the system's own dark colour. Before build 18985 the switch itself may fail and the
+  bar stays light. Not seen on a Windows machine.
+- **Crates.** `windows-sys` 0.61.2 (feature `Win32_Graphics_Dwm`) and `raw-window-handle` 0.6,
+  both under `cfg(windows)`. Both were already in the lock file; no package is added. `windows-sys`
+  rather than `windows`: a flat declaration of one function, no wrapper code, and the core already
+  uses it for the file watcher.
+- **Tests.** The colour conversion (`COLORREF`, `0x00BBGGRR`, alpha dropped) and the list of
+  settings are pure and tested on every platform. A Windows-only test checks the attribute numbers
+  against `windows-sys` and that a handle that is not a window gives an error, not a panic. The
+  call on a real window is not tested.
