@@ -230,8 +230,13 @@ fn on_disk(
         _ => request.old_blob.filter(|_| request.old_mode != 0),
     };
     let proxy = file_request(request, None);
-    let canceller = reader.canceller();
-    reader.set_ticket(canceller.ticket());
+    // A caller that stops the read while the runs above are going has no request in flight to
+    // cancel: the ticket it gave before the call is kept, so that its cancel refuses the reads
+    // below. Without one, the mark is taken here.
+    if !reader.has_ticket() {
+        let canceller = reader.canceller();
+        reader.set_ticket(canceller.ticket());
+    }
 
     // Sizes first: the object header and `lstat`.
     let old_size = match old_blob {
