@@ -13,6 +13,9 @@
 //! exception for painting); the editing, the keys and the platform's text input are.
 
 mod edit;
+mod steppers;
+
+pub use steppers::{stepper_look, StepperLook, STEPPER_W};
 
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
@@ -160,6 +163,11 @@ pub struct TextInput {
     font_size: f32,
     /// Whether the last draw found the box focused.
     was_focused: bool,
+    /// The pair of arrows at the right end, when the owner shows it: `true` when the owner
+    /// cannot step now (frozen).
+    steppers: Option<bool>,
+    /// How the pair looked in the last draw.
+    drawn_look: Option<StepperLook>,
 }
 
 impl Focusable for TextInput {
@@ -187,7 +195,29 @@ impl TextInput {
             height: HEIGHT,
             font_size: FONT_SIZE,
             was_focused: false,
+            steppers: None,
+            drawn_look: None,
         }
+    }
+
+    /// Shows the pair of arrows at the right end (`Some`, with `true` while the owner cannot
+    /// step) or hides it (`None`). A click on an arrow says [`TextInputEvent::Submitted`] as
+    /// Enter (down) and Shift+Enter (up) do. Notifies only when this changes anything.
+    pub fn set_steppers(&mut self, frozen: Option<bool>, cx: &mut Context<Self>) {
+        if self.steppers != frozen {
+            self.steppers = frozen;
+            cx.notify();
+        }
+    }
+
+    /// How the arrows looked in the last draw; `None` when they were not drawn.
+    pub fn steppers_look(&self) -> Option<StepperLook> {
+        self.drawn_look
+    }
+
+    /// Where the text is drawn, as the last draw laid it out (the room the arrows leave it).
+    pub fn text_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.bounds
     }
 
     /// Sets the placeholder shown while the box is empty (default: none).
@@ -524,9 +554,12 @@ impl Render for TextInput {
             self.edit.select_all();
         }
         self.was_focused = focused;
+        let look = self.steppers.map(|frozen| stepper_look(focused, frozen));
+        self.drawn_look = look;
         let debug_name = self.debug_name.clone();
         let icon_at = self.icon;
         let (bare, height, font_size) = (self.bare, self.height, self.font_size);
+        let stepper_row = look.map(|look| steppers::row(&self.debug_name, height, look, cx));
         let input = cx.entity();
         let shaping = input.clone();
         let painting = input;
@@ -569,7 +602,14 @@ impl Render for TextInput {
                     } else {
                         10.
                     }))
-                    .pr(px(if bare { 0. } else { 10. }))
+                    .pr(px(if look.is_some() {
+                        // The arrows take the right end, and the text stops short of them.
+                        2. * STEPPER_W + 2.
+                    } else if bare {
+                        0.
+                    } else {
+                        10.
+                    }))
                     .when(!bare, |field| {
                         field
                             .rounded(px(7.))
@@ -615,6 +655,7 @@ impl Render for TextInput {
                         .size_full(),
                     ),
             )
+            .children(stepper_row)
             .children(icon_at.map(|which| {
                 div().absolute().left(px(9.)).top(px(8.)).child(icon(
                     which,

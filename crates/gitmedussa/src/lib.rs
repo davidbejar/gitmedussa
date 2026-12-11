@@ -75,7 +75,9 @@ pub use shell::stash_details::{
     StashFileChosen, StashPanel, StashPressed,
 };
 pub use shell::tab_bar::{TAB_MAX_W, TAB_MIN_W};
-pub use shell::text_input::{bind_text_input_keys, TextInput, TextInputEvent};
+pub use shell::text_input::{
+    bind_text_input_keys, StepperLook, TextInput, TextInputEvent, STEPPER_W,
+};
 pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,

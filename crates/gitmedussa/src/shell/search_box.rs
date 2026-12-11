@@ -16,13 +16,15 @@ use super::toolbar::SearchView;
 use crate::graph::GraphView;
 use crate::main_window::MainView;
 use crate::shell::left_panel::icons::Icon;
-use gpui::{App, AppContext, Context, Entity, Focusable, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable, SharedString, Subscription, Window};
 
 /// The box and its subscription to what the user does in it.
 pub(crate) struct SearchBox {
     input: Entity<TextInput>,
     /// Made in the first frame, which is the first time there is a window to focus through.
     subscription: Option<Subscription>,
+    /// The count the last frame handed the toolbar.
+    count_shown: Option<SharedString>,
 }
 
 impl SearchBox {
@@ -39,7 +41,13 @@ impl SearchBox {
         SearchBox {
             input,
             subscription: None,
+            count_shown: None,
         }
+    }
+
+    /// The count the last frame showed.
+    pub(crate) fn count_shown(&self) -> Option<SharedString> {
+        self.count_shown.clone()
     }
 
     /// The box, for whoever wants its text or its focus.
@@ -59,10 +67,12 @@ impl SearchBox {
     ///
     /// Runs one slice of the search while it is behind and asks for another frame; shows the
     /// graph's query in the box when the box says something else; reads the count last, so that it
-    /// is the count of the rows this very frame draws.
+    /// is the count of the rows this very frame draws. `short` asks for the short form of the
+    /// count (a narrow window).
     pub(crate) fn frame(
         &mut self,
         graph: Option<&Entity<GraphView>>,
+        short: bool,
         window: &mut Window,
         cx: &mut Context<MainView>,
     ) -> SearchView {
@@ -70,9 +80,12 @@ impl SearchBox {
             self.subscription = Some(self.subscribe(window, cx));
         }
         let Some(graph) = graph else {
+            self.input
+                .update(cx, |input, cx| input.set_steppers(None, cx));
             if !self.input.read(cx).text().is_empty() {
                 self.input.update(cx, |input, cx| input.set_text("", cx));
             }
+            self.count_shown = None;
             return SearchView::Off;
         };
         if graph.update(cx, |graph, _| graph.drive_search()) {
@@ -83,9 +96,19 @@ impl SearchBox {
             self.input
                 .update(cx, |input, cx| input.set_text(&query, cx));
         }
+        // The arrows are there while there is a match to step to; dimmed while the rows are the
+        // frozen copy of a refresh, as Enter does nothing then.
+        let steppers = {
+            let graph = graph.read(cx);
+            (graph.search_match_count() > 0).then(|| graph.is_frozen())
+        };
+        self.input
+            .update(cx, |input, cx| input.set_steppers(steppers, cx));
+        let count = graph.update(cx, |graph, _| graph.search_count_for(short));
+        self.count_shown = count.clone();
         SearchView::On {
             input: self.input.clone(),
-            count: graph.update(cx, |graph, _| graph.search_count_text()),
+            count,
         }
     }
 
