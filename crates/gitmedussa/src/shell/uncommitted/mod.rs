@@ -15,9 +15,10 @@ mod model;
 mod port;
 mod view;
 
+#[cfg(test)]
+pub use model::UntrackedItem;
 pub use model::{
-    build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, UntrackedItem,
-    LIST_LIMIT,
+    build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, LIST_LIMIT,
 };
 pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 

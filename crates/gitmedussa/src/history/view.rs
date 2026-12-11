@@ -114,6 +114,9 @@ pub enum HistoryEvent {
     ShowInGraph(ObjectId),
     /// A choice of the diff view changed: the settings file keeps it.
     ChoicesChanged,
+    /// The user chose "Show in graph" on the extra row: the graph's uncommitted-changes row is
+    /// meant (the extra row is not a commit).
+    ShowUncommittedInGraph,
     /// The selection moved to another row (or the first row was selected): what is selected now.
     SelectionChanged(HistorySelection),
     /// The user used a control of the diff view ("Load anyway", "Ignore whitespace", "Compute
