@@ -163,6 +163,9 @@ impl Script {
         let export = format!("--export-marks={marks}");
         let mut importer = tool
             .command()
+            // Windows refuses names such as `*` or `say "hi"` unless told not to (protectNTFS);
+            // the history here is written without a checkout, so no file of that name is made.
+            .args(["-c", "core.protectNTFS=false"])
             .args(["fast-import", "--quiet", "--done", export.as_str()])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
