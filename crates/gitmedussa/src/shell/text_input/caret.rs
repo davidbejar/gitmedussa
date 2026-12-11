@@ -69,6 +69,13 @@ mod tests {
     }
 
     #[test]
+    fn the_numbers_are_a_one_pixel_caret_and_a_two_pixel_gap() {
+        assert_eq!(CARET_W, 1.);
+        assert_eq!(CARET_GAP, 2.);
+        assert_eq!(TEXT_INSET, 3.);
+    }
+
+    #[test]
     fn the_padding_gives_the_inset_back() {
         assert_eq!(padding_left(10.), 10. - TEXT_INSET);
         assert_eq!(padding_left(30.), 30. - TEXT_INSET);

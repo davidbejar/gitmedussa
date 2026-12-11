@@ -430,3 +430,45 @@ fn a_plain_box_is_30_high_with_a_border(cx: &mut TestAppContext) {
     let painted = cx.update(|window, _| window.painted_quads());
     assert!(painted.iter().any(|quad| quad.border_color == border));
 }
+
+/// Which index a click `offset` pixels right of the box's text edge puts the caret at: it types a
+/// marker and reads where the marker landed, then removes it.
+fn click_index(
+    host: &Entity<Host>,
+    left: gpui::Pixels,
+    offset: f32,
+    cx: &mut VisualTestContext,
+) -> usize {
+    cx.simulate_click(point(left + px(offset), px(15.)), Modifiers::none());
+    cx.simulate_input("#");
+    let text = text(host, 0, cx);
+    let index = text.find('#').expect("the marker was typed");
+    cx.simulate_keystrokes("backspace");
+    index
+}
+
+#[gpui::test]
+fn a_click_is_placed_by_the_glyph_middles_measured_from_the_text_start(cx: &mut TestAppContext) {
+    let (host, _, cx) = open(cx);
+    focus(&host, 0, cx);
+    cx.simulate_input("mmmm");
+    let left = host.read_with(cx, |h, cx| {
+        h.a.read(cx).text_bounds().expect("drawn").left()
+    });
+    // The first offset at which the click lands after the first, and after the second, glyph.
+    let first_change = |from: usize, cx: &mut VisualTestContext| {
+        (from..80)
+            .find(|d| click_index(&host, left, *d as f32, cx) >= 1 + (from > 0) as usize)
+            .expect("a change within 80 px") as f32
+    };
+    let t1 = first_change(0, cx);
+    let t2 = first_change(1, cx);
+    let glyph = t2 - t1;
+    // The text starts 3 px in: the first glyph's middle is 3 px plus half a glyph from the edge.
+    let expected = 3. + glyph / 2.;
+    assert!(
+        (t1 - expected).abs() <= 1.5,
+        "first change at {t1}, expected about {expected} (glyph {glyph})"
+    );
+    assert_eq!(click_index(&host, left, 3., cx), 0);
+}

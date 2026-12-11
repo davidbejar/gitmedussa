@@ -319,7 +319,9 @@ impl Render for FinderView {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(10.))
+            // The query box starts its text 3 px in, for the caret of an empty box; the gap gives
+            // those 3 px back, so the text stays where it was.
+            .gap(px(7.))
             .h(px(54.))
             .pl(px(16.))
             .pr(px(14.))
