@@ -25,7 +25,6 @@ impl PathStyle {
 
 /// The user's home folder, from the environment: `USERPROFILE` on Windows, `HOME` elsewhere.
 /// A value that is empty or not absolute is not used.
-#[allow(dead_code)]
 pub(crate) fn home_folder() -> Option<String> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let home = std::env::var(name).ok()?;
@@ -36,9 +35,40 @@ pub(crate) fn home_folder() -> Option<String> {
 /// The text to show for `path`: `~` for the home folder itself, `~` and the rest for a path inside
 /// it, the path as it is for anything else or when `home` is unknown. Only whole folder names
 /// count: `/Users/annabel` is not inside `/Users/anna`.
-#[allow(dead_code)]
-pub(crate) fn shorten_home(path: &str, _home: Option<&str>, _style: PathStyle) -> String {
-    path.to_string()
+pub(crate) fn shorten_home(path: &str, home: Option<&str>, style: PathStyle) -> String {
+    let Some(home) = home else {
+        return path.to_string();
+    };
+    let is_separator = |c: char| c == '/' || (style == PathStyle::Windows && c == '\\');
+    let home = home.trim_end_matches(is_separator);
+    // A home folder that is only a root (`/`, `C:\`) is no folder to shorten to.
+    if home.is_empty() || (style == PathStyle::Windows && home.ends_with(':')) {
+        return path.to_string();
+    }
+    let same = |a: char, b: char| match style {
+        PathStyle::Posix => a == b,
+        PathStyle::Windows => {
+            (is_separator(a) && is_separator(b)) || a == b || a.to_lowercase().eq(b.to_lowercase())
+        }
+    };
+    let mut chars = path.char_indices();
+    for wanted in home.chars() {
+        match chars.next() {
+            Some((_, c)) if same(c, wanted) => {}
+            _ => return path.to_string(),
+        }
+    }
+    let rest = chars.next().map_or("", |(at, _)| &path[at..]);
+    if rest.is_empty() {
+        return "~".to_string();
+    }
+    if !rest.starts_with(is_separator) {
+        return path.to_string();
+    }
+    if rest.trim_start_matches(is_separator).is_empty() {
+        return "~".to_string();
+    }
+    format!("~{rest}")
 }
 
 #[cfg(test)]
