@@ -89,12 +89,25 @@ fn renames_deletes_merges_and_roots_are_written_as_asked() {
     );
     let built = script.build(Path::new("git"), &dir.0).unwrap();
     let parents = |i: usize| git(&dir.0, &["log", "-1", "--format=%P", &built.ids[i]]);
-    assert_eq!(parents(m).trim(), format!("{} {}", built.ids[b], built.ids[side]));
-    assert_eq!(parents(orphan).trim(), "", "a root commit on its own branch");
+    assert_eq!(
+        parents(m).trim(),
+        format!("{} {}", built.ids[b], built.ids[side])
+    );
+    assert_eq!(
+        parents(orphan).trim(),
+        "",
+        "a root commit on its own branch"
+    );
     assert_eq!(parents(gone).trim(), built.ids[m]);
-    let renamed = git(&dir.0, &["show", "--format=", "--name-status", "-M", &built.ids[b]]);
+    let renamed = git(
+        &dir.0,
+        &["show", "--format=", "--name-status", "-M", &built.ids[b]],
+    );
     assert_eq!(renamed, "R100\tf.txt\tg.txt\n");
-    let deleted = git(&dir.0, &["show", "--format=", "--name-status", &built.ids[gone]]);
+    let deleted = git(
+        &dir.0,
+        &["show", "--format=", "--name-status", &built.ids[gone]],
+    );
     assert_eq!(deleted, "D\tg.txt\n");
     assert_eq!(git(&dir.0, &["rev-parse", "HEAD"]).trim(), built.ids[gone]);
 }

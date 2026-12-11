@@ -246,8 +246,7 @@ impl FileLogRun {
                 Ok(false) => break Ok(true),
                 Err(e) => break Err(e),
             }
-            if (batch.len() >= limit || parser.is_drained()) && !send(&mut batch, &mut delivered)
-            {
+            if (batch.len() >= limit || parser.is_drained()) && !send(&mut batch, &mut delivered) {
                 break Ok(false);
             }
         };

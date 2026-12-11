@@ -187,14 +187,18 @@ impl Script {
                 continue;
             };
             let index: usize = mark.parse().map_err(|_| {
-                Error::BadOptions(format!("fast-import wrote a mark line that is not one: {line}"))
+                Error::BadOptions(format!(
+                    "fast-import wrote a mark line that is not one: {line}"
+                ))
             })?;
             if let Some(slot) = index.checked_sub(1).and_then(|i| ids.get_mut(i)) {
                 *slot = id.to_owned();
             }
         }
         if ids.iter().any(String::is_empty) {
-            return Err(Error::BadOptions("fast-import did not mark every commit".into()));
+            return Err(Error::BadOptions(
+                "fast-import did not mark every commit".into(),
+            ));
         }
         Ok(Built { ids })
     }

@@ -21,9 +21,7 @@ use crate::changes::ChangeStatus;
 use crate::error::Error;
 use crate::file_log::batch::{FileLogBatch, NewEntry};
 use crate::load::fields::{Field, FieldReader};
-use crate::load::record::{
-    parse_raw_date, EMAIL_CAP, NAME_CAP, PARENTS_CAP, SUBJECT_CAP,
-};
+use crate::load::record::{parse_raw_date, EMAIL_CAP, NAME_CAP, PARENTS_CAP, SUBJECT_CAP};
 use crate::oid::ObjectId;
 
 /// The longest path accepted, in bytes. A longer one is an error, never a cut path.
@@ -271,14 +269,21 @@ fn is_status(field: &[u8]) -> bool {
     let field = field.strip_prefix(b"\n").unwrap_or(field);
     match field.split_first() {
         Some((letter, digits)) => {
-            letter.is_ascii_uppercase() && digits.len() <= 4 && digits.iter().all(u8::is_ascii_digit)
+            letter.is_ascii_uppercase()
+                && digits.len() <= 4
+                && digits.iter().all(u8::is_ascii_digit)
         }
         None => false,
     }
 }
 
 fn status_letter(field: &[u8]) -> u8 {
-    field.strip_prefix(b"\n").unwrap_or(field).first().copied().unwrap_or(b'M')
+    field
+        .strip_prefix(b"\n")
+        .unwrap_or(field)
+        .first()
+        .copied()
+        .unwrap_or(b'M')
 }
 
 #[cfg(test)]
@@ -289,6 +294,8 @@ mod tests {
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const C: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+    type Row = (String, ChangeStatus, Vec<u8>, Vec<u8>);
 
     /// A reader that returns at most `n` bytes per call, like a slow pipe.
     struct Dribble<R>(R, usize);
@@ -301,19 +308,15 @@ mod tests {
 
     /// The header of a commit as `git log -z` prints it, ending in the NUL of the format.
     fn head(id: &str, parents: &str, subject: &str) -> Vec<u8> {
-        format!("{id}\0{parents}\0 1700000000 +0530\0Ann\0ann@example.org\0{subject}\0")
-            .replace("\0 1700", "\01700")
+        format!("{id}\0{parents}\x001700000000 +0530\0Ann\0ann@example.org\0{subject}\0")
             .into_bytes()
     }
 
-    fn rows(data: &[u8], path: &[u8]) -> Result<Vec<(String, ChangeStatus, Vec<u8>, Vec<u8>)>, ParseError> {
+    fn rows(data: &[u8], path: &[u8]) -> Result<Vec<Row>, ParseError> {
         rows_of(Cursor::new(data.to_vec()), path)
     }
 
-    fn rows_of<R: Read>(
-        src: R,
-        path: &[u8],
-    ) -> Result<Vec<(String, ChangeStatus, Vec<u8>, Vec<u8>)>, ParseError> {
+    fn rows_of<R: Read>(src: R, path: &[u8]) -> Result<Vec<Row>, ParseError> {
         let mut parser = Parser::new(src, 16, path);
         let mut out = Vec::new();
         loop {
@@ -343,10 +346,18 @@ mod tests {
     fn commits_and_their_status_records_are_read_in_order() {
         let got = rows(&two_commits(), b"g.txt").unwrap();
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0], (A.into(), ChangeStatus::Modified, b"g.txt".to_vec(), vec![]));
+        assert_eq!(
+            got[0],
+            (A.into(), ChangeStatus::Modified, b"g.txt".to_vec(), vec![])
+        );
         assert_eq!(
             got[1],
-            (B.into(), ChangeStatus::Renamed, b"g.txt".to_vec(), b"f.txt".to_vec())
+            (
+                B.into(),
+                ChangeStatus::Renamed,
+                b"g.txt".to_vec(),
+                b"f.txt".to_vec()
+            )
         );
     }
 
@@ -394,7 +405,10 @@ mod tests {
         let src = Dribble(Cursor::new(data), 5);
         let got = rows_of(src, b"f").unwrap();
         assert_eq!(got.len(), 2, "{got:?}");
-        assert_eq!((got[0].1, got[0].2.clone()), (ChangeStatus::Added, b"f".to_vec()));
+        assert_eq!(
+            (got[0].1, got[0].2.clone()),
+            (ChangeStatus::Added, b"f".to_vec())
+        );
     }
 
     #[test]
@@ -406,7 +420,10 @@ mod tests {
         d.extend_from_slice(b"\nA\0old\0");
         let got = rows(&d, b"new").unwrap();
         assert_eq!(got.len(), 3);
-        assert_eq!((got[0].1, got[0].2.as_slice()), (ChangeStatus::Modified, &b"new"[..]));
+        assert_eq!(
+            (got[0].1, got[0].2.as_slice()),
+            (ChangeStatus::Modified, &b"new"[..])
+        );
         assert_eq!(got[1].1, ChangeStatus::Renamed);
         assert_eq!(got[2].2, b"old", "after a rename the walk has the old name");
     }
@@ -454,7 +471,7 @@ mod tests {
     #[test]
     fn bad_ids_and_dates_are_errors() {
         for bad in [
-            &b"nothex\0\01700000000 +0000\0n\0e\0s\0\nM\0f\0"[..],
+            &b"nothex\0\x001700000000 +0000\0n\0e\0s\0\nM\0f\0"[..],
             b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0\0notadate\0n\0e\0s\0\nM\0f\0",
         ] {
             assert!(matches!(rows(bad, b"f"), Err(ParseError::Fatal(_))));

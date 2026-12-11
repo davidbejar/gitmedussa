@@ -517,7 +517,8 @@ fn every_typed_run_on_hostile_data() {
         );
         check(&armed, "later commits", || {
             repo.run(Run::LaterCommits {
-                start: ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD~2"])).unwrap(),
+                start: ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD~2"]))
+                    .unwrap(),
                 head: start,
                 path,
             })

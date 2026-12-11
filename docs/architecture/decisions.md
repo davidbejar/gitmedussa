@@ -970,3 +970,60 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
   the maintainer has merged the pull request (for example when the maintainer says to release
   0.4.1). Never without that instruction.
+
+## Iteration 5 (package 2): the file history runs
+
+Facts about the runs as built (`crates/gitmedussa-core/src/git/run.rs`, `src/file_log/`). The exact
+command lines are in the pinning table. Everything here that is not a Git fact is a working choice
+of the package's author, not a decision of the maintainer; each is marked.
+
+**The earlier history** is `git --literal-pathspecs log` with the diff-safe options, `--follow
+-M50% -l1000`, `--root --diff-merges=first-parent -z --date=raw --format=<the history format>
+--name-status --no-relative --ignore-submodules=none`, then `--end-of-options <start> -- <path>`.
+**The later commits** are the same without `--follow -M50% -l1000`, with `--no-renames`, and
+`<start>..<head>` as the revision. **The ancestor check** is `git merge-base --is-ancestor <start>
+<head>`.
+
+- `--follow` is the only way Git gives a file's history across renames. It takes one path.
+- `--literal-pathspecs` is a global option placed before `log`: the path is no pattern and no
+  pathspec magic (a file named `*`, `[a]` or `:(top)x` is that file). Tested with such names.
+- `--end-of-options` goes before the revision. The revision is an object id or two joined by `..`,
+  hex by construction, so it cannot be read as an option in any case; the option is added because
+  the brief asked for the revision to be placed so that it cannot be one. `--` goes before the path.
+  `merge-base` gets no `--end-of-options` (two hex ids; the option's version in that command was not
+  checked).
+- No `GIT_FLUSH=0`, unlike the history run: the entries of one file are few and far between, so Git's
+  flush after each commit (the default on a pipe) delivers each as found.
+- `--root` is there because `log.showRoot=false` would hide the first commit (tested).
+- `--diff-merges=first-parent` (a working choice). Without it `--follow` lists no merge, because it
+  prints nothing for a commit with no diff, while a plain path log lists one: the two runs would
+  disagree. With it a merge is compared with its first parent, as the changed files of a commit are,
+  and is listed once when the file differs from it. Tested on a merge that resolved a conflict, and
+  on a merge that left the file alone (not listed).
+- `-M50%` and `-l1000` are what the changed files use (`diff.renames` and `diff.renameLimit` cannot
+  change them). `--no-renames` in the later run does the same for the setting `diff.renames`.
+  `--no-relative` and `--ignore-submodules=none` likewise for `diff.relative` and
+  `diff.ignoreSubmodules`. A test sets nineteen config keys that change `git log` and checks that
+  the entries are the same.
+- The later run does not follow. Git follows a name back in time, never forward, so a file renamed
+  after the start shows as a deletion of its old name and nothing after it is found. This is a
+  limit, written in the module documentation and tested; a working choice, because following forward
+  would need one more run per rename and is not reliable across merges.
+- Whether the start is part of the checked-out branch is asked of Git (a working choice): the
+  application's commit store holds parents but no id-to-row map, and Git has the commit-graph file.
+  Exit code 1 is an answer, not an error. The head is an object id given by the caller, not the word
+  `HEAD`.
+- A path that is empty, holds a NUL, or on Windows is not UTF-8 or holds a backslash is refused
+  before any process starts (a working choice for Windows, where Git reads a backslash as a
+  separator; not tested on Windows).
+- Git versions: `--end-of-options` since 2.24.0 (RelNotes 2.24.0; `revision.c` at v2.31.0 handles
+  it). `--diff-merges=first-parent` is in `Documentation/diff-options.txt` at v2.31.0 and not at
+  v2.30.0 (`Documentation/RelNotes/2.31.0.txt`: "git log learned a new --diff-merges=<how> option").
+  The other options of the two runs and `merge-base --is-ancestor` are old; their versions were not
+  looked up. All of it was run on 2.54.0 only (this Mac); an older Git was not run.
+- Measured (release build, M-series Mac, git 2.54.0 Apple Git-157, `synthetic-100k`: 99,052
+  commits, commit-graph file): the earlier history of a file that about one commit in nine
+  changes (9,636 entries) has its first batch after 18 ms and ends after 0.60 s; the later commits
+  from 2,000 commits back (1,981 entries) take 22 ms for the ancestor check, 68 ms to the first batch
+  and 93 ms to the end. Entries arrive in small batches while Git is walking (3,389 batches for
+  9,636 entries): a batch is sent whenever what Git has written has been parsed.

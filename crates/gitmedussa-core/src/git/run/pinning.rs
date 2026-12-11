@@ -83,7 +83,8 @@ const LFS_OFF: &[&str] = &[
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const PARENT: &str = "2222222222222222222222222222222222222222";
 /// `PARENT..COMMIT`, which the later-commits run puts in one argument.
-const RANGE: &str = "2222222222222222222222222222222222222222..1111111111111111111111111111111111111111";
+const RANGE: &str =
+    "2222222222222222222222222222222222222222..1111111111111111111111111111111111111111";
 
 /// The values the samples borrow.
 struct Values<'a> {
@@ -1208,7 +1209,12 @@ fn the_path_of_a_file_log_run_is_checked_and_placed_after_the_end_of_the_options
     let repo = pinned_repository();
     let commit = ObjectId::from_hex(COMMIT).unwrap();
     for path in [&b""[..], b"a\0b", b"\0"] {
-        assert!(Run::FileLog { start: commit, path }.command(&repo).is_err());
+        assert!(Run::FileLog {
+            start: commit,
+            path
+        }
+        .command(&repo)
+        .is_err());
         assert!(Run::LaterCommits {
             start: commit,
             head: commit,
@@ -1218,11 +1224,24 @@ fn the_path_of_a_file_log_run_is_checked_and_placed_after_the_end_of_the_options
         .is_err());
         assert!(Run::check_log_path(path).is_err());
     }
-    for path in [&b"-x"[..], b"--output=x", b"--", b"a b\nc", b":(top)x", b"*", b"\xff"] {
+    for path in [
+        &b"-x"[..],
+        b"--output=x",
+        b"--",
+        b"a b\nc",
+        b":(top)x",
+        b"*",
+        b"\xff",
+    ] {
         if !cfg!(unix) && std::str::from_utf8(path).is_err() {
             continue;
         }
-        let cmd = Run::FileLog { start: commit, path }.command(&repo).unwrap();
+        let cmd = Run::FileLog {
+            start: commit,
+            path,
+        }
+        .command(&repo)
+        .unwrap();
         let argv: Vec<String> = cmd.argv().iter().map(text).collect();
         let n = argv.len();
         assert_eq!(argv[n - 4], "--end-of-options");
@@ -1231,7 +1250,11 @@ fn the_path_of_a_file_log_run_is_checked_and_placed_after_the_end_of_the_options
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStrExt;
-            assert_eq!(cmd.argv()[n - 1].as_bytes(), path, "the path, as it is, is last");
+            assert_eq!(
+                cmd.argv()[n - 1].as_bytes(),
+                path,
+                "the path, as it is, is last"
+            );
         }
         assert_eq!(
             argv.iter().filter(|a| a.as_str() == "--").count(),
