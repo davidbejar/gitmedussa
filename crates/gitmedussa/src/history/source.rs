@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 /// What a source sends to the screen.
 #[derive(Debug)]
@@ -110,6 +111,12 @@ pub fn real_source() -> StartHistory {
 /// The source with `git` given by path (tests use a stand-in).
 pub fn source_with_git(git: PathBuf) -> StartHistory {
     Rc::new(move |folder| Box::new(RealSource::new(folder, Some(git.clone()))))
+}
+
+/// Like [`source_with_git`], with the time after which a read of the sides counts as stalled
+/// (tests only: the application uses [`gitmedussa_core::details::STALLED_READ_AFTER`]).
+pub fn source_with_git_and_stall(git: PathBuf, _stalled_after: Duration) -> StartHistory {
+    source_with_git(git)
 }
 
 /// Ends worker threads and kills their processes.

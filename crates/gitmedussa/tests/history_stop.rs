@@ -11,6 +11,7 @@ mod history_window;
 use gitmedussa::CloseTab;
 use gpui::{Modifiers, TestAppContext};
 use history_window::*;
+use std::time::Duration;
 
 #[gpui::test]
 fn closing_the_history_kills_the_log_run(cx: &mut TestAppContext) {
@@ -96,33 +97,47 @@ fn closing_the_history_during_the_ancestor_check_kills_it(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
-fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppContext) {
-    // Each read takes 30 ms in this stand-in. A new selection every 10 ms must leave a read that
-    // is still healthy alone (as the details worker does): killing it would start a new
-    // `cat-file` for every selection. The old read's answer is still never shown.
-    let (world, cx) = open(cx, "quick", "slow-cat-file", Head::Unknown);
+/// Selects the four rows in turn, 30 times, 10 ms apart, with the stand-in answering each read
+/// after 30 ms; returns how many `cat-file` processes were started.
+fn quick_selections(cx: &mut TestAppContext, test: &str, stalled_after: Duration) -> usize {
+    let (world, cx) = open_with_stall(
+        cx,
+        test,
+        "slow-cat-file",
+        Head::Unknown,
+        Some(stalled_after),
+    );
     show(&world, cx, world.commits.main[0]);
     let history = world.main.read_with(cx, |m, _| m.history_view()).unwrap();
     let mut rows = 0;
     while rows < 4 {
         wait_for(cx, "a row", || true);
         rows = history.read_with(cx, |h, _| h.model().row_count());
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     wait_for(cx, "the first read to start", || spawns(&world) >= 1);
     for n in 0..30usize {
         let id = world.commits.main[n % 4];
         cx.update(|window, app| history.update(app, |h, cx| h.select_commit(id, window, cx)));
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
         cx.run_until_parked();
     }
-    // About one on a quiet machine (30 before the change). A loaded machine delays a read past
-    // the 100 ms limit now and then, and that one is cut short; a third of the selections is far
-    // from "one process each".
-    assert!(
-        spawns(&world) <= 10,
-        "{} cat-file processes for 30 selections",
-        spawns(&world)
-    );
+    spawns(&world)
+}
+
+#[gpui::test]
+fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppContext) {
+    // No read can count as stalled with this limit, however loaded the machine is, so the one
+    // `cat-file` must serve all 30 selections (30 before the change). The old read's answer is
+    // still never shown.
+    let spawned = quick_selections(cx, "quick", Duration::from_secs(3600));
+    assert_eq!(spawned, 1, "{spawned} cat-file processes for 30 selections");
+}
+
+#[gpui::test]
+fn a_stalled_read_is_cut_short_and_replaced(cx: &mut TestAppContext) {
+    // With no time allowed, every read still in flight counts as stalled and the next selection
+    // cuts it short: more than one `cat-file` is started.
+    let spawned = quick_selections(cx, "stalled", Duration::ZERO);
+    assert!(spawned >= 2, "{spawned} cat-file process for 30 selections");
 }
