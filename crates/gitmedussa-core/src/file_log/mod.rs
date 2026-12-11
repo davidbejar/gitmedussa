@@ -300,17 +300,20 @@ impl FileLogRun {
         request: &LaterCommitsRequest,
         cancel: &FileLogCancel,
     ) -> Result<Option<FileLogRun>> {
-        let _ = cancel;
         Run::check_log_path(&request.path)?;
+        if cancel.is_cancelled() {
+            return Err(Error::cancelled("git merge-base"));
+        }
         if request.start == request.head {
-            return Ok(Some(FileLogRun::new(
+            return Ok(Some(FileLogRun::with_cancel(
                 repo,
                 None,
                 &request.path,
                 Some(request.head),
+                cancel.clone(),
             )));
         }
-        if !is_ancestor(repo, request.start, request.head)? {
+        if !is_ancestor(repo, request.start, request.head, cancel)? {
             return Ok(None);
         }
         let stream = repo.stream(Run::LaterCommits {
@@ -318,11 +321,12 @@ impl FileLogRun {
             head: request.head,
             path: &request.path,
         })?;
-        Ok(Some(FileLogRun::new(
+        Ok(Some(FileLogRun::with_cancel(
             repo,
             Some(stream),
             &request.path,
             Some(request.head),
+            cancel.clone(),
         )))
     }
 
@@ -628,13 +632,26 @@ impl Reading<'_> {
 }
 
 /// Whether `ancestor` is `descendant` or one of its ancestors, asked of Git.
-fn is_ancestor(repo: &Repository, ancestor: ObjectId, descendant: ObjectId) -> Result<bool> {
+/// The run is registered with `cancel` before it is waited for, so a cancel from another thread
+/// kills it and ends the wait with [`Error::Cancelled`].
+fn is_ancestor(
+    repo: &Repository,
+    ancestor: ObjectId,
+    descendant: ObjectId,
+    cancel: &FileLogCancel,
+) -> Result<bool> {
     let stream = repo.stream(Run::IsAncestor {
         ancestor,
         descendant,
     })?;
     let label = stream.label().to_string();
-    let (status, stderr) = stream.finish_with_stderr()?;
+    let git = stream.canceller();
+    cancel.register(move || git.cancel());
+    let finished = stream.finish_with_stderr();
+    if cancel.is_cancelled() {
+        return Err(Error::cancelled(label));
+    }
+    let (status, stderr) = finished?;
     match status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
