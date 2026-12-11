@@ -28,6 +28,18 @@ against the old limits and stay as recorded; they are not analysed again. The en
 of iteration 4 also records, without gating, the search time on 100,000 commits, the memory with
 three tabs open, and the first rows with restored tabs.
 
+### Idle memory is bimodal
+
+Added on 2026-12-11. The idle footprint with a repository open has two levels, about 74 MB and
+about 90 to 94 MB, from one launch to the next. The difference is one extra window drawable of
+about 16.6 MB (2560 x 1600 x 4 bytes, window 1280 x 800 at scale 2.0), the effect described in
+[the third window drawable](../research/gpui-third-drawable.md). So two official runs can differ
+by about 16 MB without any change in the program. The fix round's run (94.5 MB) was on the high
+level; the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
+research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work
+planned for iteration 5. Not built: reporting the IOSurface total beside the footprint, or running
+enough idle repetitions to show both levels.
+
 A gate is never passed on part of its runs: with fewer valid runs than planned it stays "NOT
 MEASURED" (a run already over the limit still fails it).
 
