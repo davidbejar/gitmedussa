@@ -521,7 +521,7 @@ fn button_shell(selector: &'static str) -> gpui::Div {
 }
 
 /// One button of a segmented control. `None` for the handler draws it disabled.
-fn segment(
+pub(crate) fn segment(
     selector: &'static str,
     label: &'static str,
     selected: bool,
@@ -558,7 +558,7 @@ fn segment(
     }
 }
 
-fn segmented(children: Vec<gpui::AnyElement>) -> gpui::Div {
+pub(crate) fn segmented(children: Vec<gpui::AnyElement>) -> gpui::Div {
     div()
         .flex()
         .flex_none()
@@ -619,7 +619,7 @@ fn checkbox(
     }
 }
 
-fn status_colour(status: ChangeStatus) -> gpui::Rgba {
+pub(crate) fn status_colour(status: ChangeStatus) -> gpui::Rgba {
     match status {
         ChangeStatus::Added => theme::diff_added_mark(),
         ChangeStatus::Modified => theme::diff_changed_mark(),

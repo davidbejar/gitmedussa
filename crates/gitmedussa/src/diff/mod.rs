@@ -30,3 +30,4 @@ pub use outcome::{
 };
 pub use rows::{Layout, HEADER_H, HUNK_GAP, LINE_H};
 pub use view::{bind_diff_keys, DiffEvent, DiffView};
+pub(crate) use view::{segment, segmented, status_colour};

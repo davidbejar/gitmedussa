@@ -6,7 +6,7 @@ mod cli;
 mod diff;
 mod finder;
 mod graph;
-mod history;
+pub mod history;
 mod logo;
 mod main_window;
 mod overlay;
@@ -47,6 +47,14 @@ pub use graph::{
     LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, RowMark, Selection,
     SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
     STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
+};
+pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};
+pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
+pub use history::sides::{Side as HistorySide, Sides as HistorySides};
+pub use history::{
+    bind_history_keys, real_source, source_with_git, DiffWorker, HistoryEnv, HistoryEvent,
+    HistoryPoint, HistorySource, HistoryView, Message as HistoryMessage, PointSink,
+    Sender as HistorySender, SidesJob, StartHistory, Stop as HistoryStop, ViewKind,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
@@ -158,6 +166,7 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
             bind_diff_keys(cx);
+            bind_history_keys(cx);
             bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);

@@ -2,7 +2,18 @@
 //! See the module documents of [`model`] (what the list holds) and the other files of this folder.
 
 pub mod chunk;
+pub mod diff_pane;
+pub mod list;
 pub mod model;
+pub mod points;
 pub mod sides;
 pub mod source;
+pub mod strip;
 pub mod text;
+pub mod view;
+
+pub use points::{HistoryPoint, PointSink};
+pub use source::{
+    real_source, source_with_git, HistorySource, Message, Sender, SidesJob, StartHistory, Stop,
+};
+pub use view::{bind_history_keys, DiffWorker, HistoryEnv, HistoryEvent, HistoryView, ViewKind};

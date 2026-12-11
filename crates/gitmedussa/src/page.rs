@@ -3,6 +3,7 @@
 
 use crate::diff::DiffView;
 use crate::graph::{GraphView, RepositoryScope};
+use crate::history::HistoryView;
 use crate::main_window::MainView;
 use crate::shell::commit_details::{CommitDetailsPanel, DetailsChoices, FileLayout};
 use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
@@ -163,6 +164,9 @@ pub(crate) struct RepositoryPage {
     /// The diff view shown in the centre beside the one-column graph, with the subscription that
     /// closes it.
     pub(crate) diff: Option<(Entity<DiffView>, Subscription)>,
+    /// The file history screen shown in place of the centre, with the subscription that closes
+    /// it. It belongs to the page: it is not saved and not restored, and it goes with the page.
+    pub(crate) history: Option<(Entity<HistoryView>, Subscription)>,
     pub(crate) branch: SharedString,
     /// Whether the right panel shows the uncommitted-changes panel instead of the details.
     pub(crate) show_uncommitted: bool,
@@ -210,6 +214,7 @@ impl RepositoryPage {
             hint_dismissed: false,
             centre: None,
             diff: None,
+            history: None,
             branch: SharedString::new_static(NO_BRANCH),
             show_uncommitted: false,
             show_stash: false,
@@ -436,6 +441,10 @@ impl RepositoryPage {
     /// [`RepositoryScope::close`]), and the page is dropped with its graph view, its panels and
     /// what it listens to. What was folded in the left panel is kept by the window.
     pub(crate) fn close(mut self, cx: &mut App) {
+        if let Some((history, _)) = self.history.take() {
+            // Every `git` run of the screen ends with the page.
+            history.update(cx, |history, _| history.stop());
+        }
         if let Some(scope) = self.scope.take() {
             scope.close(cx, &self.panels.uncommitted);
             self.panels
