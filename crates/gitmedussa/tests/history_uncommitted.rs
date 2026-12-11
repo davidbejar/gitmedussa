@@ -141,6 +141,19 @@ fn a_file_staged_for_deletion_makes_the_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_file_renamed_in_the_index_has_a_row_under_its_old_name(cx: &mut TestAppContext) {
+    // Not committed yet: under the old name `HEAD` has the file and the disk has not.
+    let (rig, cx) = rig(cx, "staged-rename", |dir| {
+        git(dir, &["mv", "notes.txt", "moved.txt"]);
+    });
+    let history = rig.show_notes(cx, 0);
+    until(cx, "the row", |cx| has_row(&history, cx));
+    select_row(&history, cx);
+    let (old, new) = shown(&history, cx, "text");
+    assert_eq!((old.as_str(), new.as_str()), (HEAD_TEXT, ""));
+}
+
+#[gpui::test]
 fn a_conflicted_file_makes_the_row_against_head(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, "conflict", |dir| {
         // `side` changed notes.txt from the oldest commit: the merge stops on a conflict.
