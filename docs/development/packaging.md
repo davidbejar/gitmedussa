@@ -170,16 +170,27 @@ credentials). That works only while the repository is public.
 The `build` job calls the Package workflow (`package.yml`, through its `workflow_call` trigger)
 with `release: true`: the same three installers and smoke tests as on every pull request. The
 called workflow runs inside the tag-push run, so its checkout is `github.sha`, the tagged commit
-that the `check` job compared with the tag on GitHub; `GITMEDUSSA_COMMIT` is that commit. The
-release flag makes the gate let the build through and leaves out the cargo cache, so a published
-installer never depends on a cache written by another run.
+that the `check` job compared with the tag on GitHub; `GITMEDUSSA_COMMIT` is that commit. Both the
+`check` job and the release build fail unless the checked-out commit (`git rev-parse HEAD`) is the
+run's commit (`$GITHUB_SHA`), so the installers are built from the commit that was checked, not
+only by the way `actions/checkout` works. The release flag also makes the gate let the build
+through and leaves out the cargo cache, so a published installer never depends on a cache written
+by another run.
 
 No input of `package.yml` names a commit to check out. `package.yml` can also be started by hand
 (`workflow_dispatch`), and the two triggers share the `inputs` context: a checkout taken from an
 input would let a manual run on `main` build code that the input names, in `main`'s cache scope
 (CodeQL rule `actions/cache-poisoning/poisonable-step`). `tools/test_workflows.py`, run by the
-`bench-tools` job, fails if any workflow that can be started by hand, or any workflow it calls,
-checks out a ref taken from an input.
+`bench-tools` job, reads the workflows as text. It fails if a workflow that can be started by hand
+(`workflow_dispatch` in any form: a key, quoted or not, a list or a single word after `on:`), or
+any workflow it calls (quoted or not), has an `actions/checkout` step whose `ref:` or
+`repository:`, in block or flow style, is anything other than none, `github.sha`, `github.ref`
+or `github.event.pull_request.head.sha`. That covers an input, `env.` and a step output alike,
+without tracing where a value comes from. Limit: a checkout done by hand inside a `run:` script
+(`git checkout`, `git fetch`) is not seen; GitHub's CodeQL scan of the pull request is the second
+net for that. The same test checks that the release is marked as one, that its build skips the
+cargo cache and passes the gate, and that both commit checks above exist, run before any build
+step and, in `package.yml`, only for a release.
 
 ### What it publishes
 
