@@ -13,8 +13,11 @@ use std::time::{Duration, Instant};
 mod data;
 mod fixtures;
 mod rng;
+mod script;
 mod sim;
 mod stream;
+
+pub use script::{Built, Script, ScriptCommit};
 
 /// What to generate. `Options::default()` is the `synthetic-100k` dataset of the speed benchmark.
 #[derive(Clone, Debug)]
