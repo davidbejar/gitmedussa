@@ -79,7 +79,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.open_history(path, start, ViewKind::File, false, window, cx)
+        self.open_history(path, start, ViewKind::File, true, window, cx)
     }
 
     fn open_history(
