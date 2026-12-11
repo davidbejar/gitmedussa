@@ -898,6 +898,13 @@ The maintainer gave the go for the iteration as explained ("ok, undertood. Go.")
   existing message page when selected, with Close and Choose folder.
 - Working choice (not asked, not a decision): view choices and column widths are saved once for the
   app, not per repository.
+- A settings file that cannot be read at start is kept, not replaced (decision of the maintainer,
+  2026-12-11, iteration 5: "keep the unreadable file aside as a backup and show a notice"). It
+  closes the open point of iteration 4. A file that was read but is not ours is moved aside inside
+  the settings folder and a notice names the backup; a file that could not even be opened is left
+  where it is and nothing is saved in that run. The backup name, the cap of five and the text of
+  the notice are working choices of the package; see
+  [the settings file](../development/settings-file.md).
 
 **Matcher.** The `nucleo-matcher` crate alone, without `nucleo` and without rayon. The package
 measures the binary size before and after; more than 300 KB added comes back to the maintainer.
