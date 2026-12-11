@@ -698,3 +698,110 @@ fn a_click_on_the_line_of_an_empty_earlier_history_selects_the_first_row(cx: &mu
     assert_eq!(calls.borrow().sides.len(), 1, "its diff is asked for");
     assert_eq!(calls.borrow().sides[0].0.commit, oid(120));
 }
+
+// ---- Items inserted above a scrolled list ---------------------------------------------------
+
+/// A history of 60 rows with the selection moved down 15 rows by the keyboard, drawn. Returns the
+/// commit number of a row that is in view.
+fn scrolled(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+    calls: &std::rc::Rc<std::cell::RefCell<Calls>>,
+) -> (Entity<HistoryView>, u32) {
+    let history = open_history(rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    for _ in 0..15 {
+        cx.simulate_keystrokes("down");
+    }
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let selected_commit = selected(&history, cx).unwrap();
+    let n = (0..200u32).find(|n| oid(*n) == selected_commit).unwrap();
+    assert!(
+        bounds_of(cx, row_selector(n)).is_some(),
+        "the selected row is in view"
+    );
+    (history, n)
+}
+
+#[gpui::test]
+fn the_later_line_appearing_over_a_scrolled_list_moves_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let (history, n) = scrolled(&rig, cx, &calls);
+    assert!(history.read_with(cx, |h, _| h.scroll_top()) > 0.);
+    let before = bounds_of(cx, row_selector(n)).unwrap().origin.y;
+    send_later(&calls, cx, later_rows(120, 20));
+    send_later(&calls, cx, later_ended());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(history.read_with(cx, |h, _| h.model().later_offered().is_some()));
+    let after = bounds_of(cx, row_selector(n))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, after, "the row did not move on the screen");
+}
+
+#[gpui::test]
+fn the_extra_row_appearing_over_a_scrolled_list_moves_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let (history, n) = scrolled(&rig, cx, &calls);
+    let before = bounds_of(cx, row_selector(n)).unwrap().origin.y;
+    history.update(cx, |h, cx| {
+        h.set_extra_row(Some("Uncommitted changes".into()), None, cx)
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let after = bounds_of(cx, row_selector(n))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, after);
+    // Taking it away again moves nothing either.
+    history.update(cx, |h, cx| h.set_extra_row(None, None, cx));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let back = bounds_of(cx, row_selector(n))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, back);
+}
+
+#[gpui::test]
+fn at_the_top_nothing_is_compensated(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    send_later(&calls, cx, later_rows(120, 20));
+    send_later(&calls, cx, later_ended());
+    assert_eq!(history.read_with(cx, |h, _| h.scroll_top()), 0.);
+    assert!(drawn(cx, "history-later"), "the line shows at the top");
+}
+
+#[gpui::test]
+fn a_keyboard_selected_row_at_the_bottom_edge_stays_in_view_when_the_line_appears(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    // Moving down with the keyboard leaves the selected row at the bottom edge of the list.
+    let (_history, n) = scrolled(&rig, cx, &calls);
+    let list = bounds_of(cx, "history-list".to_string()).unwrap();
+    assert!(
+        bounds_of(cx, row_selector(n)).unwrap().bottom() <= list.bottom(),
+        "in view before"
+    );
+    send_later(&calls, cx, later_rows(120, 20));
+    send_later(&calls, cx, later_ended());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let row = bounds_of(cx, row_selector(n)).expect("the selected row is drawn");
+    assert!(row.bottom() <= list.bottom(), "and fully in the list");
+}
