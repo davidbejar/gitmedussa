@@ -116,7 +116,8 @@ pub enum SaveOutcome {
     Unchanged,
     /// There is no folder: nothing was written, and nothing will be.
     MemoryOnly,
-    /// The file was written by a newer gitMedussa and is kept as it is.
+    /// The file is kept as it is for the whole run: it was written by a newer gitMedussa, or it
+    /// could not be read, or it could not be moved aside.
     Kept,
 }
 
@@ -188,7 +189,10 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     /// Opens the store on `folder` (`None` for memory only) and reads the settings file in it. A
-    /// missing, empty, damaged or huge file gives the defaults; it never fails.
+    /// missing, empty, damaged or huge file gives the defaults; it never fails. A file that was
+    /// read but is not ours is moved aside in the same folder (the one disk change `open` makes;
+    /// see `open_at` and the settings file page), and one that could not be read is left alone
+    /// and never written.
     pub fn open(folder: Option<PathBuf>) -> SettingsStore {
         SettingsStore::open_with(&RealFs, folder)
     }
@@ -1024,6 +1028,24 @@ mod tests {
             .path()
             .join("settings.txt.unreadable-20260101T000000Z")
             .is_dir());
+    }
+
+    #[test]
+    fn the_backup_just_made_is_never_the_one_removed_even_with_a_wrong_clock() {
+        let dir = TempDir::new("settings-prune-clock");
+        // Five backups that look newer than this moment (the clock was set back).
+        for n in 1..=5 {
+            std::fs::write(
+                dir.path()
+                    .join(format!("settings.txt.unreadable-2030010{n}T000000Z")),
+                "later",
+            )
+            .unwrap();
+        }
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        open_then(&RealFs, &dir);
+        let made = dir.path().join("settings.txt.unreadable-20261211T101500Z");
+        assert_eq!(std::fs::read(made).unwrap(), b"garbage");
     }
 
     #[test]

@@ -58,8 +58,10 @@ impl MainView {
     /// Gives the window the settings store: from now on tab events, a change of focus, a drag of
     /// a panel divider and the quit write the settings file (see the module documentation). The
     /// store should be the one the window started from
-    /// ([`StartState::Restored`](super::StartState)). A store whose file is of a newer version
-    /// is never written.
+    /// ([`StartState::Restored`](super::StartState)). A store that never writes (a file of a newer
+    /// version, or a settings file that could not be read or kept aside) is never written. The
+    /// store's notice about an unreadable file is shown above the centre (see
+    /// [`MainView::settings_notice`]).
     pub fn attach_settings(
         &mut self,
         store: SettingsStore,
@@ -244,10 +246,7 @@ impl MainView {
         let Some(link) = self.link.as_mut() else {
             return;
         };
-        if link.store.newer_version().is_some()
-            || link.store.is_left_alone()
-            || link.store.folder().is_none()
-        {
+        if link.store.newer_version().is_some() || link.store.folder().is_none() {
             return;
         }
         if link.saver.changed() == Step::Wait {

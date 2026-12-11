@@ -114,7 +114,7 @@ case:
 
 | The file | Reason | What the program does | Notice |
 | --- | --- | --- | --- |
-| does not exist | `Missing` | defaults; the first save makes the file | none (a first start) |
+| does not exist, or a part of its path is a file | `Missing` | defaults; the first save makes the file | none (a first start) |
 | is empty | `Empty` | defaults; nothing to keep; the first save writes over it | none |
 | has a header, with unknown or damaged lines, or of a newer version | `Read` | read as far as understood (see above) | none; a newer version is never written over |
 | is bigger than 1 MiB | `TooLarge` | moved aside; defaults | yes, with the backup's name |
