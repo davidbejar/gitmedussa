@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 /// What a source sends to the screen.
 #[derive(Debug)]
@@ -264,6 +265,10 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().name(name.into()).spawn(work);
 }
 
+/// How long a read of the object reader may be answered before a newer selection cuts it short.
+/// The same period as the details worker's (`STALLED_READ_AFTER` in the core).
+const STALLED_READ_AFTER: Duration = Duration::from_millis(100);
+
 /// The thread that reads the trees of the selected row, with one `cat-file` kept for the screen.
 struct SidesWorker {
     jobs: mpsc::Sender<SidesJob>,
@@ -327,8 +332,11 @@ impl SidesWorker {
 
     fn ask(&self, job: SidesJob) {
         self.latest.store(job.job, Ordering::SeqCst);
+        // Only a read that has stalled is cut short, as the details worker does: killing a read
+        // that is going well would start a new `cat-file` for every selection. The worker drops
+        // the answer of a job that is no longer the latest, so a slow old read is never shown.
         if let Some(cancel) = &*self.cancel.lock().unwrap_or_else(PoisonError::into_inner) {
-            cancel.cancel();
+            cancel.cancel_if_stalled(STALLED_READ_AFTER);
         }
         let _ = self.jobs.send(job);
     }
