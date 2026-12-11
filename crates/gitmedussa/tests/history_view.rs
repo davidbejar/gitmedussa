@@ -826,3 +826,43 @@ fn a_row_is_selected_by_its_commit_not_by_where_it_was_when_drawn(cx: &mut TestA
     assert!(!missing, "not a row");
     assert_eq!(selected(&history, cx), Some(oid(98)));
 }
+
+// ---- Page and edge keys ---------------------------------------------------------------------
+
+#[gpui::test]
+fn home_and_end_go_to_the_first_and_the_last_commit(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    cx.simulate_keystrokes("end");
+    assert_eq!(selected(&history, cx), Some(oid(41)), "the last row");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(drawn(cx, leak(row_selector(41))), "and it is in view");
+    cx.simulate_keystrokes("home");
+    assert_eq!(selected(&history, cx), Some(oid(100)));
+    assert_eq!(history.read_with(cx, |h, _| h.scroll_top()), 0.);
+}
+
+#[gpui::test]
+fn page_down_and_page_up_move_by_about_a_screen(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("pagedown");
+    let after = selected(&history, cx).unwrap();
+    let moved = (0..200u32).find(|n| oid(*n) == after).map(|n| 100 - n).unwrap();
+    assert!(moved >= 3 && moved < 59, "moved {moved} rows");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        drawn(cx, leak(row_selector(100 - moved))),
+        "the selected row is in view"
+    );
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selected(&history, cx), Some(oid(100)));
+}
