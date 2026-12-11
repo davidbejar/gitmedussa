@@ -77,8 +77,9 @@ pub(super) fn keep_aside(fs: &dyn Fs, folder: &Path, now: SystemTime) -> io::Res
     Ok(name)
 }
 
-/// Whether `name` is one of ours: `settings.txt.unreadable-` and a stamp such as
-/// `20261211T101500Z`, then perhaps `-2`. Anything else the person put there is theirs.
+/// Whether `name` is one a call of [`keep_aside`] can make: `settings.txt.unreadable-` and a stamp
+/// such as `20261211T101500Z`, then either nothing or `-2` to `-99` (no leading zero). Anything
+/// else the person put there is theirs.
 fn is_backup_name(name: &str) -> bool {
     let Some(rest) = name
         .strip_prefix(FILE_NAME)
@@ -95,7 +96,13 @@ fn is_backup_name(name: &str) -> bool {
             15 => byte == b'Z',
             _ => byte.is_ascii_digit(),
         });
-    stamp_ok && number.is_none_or(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    stamp_ok
+        && number.is_none_or(|n| {
+            !n.starts_with('0')
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && n.parse::<u32>()
+                    .is_ok_and(|n| (2..=MAX_SAME_SECOND).contains(&n))
+        })
 }
 
 /// Removes the oldest plain-file backups beyond [`MAX_BACKUPS`], never `just_made`. A failure to
@@ -140,6 +147,7 @@ mod tests {
             "settings.txt.unreadable-20261211T101500Z",
             "settings.txt.unreadable-20261211T101500Z-2",
             "settings.txt.unreadable-20261211T101500Z-17",
+            "settings.txt.unreadable-20261211T101500Z-99",
         ] {
             assert!(is_backup_name(good), "{good}");
         }
@@ -150,6 +158,13 @@ mod tests {
             "settings.txt.unreadable-20261211T101500",
             "settings.txt.unreadable-20261211T101500Z-",
             "settings.txt.unreadable-20261211T101500Z-x",
+            // A suffix that `keep_aside` never makes.
+            "settings.txt.unreadable-20261211T101500Z-0",
+            "settings.txt.unreadable-20261211T101500Z-1",
+            "settings.txt.unreadable-20261211T101500Z-007",
+            "settings.txt.unreadable-20261211T101500Z-02",
+            "settings.txt.unreadable-20261211T101500Z-100",
+            "settings.txt.unreadable-20261211T101500Z-2-3",
             "settings.txt.unreadable-20261211T101500Z.txt",
             "xsettings.txt.unreadable-20261211T101500Z",
             "settings.txt.12-3.tmp",

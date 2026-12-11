@@ -115,6 +115,10 @@ pub fn settings_notice_text(notice: &Notice) -> Option<String> {
         Kept::InPlace => "The settings file could not be opened. It was left as it is, the \
             defaults are used, and your settings are not saved in this session."
             .to_string(),
+        Kept::AlreadyGone => "The settings file could not be read. It had already been moved \
+            aside, most likely by another copy of gitMedussa, and the defaults are used. Your \
+            settings are not saved in this session."
+            .to_string(),
         Kept::InPlaceAfterFailedBackup(_) => "The settings file could not be read, and it could \
             not be kept aside. It was left as it is, the defaults are used, and your settings \
             are not saved in this session."
@@ -310,6 +314,18 @@ mod tests {
             assert!(text.contains("left as it is"), "{text}");
             assert!(text.contains("not saved in this session"), "{text}");
         }
+    }
+
+    #[test]
+    fn a_file_another_copy_moved_says_so_and_that_nothing_is_saved() {
+        let text = settings_notice_text(&Notice::Unreadable {
+            why: gitmedussa_core::settings::ReadFailure::Unparsable,
+            kept: Kept::AlreadyGone,
+        })
+        .unwrap();
+        assert!(text.contains("already been moved aside"), "{text}");
+        assert!(text.contains("another copy"), "{text}");
+        assert!(text.contains("not saved in this session"), "{text}");
     }
 
     #[test]

@@ -7,18 +7,23 @@ mod session_common;
 mod tabs_common;
 
 use gitmedussa::{StartState, SAVE_PAUSE};
+use gitmedussa_core::settings::SaveOutcome;
 use gpui::{Modifiers, TestAppContext};
 use session_common::*;
+use std::sync::atomic::AtomicUsize;
+use std::sync::Arc;
 use std::time::Duration;
 use tabs_common::{open_start, Rig};
 
-fn attach(rig: &mut Rig<'_>, dir: &TempDir) {
-    let (writer, _) = counting_writer();
+/// Gives the window the store on `dir` and a counting writer: how many writes were started.
+fn attach(rig: &mut Rig<'_>, dir: &TempDir) -> Arc<AtomicUsize> {
+    let (writer, count) = counting_writer();
     let store = dir.store();
     rig.main.update_in(rig.cx, |m, window, cx| {
         m.attach_settings_with(store, writer, window, cx)
     });
     rig.cx.run_until_parked();
+    count
 }
 
 fn pass_the_pause(rig: &mut Rig<'_>) {
@@ -166,18 +171,31 @@ fn after_the_backup_the_window_writes_new_settings_and_the_next_start_is_silent(
 }
 
 #[gpui::test]
-fn a_file_that_cannot_be_opened_is_left_alone_and_the_notice_says_nothing_is_saved(
+fn a_file_that_cannot_be_opened_is_left_alone_and_no_write_is_ever_started(
     cx: &mut TestAppContext,
 ) {
     // A folder in the place of the file cannot be opened as a file, on both systems.
     let dir = TempDir::new("notice-left");
     std::fs::create_dir(dir.file()).unwrap();
     let mut rig = open_start(cx, false, StartState::Welcome);
-    attach(&mut rig, &dir);
+    let writes_made = attach(&mut rig, &dir);
     let text = notice(&mut rig).expect("a notice");
     assert!(text.contains("not saved in this session"), "{text}");
     rig.open_folder(&folder("a"));
     pass_the_pause(&mut rig);
+    rig.open_folder(&folder("b"));
+    pass_the_pause(&mut rig);
+    assert_eq!(
+        writes(&writes_made),
+        0,
+        "no write was started after a tab event"
+    );
+    // The quit: the last state is not written either.
+    let outcome = rig.main.update(rig.cx, |m, cx| m.save_settings_now(cx));
+    assert_eq!(outcome, Some(SaveOutcome::Kept));
+    assert_eq!(writes(&writes_made), 0);
     assert!(dir.file().is_dir(), "nothing was written over it");
     assert!(backups(&dir).is_empty());
+    let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(names.len(), 1, "no temporary file was made either");
 }

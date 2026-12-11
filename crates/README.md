@@ -722,8 +722,13 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
   is the synchronous write the quit action and the window's close call. A `MainView` with no
   store touches no file.
 - **Never written.** A file of a newer format version (`SettingsStore::newer_version`) is kept as
-  it is for the whole run. A damaged or foreign file gives the defaults and is replaced by the
-  next save.
+  it is for the whole run. A file that was read but is not ours (no header, not text, over
+  1 MiB) is moved aside as `settings.txt.unreadable-<UTC time>` at start, the defaults are used and
+  the next save makes a new file. A file that could not be opened or read, or could not be moved
+  aside, or was moved by another copy at the same moment, is left as it is and nothing is written
+  in that run (`SettingsStore::is_left_alone`). Each of these gives a dismissible notice above the
+  centre (`MainView::settings_notice`). A file with a header and some damaged lines is read as far
+  as understood and is not moved; its damaged lines go at the next save.
 - **Not seen as events.** The column widths and the folds are shared cells with no event; they
   are sampled when a write starts.
 

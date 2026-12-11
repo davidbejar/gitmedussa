@@ -209,6 +209,8 @@ pub(super) mod tests {
     pub(in crate::settings) struct Recording {
         pub calls: RefCell<Vec<(String, PathBuf)>>,
         pub fail_rename: bool,
+        /// A rename finds its source gone: another copy of the program moved it first.
+        pub rename_source_gone: bool,
         /// How many renames fail with `PermissionDenied` before one may succeed.
         pub denied_renames: std::cell::Cell<u32>,
         pub fail_write: bool,
@@ -241,6 +243,10 @@ pub(super) mod tests {
                 .push(("rename-to".into(), to.into()));
             if self.fail_rename {
                 return Err(io::Error::other("rename refused"));
+            }
+            if self.rename_source_gone {
+                let _ = RealFs.remove_file(from);
+                return Err(io::ErrorKind::NotFound.into());
             }
             if self.denied_renames.get() > 0 {
                 self.denied_renames.set(self.denied_renames.get() - 1);

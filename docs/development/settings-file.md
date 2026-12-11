@@ -121,17 +121,22 @@ case:
 | is not valid UTF-8 and has no header (binary, UTF-16) | `NotText` | moved aside; defaults | yes, with the backup's name |
 | is text with no `gitmedussa-settings <number>` first line | `Unparsable` | moved aside; defaults | yes, with the backup's name |
 | cannot be opened or read (no permission, held beyond the short wait, a folder in its place, a failing disk) | `CannotOpen` | left exactly where it is; nothing is written in this run; defaults in memory | yes: it was left as it is, and settings are not saved in this session |
+| was already gone when it was to be moved (another copy of the program, started at the same moment, moved it first) | one of the three above | defaults in memory; nothing is written in this run, so the other copy's new file is never written over (a working choice: allowing saves after looking for a new file would still leave a window for overwriting it) | yes: it had already been moved aside, most likely by another copy, and settings are not saved in this session |
 | could not be moved aside (the rename failed) | one of the three above | left where it is; nothing is written in this run | yes: it could not be kept aside, and settings are not saved in this session |
 
 The backup is the file itself, moved (renamed) inside the settings folder, never copied and never
-taken out of it. A link in place of the file is moved as a link; its target is not followed or
-touched. The name is `settings.txt.unreadable-<UTC time>`, for example
+taken out of it. If `settings.txt` is a symbolic link, the link itself is moved (the backup is
+then a link too); its target is not followed or touched, and the file the next save makes is a
+regular file. The name is `settings.txt.unreadable-<UTC time>`, for example
 `settings.txt.unreadable-20261211T101500Z`: no colon, so it is a legal name on Windows too, and the
 names sort by time. If that name is taken (even by a dangling link) the program tries `-2`, `-3`
 and so on, so an existing backup is never replaced. The backups do not pile up without end: only
-the newest five are kept, and making a sixth removes the oldest. Only plain files whose name has
-exactly the form above are ever removed; any other file in the folder is left alone. The number
-five and the name are working choices of the package.
+the newest five are kept, and making a sixth removes the oldest. Only plain files (not links)
+whose name is one the program can make are ever removed: the stamp, then nothing or `-2` to
+`-99` without a leading zero (so `-0`, `-1`, `-007` and `-100` are never removed); any other file
+in the folder is left alone. The backup just made is never the one removed: if the clock is set
+back, so that five older-looking backups are newer by name, the count stays above five until the
+clock catches up. The number five and the name are working choices of the package.
 
 The move happens once, at start, before anything can be saved over the file. The next start finds
 no file (or the good file the first run saved), so it makes no second backup and shows no notice. A

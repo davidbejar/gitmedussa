@@ -80,6 +80,11 @@ pub enum Kept {
     /// The file could not be moved aside (this error). It was left where it is, and the program
     /// writes no settings in this run, so it is never written over.
     InPlaceAfterFailedBackup(io::ErrorKind),
+    /// The file was gone when it was to be moved: most likely another copy of the program, started
+    /// at the same moment on the same bad file, moved it first (it may be writing a new file now).
+    /// The defaults are used and nothing is written in this run, so the other copy's file is never
+    /// written over.
+    AlreadyGone,
 }
 
 /// Something worth telling the person once. It carries a file name at most, never a path or file
@@ -271,6 +276,7 @@ impl SettingsStore {
                 ReadFailure::TooLarge | ReadFailure::NotText | ReadFailure::Unparsable => {
                     match keep_aside(fs, &folder, now) {
                         Ok(name) => Kept::Aside(name),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => Kept::AlreadyGone,
                         Err(error) => Kept::InPlaceAfterFailedBackup(error.kind()),
                     }
                 }
@@ -1046,6 +1052,101 @@ mod tests {
         open_then(&RealFs, &dir);
         let made = dir.path().join("settings.txt.unreadable-20261211T101500Z");
         assert_eq!(std::fs::read(made).unwrap(), b"garbage");
+    }
+
+    #[test]
+    fn a_file_another_copy_moved_first_is_gone_and_nothing_is_written() {
+        let dir = TempDir::new("settings-moved-by-other");
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        let fs = Recording {
+            rename_source_gone: true,
+            ..Recording::default()
+        };
+        let mut store = open_then(&fs, &dir);
+        assert!(matches!(
+            store.take_notices()[..],
+            [Notice::Unreadable {
+                why: ReadFailure::Unparsable,
+                kept: Kept::AlreadyGone
+            }]
+        ));
+        assert!(store.is_left_alone());
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
+        assert!(
+            !file(&dir).exists(),
+            "the other copy's file is not made or replaced"
+        );
+    }
+
+    #[test]
+    fn names_that_the_program_cannot_make_are_never_removed() {
+        let dir = TempDir::new("settings-prune-decoys");
+        let decoys = [
+            "settings.txt.unreadable-20250101T000000Z-0",
+            "settings.txt.unreadable-20250101T000000Z-1",
+            "settings.txt.unreadable-20250101T000000Z-007",
+            "settings.txt.unreadable-20250101T000000Z-100",
+        ];
+        for decoy in decoys {
+            std::fs::write(dir.path().join(decoy), "mine").unwrap();
+        }
+        for n in 1..=5 {
+            std::fs::write(
+                dir.path()
+                    .join(format!("settings.txt.unreadable-2026110{n}T000000Z")),
+                "old",
+            )
+            .unwrap();
+        }
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        open_then(&RealFs, &dir);
+        for decoy in decoys {
+            assert_eq!(
+                std::fs::read(dir.path().join(decoy)).unwrap(),
+                b"mine",
+                "{decoy}"
+            );
+        }
+        assert!(!dir
+            .path()
+            .join("settings.txt.unreadable-20261101T000000Z")
+            .exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_with_the_name_of_a_backup_is_never_removed_and_its_target_is_untouched() {
+        let dir = TempDir::new("settings-prune-link");
+        let outside = TempDir::new("settings-prune-link-outside");
+        let target = outside.path().join("precious.txt");
+        std::fs::write(&target, b"precious").unwrap();
+        // The oldest name, so the first to go if links counted.
+        let link = dir.path().join("settings.txt.unreadable-20250101T000000Z");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        for n in 1..=5 {
+            std::fs::write(
+                dir.path()
+                    .join(format!("settings.txt.unreadable-2026110{n}T000000Z")),
+                "old",
+            )
+            .unwrap();
+        }
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        open_then(&RealFs, &dir);
+        assert!(
+            std::fs::symlink_metadata(&link).unwrap().is_symlink(),
+            "the link stays"
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"precious");
+        assert!(
+            !dir.path()
+                .join("settings.txt.unreadable-20261101T000000Z")
+                .exists(),
+            "the oldest plain backup went instead"
+        );
     }
 
     #[test]
