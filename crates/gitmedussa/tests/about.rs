@@ -318,6 +318,35 @@ fn the_keyboard_comes_back_after_the_finder_command_too(cx: &mut TestAppContext)
     assert!(cx.update(|window, _| graph.is_focused(window)));
 }
 
+#[gpui::test]
+fn the_keyboard_goes_back_to_the_search_box(cx: &mut TestAppContext) {
+    let (main, _, cx) = open_loaded(cx);
+    cx.simulate_keystrokes("secondary-f");
+    let search = main.read_with(cx, |main, cx| main.search_input().focus_handle(cx));
+    assert!(cx.update(|window, _| search.is_focused(window)), "control");
+    choose_about_in_the_menu(cx);
+    assert!(!cx.update(|window, _| search.is_focused(window)));
+    cx.simulate_keystrokes("escape");
+    assert!(!about_is_open(&main, cx));
+    assert!(cx.update(|window, _| search.is_focused(window)));
+}
+
+#[gpui::test]
+fn the_keyboard_goes_back_to_what_had_it_before_the_finder_opened(cx: &mut TestAppContext) {
+    let (main, _, cx) = open_loaded(cx);
+    let graph = main.read_with(cx, |main, cx| {
+        main.graph().expect("a graph").focus_handle(cx)
+    });
+    cx.update(|window, cx| window.focus(&graph, cx));
+    cx.simulate_keystrokes("secondary-p");
+    assert!(finder_is_open(&main, cx));
+    choose_about_in_the_menu(cx);
+    assert!(!finder_is_open(&main, cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!about_is_open(&main, cx));
+    assert!(cx.update(|window, _| graph.is_focused(window)));
+}
+
 // ---- the link ----------------------------------------------------------------------------------
 
 #[gpui::test]
