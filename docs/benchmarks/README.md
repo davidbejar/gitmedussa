@@ -549,4 +549,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-3-recorded/attempt-1-20261209T155315Z](iteration-3-recorded/attempt-1-20261209T155315Z/summary.md) | iteration-3-recorded | 1 | 2026-12-09T15:53:15Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 | [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 | [iteration-4/attempt-1-20261210T212136Z](iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
+| [iteration-4-fixes/attempt-1-20261211T085024Z](iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
 <!-- results-index:end -->
