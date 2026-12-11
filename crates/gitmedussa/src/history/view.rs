@@ -197,6 +197,10 @@ pub struct HistoryView {
     file_view: Option<AnyView>,
     header_extra: Option<AnyView>,
     extra_note: Option<SharedString>,
+    /// True while the extra row's owner has its own document in the diff view: the controls of
+    /// the diff view then go to the owner.
+    owner_document: bool,
+    stop_hooks: Vec<Box<dyn FnOnce()>>,
     strip: Option<Strip>,
     failure: Option<ErrorText>,
     texts: TextCache,
@@ -222,7 +226,7 @@ impl Focusable for HistoryView {
 
 impl Drop for HistoryView {
     fn drop(&mut self) {
-        self.source.stop();
+        self.stop();
     }
 }
 
@@ -296,10 +300,20 @@ impl HistoryView {
                 | DiffEvent::WordDiffChanged(_)
                 | DiffEvent::WholeFileChanged(_) => cx.emit(HistoryEvent::ChoicesChanged),
                 DiffEvent::IgnoreWhitespaceChanged(_) => {
-                    this.pane.diff_event(event, cx);
+                    if this.owner_document {
+                        cx.emit(HistoryEvent::ExtraDiff(event.clone()));
+                    } else {
+                        this.pane.diff_event(event, cx);
+                    }
                     cx.emit(HistoryEvent::ChoicesChanged);
                 }
-                DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => this.pane.diff_event(event, cx),
+                DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => {
+                    if this.owner_document {
+                        cx.emit(HistoryEvent::ExtraDiff(event.clone()));
+                    } else {
+                        this.pane.diff_event(event, cx);
+                    }
+                }
             },
         )];
         source.start_log(
@@ -338,6 +352,8 @@ impl HistoryView {
             file_view: None,
             header_extra: None,
             extra_note: None,
+            owner_document: false,
+            stop_hooks: Vec::new(),
             strip: None,
             failure: None,
             texts: TextCache::default(),
@@ -402,13 +418,16 @@ impl HistoryView {
 
     /// The selection is on another row: the strip and the diff follow.
     fn selection_moved(&mut self, cx: &mut Context<Self>) {
-        match self.model.selected() {
+        self.owner_document = false;
+        let selection = match self.model.selected() {
             Some(Selected::Commit(_)) => {
-                if let Some(row) = self.model.selected_row() {
-                    self.strip = Some(Strip::of(&row));
-                    let job = self.pane.show(&row, cx);
-                    self.source.start_sides(job, self.out.clone());
-                }
+                let Some(row) = self.model.selected_row() else {
+                    return;
+                };
+                self.strip = Some(Strip::of(&row));
+                let job = self.pane.show(&row, cx);
+                self.source.start_sides(job, self.out.clone());
+                HistorySelection::Commit(selected_commit_of(&row))
             }
             Some(Selected::Extra) => {
                 self.strip = None;
@@ -417,10 +436,11 @@ impl HistoryView {
                     .clone()
                     .unwrap_or_else(|| SharedString::new_static(NO_DIFF_YET));
                 self.pane.show_nothing(note, cx);
+                HistorySelection::Extra
             }
-            None => {}
-        }
-        cx.emit(HistoryEvent::SelectionChanged(HistorySelection::Extra));
+            None => return,
+        };
+        cx.emit(HistoryEvent::SelectionChanged(selection));
         cx.notify();
     }
 
@@ -477,6 +497,22 @@ impl HistoryView {
         }
     }
 
+    /// A key of the list: it acts only when the list itself has the keyboard. With the File view
+    /// (or anything else inside the screen) focused the key is not the list's, and goes on to
+    /// whoever else binds it.
+    fn list_key(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, &mut Context<Self>),
+    ) {
+        if self.focus.is_focused(window) {
+            act(self, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
     /// How many rows a page key moves: the rows in view, less one so that one stays in common.
     fn page_rows(&self) -> isize {
         let height = f32::from(self.scroll.0.borrow().base_handle.bounds().size.height);
@@ -522,21 +558,28 @@ impl HistoryView {
     /// Stops every run the screen started. The screen does this itself when it is dropped.
     pub fn stop(&mut self) {
         self.source.stop();
+        for hook in std::mem::take(&mut self.stop_hooks) {
+            hook();
+        }
     }
 
     /// Registers `hook` to be called, once, when the screen is stopped: by [`HistoryView::stop`],
     /// which every way of closing it uses, or when it is dropped. For whoever owns runs that go
     /// with the screen (the File view's blame).
     pub fn add_stop_hook(&mut self, hook: Box<dyn FnOnce()>) {
-        drop(hook);
+        self.stop_hooks.push(hook);
     }
 
     /// Shows `document` in the diff view while the extra row is selected: the owner of the row
     /// has its own diff. The controls of the diff view stay alive; their events come back as
     /// [`HistoryEvent::ExtraDiff`]. False, and nothing changes, when the extra row is not selected.
     pub fn show_extra_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) -> bool {
-        let _ = (document, cx);
-        false
+        if self.model.selected() != Some(Selected::Extra) {
+            return false;
+        }
+        self.owner_document = true;
+        self.pane.show_document(document, cx);
+        true
     }
 
     /// Asks the screen's diff worker for `request` and shows it under `header` while the extra
@@ -548,8 +591,12 @@ impl HistoryView {
         request: FileRequest,
         cx: &mut Context<Self>,
     ) -> bool {
-        let _ = (header, request, cx);
-        false
+        if self.model.selected() != Some(Selected::Extra) {
+            return false;
+        }
+        self.owner_document = false;
+        self.pane.show_request(header, request, cx);
+        true
     }
 
     /// Sets (or takes away) the extra row above everything, "Uncommitted changes" for package 4.
@@ -965,24 +1012,30 @@ impl Render for HistoryView {
             .text_color(theme::text())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|this, _: &SelectPreviousCommit, _, cx| this.move_selection(-1, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SelectNextCommit, _, cx| this.move_selection(1, cx)))
-            .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| {
-                let page = this.page_rows();
-                this.move_selection(-page, cx)
+            .on_action(cx.listener(|this, _: &SelectPreviousCommit, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(-1, cx))
             }))
-            .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| {
-                let page = this.page_rows();
-                this.move_selection(page, cx)
+            .on_action(cx.listener(|this, _: &SelectNextCommit, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(1, cx))
             }))
-            .on_action(
-                cx.listener(|this, _: &SelectFirstItem, _, cx| this.move_selection(-(1 << 30), cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectLastItem, _, cx| this.move_selection(1 << 30, cx)),
-            )
+            .on_action(cx.listener(|this, _: &SelectPageUp, window, cx| {
+                this.list_key(window, cx, |this, cx| {
+                    let page = this.page_rows();
+                    this.move_selection(-page, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageDown, window, cx| {
+                this.list_key(window, cx, |this, cx| {
+                    let page = this.page_rows();
+                    this.move_selection(page, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &SelectFirstItem, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(-(1 << 30), cx))
+            }))
+            .on_action(cx.listener(|this, _: &SelectLastItem, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(1 << 30, cx))
+            }))
             .on_action(cx.listener(|_, _: &CloseHistory, _, cx| cx.emit(HistoryEvent::Close)))
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(list).child(right))

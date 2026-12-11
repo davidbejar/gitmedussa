@@ -23,7 +23,8 @@ use gpui::{App, Entity, SharedString};
 
 /// The row that is shown, and where its diff stands.
 struct Shown {
-    job: SidesJob,
+    /// The row's job; `None` for a request that the extra row's owner made.
+    job: Option<SidesJob>,
     header: DiffHeader,
     /// The request, once the sides are known.
     request: Option<FileRequest>,
@@ -92,7 +93,7 @@ impl DiffPane {
         };
         let header = header_of(row);
         self.shown = Some(Shown {
-            job: job.clone(),
+            job: Some(job.clone()),
             header: header.clone(),
             request: None,
             generation: 0,
@@ -115,6 +116,38 @@ impl DiffPane {
         });
     }
 
+    /// Shows `document`, which is not a commit's: the worker lets go of the file.
+    pub fn show_document(&mut self, document: DiffDocument, cx: &mut App) {
+        self.shown = None;
+        if let Some(worker) = &self.worker {
+            worker.release_file();
+        }
+        self.view
+            .update(cx, |view, cx| view.set_document(document, cx));
+    }
+
+    /// Asks the worker for `request`, which is not a commit row's, and shows it loading under
+    /// `header`. The controls of the view are then answered as for a row. False when the pane has
+    /// no worker (the document says so instead).
+    pub fn show_request(&mut self, header: DiffHeader, request: FileRequest, cx: &mut App) -> bool {
+        let Some(worker) = &self.worker else {
+            let body = DiffBody::Unavailable("The diff cannot be read in this window.".into());
+            self.show_document(DiffDocument::new(header, body), cx);
+            return false;
+        };
+        let generation = worker.request_file(request.clone());
+        self.shown = Some(Shown {
+            job: None,
+            header: header.clone(),
+            request: Some(request),
+            generation,
+        });
+        self.view.update(cx, |view, cx| {
+            view.set_document(DiffDocument::loading(header), cx)
+        });
+        true
+    }
+
     /// The sides of job `job` were read (or could not be). An answer to a row that is not the one
     /// shown is dropped.
     pub fn sides_arrived(
@@ -124,7 +157,11 @@ impl DiffPane {
         choices: DiffChoices,
         cx: &mut App,
     ) {
-        let Some(shown) = self.shown.as_mut().filter(|shown| shown.job.job == job) else {
+        let Some(shown) = self
+            .shown
+            .as_mut()
+            .filter(|shown| shown.job.as_ref().is_some_and(|shown| shown.job == job))
+        else {
             return;
         };
         let body = match &result {
@@ -145,7 +182,13 @@ impl DiffPane {
         let (Ok(sides), Some(worker)) = (result, &self.worker) else {
             return;
         };
-        let request = shown.job.request(sides, choices.ignore_whitespace);
+        let Some(request) = shown
+            .job
+            .as_ref()
+            .map(|job| job.request(sides, choices.ignore_whitespace))
+        else {
+            return;
+        };
         shown.generation = worker.request_file(request.clone());
         shown.request = Some(request);
     }

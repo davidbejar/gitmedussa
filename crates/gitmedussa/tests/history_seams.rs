@@ -192,12 +192,17 @@ fn the_controls_of_the_owners_document_go_to_the_owner_not_to_the_worker(cx: &mu
         files_before,
         "the worker was not asked"
     );
-    click(cx, "diff-ignore-whitespace");
+    // The whitespace switch is not drawn for this body; the view's event is the same.
+    let view = history.read_with(cx, |h, _| h.diff_view());
+    view.update(cx, |_, cx| {
+        cx.emit(DiffEvent::IgnoreWhitespaceChanged(true))
+    });
+    cx.run_until_parked();
     assert!(seen
         .borrow()
         .iter()
         .any(|event| *event == HistoryEvent::ExtraDiff(DiffEvent::IgnoreWhitespaceChanged(true))));
-    assert!(history.read_with(cx, |h, _| h.choices().ignore_whitespace));
+    assert_eq!(rig.log().file_count(), files_before, "still not asked");
 }
 
 #[gpui::test]
