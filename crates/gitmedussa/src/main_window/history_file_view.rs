@@ -1,0 +1,88 @@
+//! The window's side of the File views of the history screens: the source they read Git through,
+//! the benchmark's sink, and the feeding of the automatic refresh to the view of the screen that
+//! is open. The view itself is in [`crate::history::file_view`]; it goes with the screen.
+
+use super::MainView;
+use crate::history::file_view::attach;
+use crate::history::file_view::points::FileSink;
+use crate::history::file_view::source::{real_file_source, StartFileView};
+use crate::history::file_view::view::{real_clock, Clock, FileView, FileViewEnv};
+use crate::history::HistoryView;
+use crate::page::PageId;
+use crate::shell::uncommitted::{StatusApplied, UncommittedPanel};
+use gpui::{Context, Entity, Subscription, WeakEntity};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// What the window keeps for the File views.
+pub(super) struct FileViewSlot {
+    source: StartFileView,
+    points: Option<FileSink>,
+    clock: Clock,
+    /// The view of the screen of each page, weakly: a view goes with its screen.
+    views: HashMap<PageId, WeakEntity<FileView>>,
+}
+
+impl FileViewSlot {
+    pub(super) fn new() -> Self {
+        FileViewSlot {
+            source: real_file_source(),
+            points: None,
+            clock: real_clock(),
+            views: HashMap::new(),
+        }
+    }
+}
+
+impl MainView {
+    /// Sets how the File views of this window read Git. The application uses the installed `git`
+    /// ([`real_file_source`]); a test puts a hand in its place.
+    pub fn set_file_view_source(&mut self, source: StartFileView) {
+        self.history.file_view.source = source;
+    }
+
+    /// Arms the benchmark's sink: the File views made after this tell it their timing points (see
+    /// [`crate::history::file_view::points::FilePoint`]). Nothing is read while no sink is armed.
+    pub fn set_file_view_points(&mut self, points: Option<FileSink>) {
+        self.history.file_view.points = points;
+    }
+
+    /// Sets the clock of the File views made after this (tests fix it).
+    pub fn set_file_view_clock(&mut self, clock: Clock) {
+        self.history.file_view.clock = clock;
+    }
+
+    /// The File view of the history screen of the page shown, if one is open.
+    pub fn history_file_view(&self) -> Option<Entity<FileView>> {
+        let id = self.active_page()?;
+        self.shown()?.history.as_ref()?;
+        self.history.file_view.views.get(&id)?.upgrade()
+    }
+
+    /// Gives the screen `history` of page `id` its File view, and has the page's automatic refresh
+    /// reach it. The subscription goes with the screen.
+    pub(super) fn attach_file_view(
+        &mut self,
+        id: PageId,
+        history: &Entity<HistoryView>,
+        folder: &Path,
+        uncommitted: Entity<UncommittedPanel>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        let slot = &self.history.file_view;
+        let env = FileViewEnv {
+            source: (slot.source)(folder),
+            points: slot.points.clone(),
+            clock: slot.clock.clone(),
+        };
+        let view = attach(history, env, cx);
+        self.history.file_view.views.insert(id, view.downgrade());
+        let weak = view.downgrade();
+        // The status of the work tree was read: the file on disk may have changed.
+        cx.subscribe(&uncommitted, move |_, _, _: &StatusApplied, cx| {
+            if let Some(view) = weak.upgrade() {
+                view.update(cx, |view, cx| view.work_tree_changed(cx));
+            }
+        })
+    }
+}

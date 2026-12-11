@@ -10,6 +10,30 @@
 //! - [`source`]: what the view asks of Git (the text of the file, the blame run) and how a run is
 //!   stopped. A hand takes its place in tests.
 
+pub mod controls;
 pub mod index;
+pub mod points;
 pub mod source;
+pub mod view;
 pub mod words;
+
+use crate::history::HistoryView;
+use controls::BlameControls;
+use gpui::{App, AppContext as _, Entity};
+use view::{FileView, FileViewEnv};
+
+/// Gives `history` a File view: registers it as the File side, puts the blame controls in the
+/// header, and has the screen's stop reach the view's source. Returns the view; the window feeds
+/// it the refresh (`FileView::work_tree_changed`).
+pub fn attach(history: &Entity<HistoryView>, env: FileViewEnv, cx: &mut App) -> Entity<FileView> {
+    let view = cx.new(|cx| FileView::new(history.downgrade(), env, cx));
+    let controls = cx.new(|cx| BlameControls::new(view.clone(), cx));
+    let stopper = view.read(cx).stopper();
+    history.update(cx, |history, cx| {
+        history.set_file_view(Some(view.clone().into()), cx);
+        history.set_header_extra(Some(controls.into()), cx);
+        history.add_stop_hook(stopper);
+    });
+    view.update(cx, |view, cx| view.sync_with_history(cx));
+    view
+}

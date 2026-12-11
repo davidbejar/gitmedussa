@@ -2,6 +2,7 @@
 
 mod about_slot;
 mod finder_slot;
+mod history_file_view;
 mod history_slot;
 mod session;
 

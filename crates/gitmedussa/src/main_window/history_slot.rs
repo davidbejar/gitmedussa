@@ -26,6 +26,7 @@ fn head_of(graph: &GraphView) -> Option<ObjectId> {
 pub(super) struct HistorySlot {
     source: StartHistory,
     points: Option<PointSink>,
+    pub(super) file_view: super::history_file_view::FileViewSlot,
 }
 
 impl HistorySlot {
@@ -33,6 +34,7 @@ impl HistorySlot {
         HistorySlot {
             source: real_source(),
             points: None,
+            file_view: super::history_file_view::FileViewSlot::new(),
         }
     }
 }
@@ -93,6 +95,7 @@ impl MainView {
             .as_ref()
             .and_then(|graph| head_of(graph.read(cx)));
         let graph = page.graph.clone();
+        let uncommitted = page.panels.uncommitted.clone();
         let worker = self
             .starters()
             .and_then(|starters| starters.start_details.clone())
@@ -125,6 +128,9 @@ impl MainView {
                 this.history_event(id, event, window, cx)
             },
         );
+        // The File side and the blame switches of the screen, fed by the automatic refresh.
+        let file_view = self.attach_file_view(id, &view, &folder, uncommitted, cx);
+        let subscription = Subscription::join(subscription, file_view);
         // `HEAD` unknown now (the refs are not read yet): the later commits are asked for when
         // the graph knows it, once.
         let subscription = match graph.filter(|_| head.is_none()) {
