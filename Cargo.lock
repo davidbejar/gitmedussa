@@ -1695,6 +1695,8 @@ dependencies = [
  "gitmedussa-testrepo",
  "gpui",
  "gpui_platform",
+ "raw-window-handle",
+ "windows-sys",
 ]
 
 [[package]]
