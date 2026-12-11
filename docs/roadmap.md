@@ -65,6 +65,13 @@ the model and reasoning effort that suits its chunk.
 10. **One pull request.** The maintainer gets one pull request from the iteration branch into main,
     with the report below and builds to try. The maintainer merges it, and starts the next iteration
     with an explicit instruction.
+11. **Version and release.** An iteration ends with a version: `0.<iteration>.0`, and
+    `0.<iteration>.<n>` for its fix rounds (iteration 4 is 0.4.0, its fix round 0.4.1; milestone 1
+    will be 1.0.0). The version is set in `Cargo.toml` before the pull request. After the
+    maintainer has merged it, a release is made only on the maintainer's explicit word for that
+    version, for example "release 0.4.1": a subagent pushes the tag `v<version>`, and a CI workflow
+    checks it and publishes the GitHub release with the three installers. The decision is in the
+    [architecture decisions](architecture/decisions.md).
 
 ### The end-of-iteration report
 
@@ -1816,6 +1823,8 @@ decision files):
 
 **Goal.** Find things quickly and come back to the same place.
 
+Iteration 4 is version 0.4.0 (decision of 2026-12-11).
+
 **Demo.** Search commits by message line, author and hash. Open the finder with Cmd/Ctrl+P, and
 the command palette with Cmd/Ctrl+Shift+P. Open several repositories in tabs, quit, and find them
 again at the next launch.
@@ -1904,8 +1913,9 @@ the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-res
 
 ### Iteration 4 outcome
 
-Written on 2026-12-11. The iteration is finished and waits for the maintainer's merge and demo
-(nothing of it has been merged into `main`, and iteration 5 has not been planned or started). The
+Written on 2026-12-11. The iteration is finished. The maintainer merged it into `main` on
+2026-12-11 (pull request #25; merged at 04:17 UTC), and it is version 0.4.0, tagged `v0.4.0` on
+that commit (`e7dfba7`) without a release. Iteration 5 has not been planned or started. The
 work ran on the branch `iteration/4-search-finder-tabs`; every package was built on its own branch,
 reviewed by a second subagent and merged into it by a Haiku subagent. The tip before the close-out
 was `e5b8c2b`. Commits name the model that made them. The pull request carries the full table of
@@ -1985,6 +1995,42 @@ right-to-left text, emoji, display sleep and wake, and that Stop kills the real 
 - Several `Red:` commits do not compile because the API did not exist yet, and some tests were
   written after the code; the pull request lists them. Code written under the standing exception:
   the pixel painting of the tab bar, the finder and the overlay, `launch` and `wire`, and quit.
+
+### Iteration 4 fix round (0.4.1)
+
+**Goal.** Give the product versions and a way to release them, and fix three things found after
+iteration 4.
+
+**Go.** The maintainer gave the go on 2026-12-11. The round runs on the branch `iteration/4-fixes`,
+cut from main at `e7dfba7` (the merge of pull request #25, version 0.4.0). Work branches are
+`it4f/<name>`, each in its own worktree. It ends with one pull request into main; the release of
+0.4.1 follows only on the maintainer's word (see "How an iteration runs", step 11).
+
+**Decisions of 2026-12-11.** The full record is in the
+[architecture decisions](architecture/decisions.md) and the [design decisions](design/decisions.md).
+
+- Versions: iteration 4 is 0.4.0, this round is 0.4.1, milestone 1 will be 1.0.0. The version lives
+  in the workspace version of `Cargo.toml`; the installers' file names follow it.
+- Releases: from 0.4.1 on, each version gets a tag `v<version>` on main and a GitHub release with
+  the three installers. `v0.4.0` has no release. A CI workflow runs when the tag is pushed. Every
+  release below 1.0.0 is a pre-release with a note that the installers are unsigned.
+- About: a card on the overlay layer with the logo, the name, "Version 0.4.1 (e7dfba7)" and a link
+  to the repository; from the Mac's application menu and from a finder command on both systems.
+- Search: two arrow buttons in the search box (previous and next match), a short count ("2/2") in a
+  narrow window.
+- Tabs: a loaded tab is saved with the repository's root folder, not the folder that was opened.
+
+**Work packages.** Author and reviewer, model and effort. Merges are done by Haiku, low.
+
+| # | Package | Author | Reviewer |
+|---|---|---|---|
+| 1 | Version | Sonnet, medium | Sonnet, medium |
+| 2 | About dialog | Sonnet, high | Opus, medium |
+| 3 | Search arrows | Sonnet, high | Sonnet, high |
+| 4 | Tab root | Sonnet, high | Opus, medium |
+| 5 | Release workflow | Opus, high | Opus, high |
+| 6 | Documents | Sonnet, medium | Sonnet, medium |
+| 7 | Close-out | Sonnet, medium | Sonnet, medium |
 
 ### Iteration 5: file history and blame
 
