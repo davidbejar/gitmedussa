@@ -6,6 +6,7 @@ mod cli;
 mod diff;
 mod finder;
 mod graph;
+mod logo;
 mod main_window;
 mod overlay;
 mod page;
