@@ -24,8 +24,8 @@ use super::chunk::Chunk;
 use super::sides::{reader_objects, request_for, sides_of, Sides};
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa_core::{
-    Error, FileLogRequest, FileLogRun, FileLogStatus, Git, LaterCommitsRequest, ObjectCancel,
-    ObjectId, ObjectReader, Repository, Result,
+    Error, FileLogCancel, FileLogRequest, FileLogRun, FileLogStatus, Git, LaterCommitsRequest,
+    ObjectCancel, ObjectId, ObjectReader, Repository, Result,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -219,12 +219,14 @@ impl HistorySource for RealSource {
                 if stop.is_stopped() {
                     return Err(Error::cancelled("git log"));
                 }
-                // Waits for one `git merge-base`: this is why it is on a thread.
-                let Some(run) = FileLogRun::start_later(&repo, &request)? else {
+                // Waits for one `git merge-base`: this is why it is on a thread. The cancel is
+                // registered before the wait, so a stop kills that `git` too.
+                let cancel = FileLogCancel::new();
+                let for_stop = cancel.clone();
+                stop.register(move || for_stop.cancel());
+                let Some(run) = FileLogRun::start_later_with(&repo, &request, &cancel)? else {
                     return Ok(());
                 };
-                let canceller = run.canceller();
-                stop.register(move || canceller.cancel());
                 run.collect_with(|batch| {
                     !stop.is_stopped()
                         && out
