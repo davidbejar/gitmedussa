@@ -80,8 +80,9 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Layer> {
-        let close = cx.listener(|this, _: &(), window, cx| this.close_about(window, cx));
+        // Closed: nothing is built, not even the closure below, in any frame.
         let open = self.about.open.as_mut()?;
+        let close = cx.listener(|this, _: &(), window, cx| this.close_about(window, cx));
         // Something behind may have taken the keyboard since the last frame: the dialog keeps it
         // while it is open, and what took it is where it goes back to (as the finder does).
         if let Some(displaced) = keep_focus(&open.focus, window, cx) {
