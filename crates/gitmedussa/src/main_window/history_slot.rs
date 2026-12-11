@@ -65,6 +65,32 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.open_history(path, start, initial, false, window, cx)
+    }
+
+    /// [`MainView::open_file_history`] for the menu's "File blame": the File side is asked for
+    /// and the screen is told that blame is wanted ([`HistoryView::blame_wanted`]). The File view
+    /// and blame are another package's: until a File view is registered
+    /// ([`HistoryView::set_file_view`]) the screen shows the Diff side.
+    pub fn open_file_blame(
+        &mut self,
+        path: &[u8],
+        start: ObjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.open_history(path, start, ViewKind::File, false, window, cx)
+    }
+
+    fn open_history(
+        &mut self,
+        path: &[u8],
+        start: ObjectId,
+        initial: ViewKind,
+        blame: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(id) = self.active_page() else {
             return false;
         };
@@ -102,6 +128,7 @@ impl MainView {
             start,
             head,
             initial,
+            blame,
             choices: self.diff_choices(),
             source: (self.history.source)(&folder),
             worker,
