@@ -12,6 +12,13 @@ on:
       # (a `paths` filter cannot be applied to some branches only).
       - "it[0-9]*/**"
   workflow_dispatch:
+  # The release workflow (release.yml) builds the installers of a version tag through this one.
+  workflow_call:
+    inputs:
+      commit:
+        description: "The full id of the tagged commit to build."
+        type: string
+        required: true
 
 # Runs on one ref queue instead of cancelling each other: a later push that changes no packaging
 # file ends at the gate in seconds, and must not cancel an installer build that is still running.
@@ -88,6 +95,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Empty on pull requests and pushes: the checkout's default (the event's commit).
+          ref: ${{ inputs.commit }}
       - name: Read the version
         id: version
         run: |
@@ -98,12 +108,20 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
           rustup default "$RUST_TOOLCHAIN"
+      # Not for a release build: a published installer is built from a clean state, never from a
+      # cache another run wrote.
       - name: Cache cargo
+        if: ${{ !inputs.commit }}
         uses: Swatinem/rust-cache@v2
         with:
           key: package-${{ matrix.target }}
       # The static C runtime on Windows comes from .cargo/config.toml.
       - name: Build release
+        env:
+          # The commit the application shows next to its version (read by crates/gitmedussa/build.rs).
+          # A pull request runs on a merge commit that exists nowhere else, so it names the
+          # pull request's head instead.
+          GITMEDUSSA_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package (macOS dmg)

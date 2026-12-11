@@ -80,6 +80,11 @@ jobs:
         if: runner.os != 'Windows'
         run: tools/check-test-orphans.sh
       - name: Build release
+        env:
+          # The commit the application shows next to its version (read by crates/gitmedussa/build.rs).
+          # A pull request runs on a merge commit that exists nowhere else, so it names the
+          # pull request's head instead.
+          GITMEDUSSA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Collect binary
         run: |
@@ -110,3 +115,5 @@ jobs:
         run: python3 -m unittest discover -s tools -p 'test_ci_local.py'
       - name: Test the orphan check
         run: tools/test-check-test-orphans.sh
+      - name: Test the release script
+        run: packaging/release/test-release.sh
