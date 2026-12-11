@@ -496,8 +496,10 @@ impl HistoryView {
     }
 
     pub(super) fn show_in_graph(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Selected::Commit(id)) = self.model.selected() {
-            cx.emit(HistoryEvent::ShowInGraph(id));
+        match self.model.selected() {
+            Some(Selected::Commit(id)) => cx.emit(HistoryEvent::ShowInGraph(id)),
+            Some(Selected::Extra) => cx.emit(HistoryEvent::ShowUncommittedInGraph),
+            None => {}
         }
     }
 
@@ -619,10 +621,15 @@ impl HistoryView {
     ) {
         self.extra_note = note;
         let above = self.model.items_above_rows();
+        // The model moves the selection off a row that goes away: the screen must follow it.
+        let was_extra = self.model.selected() == Some(Selected::Extra);
         let changed = self.model.set_extra(label.map(|label| Extra { label }));
         if changed {
             self.keep_place(above);
-            if self.model.selected() == Some(Selected::Extra) || self.model.selected().is_none() {
+            if was_extra
+                || self.model.selected() == Some(Selected::Extra)
+                || self.model.selected().is_none()
+            {
                 self.selection_moved(cx);
             }
             cx.notify();
@@ -989,7 +996,14 @@ impl HistoryView {
 
     fn right_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let mut pane = div().flex().flex_col().flex_1().min_w_0().h_full();
-        if let Some(strip) = &self.strip {
+        if self.model.selected() == Some(Selected::Extra) {
+            let title = self
+                .model
+                .extra()
+                .map(|extra| SharedString::from(extra.label.clone()))
+                .unwrap_or_default();
+            pane = pane.child(strip::extra_strip(title, cx));
+        } else if let Some(strip) = &self.strip {
             pane = pane.child(strip::strip(strip, cx));
             if let Some(banner) = &strip.banner {
                 pane = pane.child(strip::banner(banner));

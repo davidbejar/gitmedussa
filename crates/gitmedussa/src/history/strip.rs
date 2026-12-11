@@ -111,27 +111,62 @@ pub fn strip(strip: &Strip, cx: &mut Context<HistoryView>) -> gpui::Div {
                 .text_color(theme::muted())
                 .child(strip.who.clone()),
         )
+        .child(show_in_graph_button(cx))
+}
+
+/// The "Show in graph" button of both strips.
+fn show_in_graph_button(cx: &mut Context<HistoryView>) -> impl IntoElement {
+    div()
+        .id("history-show-in-graph")
+        .debug_selector(|| "history-show-in-graph".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(26.))
+        .px(px(9.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme::input_border())
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::chip()))
+        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_in_graph(window, cx)))
+        .child("Show in graph")
+}
+
+/// The strip of the extra row: its title, what it shows, and "Show in graph" (for the graph's
+/// uncommitted-changes row).
+pub fn extra_strip(title: SharedString, cx: &mut Context<HistoryView>) -> gpui::Div {
+    div()
+        .debug_selector(|| "history-extra-strip".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .min_h(px(38.))
+        .px(px(14.))
+        .py(px(4.))
+        .border_b_1()
+        .border_color(theme::border())
+        .text_size(px(12.5))
         .child(
             div()
-                .id("history-show-in-graph")
-                .debug_selector(|| "history-show-in-graph".into())
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(px(26.))
-                .px(px(9.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(theme::input_border())
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme::chip()))
-                .on_click(
-                    cx.listener(|this, _: &ClickEvent, window, cx| this.show_in_graph(window, cx)),
-                )
-                .child("Show in graph"),
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
         )
+        .child(
+            div()
+                .flex_none()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(theme::muted())
+                .child("The file on disk against HEAD"),
+        )
+        .child(show_in_graph_button(cx))
 }
 
 /// The line under the strip for a commit that renamed or copied the file.
