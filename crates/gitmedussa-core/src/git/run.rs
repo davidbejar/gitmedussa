@@ -179,6 +179,25 @@ pub(crate) enum Run<'a> {
         config: &'a ConversionConfig,
         folder: &'a [u8],
     },
+    /// The blame of one file, streamed with `--incremental`: who last changed each line. `path`
+    /// is the file as Git names it, relative to the top of the work tree; `moved` and `copied`
+    /// ask for `-M` and `-C`.
+    Blame {
+        target: BlameTarget<'a>,
+        path: &'a [u8],
+        moved: bool,
+        copied: bool,
+    },
+}
+
+/// What a [`Run::Blame`] blames.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BlameTarget<'a> {
+    /// The file as it is in a commit.
+    Commit(ObjectId),
+    /// The file on disk, against `HEAD`: lines that are in no commit are reported under the
+    /// all-zero id. Reads the work tree, so with every filter switched off.
+    WorkTree { config: &'a ConversionConfig },
 }
 
 /// A run outside any repository.
@@ -441,6 +460,15 @@ impl Run<'_> {
                     .arg("ls-files")
                     .args(["--others", "--exclude-standard", "-z", "--"])
                     .arg(path_arg(&pathspec)?)
+            }
+            Run::Blame {
+                target,
+                path,
+                moved,
+                copied,
+            } => {
+                let _ = (target, path, moved, copied);
+                todo!()
             }
         })
     }
