@@ -127,6 +127,32 @@ impl FileMenuTarget {
         }
     }
 
+    /// A file of the work tree whose history is asked under `at_head` (the one rule of
+    /// [`crate::shell::uncommitted`]: the name `HEAD` knows the file by, `None` when it does not
+    /// know it). `path` is the path on disk now, which is what is copied. The place starts where
+    /// `HEAD` is: [`FileMenuTarget::with_head`] says that.
+    #[allow(dead_code)]
+    pub fn work_tree_file(
+        at_head: Option<Box<[u8]>>,
+        submodule: bool,
+        path: &[u8],
+    ) -> FileMenuTarget {
+        let _ = (at_head, submodule);
+        FileMenuTarget {
+            copy: text_of(path),
+            history: None,
+            blame: None,
+        }
+    }
+
+    /// The target with the commit `HEAD` names (`None` before the first commit) put in the
+    /// places of a work tree file.
+    #[allow(dead_code)]
+    pub fn with_head(self, head: Option<ObjectId>) -> FileMenuTarget {
+        let _ = head;
+        self
+    }
+
     /// A file of a stash.
     pub fn stash_file(path: &[u8]) -> FileMenuTarget {
         FileMenuTarget {
@@ -320,6 +346,53 @@ mod tests {
             assert_eq!((&*place.path, place.start), (&b"a.txt"[..], id(7)));
             assert_eq!(target.place(FileMenuAction::Blame), Some(place));
         }
+    }
+
+    #[test]
+    fn a_work_tree_file_asks_under_the_name_head_knows_and_copies_the_name_it_has() {
+        let target = FileMenuTarget::work_tree_file(Some(b"old.txt"[..].into()), false, b"new.txt")
+            .with_head(Some(id(7)));
+        assert_eq!(enabled(&target), all([true, true, true]));
+        let place = target.place(FileMenuAction::History).unwrap();
+        assert_eq!((&*place.path, place.start), (&b"old.txt"[..], id(7)));
+        assert_eq!(target.place(FileMenuAction::Blame), Some(place));
+        assert_eq!(target.copy_text(), Some("new.txt"));
+    }
+
+    #[test]
+    fn a_work_tree_file_that_head_does_not_have_has_no_history_or_blame() {
+        let target = FileMenuTarget::work_tree_file(None, false, b"new.txt").with_head(Some(id(7)));
+        assert_eq!(enabled(&target), all([false, false, true]));
+        assert_eq!(target.copy_text(), Some("new.txt"));
+    }
+
+    #[test]
+    fn with_no_commit_the_work_tree_file_has_neither_whatever_its_name() {
+        let target = FileMenuTarget::work_tree_file(Some(b"a.txt"[..].into()), false, b"a.txt")
+            .with_head(None);
+        assert_eq!(enabled(&target), all([false, false, true]));
+    }
+
+    #[test]
+    fn a_work_tree_submodule_has_history_but_no_blame() {
+        let target =
+            FileMenuTarget::work_tree_file(Some(b"vendor/lib"[..].into()), true, b"vendor/lib")
+                .with_head(Some(id(7)));
+        assert_eq!(enabled(&target), all([true, false, true]));
+    }
+
+    #[test]
+    fn a_target_that_is_not_a_work_tree_file_is_not_changed_by_head() {
+        let stash = FileMenuTarget::stash_file(b"a.rs").with_head(Some(id(7)));
+        assert_eq!(enabled(&stash), all([false, false, true]));
+        let commit = FileMenuTarget::commit_file(
+            id(3),
+            ChangeStatus::Modified,
+            b"a.rs",
+            (0o100644, 0o100644),
+        )
+        .with_head(Some(id(7)));
+        assert_eq!(commit.place(FileMenuAction::History).unwrap().start, id(3));
     }
 
     #[test]

@@ -24,6 +24,17 @@ fn ready<'a>(
     cx: &'a mut TestAppContext,
     repo: &Repo,
 ) -> (Rig, Rc<RefCell<Calls>>, &'a mut VisualTestContext) {
+    let (rig, calls, cx) = ready_unborn(cx, repo);
+    // `HEAD` is the commit `oid(0)` of the graph.
+    checked_out(&rig, cx, 0);
+    (rig, calls, cx)
+}
+
+/// [`ready`] with no branch checked out: the graph does not know `HEAD` (an unborn branch).
+fn ready_unborn<'a>(
+    cx: &'a mut TestAppContext,
+    repo: &Repo,
+) -> (Rig, Rc<RefCell<Calls>>, &'a mut VisualTestContext) {
     cx.update(|app| {
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
@@ -105,10 +116,6 @@ fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, app| app.read_from_clipboard().and_then(|item| item.text()))
 }
 
-fn head(repo: &Repo) -> ObjectId {
-    ObjectId::from_hex(&repo.git(&["rev-parse", "HEAD"])).unwrap()
-}
-
 #[gpui::test]
 fn a_changed_file_offers_its_history_and_blame_from_heads_commit(cx: &mut TestAppContext) {
     let repo = messy("menu-wip-history");
@@ -120,7 +127,7 @@ fn a_changed_file_offers_its_history_and_blame_from_heads_commit(cx: &mut TestAp
     {
         let calls = calls.borrow();
         assert_eq!(calls.logs[0].0.path, b"edit.txt");
-        assert_eq!(calls.logs[0].0.start, head(&repo));
+        assert_eq!(calls.logs[0].0.start, oid(0));
     }
     assert!(rig.main.read_with(cx, |m, _| m.has_history()));
 }
@@ -310,4 +317,135 @@ fn a_name_git_would_quote_is_copied_as_the_file_is_called(cx: &mut TestAppContex
     right_click(cx, row);
     choose(cx, 0);
     assert_eq!(calls.borrow().logs[0].0.path, name.as_bytes());
+}
+
+// ---- The one rule of the history of a work tree file --------------------------------------
+
+/// Right-clicks the row of `path` in `list`, and says which of the three items are enabled.
+fn items_of(rig: &Rig, cx: &mut VisualTestContext, list: List, path: &str) -> Vec<bool> {
+    let row = row_of(rig, cx, list, path);
+    right_click(cx, row);
+    enabled(rig, cx)
+}
+
+/// Chooses "File history" on the open menu and says what the screen asked of Git.
+fn asked(calls: &Rc<RefCell<Calls>>, cx: &mut VisualTestContext) -> (Vec<u8>, ObjectId) {
+    choose(cx, 0);
+    let calls = calls.borrow();
+    let request = &calls.logs.last().expect("the history was asked for").0;
+    (request.path.clone(), request.start)
+}
+
+#[gpui::test]
+fn a_file_added_and_then_edited_has_no_history_in_either_row(cx: &mut TestAppContext) {
+    // "AM": the staged row is Added, the unstaged row is Modified; HEAD has neither.
+    let repo = uncommitted_common::base("menu-wip-am");
+    repo.write("added.txt", "one\n");
+    repo.git(&["add", "added.txt"]);
+    repo.write("added.txt", "two, edited\n");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    assert_eq!(
+        items_of(&rig, cx, List::Staged, "added.txt"),
+        [false, false, true]
+    );
+    assert_eq!(
+        items_of(&rig, cx, List::Unstaged, "added.txt"),
+        [false, false, true]
+    );
+}
+
+#[gpui::test]
+fn a_staged_rename_asks_under_the_old_name_and_copies_the_new_one(cx: &mut TestAppContext) {
+    let repo = uncommitted_common::base("menu-wip-rename");
+    repo.git(&["mv", "keep.txt", "renamed.txt"]);
+    let (rig, calls, cx) = ready(cx, &repo);
+    assert_eq!(
+        items_of(&rig, cx, List::Staged, "renamed.txt"),
+        [true, true, true]
+    );
+    assert_eq!(asked(&calls, cx), (b"keep.txt".to_vec(), oid(0)));
+    let row = row_of(&rig, cx, List::Staged, "renamed.txt");
+    right_click(cx, row);
+    choose(cx, 1);
+    let history = rig
+        .main
+        .read_with(cx, |m, _| m.history_view())
+        .expect("open");
+    assert!(history.read_with(cx, |h, _| h.blame_wanted()));
+    assert_eq!(calls.borrow().logs.last().unwrap().0.path, b"keep.txt");
+    let row = row_of(&rig, cx, List::Staged, "renamed.txt");
+    right_click(cx, row);
+    choose(cx, 2);
+    assert_eq!(clipboard(cx).as_deref(), Some("renamed.txt"));
+}
+
+#[gpui::test]
+fn a_renamed_file_edited_afterwards_asks_under_the_old_name_in_both_rows(cx: &mut TestAppContext) {
+    // "RM": the unstaged row has no old path of its own; it takes it from its staged twin.
+    let repo = uncommitted_common::base("menu-wip-rm");
+    repo.git(&["mv", "keep.txt", "moved.txt"]);
+    repo.write("moved.txt", "edited after the move\n");
+    let (rig, calls, cx) = ready(cx, &repo);
+    for list in [List::Staged, List::Unstaged] {
+        assert_eq!(
+            items_of(&rig, cx, list, "moved.txt"),
+            [true, true, true],
+            "{list:?}"
+        );
+        assert_eq!(
+            asked(&calls, cx),
+            (b"keep.txt".to_vec(), oid(0)),
+            "{list:?}"
+        );
+    }
+    let row = row_of(&rig, cx, List::Unstaged, "moved.txt");
+    right_click(cx, row);
+    choose(cx, 2);
+    assert_eq!(clipboard(cx).as_deref(), Some("moved.txt"));
+}
+
+#[gpui::test]
+fn a_conflict_in_a_file_head_has_asks_for_it_and_one_head_lacks_does_not(cx: &mut TestAppContext) {
+    let both = uncommitted_common::conflicted("menu-wip-uu");
+    {
+        let (rig, calls, cx) = ready(cx, &both);
+        assert_eq!(
+            items_of(&rig, cx, List::Unstaged, "both.txt"),
+            [true, true, true]
+        );
+        assert_eq!(asked(&calls, cx), (b"both.txt".to_vec(), oid(0)));
+    }
+}
+
+#[gpui::test]
+fn a_conflict_deleted_by_us_has_no_history_here(cx: &mut TestAppContext) {
+    let repo = uncommitted_common::Repo::new("menu-wip-du");
+    repo.write("gone.txt", "base\n");
+    repo.write("keep.txt", "keep\n");
+    repo.commit_all("base");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("gone.txt", "theirs\n");
+    repo.commit_all("theirs");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.git(&["rm", "-q", "gone.txt"]);
+    repo.commit_all("ours deletes it");
+    assert!(
+        !uncommitted_common::git_lenient(&repo.root, &["merge", "other"]),
+        "a conflict"
+    );
+    let (rig, _calls, cx) = ready(cx, &repo);
+    assert_eq!(
+        items_of(&rig, cx, List::Unstaged, "gone.txt"),
+        [false, false, true]
+    );
+}
+
+#[gpui::test]
+fn before_the_first_commit_nothing_has_a_history(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-unborn");
+    let (rig, _calls, cx) = ready_unborn(cx, &repo);
+    assert_eq!(
+        items_of(&rig, cx, List::Unstaged, "edit.txt"),
+        [false, false, true]
+    );
 }

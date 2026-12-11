@@ -2,7 +2,7 @@
 //! the look of the row the menu is about, and the request the window answers by opening the menu
 //! (see [`crate::shell::file_menu`]). Folders have no menu.
 
-use super::model::{List, Mark};
+use super::model::{List, Mark, Row};
 use super::UncommittedPanel;
 use crate::shell::file_menu::{target_row, FileMenuRequested, FileMenuTarget, RowMark};
 use gpui::{
@@ -11,16 +11,16 @@ use gpui::{
 };
 
 impl UncommittedPanel {
-    /// `row`, the row of entry `index` of the staged or unstaged `list` (its path is `path`), with
-    /// the menu's handler and, when the open menu is about it, the target look. The handler keeps
-    /// the place of the entry, not a copy of its path: the entry is read when the press comes, so
-    /// a row costs nothing more to draw. A right-click opens the menu and does nothing else: the
+    /// `row`, row `n` of the staged or unstaged `list` (its path is `path`), with the menu's
+    /// handler and, when the open menu is about it, the target look. The handler keeps the place
+    /// of the row, not a copy of its path: the entry is read when the press comes, so a row costs
+    /// nothing more to draw. A right-click opens the menu and does nothing else: the
     /// file is not chosen and no diff opens.
     pub(super) fn with_tracked_file_menu(
         &self,
         row: Stateful<Div>,
         list: List,
-        index: usize,
+        n: usize,
         path: &[u8],
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -30,11 +30,14 @@ impl UncommittedPanel {
                 let Some(snapshot) = this.snapshot() else {
                     return;
                 };
+                let Some(Row::Entry(index)) = this.rows(list).get(n).copied() else {
+                    return;
+                };
                 let entries = match list {
                     List::Staged => &snapshot.staged,
                     _ => &snapshot.unstaged,
                 };
-                let Some(entry) = entries.get(index) else {
+                let Some(entry) = entries.get(index as usize) else {
                     return;
                 };
                 let head = this.summary().and_then(|summary| summary.head);

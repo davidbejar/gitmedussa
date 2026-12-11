@@ -337,7 +337,7 @@ impl UncommittedPanel {
                             List::Staged => &snapshot.staged[i],
                             _ => &snapshot.unstaged[i],
                         };
-                        self.tracked_row(shell(id("file")), list, n, i, entry, tree, cx)
+                        self.tracked_row(shell(id("file")), list, n, entry, tree, cx)
                     }
                     List::Untracked => {
                         let item = &snapshot.untracked[i];
@@ -406,7 +406,6 @@ impl UncommittedPanel {
         shell: gpui::Stateful<gpui::Div>,
         list: List,
         n: usize,
-        index: usize,
         entry: &TrackedEntry,
         tree: bool,
         cx: &mut Context<Self>,
@@ -427,7 +426,7 @@ impl UncommittedPanel {
         } else {
             lossy(dir).into_owned()
         };
-        let shell = self.with_tracked_file_menu(shell, list, index, entry.path(), cx);
+        let shell = self.with_tracked_file_menu(shell, list, n, entry.path(), cx);
         shell
             .when(tree, |d| d.pl(px(PAD + INDENT)))
             .cursor_pointer()
