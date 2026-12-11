@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
-pub use about::{logo_image, AboutCard, REPOSITORY_URL};
+pub use about::{AboutCard, REPOSITORY_URL};
 pub use diff::{
     bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
     DiffEvent, DiffHeader, DiffMode, DiffSource, DiffView, Layout, MarkKind, Md5State, PaintedBody,

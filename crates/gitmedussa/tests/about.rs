@@ -10,8 +10,7 @@ mod common;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    logo_image, open_main_window_with_loader, About, MainView, Session, StartLoad, StartState,
-    REPOSITORY_URL,
+    open_main_window_with_loader, About, MainView, Session, StartLoad, StartState, REPOSITORY_URL,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{point, px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
@@ -411,24 +410,17 @@ fn nothing_of_the_dialog_exists_until_it_is_opened_and_none_of_it_stays_after(
     cx: &mut TestAppContext,
 ) {
     let (main, _, cx) = open(cx);
-    let logo = logo_image();
     assert!(main.read_with(cx, |main, _| main.about_card().is_none()));
     assert!(main.read_with(cx, |main, _| main.about_focus().is_none()));
-    assert!(main.read_with(cx, |main, _| main.about_logo().is_none()));
     assert!(cx.debug_bounds("about-card").is_none());
-    assert!(!cx.update(|_, cx| logo.is_asset_cached(cx)), "not decoded");
-    // Open: the logo is asked for and decoded.
+    assert!(cx.debug_bounds("about-logo").is_none());
     choose_about_in_the_menu(cx);
-    cx.executor().run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    assert!(main.read_with(cx, |main, _| main.about_logo().is_some()));
-    assert!(cx.update(|_, cx| logo.is_asset_cached(cx)), "decoded");
-    // Closed: the decoded logo is dropped from GPUI's cache and the window holds none of it.
+    assert!(main.read_with(cx, |main, _| main.about_focus().is_some()));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(main.read_with(cx, |main, _| main.about_logo().is_none()));
-    assert!(!cx.update(|_, cx| logo.is_asset_cached(cx)), "dropped");
+    assert!(main.read_with(cx, |main, _| main.about_card().is_none()));
+    assert!(main.read_with(cx, |main, _| main.about_focus().is_none()));
+    assert!(cx.debug_bounds("about-logo").is_none());
 }
 
 #[gpui::test]

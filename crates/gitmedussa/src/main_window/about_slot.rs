@@ -1,12 +1,10 @@
-//! The window's side of the About dialog: the keyboard it took from what had it, the logo it
-//! asked GPUI to decode, and the layer the card is drawn on. Nothing here exists while the dialog
-//! is closed: the slot is empty, and the logo is not decoded until the first frame that draws it.
+//! The window's side of the About dialog: the keyboard it took from what had it and the layer the
+//! card is drawn on. Nothing here exists while the dialog is closed: the slot is empty.
 
 use super::MainView;
 use crate::about::{self, AboutCard};
 use crate::overlay::{keep_focus, Layer, Restore};
-use gpui::{Context, FocusHandle, Image, SharedString, Window};
-use std::sync::Arc;
+use gpui::{Context, FocusHandle, SharedString, Window};
 
 /// What the window keeps for the About dialog.
 #[derive(Default)]
@@ -19,7 +17,6 @@ struct Open {
     /// What the card tracks: it holds the keyboard while the dialog is open.
     focus: FocusHandle,
     restore: Restore,
-    logo: Arc<Image>,
     version: SharedString,
 }
 
@@ -39,11 +36,6 @@ impl MainView {
         self.about.open.as_ref().map(|open| open.focus.clone())
     }
 
-    /// The logo the dialog holds (decoded by GPUI once drawn), while it is open.
-    pub fn about_logo(&self) -> Option<Arc<Image>> {
-        self.about.open.as_ref().map(|open| open.logo.clone())
-    }
-
     /// Opens the dialog: closes the finder if it is open, takes the keyboard and remembers who
     /// had it. A second request while it is open changes nothing.
     pub(crate) fn open_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -59,17 +51,15 @@ impl MainView {
         self.about.open = Some(Open {
             focus,
             restore,
-            logo: about::logo_image(),
             version: crate::version::version_text().into(),
         });
         cx.notify();
     }
 
-    /// Closes the dialog, drops its decoded logo and gives the keyboard back to what had it.
+    /// Closes the dialog and gives the keyboard back to what had it.
     pub(super) fn close_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = self.about.open.take() {
             open.restore.give_back(window, cx);
-            open.logo.remove_asset(cx);
             cx.notify();
         }
     }
@@ -88,7 +78,7 @@ impl MainView {
         if let Some(displaced) = keep_focus(&open.focus, window, cx) {
             open.restore.hand_over(&displaced);
         }
-        let card = about::card(&open.focus, open.logo.clone(), open.version.clone());
+        let card = about::card(&open.focus, open.version.clone());
         Some(
             Layer::new(card)
                 .dim()

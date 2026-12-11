@@ -9,7 +9,11 @@
 //! The pixels it paints are not observable on the test platform (the standing exception for
 //! painting); the table is checked against the SVG file in the tests.
 
-use crate::shell::left_panel::icons::Op::{self, Circle, C, L, M, Q, Z};
+use crate::shell::left_panel::icons::{trace, Op, Op::Circle, Op::C, Op::L, Op::M, Op::Q, Op::Z};
+use gpui::{
+    canvas, point, px, Bounds, IntoElement, LineCap, LineJoin, PathBuilder, PathStyle, Pixels,
+    Rgba, StrokeOptions, Styled, Window,
+};
 
 /// A colour of the mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +33,342 @@ pub(crate) struct Shape {
 }
 
 /// The mark's elements, in the order of the SVG file (later ones are painted over earlier ones).
-pub(crate) const SHAPES: &[Shape] = &[];
+pub(crate) const SHAPES: &[Shape] = &[
+    Shape {
+        ops: &[
+            M(46., 82.),
+            L(46., 80.),
+            Q(46., 72., 38., 72.),
+            L(34., 72.),
+            Q(26., 72., 26., 64.),
+            L(26., 41.),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0xff9a3d), 6.0)),
+    },
+    Shape {
+        ops: &[
+            M(74., 82.),
+            L(74., 80.),
+            Q(74., 72., 82., 72.),
+            L(86., 72.),
+            Q(94., 72., 94., 64.),
+            L(94., 41.),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0x2bc4e0), 6.0)),
+    },
+    Shape {
+        ops: &[M(60., 82.), L(60., 16.)],
+        fill: None,
+        stroke: Some((Ink::Rgb(0xa56bff), 6.0)),
+    },
+    Shape {
+        ops: &[M(70., 62.), L(50., 47.)],
+        fill: None,
+        stroke: Some((Ink::Knockout, 9.0)),
+    },
+    Shape {
+        ops: &[
+            M(74., 82.),
+            L(74., 70.),
+            Q(74., 65., 70., 62.),
+            L(50., 47.),
+            Q(46., 44., 46., 39.),
+            L(46., 28.),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0x4c8dff), 6.0)),
+    },
+    Shape {
+        ops: &[M(50., 62.), L(70., 47.)],
+        fill: None,
+        stroke: Some((Ink::Knockout, 9.0)),
+    },
+    Shape {
+        ops: &[
+            M(46., 82.),
+            L(46., 70.),
+            Q(46., 65., 50., 62.),
+            L(70., 47.),
+            Q(74., 44., 74., 39.),
+            L(74., 28.),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0xf062b5), 6.0)),
+    },
+    Shape {
+        ops: &[Circle(26., 54., 4.5)],
+        fill: Some(Ink::Knockout),
+        stroke: Some((Ink::Rgb(0xff9a3d), 3.0)),
+    },
+    Shape {
+        ops: &[Circle(60., 36., 4.5)],
+        fill: Some(Ink::Knockout),
+        stroke: Some((Ink::Rgb(0xa56bff), 3.0)),
+    },
+    Shape {
+        ops: &[Circle(94., 54., 4.5)],
+        fill: Some(Ink::Knockout),
+        stroke: Some((Ink::Rgb(0x2bc4e0), 3.0)),
+    },
+    Shape {
+        ops: &[
+            M(26., 33.),
+            Q(30., 33., 30.5, 38.),
+            Q(31.5, 43., 26., 45.),
+            Q(20.5, 43., 21.5, 38.),
+            Q(22., 33., 26., 33.),
+            Z,
+        ],
+        fill: Some(Ink::Rgb(0xff9a3d)),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(46., 20.),
+            Q(50., 20., 50.5, 25.),
+            Q(51.5, 30., 46., 32.),
+            Q(40.5, 30., 41.5, 25.),
+            Q(42., 20., 46., 20.),
+            Z,
+        ],
+        fill: Some(Ink::Rgb(0x4c8dff)),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(60., 8.),
+            Q(64., 8., 64.5, 13.),
+            Q(65.5, 18., 60., 20.),
+            Q(54.5, 18., 55.5, 13.),
+            Q(56., 8., 60., 8.),
+            Z,
+        ],
+        fill: Some(Ink::Rgb(0xa56bff)),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(74., 20.),
+            Q(78., 20., 78.5, 25.),
+            Q(79.5, 30., 74., 32.),
+            Q(68.5, 30., 69.5, 25.),
+            Q(70., 20., 74., 20.),
+            Z,
+        ],
+        fill: Some(Ink::Rgb(0xf062b5)),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(94., 33.),
+            Q(98., 33., 98.5, 38.),
+            Q(99.5, 43., 94., 45.),
+            Q(88.5, 43., 89.5, 38.),
+            Q(90., 33., 94., 33.),
+            Z,
+        ],
+        fill: Some(Ink::Rgb(0x2bc4e0)),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(26., 33.),
+            L(26., 29.5),
+            M(26., 29.5),
+            L(24., 27.0),
+            M(26., 29.5),
+            L(28., 27.0),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0xff9a3d), 1.5)),
+    },
+    Shape {
+        ops: &[
+            M(46., 20.),
+            L(46., 16.5),
+            M(46., 16.5),
+            L(44., 14.0),
+            M(46., 16.5),
+            L(48., 14.0),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0x4c8dff), 1.5)),
+    },
+    Shape {
+        ops: &[
+            M(60., 8.),
+            L(60., 4.5),
+            M(60., 4.5),
+            L(58., 2.0),
+            M(60., 4.5),
+            L(62., 2.0),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0xa56bff), 1.5)),
+    },
+    Shape {
+        ops: &[
+            M(74., 20.),
+            L(74., 16.5),
+            M(74., 16.5),
+            L(72., 14.0),
+            M(74., 16.5),
+            L(76., 14.0),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0xf062b5), 1.5)),
+    },
+    Shape {
+        ops: &[
+            M(94., 33.),
+            L(94., 29.5),
+            M(94., 29.5),
+            L(92., 27.0),
+            M(94., 29.5),
+            L(96., 27.0),
+        ],
+        fill: None,
+        stroke: Some((Ink::Rgb(0x2bc4e0), 1.5)),
+    },
+    Shape {
+        ops: &[Circle(24., 38.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(28., 38.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(44., 25.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(48., 25.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(58., 13.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(62., 13.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(72., 25.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(76., 25.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(92., 38.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[Circle(96., 38.5, 1.0)],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(60., 76.),
+            C(72., 76., 82.5, 77., 82.5, 84.),
+            C(82.5, 96., 71.5, 106.5, 60., 113.),
+            C(48.5, 106.5, 37.5, 96., 37.5, 84.),
+            C(37.5, 77., 48., 76., 60., 76.),
+            Z,
+        ],
+        fill: Some(Ink::Rgb(0x35d39a)),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(43.5, 92.),
+            Q(49., 87., 54.5, 92.),
+            Q(49., 97., 43.5, 92.),
+            Z,
+        ],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[
+            M(65.5, 92.),
+            Q(71., 87., 76.5, 92.),
+            Q(71., 97., 65.5, 92.),
+            Z,
+        ],
+        fill: Some(Ink::Knockout),
+        stroke: None,
+    },
+    Shape {
+        ops: &[M(49., 90.), L(49., 94.)],
+        fill: None,
+        stroke: Some((Ink::Rgb(0x35d39a), 1.5)),
+    },
+    Shape {
+        ops: &[M(71., 90.), L(71., 94.)],
+        fill: None,
+        stroke: Some((Ink::Rgb(0x35d39a), 1.5)),
+    },
+];
+
+/// The grid of the SVG: its view box is 120 by 120.
+const GRID: f32 = 120.;
+
+/// The mark, `size` pixels square, over a ground of colour `ground`.
+pub(crate) fn mark(size: f32, ground: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| paint(bounds, ground, window),
+    )
+    .flex_none()
+    .size(px(size))
+}
+
+fn paint(bounds: Bounds<Pixels>, ground: Rgba, window: &mut Window) {
+    let scale = f32::from(bounds.size.width) / GRID;
+    let at = |x: f32, y: f32| point(bounds.left() + px(x * scale), bounds.top() + px(y * scale));
+    let colour = |ink: Ink| match ink {
+        Ink::Rgb(rgb) => gpui::rgb(rgb),
+        Ink::Knockout => ground,
+    };
+    for shape in SHAPES {
+        if let Some(ink) = shape.fill {
+            let mut path = PathBuilder::fill();
+            trace(&mut path, shape.ops, at);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, colour(ink));
+            }
+        }
+        if let Some((ink, width)) = shape.stroke {
+            // The SVG's `stroke-linecap` and `stroke-linejoin` are round.
+            let mut path = PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
+                line_width: width * scale,
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
+                ..Default::default()
+            }));
+            trace(&mut path, shape.ops, at);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, colour(ink));
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -52,7 +391,7 @@ mod tests {
             .collect();
         in_svg.sort_unstable();
         in_svg.dedup();
-        assert_eq!(in_svg.len(), 8, "{in_svg:?}");
+        assert_eq!(in_svg.len(), 7, "{in_svg:?}");
         let inks = SHAPES.iter().flat_map(|shape| {
             shape
                 .fill

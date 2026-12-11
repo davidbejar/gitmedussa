@@ -852,15 +852,16 @@ name, `version::version_text()` and the link text `github.com/davidbejar/gitmedu
 link calls `cx.open_url` with `about::REPOSITORY_URL` in `open_repository_page`, the one place that
 opens it (the test platform records the address and opens nothing).
 
-The logo is `docs/design/logo/gitmedussa-mark.svg`, embedded with `include_str!` and drawn by GPUI's
-`img` over an `Image` of format SVG (GPUI's resvg; no dependency added). Only its `width` and
-`height` attributes are changed, to 72, so GPUI renders a 144 by 144 bitmap (83 KB) and not the
-1024 by 1024 one the file's own size would give. It sits on a tile of `theme::background()`, the
-colour the mark's eyes and crossing gaps are drawn in. While the dialog is closed the window holds
-nothing of it: the slot is empty, the `Image` is made on open and `remove_asset` drops GPUI's
-decoded copy on close. Tests: `tests/about.rs` (the ways in, the content, closing, the keyboard, the
-link, nothing held when closed) and the unit tests of `src/about.rs` (the embedded SVG, and its
-rendered pixels).
+The logo is `docs/design/logo/gitmedussa-mark.svg`, painted as paths by `src/logo.rs`: a constant
+table of the SVG's 35 elements on its 120 by 120 grid (fills and round-capped strokes, in the file's
+order), built with the same `Op` steps as the icons (`icons::trace`) and painted by `paint_path` in
+the frame. No image is decoded and no SVG renderer is linked: an `Image` of format SVG drawn with
+`img` was tried first and added 1.8 MB to the release binary (GPUI's image decoders and resvg become
+reachable); the paths add 16.7 KB. The mark's eyes, crossing gaps and node centres are the ground's
+colour (`Ink::Knockout`), given as the card's own colour. While the dialog is closed the window
+holds nothing of it: the slot is empty. Tests: `tests/about.rs` (the ways in, the content, closing,
+the keyboard, the link, nothing held when closed) and the unit tests of `src/logo.rs` (the table
+against the SVG file: one shape for each element, every colour, the order).
 
 ## Build, test and run
 
