@@ -140,8 +140,8 @@ From 0.4.1 on, pushing a tag `v<version>` publishes a GitHub release. The workfl
 
 Only a pushed tag of the form `v<major>.<minor>.<patch>`, digits only (for example `v0.4.1`).
 GitHub runs the workflow file of the tagged commit, so a tag on a commit without
-`release.yml` starts nothing: the tag `v0.4.0` is such a commit, and the script also refuses any
-version below 0.4.1.
+`release.yml` starts nothing. The tag `v0.4.0` (annotated, on GitHub, on commit `e7dfba7`) is such
+a tag: it has no release and never gets one. The script also refuses any version below 0.4.1.
 
 ### What it checks, before building
 
@@ -152,7 +152,12 @@ The `check` job (read-only):
    later.
 2. The tag on GitHub names the commit that was checked out (an annotated tag is followed to its
    commit).
-3. That commit is on `main` (an ancestor of `origin/main`, or its tip).
+3. That commit is on `main`'s own line: the tip of `origin/main` or one of its first parents. The
+   merge commits and squashed commits that pull requests leave on `main` are on that line; a
+   commit of a work branch that was merged in is not, and cannot be released.
+
+`release.sh` reads the tags and `main` from GitHub without a token (the checkout keeps no
+credentials). That works only while the repository is public.
 
 ### What it builds
 
@@ -173,9 +178,12 @@ The `publish` job is the only one with a write token (`contents: write`). It:
 3. creates a draft release from the existing tag (`gh release create --draft --verify-tag`, so it
    never creates a tag), titled `gitMedussa <version>`, marked pre-release below 1.0.0, with the
    three installers and `SHA256SUMS`, and notes: the files, that they are unsigned and how to open
-   them, a link to the roadmap at the tag, then GitHub's generated change notes;
-4. reads the draft back (exactly the four files, all uploaded, none empty), checks the tag still
-   names the built commit, and only then publishes it.
+   them (including that Smart App Control, when on, blocks them with no way round), a link to the
+   roadmap at the tag, then GitHub's generated change notes;
+4. reads the draft back: exactly the four files, all uploaded, none empty; the title; and every
+   hand-written line on unsigned installers in the notes. It checks the tag still names the built
+   commit, and only then publishes the draft;
+5. reads the published release back and checks its four files again.
 
 A failure at any step before the last leaves at most a draft, which only people with write access
 can see.
@@ -189,22 +197,27 @@ git switch main && git pull --ff-only
 git tag -a v0.4.1 -m "gitMedussa 0.4.1" && git push origin v0.4.1
 ```
 
-Then follow the run under Actions, Release (`gh run list --workflow release.yml`).
+Push the one tag by name, never with `git push --tags`: GitHub creates no push event when more
+than three tags are pushed at once, so the release would silently not start. Then follow the run
+under Actions, Release (`gh run list --workflow release.yml`). Without a cargo cache the build
+takes about 20 minutes.
 
 ### Recovery
 
 | Where it failed | What is left | What to do |
 |---|---|---|
-| `check`: tag form or version | nothing | Delete the tag (`git push origin :refs/tags/v<version>`, `git tag -d v<version>`), fix the version on main through a pull request, tag again. |
-| `check`: not on main | nothing | Delete the tag, merge to main first, tag a commit of main. |
+| `check`: tag form or version | nothing | Delete the tag (`git push origin :refs/tags/v<version>`, `git tag -d v<version>`), fix the version on main through a pull request, tag again. If anyone may have fetched the tag, bump the version instead of reusing the name. |
+| `check`: not on main | nothing | Delete the tag, merge to main first, tag a commit of main (on its first-parent line). If anyone may have fetched the tag, bump the version instead. |
 | `check`: the tag names another commit | nothing | The tag was moved while the run waited; the run of the newer tag push is the one that counts. |
-| `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again. |
-| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. Or delete the draft by hand. |
+| `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again; if anyone may have fetched the tag, bump the version instead. |
+| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. If the same step fails again, it is not a passing fault: either check the draft by hand (four files, title, notes) and publish it on the release page, or fix through a pull request and release a bumped version. |
 | `publish`, a published release already exists | the published release | Nothing is changed. Releasing the same version again is a decision for the maintainer: delete that release by hand first, or bump the version. |
 | `publish`, after the release was made public (the final read-back) | the published release | Check the release page by hand. A re-run stops at "already published" and changes nothing. |
 
-Do not delete the tag of a published release. A deleted tag should not be pushed again on a
-different commit if anyone may have fetched it; bumping the version is cleaner.
+Use "Re-run failed jobs", not "Re-run all jobs": a full re-run uploads the installer artifacts
+again under the same names, which has not been tried. Do not delete the tag of a published
+release. A deleted tag should not be pushed again on a different commit if anyone may have
+fetched it; bump the version instead.
 
 ## Installing an unsigned build
 
