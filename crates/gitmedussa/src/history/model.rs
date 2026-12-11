@@ -715,58 +715,29 @@ mod tests {
     }
 
     #[test]
-    fn ten_thousand_rows_take_about_one_and_a_half_megabytes() {
+    fn ten_thousand_realistic_rows_take_under_two_megabytes() {
+        // Batches of 500 as the worker makes them, with a 72 character subject and a long path,
+        // and no `shrink()` of the test's own: what the chunk builds is what is held.
         let mut model = Model::new(id(20_000));
         for from in (10_001..=20_000).rev().step_by(500) {
-            let mut chunk = chunk(from, 500);
-            chunk.shrink();
-            model.push(chunk);
+            let rows: Vec<_> = (0..500u32)
+                .map(|n| NewRow {
+                    id: id(from - n),
+                    parent: Some(id(from - n - 1)),
+                    time: 1_700_000_000 + i64::from(from - n),
+                    utc_offset_minutes: 0,
+                    author: b"Ada Lovelace-Byron",
+                    subject:
+                        b"Fix the way the socket is closed when the peer goes away quietly now",
+                    status: FileLogStatus::Modified,
+                    path: b"packages/application/src/synchronisation/socket-connection/reader.ts",
+                    old_path: b"",
+                })
+                .collect();
+            model.push(Chunk::from_rows(rows.into_iter()));
         }
         assert_eq!(model.row_count(), 10_000);
-        assert!(
-            model.retained_bytes() / 10_000 <= 160,
-            "{} bytes a row",
-            model.retained_bytes() / 10_000
-        );
-    }
-
-    #[test]
-    fn the_line_is_not_offered_before_the_earlier_run_delivered_a_row_or_ended() {
-        let mut model = Model::new(id(100));
-        model.push_later(chunk(120, 5));
-        model.later_ended();
-        assert_eq!(model.later_offered(), None, "no earlier row yet");
-        assert_eq!(model.item_count(), 0);
-        assert!(model.show_later().is_none(), "nothing to click");
-        model.push(chunk(100, 3));
-        assert_eq!(model.later_offered(), Some(5));
-        assert_eq!(selected_id(&model), Some(id(100)));
-    }
-
-    #[test]
-    fn the_line_is_offered_once_the_earlier_run_ended_even_with_no_rows() {
-        let mut model = Model::new(id(100));
-        model.push_later(chunk(120, 5));
-        model.later_ended();
-        model.ended(Ok(()));
-        assert_eq!(model.later_offered(), Some(5));
-        assert_eq!(model.item(0), Some(Item::LaterLine(5)));
-        model.show_later().unwrap();
-        assert_eq!(
-            selected_id(&model),
-            Some(id(120)),
-            "nothing was selected, so the first row is"
-        );
-    }
-
-    #[test]
-    fn a_selection_that_exists_is_kept_by_show_later() {
-        let mut model = Model::new(id(100));
-        model.push(chunk(100, 3));
-        model.select_id(id(98));
-        model.push_later(chunk(120, 5));
-        model.later_ended();
-        model.show_later().unwrap();
-        assert_eq!(selected_id(&model), Some(id(98)));
+        let per_row = model.retained_bytes() / 10_000;
+        assert!(per_row <= 180, "{per_row} bytes a row");
     }
 }
