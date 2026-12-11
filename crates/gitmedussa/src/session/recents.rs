@@ -406,12 +406,38 @@ mod tests {
         tab.identity = p("top");
         recents.apply(&selected(1, 0), &[tab.clone()]);
         assert_eq!(recents.list(), [p("top")]);
-        // The file keeps the folder that was opened as the tab.
-        assert_eq!(recents.tab_set(&[tab]).tabs(), [p("top/sub")]);
+        // The file keeps the repository's top as the tab, not the folder that was opened.
+        assert_eq!(recents.tab_set(&[tab]).tabs(), [p("top")]);
     }
 
     #[test]
-    fn the_saved_tabs_are_the_opened_folders_without_repeats() {
+    fn a_tab_not_loaded_yet_is_saved_as_the_folder_that_was_opened() {
+        // Nothing is read from the disk to find a top: the identity is the opened folder.
+        let recents = Recents::default();
+        let rows = [row(1, "top/sub", true)];
+        assert_eq!(recents.tab_set(&rows).tabs(), [p("top/sub")]);
+    }
+
+    #[test]
+    fn two_tabs_with_one_top_are_saved_once() {
+        let recents = Recents::default();
+        let rows = [
+            TabRow {
+                identity: p("top"),
+                ..row(1, "top/sub", true)
+            },
+            TabRow {
+                identity: p("top"),
+                ..row(2, "top", false)
+            },
+        ];
+        let kept = recents.tab_set(&rows);
+        assert_eq!(kept.tabs(), [p("top")]);
+        assert_eq!(kept.active(), Some(0));
+    }
+
+    #[test]
+    fn the_saved_tabs_are_the_repositories_without_repeats() {
         let recents = Recents::default();
         let rows = [row(1, "a", false), row(2, "a", true), row(3, "b", false)];
         let kept = recents.tab_set(&rows);
