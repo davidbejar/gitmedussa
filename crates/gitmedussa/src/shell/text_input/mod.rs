@@ -12,6 +12,7 @@
 //! The pixels painted by the canvas are not observable on the test platform (the standing
 //! exception for painting); the editing, the keys and the platform's text input are.
 
+mod caret;
 mod edit;
 mod steppers;
 
