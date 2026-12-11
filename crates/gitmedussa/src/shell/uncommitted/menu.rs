@@ -4,11 +4,9 @@
 
 use super::model::{List, Mark};
 use super::UncommittedPanel;
-use crate::shell::file_menu::{FileMenuRequested, FileMenuTarget, RowMark};
-use crate::theme;
+use crate::shell::file_menu::{target_row, FileMenuRequested, FileMenuTarget, RowMark};
 use gpui::{
-    div, Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Stateful,
-    Styled,
+    Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Stateful,
 };
 
 impl UncommittedPanel {
@@ -41,13 +39,9 @@ impl UncommittedPanel {
             }),
         );
         match &self.menu_mark {
-            Some((marked, marked_path)) if *marked == list && &**marked_path == path => row.child(
-                div()
-                    .debug_selector(|| "uncommitted-row-target".into())
-                    .absolute()
-                    .inset_0()
-                    .bg(theme::chip()),
-            ),
+            Some((marked, marked_path)) if *marked == list && &**marked_path == path => {
+                row.child(target_row("uncommitted-row-target"))
+            }
             _ => row,
         }
     }

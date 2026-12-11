@@ -3,11 +3,10 @@
 //! [`crate::shell::file_menu`]).
 
 use super::CommitDetailsPanel;
-use crate::shell::file_menu::{FileMenuRequested, FileMenuTarget, RowMark};
-use crate::theme;
+use crate::shell::file_menu::{target_row, FileMenuRequested, FileMenuTarget, RowMark};
 use gpui::{
-    div, Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Pixels,
-    Point, Stateful, Styled, Window,
+    Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
+    Stateful, Window,
 };
 
 impl CommitDetailsPanel {
@@ -27,13 +26,7 @@ impl CommitDetailsPanel {
             }),
         );
         if self.menu_mark == Some(index) {
-            return line.child(
-                div()
-                    .debug_selector(|| "details-row-target".into())
-                    .absolute()
-                    .inset_0()
-                    .bg(theme::chip()),
-            );
+            return line.child(target_row("details-row-target"));
         }
         line
     }

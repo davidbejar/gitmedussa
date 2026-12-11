@@ -6,6 +6,7 @@ use super::{Files, StashPanel, StashPressed};
 use crate::shell::commit_details::glyph::{folder_icon, status_glyph};
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_menu::target_row;
 use crate::theme;
 use gitmedussa_core::{folder_of, split_path};
 use gpui::{
@@ -305,13 +306,7 @@ fn file_row(row: usize, file: FileLine, cx: &mut Context<StashPanel>) -> AnyElem
             }),
         );
     if file.menu_target {
-        line = line.child(
-            div()
-                .debug_selector(|| "stash-row-target".into())
-                .absolute()
-                .inset_0()
-                .bg(theme::chip()),
-        );
+        line = line.child(target_row("stash-row-target"));
     }
     if file.selected {
         line = line.child(

@@ -183,15 +183,20 @@ pub fn assert_target_look(cx: &mut VisualTestContext, selector: &'static str) {
                 && (quad.bounds.size.height - want.size.height).0.abs() <= 1.
                 && quad.background.as_solid() == Some(fill)
         });
-        let quad =
-            found.unwrap_or_else(|| panic!("`{selector}` is filled with the accent at 0.14"));
-        assert_eq!(
-            quad.border_color, ring,
-            "`{selector}` has a ring of the accent at 0.7"
+        assert!(
+            found.is_some(),
+            "`{selector}` is filled with the accent at 0.14"
         );
-        let width = quad.border_widths;
-        for side in [width.top, width.right, width.bottom, width.left] {
-            assert!((side.0 - scale).abs() <= 0.01, "the ring is 1 px wide");
-        }
+        // The ring is drawn as four copies of the quad of the ring colour, each masked to one
+        // strip: the top one is as wide as the element and 1 px high.
+        let top = quads.iter().any(|quad| {
+            let strip = quad.content_mask.bounds;
+            quad.background.as_solid() == Some(ring)
+                && (quad.bounds.size.width - want.size.width).0.abs() <= 1.
+                && (strip.origin.y - want.origin.y).0.abs() <= 1.
+                && (strip.size.width - want.size.width).0.abs() <= 1.
+                && (strip.size.height.0 - scale).abs() <= 0.01
+        });
+        assert!(top, "`{selector}` has a 1 px ring of the accent at 0.7");
     });
 }

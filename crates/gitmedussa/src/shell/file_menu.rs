@@ -19,8 +19,22 @@
 
 use crate::overlay::menu::MenuItem;
 use crate::shell::uncommitted::{List, Mark};
+use crate::theme;
 use gitmedussa_core::{ChangeStatus, ObjectId};
-use gpui::{Pixels, Point};
+use gpui::{div, Div, InteractiveElement, Pixels, Point, Styled};
+
+/// The mark laid over the row a menu is about, drawn the way the mockup draws it (`fileRow`):
+/// the accent as a light fill with a 1 px ring. It covers the row it is a child of, which must
+/// be `relative`. `selector` names it for the tests.
+pub(crate) fn target_row(selector: &'static str) -> Div {
+    div()
+        .debug_selector(move || selector.into())
+        .absolute()
+        .inset_0()
+        .bg(theme::target_fill())
+        .border_1()
+        .border_color(theme::target_ring())
+}
 
 /// The mode of a submodule entry.
 const SUBMODULE_MODE: u32 = 0o160000;
