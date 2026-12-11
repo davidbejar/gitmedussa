@@ -1,0 +1,214 @@
+//! The right-click menu on a file of the work tree (the uncommitted-changes panel): the lists
+//! are read from a real repository, the history is a hand.
+
+#[path = "history_common/mod.rs"]
+mod history_common;
+#[path = "uncommitted_common/mod.rs"]
+mod uncommitted_common;
+
+use gitmedussa::{
+    bind_menu_keys, ContextMenu, RealWorkTree, StartWorkTree, UncommittedList as List,
+    UncommittedPanel, WorkTreePort,
+};
+use gitmedussa_core::ObjectId;
+use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use history_common::*;
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use uncommitted_common::{messy, Repo};
+
+/// Opens the window on `repo`, selects the uncommitted row and arms the history's hand.
+fn ready<'a>(
+    cx: &'a mut TestAppContext,
+    repo: &Repo,
+) -> (Rig, Rc<RefCell<Calls>>, &'a mut VisualTestContext) {
+    cx.update(|app| {
+        bind_menu_keys(app);
+        gitmedussa::bind_history_keys(app);
+        gitmedussa::bind_main_keys(app);
+    });
+    let root = repo.root.clone();
+    let start: StartWorkTree =
+        Rc::new(move |_: &Path| Arc::new(RealWorkTree::new(&root)) as Arc<dyn WorkTreePort>);
+    let (rig, cx) = open_full(cx, chain(30, 30), Some(start));
+    cx.update(|window, _| window.activate_window());
+    let calls = arm(&rig, cx);
+    click(cx, "wip-row");
+    (rig, calls, cx)
+}
+
+fn panel(rig: &Rig, cx: &mut VisualTestContext) -> Entity<UncommittedPanel> {
+    rig.main.read_with(cx, |m, _| m.uncommitted().unwrap())
+}
+
+fn menu(rig: &Rig, cx: &mut VisualTestContext) -> Option<Entity<ContextMenu>> {
+    rig.main.read_with(cx, |main, _| main.file_menu())
+}
+
+fn enabled(rig: &Rig, cx: &mut VisualTestContext) -> Vec<bool> {
+    let menu = menu(rig, cx).expect("a menu is open");
+    menu.read_with(cx, |menu, _| {
+        menu.state()
+            .items()
+            .iter()
+            .map(|item| item.enabled)
+            .collect()
+    })
+}
+
+/// The row of the tracked entry at `path` in `list`.
+fn row_of(rig: &Rig, cx: &mut VisualTestContext, list: List, path: &str) -> &'static str {
+    let panel = panel(rig, cx);
+    let n = panel.read_with(cx, |panel, _| {
+        let snapshot = panel.snapshot().expect("the status was read");
+        match list {
+            List::Staged => snapshot
+                .staged
+                .iter()
+                .position(|e| e.path() == path.as_bytes()),
+            List::Unstaged => snapshot
+                .unstaged
+                .iter()
+                .position(|e| e.path() == path.as_bytes()),
+            List::Untracked => snapshot
+                .untracked
+                .iter()
+                .position(|e| &*e.path == path.as_bytes()),
+        }
+    });
+    let n = n.unwrap_or_else(|| panic!("{path} is listed"));
+    Box::leak(format!("uncommitted-{}-row-{n}", list.key()).into_boxed_str())
+}
+
+fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at: Point<Pixels> = cx
+        .debug_bounds(selector)
+        .expect("the row is drawn")
+        .center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn choose(cx: &mut VisualTestContext, n: usize) {
+    let selector: &'static str = Box::leak(format!("context-menu-item-{n}").into_boxed_str());
+    let at = cx
+        .debug_bounds(selector)
+        .expect("the item is drawn")
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, app| app.read_from_clipboard().and_then(|item| item.text()))
+}
+
+fn head(repo: &Repo) -> ObjectId {
+    ObjectId::from_hex(&repo.git(&["rev-parse", "HEAD"])).unwrap()
+}
+
+#[gpui::test]
+fn a_changed_file_offers_its_history_and_blame_from_heads_commit(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-history");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
+    right_click(cx, row);
+    assert_eq!(enabled(&rig, cx), [true, true, true]);
+    choose(cx, 0);
+    {
+        let calls = calls.borrow();
+        assert_eq!(calls.logs[0].0.path, b"edit.txt");
+        assert_eq!(calls.logs[0].0.start, head(&repo));
+    }
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn blame_of_a_changed_file_starts_at_head_too(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-blame");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Staged, "staged-gone.txt");
+    right_click(cx, row);
+    assert_eq!(
+        enabled(&rig, cx),
+        [true, true, true],
+        "a deleted file is in HEAD"
+    );
+    choose(cx, 1);
+    let history = rig
+        .main
+        .read_with(cx, |m, _| m.history_view())
+        .expect("open");
+    assert!(history.read_with(cx, |h, _| h.blame_wanted()));
+    assert_eq!(calls.borrow().logs[0].0.path, b"staged-gone.txt");
+}
+
+#[gpui::test]
+fn an_untracked_file_has_no_history_or_blame_but_can_be_copied(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-untracked");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Untracked, "loose.txt");
+    right_click(cx, row);
+    assert_eq!(enabled(&rig, cx), [false, false, true]);
+    choose(cx, 0);
+    assert!(menu(&rig, cx).is_some(), "a disabled item cannot be chosen");
+    choose(cx, 2);
+    assert_eq!(clipboard(cx).as_deref(), Some("loose.txt"));
+    assert!(menu(&rig, cx).is_none());
+}
+
+#[gpui::test]
+fn a_file_new_to_the_index_has_no_history_either(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-added");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Staged, "new.txt");
+    right_click(cx, row);
+    assert_eq!(enabled(&rig, cx), [false, false, true]);
+}
+
+#[gpui::test]
+fn an_untracked_folder_has_no_menu(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-folder");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Untracked, "folder");
+    right_click(cx, row);
+    assert!(menu(&rig, cx).is_none());
+}
+
+#[gpui::test]
+fn a_right_click_selects_nothing_and_marks_the_row_as_the_target(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-mark");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
+    assert!(!drawn(cx, "uncommitted-row-target"));
+    right_click(cx, row);
+    assert!(menu(&rig, cx).is_some());
+    assert!(!rig.has_diff(cx), "no diff was opened");
+    let panel = panel(&rig, cx);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.selected().map(|(l, _)| l)),
+        None
+    );
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.menu_mark().map(|(l, path)| (l, path.to_vec()))),
+        Some((List::Unstaged, b"edit.txt".to_vec()))
+    );
+    let target = cx.debug_bounds("uncommitted-row-target").expect("drawn");
+    assert_eq!(target, cx.debug_bounds(row).unwrap());
+    cx.simulate_keystrokes("escape");
+    assert!(panel.read_with(cx, |p, _| p.menu_mark().is_none()));
+    assert!(!drawn(cx, "uncommitted-row-target"));
+}
+
+#[gpui::test]
+fn the_rows_own_left_click_still_opens_its_diff(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-left");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
+    click(cx, row);
+    assert!(rig.has_diff(cx));
+    assert!(menu(&rig, cx).is_none());
+}

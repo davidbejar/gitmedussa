@@ -480,6 +480,11 @@ impl UncommittedPanel {
         }
     }
 
+    /// The file row the open right-click menu is about: its list and path.
+    pub fn menu_mark(&self) -> Option<(List, &[u8])> {
+        None
+    }
+
     /// The layout of the lists.
     pub fn layout(&self) -> FileLayout {
         self.layout
