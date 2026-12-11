@@ -20,6 +20,8 @@
 //! Painting the layer is not observable on the test platform beyond its quads; what it does with
 //! the mouse and the keyboard is.
 
+pub mod menu;
+
 use crate::theme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
