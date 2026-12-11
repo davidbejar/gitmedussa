@@ -9,7 +9,8 @@
 #       Prints the commit the tag names on the remote (an annotated tag is peeled). Fails when the
 #       remote has no such tag, or when it names another commit than the expected one.
 #   release.sh check-on-main <commit> <main ref> [<repository>]
-#       The commit is an ancestor of (or is) the main ref.
+#       The commit is on main's own line: the main ref or one of its first parents. A commit of a
+#       work branch that was merged into main is not.
 #   release.sh notes <version> <prerelease> <owner/repo>
 #       Prints the release notes written by hand; GitHub appends its generated change notes.
 #   release.sh check-dist <version> <folder>
@@ -20,10 +21,13 @@
 #       Fails when a published release has the tag. Prints the ids of the tag's drafts.
 #   release.sh check-assets <version>    (reads one release as JSON on standard input)
 #       The release holds exactly the three installers and SHA256SUMS, all uploaded, none empty.
+#   release.sh check-notes <version>    (reads one release as JSON on standard input)
+#       The release is titled `gitMedussa <version>` and its notes hold the hand-written lines on
+#       unsigned installers (whatever GitHub appends after them).
 #   release.sh publish <tag> <version> <prerelease> <commit> <owner/repo> <folder> [<remote>]
 #       The whole release, with `gh`: deletes every draft of the tag (a failed run leaves one; a
 #       draft made by hand for the tag goes too), creates a draft from the existing tag with the
-#       four files, checks the draft, and only then makes it public. Never touches a published
+#       four files, checks the draft's files, title and notes, and only then makes it public. Never touches a published
 #       release and never creates a tag.
 #
 # Exit codes: 0 done, 1 a check failed, 2 wrong usage.
@@ -87,8 +91,25 @@ check_on_main() {
     local commit=$1 main=$2 repo=${3:-.}
     git -C "$repo" rev-parse --verify -q "$main^{commit}" >/dev/null || fail "no $main here"
     git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || fail "no commit $commit here"
-    git -C "$repo" merge-base --is-ancestor "$commit" "$main" ||
-        fail "the commit $commit is not on $main: merge to main first, then tag a commit of main"
+    local full
+    full=$(git -C "$repo" rev-parse "$commit^{commit}") || fail "no commit $commit here"
+    # Main's own line only: GitHub's merge commits and squashed commits are on it, the commits of
+    # a merged work branch are not.
+    git -C "$repo" rev-list --first-parent "$main" | grep -qx "$full" ||
+        fail "the commit $commit is not on the first-parent line of $main: tag a commit of main itself"
+}
+
+title() { echo "gitMedussa $1"; }
+
+# The hand-written lines on unsigned installers, one per line. The notes print them and
+# check-notes looks for each in the release before it is made public.
+unsigned_lines() {
+    cat <<'EOF'
+The installers carry no publisher signature, so macOS and Windows warn before the first start.
+**macOS:** open the dmg and drag gitMedussa to Applications, then open gitMedussa. macOS refuses to open it: close the dialog. Open System Settings, then Privacy & Security, and click **Open Anyway** next to the message about gitMedussa. Confirm, then click **Open**.
+**Windows:** if SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**. Setup installs for the current user and needs no administrator rights.
+If Windows Smart App Control is on, it blocks unsigned installers such as these and offers no "Run anyway".
+EOF
 }
 
 notes() {
@@ -114,15 +135,10 @@ notes() {
 gitMedussa uses the Git installed on the computer; it does not bring its own.
 
 ## The installers are unsigned
-
-The installers carry no publisher signature, so macOS and Windows warn before the first start.
-
-**macOS:** open the dmg and drag gitMedussa to Applications, then open gitMedussa. macOS refuses to
-open it: close the dialog. Open System Settings, then Privacy & Security, and click **Open Anyway**
-next to the message about gitMedussa. Confirm, then click **Open**.
-
-**Windows:** if SmartScreen shows "Windows protected your PC", click **More info**, then
-**Run anyway**. Setup installs for the current user and needs no administrator rights.
+EOF
+    local line
+    while IFS= read -r line; do printf '\n%s\n' "$line"; done < <(unsigned_lines)
+    cat <<EOF
 
 The project's plan and the outcome of each iteration:
 https://github.com/$repo/blob/v$version/docs/roadmap.md
@@ -175,6 +191,18 @@ check_assets() {
         >/dev/null || fail "the release does not hold exactly $(tr -d '\n ' <<<"$want"), all uploaded"
 }
 
+check_notes() {
+    [ $# -eq 1 ] || usage "check-notes <version>"
+    local json name body line
+    json=$(cat)
+    name=$(jq -r '.name // ""' <<<"$json") || fail "the release is not JSON"
+    [ "$name" = "$(title "$1")" ] || fail "the release is titled '$name', not '$(title "$1")'"
+    body=$(jq -r '.body // ""' <<<"$json" | tr -d '\r')
+    while IFS= read -r line; do
+        [[ $body == *"$line"* ]] || fail "the release notes lack the line: $line"
+    done < <(unsigned_lines)
+}
+
 publish() {
     [ $# -ge 6 ] && [ $# -le 7 ] ||
         usage "publish <tag> <version> <prerelease> <commit> <owner/repo> <folder> [<remote>]"
@@ -207,7 +235,7 @@ publish() {
     [ "$pre" = true ] && flags+=(--prerelease)
     echo "release: creating a draft for $tag"
     gh release create "$tag" "${files[@]}" --repo "$repo" --draft --verify-tag \
-        --title "gitMedussa $version" --notes-file "$NOTES_FILE" --generate-notes ${flags[@]+"${flags[@]}"} ||
+        --title "$(title "$version")" --notes-file "$NOTES_FILE" --generate-notes ${flags[@]+"${flags[@]}"} ||
         fail "creating the draft failed; nothing is public. Re-run the failed jobs."
 
     list=$(gh api --paginate "repos/$repo/releases?per_page=100") || fail "cannot list the releases"
@@ -219,6 +247,7 @@ publish() {
     local draft
     draft=$(gh api "repos/$repo/releases/$id") || fail "cannot read the draft $id"
     check_assets "$version" <<<"$draft" || exit 1
+    check_notes "$version" <<<"$draft" || exit 1
     jq -e --argjson p "$pre" '.draft == true and .prerelease == $p' >/dev/null <<<"$draft" ||
         fail "the draft $id is not a draft with prerelease=$pre"
     # The tag must still name the commit that was built.
@@ -247,6 +276,7 @@ case "$cmd" in
     sums) sums "$@" ;;
     existing) existing "$@" ;;
     check-assets) check_assets "$@" ;;
+    check-notes) check_notes "$@" ;;
     publish) publish "$@" ;;
-    *) usage "release.sh check-tag|tag-commit|check-on-main|notes|check-dist|sums|existing|check-assets|publish ... (see the header)" ;;
+    *) usage "release.sh check-tag|tag-commit|check-on-main|notes|check-dist|sums|existing|check-assets|check-notes|publish ... (see the header)" ;;
 esac
