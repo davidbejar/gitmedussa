@@ -2,7 +2,7 @@
 //! the look of the row the menu is about, and the request the window answers by opening the menu
 //! (see [`crate::shell::file_menu`]). Folders have no menu.
 
-use super::model::{List, Mark, Row};
+use super::model::{history_path, List, Row};
 use super::UncommittedPanel;
 use crate::shell::file_menu::{target_row, FileMenuRequested, FileMenuTarget, RowMark};
 use gpui::{
@@ -40,14 +40,9 @@ impl UncommittedPanel {
                 let Some(entry) = entries.get(index as usize) else {
                     return;
                 };
-                let head = this.summary().and_then(|summary| summary.head);
-                let target = FileMenuTarget::working_file(
-                    head,
-                    list,
-                    entry.mark(),
-                    entry.submodule,
-                    entry.path(),
-                );
+                // The one rule of the history (the History button's too): the name `HEAD` knows.
+                let at_head = history_path(list, entry, snapshot);
+                let target = FileMenuTarget::work_tree_file(at_head, entry.submodule, entry.path());
                 let at: Box<[u8]> = entry.path().into();
                 this.request_file_menu(event.position, target, list, at, window, cx);
             }),
@@ -57,22 +52,21 @@ impl UncommittedPanel {
 
     /// `row`, the row of the file at `path` in `list` that is not an entry of the staged or
     /// unstaged lists (a file of the untracked list, or inside an opened untracked folder), with
-    /// the menu's handler and the target look. The path is copied once per row.
+    /// the menu's handler and the target look. `HEAD` has no history for such a file. The path is
+    /// copied once per row.
     pub(super) fn with_file_menu(
         &self,
         row: Stateful<Div>,
         list: List,
         path: &[u8],
-        mark: Mark,
-        submodule: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let at: Box<[u8]> = path.into();
         let row = row.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                let head = this.summary().and_then(|summary| summary.head);
-                let target = FileMenuTarget::working_file(head, list, mark, submodule, &at);
+                // An untracked file, and the files of an opened untracked folder, have no history.
+                let target = FileMenuTarget::work_tree_file(None, false, &at);
                 this.request_file_menu(event.position, target, list, at.clone(), window, cx);
             }),
         );

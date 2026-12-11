@@ -61,6 +61,12 @@ impl MainView {
         }
         self.close_file_menu(window, cx);
         let restore = Restore::capture(window, cx, &self.focus);
+        // A work tree file's history starts where `HEAD` is (the one helper the History button
+        // uses too).
+        let request = FileMenuRequested {
+            target: request.target.with_head(self.head_of_page(id, cx)),
+            ..request
+        };
         let items = request.target.items();
         let position = request.position;
         let menu = cx.new(|cx| ContextMenu::new(items, position, window, cx));

@@ -9,16 +9,17 @@
 //!
 //! - A file of a commit: history from that commit. Blame too, unless the commit deleted the file
 //!   or the file is a submodule (there is nothing to blame at that commit).
-//! - A file of the work tree: history and blame start at `HEAD`'s commit, with the path `HEAD`
-//!   knows. Not for an untracked file, a file that is new in the index, a rename or copy (`HEAD`
-//!   knows another path), or a repository with no commit yet.
+//! - A file of the work tree: history and blame start at `HEAD`'s commit, under the name `HEAD`
+//!   knows the file by: the one rule of [`crate::shell::uncommitted`] (`history_path`), the same
+//!   as the History button's. Not for a file `HEAD` does not have, or a repository with no commit
+//!   yet. Blame is also off for a submodule.
 //! - A file of a stash: no history and no blame.
 //! - Copying works for every file whose path is text: the path as Git shows it, relative to the
 //!   top of the work tree, with forward slashes; for a rename the new path. A path that is not
 //!   valid UTF-8 cannot be copied faithfully, so that item is disabled.
 
 use crate::overlay::menu::MenuItem;
-use crate::shell::uncommitted::{List, Mark};
+use crate::shell::uncommitted::List;
 use crate::theme;
 use gitmedussa_core::{ChangeStatus, ObjectId};
 use gpui::{div, Div, InteractiveElement, Pixels, Point, Styled};
@@ -79,6 +80,9 @@ pub struct FileMenuTarget {
     copy: Option<String>,
     history: Option<Place>,
     blame: Option<Place>,
+    /// A file of the work tree: the name `HEAD` knows it by and whether it is a submodule, until
+    /// [`FileMenuTarget::with_head`] turns them into places.
+    at_head: Option<(Box<[u8]>, bool)>,
 }
 
 impl FileMenuTarget {
@@ -99,31 +103,7 @@ impl FileMenuTarget {
             copy: text_of(path),
             blame: (status != ChangeStatus::Deleted && !submodule).then(|| place.clone()),
             history: Some(place),
-        }
-    }
-
-    /// A file of the work tree. `head` is the commit `HEAD` names (`None` before the first
-    /// commit); `list` and `mark` say where the row stands and what it shows; `path` is the path
-    /// on disk (the new one for a rename or copy).
-    pub fn working_file(
-        head: Option<ObjectId>,
-        list: List,
-        mark: Mark,
-        submodule: bool,
-        path: &[u8],
-    ) -> FileMenuTarget {
-        // `HEAD` knows the path only when the file is tracked there: not an untracked file, not
-        // one that is new to the index, not a rename or copy (it knows the old path).
-        let known = list != List::Untracked
-            && !matches!(mark, Mark::Untracked | Mark::Added | Mark::Renamed);
-        let place = head.filter(|_| known).map(|start| Place {
-            path: path.into(),
-            start,
-        });
-        FileMenuTarget {
-            copy: text_of(path),
-            blame: place.clone().filter(|_| !submodule),
-            history: place,
+            at_head: None,
         }
     }
 
@@ -131,25 +111,29 @@ impl FileMenuTarget {
     /// [`crate::shell::uncommitted`]: the name `HEAD` knows the file by, `None` when it does not
     /// know it). `path` is the path on disk now, which is what is copied. The place starts where
     /// `HEAD` is: [`FileMenuTarget::with_head`] says that.
-    #[allow(dead_code)]
     pub fn work_tree_file(
         at_head: Option<Box<[u8]>>,
         submodule: bool,
         path: &[u8],
     ) -> FileMenuTarget {
-        let _ = (at_head, submodule);
         FileMenuTarget {
             copy: text_of(path),
             history: None,
             blame: None,
+            at_head: at_head.map(|name| (name, submodule)),
         }
     }
 
     /// The target with the commit `HEAD` names (`None` before the first commit) put in the
-    /// places of a work tree file.
-    #[allow(dead_code)]
-    pub fn with_head(self, head: Option<ObjectId>) -> FileMenuTarget {
-        let _ = head;
+    /// places of a work tree file: history from there under the name `HEAD` knows, blame the
+    /// same unless the file is a submodule. Without a commit, or for a file `HEAD` does not
+    /// have, neither works. A commit's or a stash's target is not changed.
+    pub fn with_head(mut self, head: Option<ObjectId>) -> FileMenuTarget {
+        if let (Some((name, submodule)), Some(start)) = (self.at_head.take(), head) {
+            let place = Place { path: name, start };
+            self.blame = (!submodule).then(|| place.clone());
+            self.history = Some(place);
+        }
         self
     }
 
@@ -159,6 +143,7 @@ impl FileMenuTarget {
             copy: text_of(path),
             history: None,
             blame: None,
+            at_head: None,
         }
     }
 
@@ -328,27 +313,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tracked_file_of_the_work_tree_starts_at_head() {
-        for (list, mark) in [
-            (List::Unstaged, Mark::Modified),
-            (List::Staged, Mark::Modified),
-            (List::Unstaged, Mark::Deleted),
-            (List::Staged, Mark::Deleted),
-            (List::Unstaged, Mark::Conflict),
-        ] {
-            let target = FileMenuTarget::working_file(Some(id(7)), list, mark, false, b"a.txt");
-            assert_eq!(
-                enabled(&target),
-                all([true, true, true]),
-                "{list:?} {mark:?}"
-            );
-            let place = target.place(FileMenuAction::History).unwrap();
-            assert_eq!((&*place.path, place.start), (&b"a.txt"[..], id(7)));
-            assert_eq!(target.place(FileMenuAction::Blame), Some(place));
-        }
-    }
-
-    #[test]
     fn a_work_tree_file_asks_under_the_name_head_knows_and_copies_the_name_it_has() {
         let target = FileMenuTarget::work_tree_file(Some(b"old.txt"[..].into()), false, b"new.txt")
             .with_head(Some(id(7)));
@@ -393,47 +357,6 @@ mod tests {
         )
         .with_head(Some(id(7)));
         assert_eq!(commit.place(FileMenuAction::History).unwrap().start, id(3));
-    }
-
-    #[test]
-    fn an_untracked_file_has_no_history_and_no_blame_but_can_be_copied() {
-        let target = FileMenuTarget::working_file(
-            Some(id(7)),
-            List::Untracked,
-            Mark::Untracked,
-            false,
-            b"new.txt",
-        );
-        assert_eq!(enabled(&target), all([false, false, true]));
-        assert_eq!(target.copy_text(), Some("new.txt"));
-    }
-
-    #[test]
-    fn a_file_new_to_the_index_or_renamed_has_no_path_at_head() {
-        for mark in [Mark::Added, Mark::Renamed] {
-            let target =
-                FileMenuTarget::working_file(Some(id(7)), List::Staged, mark, false, b"b.txt");
-            assert_eq!(enabled(&target), all([false, false, true]), "{mark:?}");
-        }
-    }
-
-    #[test]
-    fn with_no_commit_yet_the_work_tree_has_no_history() {
-        let target =
-            FileMenuTarget::working_file(None, List::Unstaged, Mark::Modified, false, b"a.txt");
-        assert_eq!(enabled(&target), all([false, false, true]));
-    }
-
-    #[test]
-    fn a_submodule_of_the_work_tree_has_history_but_no_blame() {
-        let target = FileMenuTarget::working_file(
-            Some(id(7)),
-            List::Unstaged,
-            Mark::Modified,
-            true,
-            b"vendor/lib",
-        );
-        assert_eq!(enabled(&target), all([true, false, true]));
     }
 
     #[test]
