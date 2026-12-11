@@ -1,0 +1,234 @@
+//! The blame of a file as it fills: which lines are attributed so far, and to what.
+//!
+//! The view reads the model on its own thread while batches from the run
+//! ([`BlameBatch`]) are applied to it. Nothing here runs `git` or waits.
+//!
+//! # What it keeps
+//!
+//! - One `u32` per line of the file: the entry that blames it, or 0 while it is not attributed.
+//!   Out-of-order arrival, the normal case (newest commits first), costs nothing: an entry fills
+//!   its lines wherever they are.
+//! - The entries (16 bytes each), the origins (a commit, the name the file had in it, the
+//!   previous version), the commits (each once, with its author, time and summary), the authors
+//!   and the file names. Strings are stored once and named by index.
+//!
+//! # Runs
+//!
+//! Git may print two entries of one commit side by side (it merges only what it finds in one
+//! pass), and the gutter shows one entry per run of consecutive lines of one commit.
+//! [`BlameModel::gutter_run`] gives that run: the lines of the same attribution that touch the
+//! line asked about, whatever entries they came in. A run is never stored; it is found by
+//! looking at the neighbours, which costs the number of entries in the run.
+//!
+//! # Not committed yet
+//!
+//! A line of the file on disk that is in no commit is [`Attribution::NotCommitted`], not a
+//! commit of the table.
+
+use std::mem::size_of;
+
+use crate::error::{Error, Result};
+use crate::oid::ObjectId;
+
+use super::parser::{Attribution, Author, BlameBatch, CommitInfo, Entry, Origin};
+
+const COMMAND: &str = "git blame";
+
+/// One commit of the table. The summary lives in the model's text buffer.
+#[derive(Clone, Copy, Debug)]
+struct CommitRecord {
+    id: ObjectId,
+    time: i64,
+    author: u32,
+    summary_start: u32,
+    summary_len: u32,
+    tz_minutes: i16,
+    boundary: bool,
+}
+
+/// A commit as the model keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlamedCommit<'a> {
+    /// The commit.
+    pub id: ObjectId,
+    /// The author's name.
+    pub author: &'a str,
+    /// The author's mail, without angle brackets.
+    pub mail: &'a str,
+    /// The author time, in seconds since 1970.
+    pub time: i64,
+    /// The author's time zone, in minutes east of UTC.
+    pub tz_minutes: i16,
+    /// The first line of the message.
+    pub summary: &'a str,
+    /// Git's mark for a commit at the edge of what it walked (a root commit).
+    pub boundary: bool,
+}
+
+/// The previous version of the file, as blame names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviousFile<'a> {
+    /// The parent commit that had the lines before.
+    pub commit: ObjectId,
+    /// The name the file had there.
+    pub file: &'a [u8],
+}
+
+/// What the model knows about one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineBlame<'a> {
+    /// What the line is blamed on.
+    pub attribution: Attribution,
+    /// The commit, unless the line is not committed yet.
+    pub commit: Option<BlamedCommit<'a>>,
+    /// The name the file had in that commit, bytes as Git has them (a rename shows here).
+    pub file: &'a [u8],
+    /// The line number in that commit's version of the file, from 0.
+    pub source_line: u32,
+    /// The previous version of the file there, if blame gave one.
+    pub previous: Option<PreviousFile<'a>>,
+}
+
+/// A run of consecutive lines blamed on the same commit, or all not committed yet: one entry of
+/// the gutter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GutterRun {
+    /// The lines, from 0.
+    pub lines: std::ops::Range<u32>,
+    /// What they are blamed on.
+    pub attribution: Attribution,
+}
+
+/// The blame of one file, filling as batches arrive. See the module documentation.
+#[derive(Clone, Debug)]
+pub struct BlameModel {
+    line_count: u32,
+    attributed: u32,
+    /// Per line: the index of the entry that blames it plus one; 0 when not attributed yet.
+    entry_of: Vec<u32>,
+    entries: Vec<Entry>,
+    origins: Vec<Origin>,
+    commits: Vec<CommitRecord>,
+    authors: Vec<Author>,
+    files: Vec<Box<[u8]>>,
+    /// The summaries of the commits, one after the other.
+    text: String,
+}
+
+impl BlameModel {
+    /// A model for a file of `line_count` lines, nothing attributed yet. `line_count` is the
+    /// number the text shown agrees with (see [`FileText::lines`](super::FileText)).
+    pub fn new(line_count: u32) -> BlameModel {
+        BlameModel {
+            line_count,
+            attributed: 0,
+            entry_of: vec![0; line_count as usize],
+            entries: Vec::new(),
+            origins: Vec::new(),
+            commits: Vec::new(),
+            authors: Vec::new(),
+            files: Vec::new(),
+            text: String::new(),
+        }
+    }
+
+    /// Adds what a batch holds. Batches must be applied in the order the run made them, each
+    /// once. An entry that falls past the end of the file or on lines that are attributed
+    /// already, or a row that names a row that does not exist, is an error (the file does not
+    /// match the blame: for a file on disk, it changed in between). The entries before the bad
+    /// one stay applied; after an error stop the run and do not apply more.
+    pub fn apply(&mut self, batch: BlameBatch) -> Result<()> {
+        let _ = batch;
+        unimplemented!()
+    }
+
+    /// The number of lines of the file.
+    pub fn line_count(&self) -> u32 {
+        self.line_count
+    }
+
+    /// How many lines are attributed so far.
+    pub fn attributed_lines(&self) -> u32 {
+        self.attributed
+    }
+
+    /// True when every line is attributed: what a run that ended well must reach. A run that
+    /// ended without it blamed a file that is not the one that is shown.
+    pub fn is_complete(&self) -> bool {
+        self.attributed == self.line_count
+    }
+
+    /// How many commits the table holds.
+    pub fn commit_count(&self) -> usize {
+        self.commits.len()
+    }
+
+    /// What blame says about `line` (from 0); `None` when it is past the end or not attributed
+    /// yet.
+    pub fn line(&self, line: u32) -> Option<LineBlame<'_>> {
+        let _ = line;
+        unimplemented!()
+    }
+
+    /// What `line` is blamed on; `None` when it is past the end or not attributed yet.
+    pub fn attribution(&self, line: u32) -> Option<Attribution> {
+        let entry = self.entry_at(line)?;
+        Some(self.origins[entry.origin as usize].attribution)
+    }
+
+    /// The gutter run that holds `line`; `None` when it is past the end or not attributed yet.
+    pub fn gutter_run(&self, line: u32) -> Option<GutterRun> {
+        let _ = line;
+        unimplemented!()
+    }
+
+    /// A commit of the table, by the index [`Attribution::Commit`] holds.
+    pub fn commit(&self, index: u32) -> Option<BlamedCommit<'_>> {
+        let record = self.commits.get(index as usize)?;
+        let author = &self.authors[record.author as usize];
+        let start = record.summary_start as usize;
+        Some(BlamedCommit {
+            id: record.id,
+            author: &author.name,
+            mail: &author.mail,
+            time: record.time,
+            tz_minutes: record.tz_minutes,
+            summary: &self.text[start..start + record.summary_len as usize],
+            boundary: record.boundary,
+        })
+    }
+
+    /// The bytes the model holds on the heap, by capacity.
+    pub fn heap_bytes(&self) -> usize {
+        let strings: usize = self
+            .authors
+            .iter()
+            .map(|a| a.name.len() + a.mail.len())
+            .sum::<usize>()
+            + self.files.iter().map(|f| f.len()).sum::<usize>();
+        self.entry_of.capacity() * size_of::<u32>()
+            + self.entries.capacity() * size_of::<Entry>()
+            + self.origins.capacity() * size_of::<Origin>()
+            + self.commits.capacity() * size_of::<CommitRecord>()
+            + self.authors.capacity() * size_of::<Author>()
+            + self.files.capacity() * size_of::<Box<[u8]>>()
+            + self.text.capacity()
+            + strings
+    }
+
+    fn entry_at(&self, line: u32) -> Option<&Entry> {
+        let slot = *self.entry_of.get(line as usize)?;
+        self.entries.get((slot as usize).checked_sub(1)?)
+    }
+}
+
+/// The model's errors are the engine's.
+fn malformed(detail: String) -> Error {
+    Error::malformed_output(COMMAND, detail)
+}
+
+#[allow(dead_code)]
+fn _commit_info_is_used(_: &CommitInfo) {}
+
+#[cfg(test)]
+mod tests;
