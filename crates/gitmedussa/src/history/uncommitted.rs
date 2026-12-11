@@ -21,6 +21,9 @@ pub struct UncommittedFile {
     pub request: WorkTreeFileRequest,
     /// How the file differs, for the diff view's header.
     pub status: ChangeStatus,
+    /// Set when the index renamed the file and it lives on under another name: that name. The
+    /// request then reads `HEAD`'s file under the old name against the disk under this one.
+    pub renamed_to: Option<Vec<u8>>,
 }
 
 /// The file at `path` (as `HEAD` and the disk name it) in `snapshot`, when it has uncommitted
@@ -93,6 +96,7 @@ pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
             force: false,
         },
         status,
+        renamed_to: None,
     })
 }
 
@@ -291,21 +295,101 @@ mod tests {
         assert_eq!(file_of(&snap, b"a.txt"), None);
     }
 
-    #[test]
-    fn a_file_renamed_in_the_index_is_gone_under_its_old_name() {
+    fn renamed_snapshot() -> Snapshot {
         let mut renamed = staged("new.txt", StatusChange::Renamed, Some(1), Some(1));
         renamed.old_path = Some(b"old.txt".as_slice().into());
-        let snap = snapshot(vec![renamed], vec![]);
-        // Under the old name: `HEAD` has it, the disk does not.
+        snapshot(vec![renamed], vec![])
+    }
+
+    #[test]
+    fn a_file_renamed_in_the_index_is_head_under_its_old_name_against_the_disk_under_the_new() {
+        let snap = renamed_snapshot();
         let old = file_of(&snap, b"old.txt").expect("a row for the old name");
-        assert_eq!(old.status, ChangeStatus::Deleted);
-        assert_eq!(old.request.old_blob, Some(id(1)));
-        assert_eq!(old.request.new_mode, 0);
+        assert_eq!(old.renamed_to.as_deref(), Some(b"new.txt".as_slice()));
+        assert_eq!(old.status, ChangeStatus::Modified);
+        assert_eq!(old.request.old_blob, Some(id(1)), "HEAD's file, old name");
+        assert_eq!(
+            &*old.request.path, b"new.txt",
+            "the disk is read under the new name"
+        );
+        assert_eq!(old.request.new_mode, 0o100644);
         // Under the new name: `HEAD` has nothing, the disk has the file.
         let new = file_of(&snap, b"new.txt").expect("a row for the new name");
         assert_eq!(new.status, ChangeStatus::Added);
         assert_eq!(new.request.old_blob, None);
         assert_eq!(new.request.old_mode, 0);
+        assert_eq!(new.renamed_to, None);
+    }
+
+    #[test]
+    fn a_rename_then_an_edit_on_disk_reads_the_new_names_disk_mode() {
+        let mut snap = renamed_snapshot();
+        snap.unstaged
+            .push(unstaged("new.txt", StatusChange::Modified, Some(1), true));
+        let old = file_of(&snap, b"old.txt").expect("a row");
+        assert_eq!(old.renamed_to.as_deref(), Some(b"new.txt".as_slice()));
+        assert_eq!(old.request.new_mode, 0o100644);
+    }
+
+    #[test]
+    fn a_rename_whose_new_name_is_gone_from_disk_is_a_deletion_and_not_a_rename() {
+        let mut snap = renamed_snapshot();
+        snap.unstaged
+            .push(unstaged("new.txt", StatusChange::Deleted, Some(1), false));
+        let old = file_of(&snap, b"old.txt").expect("a row");
+        assert_eq!(old.status, ChangeStatus::Deleted);
+        assert_eq!(old.renamed_to, None);
+        assert_eq!(old.request.new_mode, 0);
+    }
+
+    #[test]
+    fn a_rename_whose_old_name_is_back_on_disk_compares_the_old_name() {
+        let mut snap = renamed_snapshot();
+        snap.untracked.push(UntrackedItem {
+            path: b"old.txt".as_slice().into(),
+            is_folder: false,
+        });
+        let old = file_of(&snap, b"old.txt").expect("a row");
+        assert_eq!(old.renamed_to, None);
+        assert_eq!(&*old.request.path, b"old.txt");
+        assert_eq!(old.request.new_mode, MODE_FILE);
+    }
+
+    #[test]
+    fn a_file_staged_for_deletion_and_back_inside_an_untracked_folder_is_a_change() {
+        // Nothing else of the folder is tracked, so the status lists `dir/` as one item.
+        let mut snap = snapshot(
+            vec![staged(
+                "dir/sub/a.txt",
+                StatusChange::Deleted,
+                Some(1),
+                None,
+            )],
+            vec![],
+        );
+        snap.untracked.push(UntrackedItem {
+            path: b"dir".as_slice().into(),
+            is_folder: true,
+        });
+        let file = file_of(&snap, b"dir/sub/a.txt").expect("a row");
+        assert_eq!(file.status, ChangeStatus::Modified);
+        assert_eq!(file.request.new_mode, MODE_FILE);
+        // A folder that is not a parent of the path does not count.
+        let mut other = snapshot(
+            vec![staged(
+                "dir/sub/a.txt",
+                StatusChange::Deleted,
+                Some(1),
+                None,
+            )],
+            vec![],
+        );
+        other.untracked.push(UntrackedItem {
+            path: b"dir/su".as_slice().into(),
+            is_folder: true,
+        });
+        let file = file_of(&other, b"dir/sub/a.txt").expect("a row");
+        assert_eq!(file.status, ChangeStatus::Deleted);
     }
 
     #[test]
