@@ -49,9 +49,9 @@
 //!   plain path log, with no status record; it is dropped). So an ordinary merge of a branch that
 //!   changed the file is a row next to the branch's own commit (tested). Without the option
 //!   `--follow` lists no merge at all, because it prints nothing for a commit without a diff.
-//!   (The later run has no `--follow`, so it has Git's default history simplification: a side
-//!   branch whose change a merge then overrode may not show there. Checked on a merge made with
-//!   `-s ours`: a plain path log omits the side's commit, `--follow` lists it.)
+//!   Neither run simplifies history: with `--diff-merges=first-parent` a side branch whose change
+//!   a merge then overrode (`-s ours`) is listed in both (tested; a plain path log without the
+//!   option would omit it in the later run).
 //! - **The walk.** `--follow` does no history simplification (checked against Git 2.54): it lists
 //!   every commit that changed the file, on every branch, and follows one name at a time. A file
 //!   that was renamed differently on two branches is followed down the name the walk has when it
@@ -82,11 +82,16 @@
 //! and the old one in [`FileLogEntry::renamed_from`], then the rest of the first run, so the rows
 //! stay newest first and each has the name of its time. This repeats for the new name, at most 32
 //! times; a move beyond that stays a deletion. If the commit has no rename of the file, it is a
-//! real deletion and stays one. The limits: only the newest entry is looked at, so a file that was
+//! real deletion and stays one. A commit that two of these runs both found (the same move made on
+//! two branches that were then merged) is listed once. A name the system cannot ask about (on
+//! Windows, with a backslash or not UTF-8) is not followed: the commit stays a deletion and the
+//! run goes on. The limits: only the newest entry is looked at, so a file that was
 //! moved and then given its old name again by a later commit is not followed; a rename that the
 //! commit's changed files do not show (more than their list holds, or made on a side branch the
 //! later run does not reach) stays a deletion; and each move costs one more `git` run, so a
-//! history with many moves takes that many.
+//! history with many moves takes that many. A move made by a merge commit is followed (its changed
+//! files are against its first parent), and the side branch's own commit of the same move, which
+//! the first run also lists, stays beside it as a deletion of the old name.
 //!
 //! Whether `start` is part of the checked-out branch is asked of Git with one short
 //! `git merge-base --is-ancestor <start> <head>` (a typed run), before the log is started:
@@ -104,15 +109,17 @@
 //!
 //! # Batches and stopping
 //!
-//! Entries arrive in [`FileLogBatch`]es, newest first. The first batch is sent as soon as its
-//! first entry is parsed. After that a batch is sent when it holds [`FILE_LOG_BATCH`] entries, or
-//! when Git's output so far is all parsed and the last batch went at least 30 ms ago (the pause of
-//! the history load's partial batches), so a burst is not cut into a batch for every few entries.
-//! The cost, a working choice: an entry that comes within 30 ms of the last batch waits for the
-//! next entry of the run or for its end, which is long if Git then walks a long way without
-//! finding another. `git log --follow` walks the whole history of the repository (about 0.6 s
-//! for 100,000 commits, with its first byte after about 20 ms), so the last entry may come long
-//! after the first. A batch is never empty.
+//! Entries arrive in [`FileLogBatch`]es, newest first. A run reads Git's output on a small thread
+//! of its own, so that the caller can wait for output with a time limit. The first batch is sent as
+//! soon as its first entry is parsed and what Git has written so far is used up. After that, when
+//! the parsed output is used up, a batch goes if the last one was sent at least 30 ms ago (the
+//! pause of the history load's partial batches); if not, the entries wait for the rest of the
+//! pause for more output, and go when none comes. A full batch ([`FILE_LOG_BATCH`] entries) goes
+//! at once. So a burst is not cut into a batch for every few entries, and an entry never waits
+//! for more than the pause for Git, however long Git then stays quiet. A batch is never empty.
+//! `git log --follow` walks the whole history of the repository (about 0.6 s for 100,000
+//! commits, with its first byte after about 20 ms), so the last entry may come long after the
+//! first.
 //!
 //! Known limits, not worked around: a path that was a folder at an older commit lists several
 //! records for that commit, and the one about the file is taken, but an entry may be handed out
@@ -131,7 +138,9 @@ mod pump;
 
 pub use batch::{FileLogBatch, FileLogEntry, FileLogStatus};
 
+use std::collections::HashSet;
 use std::fmt;
+use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -140,7 +149,8 @@ use crate::changes::{ChangeStatus, ChangedFilesRun};
 use crate::error::{Error, Result};
 use crate::git::{GitStream, Repository, Run};
 use crate::oid::ObjectId;
-use parse::{ParseError, Parser};
+use parse::{Next, ParseError, Parser};
+use pump::{Pump, Waited};
 
 /// The most entries in one batch.
 pub const FILE_LOG_BATCH: usize = 512;
@@ -345,6 +355,7 @@ impl FileLogRun {
             limit,
             last_sent: None,
             cancel: &cancel,
+            seen: HashSet::new(),
         };
         let reading = Reading {
             repo: &repo,
@@ -374,6 +385,9 @@ struct Output<'a, F> {
     /// When the last batch was sent; none before the first.
     last_sent: Option<Instant>,
     cancel: &'a FileLogCancel,
+    /// For a later run: the commits handed to the batch so far, so that a commit that two of its
+    /// runs both found (the same move made on two branches) is listed once.
+    seen: HashSet<ObjectId>,
 }
 
 impl<F: FnMut(FileLogBatch) -> bool> Output<'_, F> {
@@ -395,24 +409,39 @@ impl<F: FnMut(FileLogBatch) -> bool> Output<'_, F> {
         }
     }
 
-    /// Called after an entry was added; `drained` is true when what Git wrote so far is all
-    /// parsed, so that reading on would wait for it. The first batch is sent at once. After that
-    /// a batch goes when it is full, or when the reading would wait and the last batch was sent
-    /// at least [`BATCH_PAUSE`] ago, as the history load does. Entries that come sooner than that
-    /// after a batch wait for the next entry of the run, or its end (sleeping out the pause
-    /// instead was tried: it held Git back, as the pipe fills, and doubled the time to the end).
-    /// False when the run is to stop.
-    fn added(&mut self, drained: bool) -> bool {
-        if self.batch.len() >= self.limit {
-            return self.send();
+    /// Called when reading on would wait for Git. The first batch is sent at once. A later one is
+    /// sent when the last went at least [`BATCH_PAUSE`] ago; before that the entries wait for
+    /// output for the rest of the pause, and are sent if none comes. So an entry waits at most
+    /// the pause for Git, however long Git then stays quiet, and a burst of entries is still one
+    /// batch. False when the run is to stop.
+    fn settle<R: Read + Send + 'static>(&mut self, source: &mut Pump<R>) -> bool {
+        if self.batch.is_empty() {
+            return true;
         }
-        let due = self
+        let rest = self
             .last_sent
-            .is_none_or(|sent| sent.elapsed() >= BATCH_PAUSE);
-        if drained && due {
-            return self.send();
+            .and_then(|sent| BATCH_PAUSE.checked_sub(sent.elapsed()));
+        match rest {
+            None => self.send(),
+            Some(rest) => match source.wait(rest) {
+                Waited::Ready => true,
+                Waited::Timeout => self.send(),
+            },
         }
-        true
+    }
+
+    /// Keeps the entry just added to the batch, unless it was handed over before: then it is
+    /// taken out again.
+    fn keep_last(&mut self) {
+        let Some(last) = self.batch.len().checked_sub(1) else {
+            return;
+        };
+        let id = self.batch.get(last).map(|e| e.id());
+        if let Some(id) = id {
+            if !self.seen.insert(id) {
+                self.batch.pop();
+            }
+        }
     }
 }
 
@@ -437,7 +466,9 @@ impl Reading<'_> {
         out: &mut Output<'_, F>,
     ) -> Result<()> {
         let label = stream.label().to_string();
-        let mut parser = Parser::new(stream, READ_BLOCK, path);
+        let git = stream.canceller();
+        let pump = Pump::start(stream).map_err(|e| Error::git_io(&label, &e))?;
+        let mut parser = Parser::new(pump, READ_BLOCK, path);
         let mut first = self.head.is_some() && moves > 0;
         let ended = loop {
             if self.cancel.is_cancelled() {
@@ -447,21 +478,42 @@ impl Reading<'_> {
                 first = false;
                 self.first_entry(&mut parser, moves, out)
             } else {
-                parser.next_entry(&mut out.batch)
+                let step = parser.step(&mut out.batch);
+                if self.head.is_some() && matches!(step, Ok(Next::Entry)) {
+                    out.keep_last();
+                }
+                step
             };
             match step {
-                Ok(true) => {}
-                Ok(false) => break Ok(true),
-                Err(ParseError::Fatal(e @ Error::Cancelled { .. })) => return Err(e),
+                Ok(Next::Entry) => {
+                    let again = if out.batch.len() >= out.limit {
+                        out.send()
+                    } else if parser.is_drained() {
+                        out.settle(parser.source_mut())
+                    } else {
+                        true
+                    };
+                    if !again {
+                        break Ok(false);
+                    }
+                }
+                Ok(Next::Wait) => {
+                    if !out.settle(parser.source_mut()) {
+                        break Ok(false);
+                    }
+                }
+                Ok(Next::End) => break Ok(true),
                 Err(e) => break Err(e),
             }
-            if !out.added(parser.is_drained()) {
-                break Ok(false);
-            }
         };
-        let stream = parser.into_inner();
-        if self.cancel.is_cancelled() || matches!(ended, Ok(false)) {
-            return Err(Error::cancelled(label)); // dropping the stream kills and reaps Git
+        let pump = parser.into_inner();
+        let stopped = self.cancel.is_cancelled() || matches!(ended, Ok(false));
+        if stopped || matches!(ended, Err(ParseError::Fatal(_))) {
+            git.cancel(); // the thread may be inside a read: end it
+        }
+        let stream = pump.finish().map_err(|e| Error::git_io(&label, &e))?;
+        if stopped {
+            return Err(Error::cancelled(label)); // dropping the stream reaps Git
         }
         match ended {
             Err(ParseError::Fatal(e)) => Err(e),
@@ -478,19 +530,26 @@ impl Reading<'_> {
     }
 
     /// Reads the newest entry of a later run into `out`, with what a move of the file asks for.
-    fn first_entry<R: std::io::Read, F: FnMut(FileLogBatch) -> bool>(
+    fn first_entry<F: FnMut(FileLogBatch) -> bool>(
         &self,
-        parser: &mut Parser<R>,
+        parser: &mut Parser<Pump<GitStream>>,
         moves: usize,
         out: &mut Output<'_, F>,
-    ) -> std::result::Result<bool, ParseError> {
+    ) -> std::result::Result<Next, ParseError> {
         let mut one = FileLogBatch::default();
         if !parser.next_entry(&mut one)? {
-            return Ok(false);
+            return Ok(Next::End);
         }
         let entry = one.get(0).expect("an entry was added");
+        if !out.seen.insert(entry.id()) {
+            return Ok(Next::Entry); // an earlier run found it
+        }
         let fatal = ParseError::Fatal;
-        match self.moved_to(entry).map_err(fatal)? {
+        let moved = self
+            .moved_to(entry)
+            .map_err(fatal)?
+            .filter(|path| can_follow_to(path, cfg!(windows)));
+        match moved {
             Some(new_path) => {
                 let head = self.head.expect("a later run has a head");
                 let stream = self
@@ -510,7 +569,7 @@ impl Reading<'_> {
             }
             None => out.batch.push_entry(entry),
         }
-        Ok(true)
+        Ok(Next::Entry)
     }
 
     /// Where the file went, when `entry` (a deletion of the file) moved it: the changed files of
@@ -553,8 +612,7 @@ fn is_ancestor(repo: &Repository, ancestor: ObjectId, descendant: ObjectId) -> R
 /// Whether the later run may follow a move into `path`: a name the engine would refuse to ask
 /// about (on Windows, with a backslash or not UTF-8) leaves the commit as a deletion.
 fn can_follow_to(path: &[u8], windows: bool) -> bool {
-    let _ = (path, windows);
-    true
+    Run::check_log_path_for(path, windows).is_ok()
 }
 
 #[cfg(test)]

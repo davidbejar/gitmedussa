@@ -76,8 +76,18 @@ impl<R: Read + Send + 'static> Pump<R> {
 
     /// Waits up to `timeout` for the next read to have something to return.
     pub(crate) fn wait(&mut self, timeout: Duration) -> Waited {
-        let _ = timeout;
-        Waited::Ready
+        if self.pos < self.block.len() || self.ahead.is_some() {
+            return Waited::Ready;
+        }
+        match self.rx.recv_timeout(timeout) {
+            Ok(message) => {
+                self.ahead = Some(message);
+                Waited::Ready
+            }
+            Err(RecvTimeoutError::Timeout) => Waited::Timeout,
+            // The thread ended: the next read gives the end.
+            Err(RecvTimeoutError::Disconnected) => Waited::Ready,
+        }
     }
 
     /// Stops the thread and gives the source back. The thread may be inside a read of `source`:

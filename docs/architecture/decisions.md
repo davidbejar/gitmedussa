@@ -1040,21 +1040,31 @@ without the second `-c`, with `--no-renames --no-follow`, and `<start>..<head>` 
   the cap, a real deletion, a deletion followed by a new file of the same name. The same is
   limited on the earlier side: a rename on a side branch while the main line edited the old name
   shows, in the middle of the history, as a deletion of the old name (Git's `--follow`).
-- `--follow` does no history simplification (checked on 2.54: on a merge made with `-s ours` a plain
-  path log omits the side's commit and `--follow` lists it). The later run is a plain path log and
-  has the simplification. An earlier text of this section and of the module documentation said
-  the opposite.
+- Neither run simplifies history (checked on 2.54): `--follow` lists every commit that changed
+  the file, and with `--diff-merges=first-parent` the later run does too: on a merge made with
+  `-s ours` the side's commit is listed in both (tested), where a plain path log without the option
+  omits it. An earlier text of this section and of the module documentation said the later run has
+  Git's default simplification; it does not.
 - A start that is the head is a finished run with no entry, no `git` run made (a working choice;
   `None` stays for a start that is not part of the head). The start commit need not be the first
   entry (a merge that took the file unchanged from its first parent is not listed), and the
   caller skips the later run when `HEAD` is unborn: both are in the module documentation.
-- Batches (a working choice): the first at once, then 512 entries, or when Git's output so far is
-  parsed and the last batch went 30 ms ago or more (the history load's rule). The cost: an entry
-  that comes within 30 ms of the last batch waits for the next entry or the end of the run, so
-  after a burst followed by a long silent walk it shows late. Sleeping out the pause instead (so a
-  held entry waits at most 30 ms) was built and measured: it held Git back (the pipe fills while the
-  run sleeps) and the earlier history of the 100,000 commit repository took 1.15 s to the end
-  instead of 0.6 s, so it was dropped.
+- Batches (a working choice): the run reads Git's output on a small thread (a 64 KiB block at a
+  time, four in flight), so the consumer can wait for output with a time limit. The first batch
+  goes as soon as the parsed output is used up; a full batch (512) goes at once; otherwise, when the
+  parsed output is used up, the batch goes if the last went 30 ms ago or more (the history load's
+  pause), and if not the entries wait for the rest of the pause for more output and go when none
+  comes. The parser also stops after the header of a commit when nothing of it is buffered (the
+  commit may turn out to have no record about the file, which only the next header tells), so a
+  held entry is not stuck behind it. Two earlier forms were dropped. Holding entries until the next
+  entry or the end (the history load's rule) left a recently busy file with 1 to 3 rows and the
+  rest only when Git ended its walk (40 edits behind 80,000 other commits: 0.45 s). Sleeping out
+  the pause held Git back and doubled the time to the end. The cost of the thread: one 64 KiB
+  stack and a few blocks of memory per `git` run of a file history.
+- A move made by a merge commit is followed (the changed files are against the first parent) and
+  the side branch's commit of the same move stays as a deletion row of the old name; a commit that
+  two of the runs both found is listed once; a name Windows cannot ask about (a backslash, not
+  UTF-8) is not followed and the commit stays a deletion, without failing the run.
 - Whether the start is part of the checked-out branch is asked of Git (a working choice): the
   application's commit store holds parents but no id-to-row map, and Git has the commit-graph file.
   Exit code 1 is an answer, not an error. The head is an object id given by the caller, not the word

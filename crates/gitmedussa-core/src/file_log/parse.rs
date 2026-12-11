@@ -53,6 +53,15 @@ pub(crate) enum Next {
     Wait,
 }
 
+/// The outcome of reading one commit.
+enum Commit {
+    Added,
+    End,
+    /// The commit had no record about the file.
+    NoEntry,
+    Wait,
+}
+
 /// What the diff part of a commit said.
 struct Change {
     status: FileLogStatus,
@@ -75,6 +84,9 @@ pub(crate) struct Parser<R> {
     fields: FieldReader<R>,
     /// A field read ahead: the first field of the next commit.
     held: Option<Vec<u8>>,
+    /// The header of a commit whose records have not been read: `step` stopped there to let the
+    /// caller send what it has (see [`Next::Wait`]).
+    open: Option<Header>,
     /// The last entry was handed out: status records that follow are its own, and are skipped.
     skipping: bool,
     /// The name the file has at the point the walk has reached, going back in time.
@@ -87,9 +99,15 @@ impl<R: Read> Parser<R> {
         Parser {
             fields: FieldReader::new(src, block),
             held: None,
+            open: None,
             skipping: false,
             current: path.to_vec(),
         }
+    }
+
+    /// The source, for a caller that waits on it.
+    pub(crate) fn source_mut(&mut self) -> &mut R {
+        self.fields.source_mut()
     }
 
     /// Gives the source back.
@@ -99,7 +117,7 @@ impl<R: Read> Parser<R> {
 
     /// True when reading on would have to wait for Git.
     pub(crate) fn is_drained(&self) -> bool {
-        self.held.is_none() && self.fields.is_drained()
+        self.held.is_none() && self.open.is_none() && self.fields.is_drained()
     }
 
     /// Reads one field; `None` at a clean end of the output.
@@ -158,43 +176,57 @@ impl<R: Read> Parser<R> {
     /// [`Parser::next_entry`] that stops where it would wait for `git` in the middle of a commit
     /// (see [`Next::Wait`]).
     pub(crate) fn step(&mut self, batch: &mut FileLogBatch) -> Result<Next, ParseError> {
-        Ok(if self.next_entry(batch)? {
-            Next::Entry
-        } else {
-            Next::End
-        })
+        loop {
+            match self.commit(batch, true)? {
+                Commit::Added => return Ok(Next::Entry),
+                Commit::End => return Ok(Next::End),
+                Commit::Wait => return Ok(Next::Wait),
+                Commit::NoEntry => {}
+            }
+        }
     }
 
     /// Reads the commits of the output into `batch` up to the next entry that is complete, and
     /// returns true when it added one; false at the end of the output.
     pub(crate) fn next_entry(&mut self, batch: &mut FileLogBatch) -> Result<bool, ParseError> {
         loop {
-            if let Some(added) = self.commit(batch)? {
-                return Ok(added);
+            match self.commit(batch, false)? {
+                Commit::Added => return Ok(true),
+                Commit::End => return Ok(false),
+                Commit::NoEntry | Commit::Wait => {}
             }
         }
     }
 
-    /// Reads one commit: `Some(true)` when it was added to `batch`, `Some(false)` at the end of
-    /// the output, `None` when the commit had no record about the file and is no entry.
-    fn commit(&mut self, batch: &mut FileLogBatch) -> Result<Option<bool>, ParseError> {
-        let first = loop {
-            let first = match self.held.take() {
-                Some(field) => field,
-                None => match self.field(SHORT_CAP)? {
-                    Some((field, false)) => field,
-                    Some((_, true)) => return Err(bad("an id is too long")),
-                    None => return Ok(Some(false)),
-                },
-            };
-            if self.skipping && is_status(&first) {
-                self.change(&first)?; // another status record of the entry just handed out
-                continue;
+    /// Reads one commit. `may_wait`: stop after the header when nothing more is buffered.
+    fn commit(&mut self, batch: &mut FileLogBatch, may_wait: bool) -> Result<Commit, ParseError> {
+        let header = match self.open.take() {
+            Some(header) => header,
+            None => {
+                let first = loop {
+                    let first = match self.held.take() {
+                        Some(field) => field,
+                        None => match self.field(SHORT_CAP)? {
+                            Some((field, false)) => field,
+                            Some((_, true)) => return Err(bad("an id is too long")),
+                            None => return Ok(Commit::End),
+                        },
+                    };
+                    if self.skipping && is_status(&first) {
+                        self.change(&first)?; // another status record of the entry just handed out
+                        continue;
+                    }
+                    break first;
+                };
+                self.skipping = false;
+                let header = self.header(first)?;
+                if may_wait && self.fields.is_drained() {
+                    self.open = Some(header);
+                    return Ok(Commit::Wait);
+                }
+                header
             }
-            break first;
         };
-        self.skipping = false;
-        let header = self.header(first)?;
 
         let mut change: Option<Change> = None;
         loop {
@@ -225,7 +257,7 @@ impl<R: Read> Parser<R> {
         // A commit with no record about the file is no entry: with `--diff-merges=first-parent` Git
         // also prints a merge that equals its first parent in the file, with no status record.
         let Some(change) = change else {
-            return Ok(None);
+            return Ok(Commit::NoEntry);
         };
         batch.push(&NewEntry {
             id: header.id,
@@ -247,7 +279,7 @@ impl<R: Read> Parser<R> {
         } else {
             change.path
         };
-        Ok(Some(true))
+        Ok(Commit::Added)
     }
 
     /// The six fields of a commit, the first of them already read.

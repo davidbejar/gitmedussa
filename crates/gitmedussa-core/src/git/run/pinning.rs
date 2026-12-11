@@ -1307,6 +1307,11 @@ fn the_later_commits_revision_is_two_ids_joined_by_two_dots() {
     .unwrap();
     let argv: Vec<String> = cmd.argv().iter().map(text).collect();
     assert_eq!(argv[argv.len() - 3], RANGE);
+    assert_eq!(
+        cmd.label(),
+        "git log",
+        "the `-c` options come before the subcommand and are not it"
+    );
     assert!(!argv.iter().any(|a| a == "--follow"), "it does not follow");
     assert!(argv.iter().any(|a| a == "--no-renames"));
     assert!(
