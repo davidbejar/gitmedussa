@@ -375,7 +375,7 @@ fn not_a_blob(id: ObjectId, kind: ObjectKind) -> Error {
 }
 
 /// One side read.
-enum Side {
+pub(crate) enum Side {
     Missing,
     Binary,
     Data(Vec<u8>),
@@ -383,7 +383,12 @@ enum Side {
 
 /// Reads one blob of `size` bytes; with `sniff`, its first [`BINARY_SNIFF_LEN`] bytes are looked
 /// at first and a binary blob is not read further.
-fn read_side(reader: &mut ObjectReader, id: ObjectId, size: u64, sniff: bool) -> Result<Side> {
+pub(crate) fn read_side(
+    reader: &mut ObjectReader,
+    id: ObjectId,
+    size: u64,
+    sniff: bool,
+) -> Result<Side> {
     let Some(mut stream) = reader.open(id)? else {
         return Ok(Side::Missing);
     };

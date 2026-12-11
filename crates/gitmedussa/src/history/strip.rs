@@ -4,6 +4,7 @@
 use super::chunk::Row;
 use super::text::{lossy, short_date};
 use super::view::HistoryView;
+use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
 use gitmedussa_core::{FileLogStatus, ObjectId};
 use gpui::{div, prelude::*, px, ClickEvent, Context, FontWeight, SharedString};
@@ -154,6 +155,12 @@ pub fn banner(banner: &Banner) -> gpui::Div {
         .border_color(theme::border())
         .text_color(theme::rename_banner_text())
         .text_size(px(12.5))
+        .child(
+            div()
+                .debug_selector(|| "history-banner-icon".into())
+                .flex_none()
+                .child(icon(Icon::Rename, 14., 2.4, theme::renamed())),
+        )
         .child(format!("This commit {}", banner.verb))
         .child(path(&banner.from))
         .child("to")

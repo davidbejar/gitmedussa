@@ -6,7 +6,7 @@ mod history_common;
 
 use gitmedussa::{HistoryMessage, HistorySide, HistorySides, HistoryStatus, HistoryView, ViewKind};
 use gitmedussa_core::{FileLogStatus, ObjectId};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
 use history_common::*;
 
 fn rows_in(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> usize {
@@ -21,7 +21,12 @@ fn selected(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> Option
 
 fn ready(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     let (rig, cx) = history_common::open(cx);
-    cx.update(|_, app| gitmedussa::bind_history_keys(app));
+    cx.update(|_, app| {
+        gitmedussa::bind_history_keys(app);
+        gitmedussa::bind_main_keys(app);
+        gitmedussa::bind_finder_keys(app);
+        gitmedussa::bind_filter_keys(app);
+    });
     (rig, cx)
 }
 
@@ -121,6 +126,8 @@ fn rows_arrive_in_odd_batch_shapes_and_the_start_commit_is_selected(cx: &mut Tes
         Some(oid(700)),
         "later batches leave the selection where it is"
     );
+    // The footer is the last thing of the list: End shows it.
+    cx.simulate_keystrokes("end");
     assert!(drawn(cx, "history-loading-more"));
     send_log(&calls, cx, ended());
     assert!(drawn(cx, "history-end"));
@@ -667,4 +674,469 @@ fn without_a_sink_nothing_is_told(cx: &mut TestAppContext) {
     send_log(&calls, cx, HistoryMessage::Rows(rows(30, 3)));
     send_log(&calls, cx, ended());
     assert!(drawn(cx, "history-end"), "the screen works as usual");
+}
+
+#[gpui::test]
+fn the_later_line_waits_for_the_first_row(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_later(&calls, cx, later_rows(120, 5));
+    send_later(&calls, cx, later_ended());
+    assert!(!drawn(cx, "history-later"), "no earlier row yet");
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 5)));
+    assert!(drawn(cx, "history-later"));
+    assert_eq!(selected(&history, cx), Some(oid(100)));
+}
+
+#[gpui::test]
+fn a_click_on_the_line_of_an_empty_earlier_history_selects_the_first_row(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_later(&calls, cx, later_rows(120, 5));
+    send_later(&calls, cx, later_ended());
+    send_log(&calls, cx, ended());
+    assert!(drawn(cx, "history-later"));
+    click(cx, "history-later");
+    assert_eq!(selected(&history, cx), Some(oid(120)));
+    assert_eq!(calls.borrow().sides.len(), 1, "its diff is asked for");
+    assert_eq!(calls.borrow().sides[0].0.commit, oid(120));
+}
+
+// ---- Items inserted above a scrolled list ---------------------------------------------------
+
+/// A history of 60 rows with the selection moved down 15 rows by the keyboard, drawn. Returns the
+/// commit number of a row that is in view.
+fn scrolled(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+    calls: &std::rc::Rc<std::cell::RefCell<Calls>>,
+) -> (Entity<HistoryView>, u32) {
+    let history = open_history(rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    for _ in 0..15 {
+        cx.simulate_keystrokes("down");
+    }
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let selected_commit = selected(&history, cx).unwrap();
+    let n = (0..200u32).find(|n| oid(*n) == selected_commit).unwrap();
+    assert!(
+        bounds_of(cx, row_selector(n)).is_some(),
+        "the selected row is in view"
+    );
+    (history, n)
+}
+
+#[gpui::test]
+fn the_later_line_appearing_over_a_scrolled_list_moves_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let (history, n) = scrolled(&rig, cx, &calls);
+    assert!(history.read_with(cx, |h, _| h.scroll_top()) > 0.);
+    let before = bounds_of(cx, row_selector(n)).unwrap().origin.y;
+    send_later(&calls, cx, later_rows(120, 20));
+    send_later(&calls, cx, later_ended());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(history.read_with(cx, |h, _| h.model().later_offered().is_some()));
+    let after = bounds_of(cx, row_selector(n))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, after, "the row did not move on the screen");
+}
+
+#[gpui::test]
+fn the_extra_row_appearing_over_a_scrolled_list_moves_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let (history, n) = scrolled(&rig, cx, &calls);
+    let before = bounds_of(cx, row_selector(n)).unwrap().origin.y;
+    history.update(cx, |h, cx| {
+        h.set_extra_row(Some("Uncommitted changes".into()), None, cx)
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let after = bounds_of(cx, row_selector(n))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, after);
+    // Taking it away again moves nothing either.
+    history.update(cx, |h, cx| h.set_extra_row(None, None, cx));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let back = bounds_of(cx, row_selector(n))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, back);
+}
+
+#[gpui::test]
+fn at_the_top_nothing_is_compensated(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    send_later(&calls, cx, later_rows(120, 20));
+    send_later(&calls, cx, later_ended());
+    assert_eq!(history.read_with(cx, |h, _| h.scroll_top()), 0.);
+    assert!(drawn(cx, "history-later"), "the line shows at the top");
+}
+
+#[gpui::test]
+fn a_keyboard_selected_row_at_the_bottom_edge_stays_in_view_when_the_line_appears(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    // Moving down with the keyboard leaves the selected row at the bottom edge of the list.
+    let (_history, n) = scrolled(&rig, cx, &calls);
+    let list = bounds_of(cx, "history-list".to_string()).unwrap();
+    assert!(
+        bounds_of(cx, row_selector(n)).unwrap().bottom() <= list.bottom(),
+        "in view before"
+    );
+    send_later(&calls, cx, later_rows(120, 20));
+    send_later(&calls, cx, later_ended());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let row = bounds_of(cx, row_selector(n)).expect("the selected row is drawn");
+    assert!(row.bottom() <= list.bottom(), "and fully in the list");
+}
+
+#[gpui::test]
+fn a_row_is_selected_by_its_commit_not_by_where_it_was_when_drawn(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 5)));
+    // Rows arrive above after the screen was drawn: the places of the rows moved.
+    send_later(&calls, cx, later_rows(103, 3));
+    send_later(&calls, cx, later_ended());
+    click(cx, "history-later");
+    let selected_now =
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(oid(98), window, cx)));
+    assert!(selected_now);
+    assert_eq!(selected(&history, cx), Some(oid(98)));
+    let missing =
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(oid(500), window, cx)));
+    assert!(!missing, "not a row");
+    assert_eq!(selected(&history, cx), Some(oid(98)));
+}
+
+// ---- Page and edge keys ---------------------------------------------------------------------
+
+#[gpui::test]
+fn home_and_end_go_to_the_first_and_the_last_commit(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    cx.simulate_keystrokes("end");
+    assert_eq!(selected(&history, cx), Some(oid(41)), "the last row");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(drawn(cx, leak(row_selector(41))), "and it is in view");
+    cx.simulate_keystrokes("home");
+    assert_eq!(selected(&history, cx), Some(oid(100)));
+    assert_eq!(history.read_with(cx, |h, _| h.scroll_top()), 0.);
+}
+
+#[gpui::test]
+fn page_down_and_page_up_move_by_about_a_screen(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 60)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("pagedown");
+    let after = selected(&history, cx).unwrap();
+    let moved = (0..200u32)
+        .find(|n| oid(*n) == after)
+        .map(|n| 100 - n)
+        .unwrap();
+    assert!((3..59).contains(&moved), "moved {moved} rows");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        drawn(cx, leak(row_selector(100 - moved))),
+        "the selected row is in view"
+    );
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selected(&history, cx), Some(oid(100)));
+}
+
+// ---- HEAD that is not known when the screen opens -------------------------------------------
+
+#[gpui::test]
+fn the_later_run_starts_once_when_the_refs_arrive_after_the_screen_opened(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);
+    assert!(calls.borrow().laters.is_empty(), "no HEAD yet");
+    checked_out(&rig, cx, 0);
+    assert_eq!(calls.borrow().laters.len(), 1, "started when the refs came");
+    assert_eq!(calls.borrow().laters[0].0.start, oid(3));
+    assert_eq!(calls.borrow().laters[0].0.head, oid(0));
+    checked_out(&rig, cx, 1);
+    assert_eq!(calls.borrow().laters.len(), 1, "once: HEAD is read once");
+}
+
+#[gpui::test]
+fn refs_that_arrive_for_a_head_that_is_the_start_start_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);
+    checked_out(&rig, cx, 3);
+    assert!(calls.borrow().laters.is_empty());
+}
+
+#[gpui::test]
+fn a_screen_that_was_closed_ignores_the_refs_that_arrive_later(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);
+    cx.simulate_keystrokes("escape");
+    checked_out(&rig, cx, 0);
+    assert!(calls.borrow().laters.is_empty());
+}
+
+// ---- The diff controls of the product, through the history's pane ---------------------------
+
+fn body_kind(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> &'static str {
+    use gitmedussa::DiffBody;
+    let view = history.read_with(cx, |h, _| h.diff_view());
+    view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        None => "none",
+        Some(DiffBody::Loading) => "loading",
+        Some(DiffBody::Text(_)) => "text",
+        Some(DiffBody::Binary(_)) => "binary",
+        Some(DiffBody::TooLarge(_)) => "too large",
+        Some(DiffBody::Submodule(_)) => "submodule",
+        Some(DiffBody::Unchanged(_)) => "unchanged",
+        Some(DiffBody::Error(_)) => "error",
+        Some(DiffBody::Missing) => "missing",
+        Some(DiffBody::Unavailable(_)) => "unavailable",
+    })
+}
+
+fn modified_row_answered(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+    calls: &std::rc::Rc<std::cell::RefCell<Calls>>,
+) -> Entity<HistoryView> {
+    let history = open_history(rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(calls, cx, one_row(new_row(30, FileLogStatus::Modified)));
+    answer_sides(calls, cx, Some(side(1)), Some(side(2)));
+    history
+}
+
+#[gpui::test]
+fn a_file_over_the_size_limit_is_refused_and_load_anyway_asks_again_with_force(
+    cx: &mut TestAppContext,
+) {
+    use gitmedussa_core::DiffOutcome;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = modified_row_answered(&rig, cx, &calls);
+    rig.answer(
+        cx,
+        DiffOutcome::TooLarge {
+            old_size: Some(3_000_000),
+            new_size: Some(4_000_000),
+            lines: None,
+            forcible: true,
+        },
+    );
+    assert_eq!(body_kind(&history, cx), "too large");
+    assert!(drawn(cx, "diff-load-anyway"));
+    assert!(!rig.log().last_file().1.force);
+    click(cx, "diff-load-anyway");
+    let (_, request) = rig.log().last_file();
+    assert!(request.force);
+    assert_eq!(request.path.as_ref(), b"src/sync/socket.ts");
+    assert_eq!(request.commit, oid(30));
+    assert_eq!(rig.log().file_count(), 2);
+    assert_eq!(body_kind(&history, cx), "loading");
+    rig.answer(cx, text("a\n", "b\n"));
+    assert_eq!(body_kind(&history, cx), "text");
+}
+
+#[gpui::test]
+fn a_binary_file_is_refused_with_its_sizes_and_md5_asks_for_that_blob(cx: &mut TestAppContext) {
+    use gitmedussa_core::DiffOutcome;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = modified_row_answered(&rig, cx, &calls);
+    rig.answer(
+        cx,
+        DiffOutcome::Binary {
+            old_size: Some(10),
+            new_size: Some(12),
+        },
+    );
+    assert_eq!(body_kind(&history, cx), "binary");
+    click(cx, "diff-md5-old");
+    let md5 = rig.log().md5.borrow().last().cloned().unwrap();
+    assert_eq!(md5.1, ObjectId::from_bytes([1; 20]));
+}
+
+#[gpui::test]
+fn ignore_whitespace_asks_again_keeps_load_anyway_and_the_next_row_carries_the_choice(
+    cx: &mut TestAppContext,
+) {
+    use gitmedussa_core::DiffOutcome;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(30, 2)));
+    answer_sides(&calls, cx, Some(side(1)), Some(side(2)));
+    rig.answer(
+        cx,
+        DiffOutcome::TooLarge {
+            old_size: Some(3_000_000),
+            new_size: Some(4_000_000),
+            lines: None,
+            forcible: true,
+        },
+    );
+    click(cx, "diff-load-anyway");
+    rig.answer(cx, text("a b\nx\n", "a  b\ny\n"));
+    click(cx, "diff-ignore-whitespace");
+    let (_, request) = rig.log().last_file();
+    assert!(request.ignore_whitespace);
+    assert!(request.force, "a file loaded anyway stays loaded anyway");
+    // The choice is the window's: the next row asks with it from the start.
+    click(cx, leak(row_selector(29)));
+    answer_sides(&calls, cx, Some(side(3)), Some(side(4)));
+    let (_, next) = rig.log().last_file();
+    assert_eq!(next.commit, oid(29));
+    assert!(next.ignore_whitespace);
+    assert!(!next.force, "a new row starts without load anyway");
+}
+
+// ---- The finder and the search box over the history -----------------------------------------
+
+fn focused(h: &Entity<HistoryView>, cx: &mut VisualTestContext) -> bool {
+    let h = h.clone();
+    cx.update(|window, app| h.focus_handle(app).is_focused(window))
+}
+
+#[gpui::test]
+fn after_the_finder_closes_the_history_has_the_keyboard_and_escape_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    assert!(
+        focused(&history, cx),
+        "the history has the keyboard on open"
+    );
+    cx.dispatch_action(gitmedussa::OpenFinder);
+    cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.finder_view().is_some()));
+    cx.simulate_keystrokes("escape");
+    assert!(rig.main.read_with(cx, |m, _| m.finder_view().is_none()));
+    assert!(
+        rig.main.read_with(cx, |m, _| m.has_history()),
+        "only the finder closed"
+    );
+    assert!(focused(&history, cx), "the keyboard is back on the history");
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(&history, cx), Some(oid(9)));
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn after_the_search_box_is_left_the_history_has_the_keyboard_and_escape_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    cx.dispatch_action(gitmedussa::FocusSearch);
+    cx.run_until_parked();
+    assert!(!focused(&history, cx), "the search box has the keyboard");
+    cx.simulate_input("abc");
+    // Escape clears the text, a second one leaves the box.
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("escape");
+    assert!(
+        rig.main.read_with(cx, |m, _| m.has_history()),
+        "the history is still open"
+    );
+    assert!(focused(&history, cx), "the keyboard is back on the history");
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn after_the_left_panels_filter_is_left_the_history_has_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    click(cx, "lp-filter");
+    assert!(!focused(&history, cx), "the filter box has the keyboard");
+    cx.simulate_keystrokes("escape");
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+    assert!(focused(&history, cx));
+}
+
+// ---- Drawn as in the mockup -----------------------------------------------------------------
+
+#[gpui::test]
+fn the_header_and_the_banner_carry_their_icons(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    let mut chunk = gitmedussa::HistoryChunk::default();
+    let mut row = new_row(30, FileLogStatus::Renamed);
+    row.old_path = b"src/net/socket.ts";
+    chunk.push(&row);
+    send_log(&calls, cx, HistoryMessage::Rows(chunk));
+    assert!(drawn(cx, "history-header-icon"), "the clock of the header");
+    assert!(
+        drawn(cx, "history-banner-icon"),
+        "the rename icon of the banner"
+    );
+}
+
+#[gpui::test]
+fn the_footers_are_the_end_of_the_scrolled_list_with_room_below(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(30, 3)));
+    let last = bounds_of(cx, row_selector(28)).expect("the last row");
+    let loading = bounds_of(cx, "history-loading-more".into()).expect("loading");
+    assert!(
+        (loading.top() - last.bottom()).abs() < gpui::px(1.),
+        "the footer follows the last row at once: {loading:?} after {last:?}"
+    );
+    send_log(&calls, cx, ended());
+    let end = bounds_of(cx, "history-end".into()).expect("the end");
+    assert!((end.top() - last.bottom()).abs() < gpui::px(1.));
+    // Room below the line, 16 px as in the mockup, inside the item.
+    let list = bounds_of(cx, "history-list".into()).expect("the list");
+    assert!(
+        (end.bottom() + gpui::px(16.) - (last.bottom() + gpui::px(54.))).abs() < gpui::px(1.),
+        "16 px under the line, inside an item one row high: {end:?}"
+    );
+    assert!(end.bottom() + gpui::px(16.) <= list.bottom());
 }

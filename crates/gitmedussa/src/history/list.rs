@@ -114,9 +114,9 @@ pub fn commit_row(
             gpui::transparent_black()
         })
         .hover(|style| style.bg(gpui::white().opacity(0.035)))
-        .on_click(
-            cx.listener(move |this, _: &ClickEvent, window, cx| this.click_item(ix, window, cx)),
-        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.select_commit(id, window, cx);
+        }))
         .child(
             // The avatar inside its ring, 28 px as in the mockup.
             div()
@@ -203,9 +203,7 @@ pub fn extra_row(
             gpui::transparent_black()
         })
         .hover(|style| style.bg(gpui::white().opacity(0.035)))
-        .on_click(
-            cx.listener(move |this, _: &ClickEvent, window, cx| this.click_item(ix, window, cx)),
-        )
+        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.select_extra(window, cx)))
         .child(label)
         .into_any_element()
 }

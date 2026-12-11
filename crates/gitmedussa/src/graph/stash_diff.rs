@@ -47,4 +47,6 @@ pub(super) fn open(
     {
         open.stash = true;
     }
+    // A stash file has no history to show from here.
+    file_diff::set_history_button(main, id, false, cx);
 }

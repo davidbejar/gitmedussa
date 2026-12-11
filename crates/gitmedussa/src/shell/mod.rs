@@ -10,6 +10,7 @@ pub mod commit_details;
 pub mod copy_button;
 pub mod file_menu;
 pub mod git_prompt;
+pub mod history_icon;
 pub mod left_panel;
 pub mod messages;
 pub mod notices;
