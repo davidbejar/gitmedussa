@@ -456,13 +456,13 @@ fn a_click_is_placed_by_the_glyph_middles_measured_from_the_text_start(cx: &mut 
         h.a.read(cx).text_bounds().expect("drawn").left()
     });
     // The first offset at which the click lands after the first, and after the second, glyph.
-    let first_change = |from: usize, cx: &mut VisualTestContext| {
+    let first_change = |from: usize, at_least: usize, cx: &mut VisualTestContext| {
         (from..80)
-            .find(|d| click_index(&host, left, *d as f32, cx) >= 1 + (from > 0) as usize)
+            .find(|d| click_index(&host, left, *d as f32, cx) >= at_least)
             .expect("a change within 80 px") as f32
     };
-    let t1 = first_change(0, cx);
-    let t2 = first_change(1, cx);
+    let t1 = first_change(0, 1, cx);
+    let t2 = first_change(1, 2, cx);
     let glyph = t2 - t1;
     // The text starts 3 px in: the first glyph's middle is 3 px plus half a glyph from the edge.
     let expected = 3. + glyph / 2.;
