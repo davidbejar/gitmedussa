@@ -14,7 +14,7 @@
 #                      not official.
 #   --dataset-dir DIR  Where the synthetic-100k dataset is kept (default: a cache folder outside the
 #                      repository, `tools/bench/prepare-dataset.sh --print-default-dir`). It is made
-#                      once (about 11 s, 45 MB) and reused while its head is the known one.
+#                      once (about 40 s, 140 MB) and reused while its head is the known one.
 #   --dataset NAME     The dataset the repository runs use: synthetic-100k (default, the gated one) or
 #                      synthetic-100k-refs (the same history with 500 branches, 500 tags, two remotes
 #                      and 5 stashes; its figures are recorded, never gated, and the diff run is left
@@ -69,6 +69,12 @@
 # removed after it (the bench modes open no settings store; this is belt and braces), so a run can
 # never touch the settings of the person who runs it.
 #
+# From iteration 5 the window-buffer memory is recorded beside the idle footprint (recorded, not gated): at
+# each idle sample (the gate's, also the one with three tabs) a second `/usr/bin/footprint -f bytes` call,
+# with the categories, gives the IOSurface category, so a reader sees whether the run was on the low level
+# (two window drawables) or the high one (three). The gate's own reading is the call it always was.
+# The dataset's description in machine.json also names the long file of the blame benchmark.
+#
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
 # `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
@@ -84,7 +90,7 @@ EXIT_WAIT_LIMIT=11
 EXIT_PRIVACY=12
 
 LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
-NO_DATASET=0; RECORDED_ONLY=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_CHOICE=synthetic-100k
+NO_DATASET=0; RECORDED_ONLY=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_DIR_GIVEN=0; DATASET_CHOICE=synthetic-100k
 OUT_ROOT="$REPO/docs/benchmarks"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -96,12 +102,12 @@ while [ $# -gt 0 ]; do
     --force) FORCE=1 ;;
     --out-root) [ $# -ge 2 ] || { echo "--out-root needs a value" >&2; exit 2; }; OUT_ROOT="$2"; shift ;;
     --no-index) NO_INDEX=1 ;;
-    --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
+    --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; DATASET_DIR_GIVEN=1; shift ;;
     --dataset) [ $# -ge 2 ] || { echo "--dataset needs a value" >&2; exit 2; }; DATASET_CHOICE="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,75p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,81p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -144,6 +150,7 @@ DATASET_FLAGS=()
 [ "$DATASET_NAME" = synthetic-100k-refs ] && DATASET_FLAGS=(--refs-fixtures)
 DATASET_ARGS=""
 DS_COMMITS=""; DS_HEAD=""; DS_GRAPH=""
+DS_LONG=""; DS_LONG_OLD=""; DS_LONG_LINES=""; DS_LONG_COMMITS=""
 prepare_dataset() {
   local out want
   # The product gets the folder as a plain word in its argument list, and the plan is split on |:
@@ -158,6 +165,9 @@ prepare_dataset() {
   ds_get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
   DATASET_DIR=$(ds_get dataset_dir); DS_COMMITS=$(ds_get dataset_commits)
   DS_HEAD=$(ds_get dataset_head); DS_GRAPH=$(ds_get dataset_commit_graph)
+  # The long file of the blame benchmark, read from the dataset by prepare-dataset.sh (empty when it has none).
+  DS_LONG=$(ds_get dataset_long_file); DS_LONG_OLD=$(ds_get dataset_long_file_old)
+  DS_LONG_LINES=$(ds_get dataset_long_file_lines); DS_LONG_COMMITS=$(ds_get dataset_long_file_commits)
   [ -n "$DATASET_DIR" ] && [ -n "$DS_HEAD" ] || die "prepare-dataset.sh gave no dataset"
   DATASET_ARGS="--repo $DATASET_DIR --dataset $DATASET_NAME"
   HAVE_DATASET=1
@@ -174,7 +184,7 @@ prepare_diff_dataset() {
   [ "$DATASET_NAME" = synthetic-100k ] || return 0
   # A recorded-only run has no diff launch.
   [ $RECORDED_ONLY -eq 1 ] && return 0
-  if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
+  if [ $DATASET_DIR_GIVEN -eq 1 ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
   case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   # The diff run is recorded, never gated: a failure here must not stop the gate runs. Warn, skip the
   # diff launch (HAVE_DIFF stays 0, so no diff_plan or diff_dataset is recorded) and go on.
@@ -455,6 +465,7 @@ write_machine() {  # $1 = start | end
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
+  DS_LONG="$DS_LONG" DS_LONG_OLD="$DS_LONG_OLD" DS_LONG_LINES="$DS_LONG_LINES" DS_LONG_COMMITS="$DS_LONG_COMMITS" \
   AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" RESTORED_RUNS="$RESTORED_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
@@ -552,6 +563,13 @@ else:
             "commits": int(os.environ["DS_COMMITS"]),
             "head": os.environ["DS_HEAD"],
             "commit_graph": os.environ["DS_GRAPH"] == "true",
+            # The long file of the blame benchmark, when the dataset has it: later results name it.
+            **({"long_file": {
+                "path": os.environ["DS_LONG"],
+                "old_path": os.environ["DS_LONG_OLD"],
+                "lines": int(os.environ["DS_LONG_LINES"]),
+                "commits": int(os.environ["DS_LONG_COMMITS"]),
+            }} if os.environ.get("DS_LONG") else {}),
         } if os.environ.get("DS_NAME") else None,
         "diff_dataset": {
             "name": os.environ["DIFF_NAME"],
@@ -644,10 +662,15 @@ run_launch() {
       *)
         fpv=""; [ "$MEM_TOOL" = footprint ] && fpv=$(fp_bytes $pid)
         rssk=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
+        # The window-buffer memory beside the idle footprint: a second call with the categories, after the
+        # gate's reading and the resident size, for the idle sample only. Recorded, never gated: when it
+        # gives nothing the sample is what it always was.
+        iosf=""
+        [ "$label" = idle ] && [ "$MEM_TOOL" = footprint ] && iosf=$("$PY" "$HERE/bench_helpers.py" iosurface $pid 2>/dev/null)
         mem="$mem{\"t_s\":$now,\"label\":\"$label\""
         [ -n "$fpv" ] && mem="$mem,\"footprint_bytes\":$fpv"
         [ -n "$rssk" ] && mem="$mem,\"rss_bytes\":$((rssk * 1024))"
-        mem="$mem}"
+        mem="$mem${iosf:+,$iosf}}"
         ;;
     esac
   done

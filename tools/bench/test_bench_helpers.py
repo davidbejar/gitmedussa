@@ -78,6 +78,102 @@ class CpuSample(unittest.TestCase):
         self.assertEqual(out.strip(), "")
 
 
+FOOTPRINT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "footprint")
+
+
+def footprint_text(name):
+    with open(os.path.join(FOOTPRINT_DIR, name)) as f:
+        return f.read()
+
+
+class IoSurface(unittest.TestCase):
+    """The window-buffer memory beside the footprint (decision 12 of iteration 5): the `IOSurface`
+    row of the category table of `/usr/bin/footprint -f bytes PID`. `finder-real.txt` and `gone.txt`
+    are captures of the real tool; `low.txt`, `high.txt` and `none.txt` are that capture's format
+    with the IOSurface row set to two and three window drawables (the figures of
+    docs/research/gpui-third-drawable.md) and removed."""
+
+    def test_the_dirty_bytes_and_the_regions_of_the_iosurface_row_are_read(self):
+        self.assertEqual(
+            bench_helpers.parse_iosurface(footprint_text("finder-real.txt")),
+            {"iosurface_bytes": 917504, "iosurface_regions": 50},
+        )
+
+    def test_two_and_three_window_drawables(self):
+        self.assertEqual(bench_helpers.parse_iosurface(footprint_text("low.txt")), {"iosurface_bytes": 33292288, "iosurface_regions": 9})
+        self.assertEqual(bench_helpers.parse_iosurface(footprint_text("high.txt")), {"iosurface_bytes": 49938432, "iosurface_regions": 10})
+
+    def test_a_table_without_the_row_means_no_iosurface(self):
+        self.assertEqual(bench_helpers.parse_iosurface(footprint_text("none.txt")), {"iosurface_bytes": 0, "iosurface_regions": 0})
+
+    def test_other_rows_are_not_taken_for_it(self):
+        text = footprint_text("none.txt")
+        self.assertIn("IOAccelerator (graphics)", text)
+        self.assertEqual(bench_helpers.parse_iosurface(text)["iosurface_bytes"], 0)
+
+    def test_output_that_is_not_a_table_gives_nothing(self):
+        for text in (footprint_text("gone.txt"), "", "   \n", None, "IOSurface\n", 'garbage 12 B IOSurface'):
+            with self.subTest(text=text):
+                self.assertEqual(bench_helpers.parse_iosurface(text), {})
+
+    def test_a_truncated_table_gives_nothing(self):
+        # The IOSurface row is there but the TOTAL row is not: the tool was cut off.
+        text = footprint_text("high.txt").split("TOTAL")[0]
+        self.assertEqual(bench_helpers.parse_iosurface(text), {})
+
+    def test_the_sample_runs_footprint_on_the_pid_with_the_categories_in_bytes(self):
+        seen = []
+
+        def runner(cmd, **kwargs):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout=footprint_text("high.txt"), stderr="")
+
+        self.assertEqual(bench_helpers.iosurface_sample(4242, runner=runner), {"iosurface_bytes": 49938432, "iosurface_regions": 10})
+        self.assertEqual(seen, [["/usr/bin/footprint", "-f", "bytes", "4242"]])
+
+    def test_a_failed_call_gives_nothing_and_never_raises(self):
+        def gone(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 66, stdout="", stderr=footprint_text("gone.txt"))
+
+        def missing(cmd, **kwargs):
+            raise FileNotFoundError(cmd[0])
+
+        def slow(cmd, **kwargs):
+            raise subprocess.TimeoutExpired(cmd, 1)
+
+        for runner in (gone, missing, slow):
+            self.assertEqual(bench_helpers.iosurface_sample(4242, runner=runner), {})
+
+    def test_a_category_that_only_starts_with_the_name_is_not_the_iosurface_row(self):
+        text = footprint_text("none.txt").replace(
+            "Malloc Small\n",
+            "Malloc Small\n      1000 B           0 B           0 B          3    IOSurface Other\n",
+            1,
+        )
+        self.assertIn("IOSurface Other", text)
+        self.assertEqual(bench_helpers.parse_iosurface(text)["iosurface_bytes"], 0)
+
+    def test_a_call_that_failed_gives_nothing_even_when_it_printed_a_table(self):
+        def failed(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 1, stdout=footprint_text("high.txt"), stderr="")
+
+        self.assertEqual(bench_helpers.iosurface_sample(4242, runner=failed), {})
+
+    def test_the_command_prints_a_json_fragment_for_the_launch_line(self):
+        out = subprocess.run(
+            [sys.executable, HELPERS, "iosurface", "--from-file", os.path.join(FOOTPRINT_DIR, "low.txt")],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(json.loads("{" + out.stdout + "}"), {"iosurface_bytes": 33292288, "iosurface_regions": 9})
+
+    def test_the_command_prints_nothing_for_a_process_that_is_gone(self):
+        out = subprocess.run(
+            [sys.executable, HELPERS, "iosurface", "--from-file", os.path.join(FOOTPRINT_DIR, "gone.txt")],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(out.stdout, "")
+
+
 class Copy(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

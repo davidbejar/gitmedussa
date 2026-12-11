@@ -982,7 +982,7 @@ on macOS (Apple Silicon), Windows x64 and Windows ARM64. The tip of every branch
 its commit-graph file; see [docs/benchmarks/README.md](../docs/benchmarks/README.md). By hand:
 
 ```sh
-cargo run --release -p gitmedussa-testrepo -- /path/to/new-empty-folder   # synthetic-100k, about 11 s
+cargo run --release -p gitmedussa-testrepo -- /path/to/new-empty-folder   # synthetic-100k, about 40 s (with the long file, below)
 cargo run --release -p gitmedussa-testrepo -- /path/to/folder --commits 5000 --branches 60 --tags 8 --seed 3 --no-commit-graph
 cargo test --release -p gitmedussa-testrepo -- --ignored --nocapture full_synthetic_100k
 ```
@@ -991,13 +991,27 @@ With no option the binary builds `synthetic-100k` (100000 commits, 400 branches,
 commit-graph written) and prints the summary as `key: value` lines, ending with `head` and
 `disk_bytes`. Exit code 2 is a usage error, 1 is a failure (for example a folder that is not empty).
 
+The binary also adds **the long file** of the blame benchmark (library: `Options::long_file`, off in
+`Options::default()` and `Options::small()`; `--no-long-file` leaves it out of the binary's output): one text
+file, `src/graph/layout.rs`, of about 5,000 lines of invented code. It is created in the root commit and changed
+by about one trunk commit in five (about 2,040 of the 100,000 commits, spread over the whole history, by
+all 34 authors): each change replaces, inserts or deletes lines in one to three places, so the file stays
+near its size. At the first change at or after three tenths of the history it is moved from
+`src/core/graph_layout.rs` to `src/graph/layout.rs` with a small edit in the same commit (`git log --follow`
+finds it as a rename). It rides on commits the history already makes and has a random stream of its own, so the
+commit count, the graph, the refs and every author, date and message are the same with it and without it; only the
+trees, and so the commit ids, differ. Only trunk commits carry it, because a merge keeps the tree of its first
+parent and a change on a topic branch would never reach `main`. With it the head of `synthetic-100k` is
+`55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba`; without it, `8542cb6c07617ff2992d57d6dcbdb2ea58f98612` (the library's
+default, pinned by a test).
+
 `--diff-fixtures` (library: `Options::diff_fixtures`) adds two commits on top of `main` for the diff
 benchmark: the first adds `bench-diff/typical.rs` (300 lines), `near-limit.rs` (10,000 lines) and
 `forced.rs` (200,000 lines), the second changes about one line in fifty of each. They are written by a
 second `git fast-import` after the whole history and dated far in the future (first rows), so with the
 option off the repository and every commit id are exactly what they were (a test pins the head of a
 small repository). With it, `synthetic-100k` becomes the 100,002-commit `synthetic-100k-diff`
-(head `ce40372fb268ab1410f8afe2cd4542285325c1af`; `prepare-dataset.sh --diff-fixtures`).
+(head `3d20570baf984c2e7767fbf71ed72fad22734273`; `prepare-dataset.sh --diff-fixtures`).
 
 **The `diff` scenario** (`bench/diff.rs`): `--bench diff --out <file> --repo <folder of the diff dataset>
 --dataset synthetic-100k-diff`. It goes through the same gateway as the repository scenarios, then
