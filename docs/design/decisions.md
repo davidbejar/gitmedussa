@@ -271,8 +271,7 @@ were differences too, and were built as drawn.
 - A diff that the page is asked to show closes the history. "Show in graph" clears the diff that was under the history.
 - A merge commit is a row when the file differs from its first parent, and its diff is against the
   first parent. A copy is diffed against the copy's source.
-- The commit the user came from is read once, when the screen opens, as the checked-out commit of
-  the graph. When the refs are not known yet, the later commits are looked for once, when they
+- `HEAD` is read once, when the screen opens, as the checked-out commit of the graph. When the refs are not known yet, the later commits are looked for once, when they
   arrive. A failed later run shows no line and no error: the later commits are a convenience.
 - "Show N later commits" is not offered before the earlier run has delivered a row or has ended, so
   that the line never stands alone over an empty list. A click on it selects the first row when
