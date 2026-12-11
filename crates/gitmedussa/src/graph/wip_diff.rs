@@ -17,7 +17,7 @@ use crate::diff::{
 };
 use crate::main_window::MainView;
 use crate::page::PageId;
-use crate::shell::uncommitted::{history_path, FileChosen, List};
+use crate::shell::uncommitted::{FileChosen, List};
 use gitmedussa_core::{RunOrigin, WorkTreeFileRequest};
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 
@@ -318,21 +318,28 @@ pub(super) fn closed(open: OpenWipFile, cx: &mut gpui::App) {
     free_in_background(held, cx);
 }
 
-/// The path to ask the history of the working file shown for (see [`history_path`]); `None` when
-/// no working file is shown or it has no history.
-pub(crate) fn working_file_history_path(main: &mut MainView, id: PageId) -> Option<Vec<u8>> {
+/// The path to ask the history of the working file shown for, as the panel's rows ask it (see
+/// `UncommittedPanel::history_path_of`); `None` when no working file is shown or it has no
+/// history.
+pub(crate) fn working_file_history_path(
+    main: &mut MainView,
+    id: PageId,
+    cx: &Context<MainView>,
+) -> Option<Vec<u8>> {
+    let panel = main.panels(id)?.uncommitted;
     let open = main
         .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
         .and_then(|work_tree| work_tree.file.as_ref())?;
-    history_path(open.list, open.status, &open.path, open.old_path.as_deref())
-        .map(|path| path.to_vec())
+    let path = panel.read(cx).history_path_of(open.list, &open.path)?;
+    Some(path.to_vec())
 }
 
 /// Shows the History button of the working file's diff only where it can work: the file has a
 /// history at `HEAD` and `HEAD` is known.
 pub(crate) fn sync_history_button(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
     let head_known = main.head_commit(id, cx).is_some();
+    let on = head_known && working_file_history_path(main, id, cx).is_some();
     let Some(open) = main
         .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
@@ -340,8 +347,6 @@ pub(crate) fn sync_history_button(main: &mut MainView, id: PageId, cx: &mut Cont
     else {
         return;
     };
-    let on = head_known
-        && history_path(open.list, open.status, &open.path, open.old_path.as_deref()).is_some();
     open.view
         .update(cx, |view, cx| view.set_history_button(on, cx));
 }

@@ -21,7 +21,7 @@ impl MainView {
     ) {
         let target = match crate::graph::file_diff::commit_file_history_target(self, id) {
             Some(target) => target,
-            None => crate::graph::wip_diff::working_file_history_path(self, id)
+            None => crate::graph::wip_diff::working_file_history_path(self, id, cx)
                 .and_then(|path| Some((path, self.head_commit(id, cx)?))),
         };
         if let Some((path, start)) = target {

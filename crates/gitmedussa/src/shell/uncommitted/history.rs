@@ -7,6 +7,7 @@ use super::model::history_path;
 use super::model::TrackedEntry;
 use super::{List, UncommittedPanel, WorkFileHistoryRequested};
 use crate::shell::history_icon::row_icon_button;
+use gitmedussa_core::ChangeStatus;
 use gpui::{AnyElement, Context, SharedString};
 
 impl UncommittedPanel {
@@ -48,14 +49,26 @@ impl UncommittedPanel {
     }
 
     /// What to ask the history of the file at `path` of `list` for; `None` when it has none.
-    pub(super) fn history_path_of(&self, list: List, path: &[u8]) -> Option<Box<[u8]>> {
-        let entry = self.snapshot.as_ref()?.tracked_at(list, path)?;
-        history_path(
-            list,
-            entry.status(),
-            entry.path(),
-            entry.old_path.as_deref(),
-        )
+    ///
+    /// A file renamed in the index and then edited on disk is in both lists, but only the staged
+    /// entry has the source path, and a file new to the index has no history however it is edited
+    /// after. So the unstaged entry takes both from the staged entry of the same path: the two
+    /// rows of one file agree.
+    pub(crate) fn history_path_of(&self, list: List, path: &[u8]) -> Option<Box<[u8]>> {
+        let snapshot = self.snapshot.as_ref()?;
+        let entry = snapshot.tracked_at(list, path)?;
+        let staged = (list == List::Unstaged)
+            .then(|| snapshot.tracked_at(List::Staged, path))
+            .flatten();
+        let status = match staged {
+            Some(staged) if staged.status() == ChangeStatus::Added => ChangeStatus::Added,
+            _ => entry.status(),
+        };
+        let old_path = entry
+            .old_path
+            .as_deref()
+            .or_else(|| staged.and_then(|staged| staged.old_path.as_deref()));
+        history_path(list, status, entry.path(), old_path)
     }
 
     /// Asks the owner for the history of the file at `path` of `list`.
