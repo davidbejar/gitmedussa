@@ -11,6 +11,7 @@ use std::io::{self, Write};
 use crate::data::{
     Person, ACTIONS, AREAS, KINDS, OBJECTS, PEOPLE, QUALIFIERS, TERSE, TOPIC_PREFIXES,
 };
+use crate::longfile::{LongFileState, LongFileSummary};
 use crate::rng::Pcg32;
 use crate::stream::{CommitSpec, StreamWriter};
 use crate::{Error, Options};
@@ -36,6 +37,7 @@ pub struct Tally {
     pub tags: u32,
     pub annotated_tags: u32,
     pub authors: u32,
+    pub long_file: Option<LongFileSummary>,
 }
 
 pub fn check(o: &Options) -> Result<(), Error> {
@@ -74,7 +76,8 @@ pub fn run<W: Write>(o: &Options, sink: W) -> io::Result<(Tally, W)> {
     let mut s = Sim::new(o, sink);
     s.build_history()?;
     s.publish_refs()?;
-    let tally = s.tally;
+    let mut tally = s.tally;
+    tally.long_file = s.long.as_ref().map(LongFileState::summary);
     let sink = s.out.finish()?;
     Ok((tally, sink))
 }
@@ -97,6 +100,8 @@ struct Sim<'a, W: Write> {
     planned_abandons: usize,
     next_ticket: u32,
     next_pr: u32,
+    /// The long file of the blame benchmark, when it is asked for.
+    long: Option<LongFileState>,
 }
 
 impl<'a, W: Write> Sim<'a, W> {
@@ -126,6 +131,10 @@ impl<'a, W: Write> Sim<'a, W> {
             planned_abandons: 0,
             next_ticket: 100,
             next_pr: 40,
+            long: o
+                .long_file
+                .clone()
+                .map(|cfg| LongFileState::new(cfg, o.seed)),
         }
     }
 
@@ -192,6 +201,7 @@ impl<'a, W: Write> Sim<'a, W> {
         author: usize,
         message: &str,
         touch_file: bool,
+        long_file: bool,
     ) -> io::Result<u32> {
         let gap = 30
             + self.rng.below(2_000)
@@ -220,6 +230,12 @@ impl<'a, W: Write> Sim<'a, W> {
         let mark = self.out.count() + 1;
         let path = format!("notes/n{}.txt", mark % 9);
         let body = format!("r{mark}\n");
+        let total = self.o.commits;
+        let long = if long_file {
+            self.long.as_mut().and_then(|l| l.next(mark, total))
+        } else {
+            None
+        };
         let spec = CommitSpec {
             author: &PEOPLE[author],
             author_time,
@@ -228,6 +244,7 @@ impl<'a, W: Write> Sim<'a, W> {
             message,
             parents,
             change: touch_file.then_some((path.as_str(), body.as_str())),
+            long_file: long.as_ref(),
         };
         let mark = self.out.commit(CURSOR_REF, &spec)?;
         self.tally.commits += 1;
@@ -248,7 +265,7 @@ impl<'a, W: Write> Sim<'a, W> {
     }
 
     fn build_history(&mut self) -> io::Result<()> {
-        let root = self.write_commit(&[], 0, "Initial commit", true)?;
+        let root = self.write_commit(&[], 0, "Initial commit", true, true)?;
         self.push_trunk(root);
         while !self.budget_spent() {
             let wants_topic =
@@ -259,7 +276,7 @@ impl<'a, W: Write> Sim<'a, W> {
                 let who = self.draw_person();
                 let msg = self.message();
                 let tip = self.trunk_tip();
-                let m = self.write_commit(&[tip], who, &msg, true)?;
+                let m = self.write_commit(&[tip], who, &msg, true, true)?;
                 self.push_trunk(m);
             } else {
                 let slot = self.rng.index(self.open.len());
@@ -296,7 +313,7 @@ impl<'a, W: Write> Sim<'a, W> {
                 Fate::Land
             };
         let msg = self.message();
-        let first = self.write_commit(&[base], owner, &msg, true)?;
+        let first = self.write_commit(&[base], owner, &msg, true, false)?;
         self.topics.push(Topic {
             name,
             tip: first,
@@ -321,10 +338,10 @@ impl<'a, W: Write> Sim<'a, W> {
             // The author brings the trunk into the topic.
             let msg = format!("Merge main into {}", self.topics[id].name);
             let trunk = self.trunk_tip();
-            self.write_commit(&[tip, trunk], author, &msg, false)?
+            self.write_commit(&[tip, trunk], author, &msg, false, false)?
         } else {
             let msg = self.message();
-            self.write_commit(&[tip], author, &msg, true)?
+            self.write_commit(&[tip], author, &msg, true, false)?
         };
         let t = &mut self.topics[id];
         t.before_tip = t.tip;
@@ -371,7 +388,7 @@ impl<'a, W: Write> Sim<'a, W> {
             )
         };
         let who = self.draw_person();
-        let m = self.write_commit(&parents, who, &msg, false)?;
+        let m = self.write_commit(&parents, who, &msg, false, false)?;
         self.push_trunk(m);
         self.landed.extend(group);
         Ok(())

@@ -20,6 +20,7 @@
 //! The file holds the user's folder paths: it stays on the machine, and nothing here logs its
 //! content. [`Notice`] values carry no path.
 
+mod backup;
 mod escape;
 mod file;
 mod folder;
@@ -33,6 +34,8 @@ pub use model::{
     ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, PanelSettings, RepoFolds,
     Settings, ViewSettings, MAX_FOLDS_PER_REPO, MAX_WIDTH,
 };
-pub use store::{Notice, PendingSave, SaveDone, SaveOutcome, SettingsStore};
+pub use store::{
+    FileState, Kept, Notice, PendingSave, ReadFailure, SaveDone, SaveOutcome, SettingsStore,
+};
 pub use tabs::{lexical_id, Opened, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
 pub use text::{Parsed, FORMAT_VERSION, HEADER_WORD, MAX_FILE_BYTES};

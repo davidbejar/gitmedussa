@@ -1917,9 +1917,9 @@ the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-res
 
 Written on 2026-12-11. The iteration is finished. Updated on 2026-12-11 after the merge: the
 maintainer merged it into `main` on 2026-12-11 (pull request #25; merged at 04:17 UTC), and it is
-version 0.4.0, tagged `v0.4.0` on that commit (`e7dfba7`) without a release. Iteration 5 has not
-been planned or started. The work ran on the branch `iteration/4-search-finder-tabs`; every package
-was built on its own branch, reviewed by a second subagent and merged into it by a Haiku subagent.
+version 0.4.0, tagged `v0.4.0` on that commit (`e7dfba7`) without a release. Iteration 5 was
+started on 2026-12-11 (see "Iteration 5" below). The work ran on the branch
+`iteration/4-search-finder-tabs`; every package was built on its own branch, reviewed by a second subagent and merged into it by a Haiku subagent.
 The tip before the close-out was `e5b8c2b`. Commits name the model that made them. The pull request
 carries the full table of packages, subagents (model, effort, tokens, duration) and the list of
 working choices.
@@ -2037,8 +2037,8 @@ cut from main at `e7dfba7` (the merge of pull request #25, version 0.4.0). Work 
 
 ### Iteration 4 fix round outcome
 
-Written on 2026-12-11. The round is built and waiting for the maintainer's merge. The maintainer
-gave the go on 2026-12-11. The round ran on the branch `iteration/4-fixes`, cut from `main` at
+Written on 2026-12-11. Updated on 2026-12-11 after the merge and the release (see "After the
+merge" below). The maintainer gave the go on 2026-12-11. The round ran on the branch `iteration/4-fixes`, cut from `main` at
 `e7dfba7`; every package was built on its own branch `it4f/<name>`, reviewed by a second subagent
 and merged into it by a Haiku subagent at low effort. The tip before this close-out is `4726873`.
 The tag `v0.4.0` (annotated, on `e7dfba7`) was created and pushed on the maintainer's word on
@@ -2059,6 +2059,21 @@ carries the tables of subagents and of working choices.
 
 Package 7 is this close-out. The CI Package run for the tip, 48750365060, and the CI run of the
 package 5 tip were green on all three systems.
+
+**After the merge (2026-12-11).**
+
+- The maintainer merged pull request #26 into `main` on 2026-12-11 (merge commit `4e359d3`).
+- Before the merge, GitHub code scanning raised three high alerts
+  (`actions/cache-poisoning/poisonable-step`) on `package.yml`. They were fixed by the merge
+  `aeb8396`: the Package workflow takes no `commit` input, and the release check and the build
+  assert the checked-out commit. `tools/test_workflows.py` (20 tests) checks the workflow files for
+  these safety rules.
+- On the maintainer's word of 2026-12-11 the tag `v0.4.1` (annotated, on `4e359d3`) was pushed.
+  The release workflow's first real run (run 48790206266) succeeded and published the pre-release
+  "gitMedussa 0.4.1" with the `.dmg`, the two Windows setup files and `SHA256SUMS`.
+- The maintainer tried 0.4.1 on the Mac and on Windows on 2026-12-11 and reported that search works
+  on both and that the tab name works. Still untried on Windows: close and quit leaving no process,
+  right-to-left and emoji text, display sleep and wake, and Stop killing `git.exe`.
 
 **Defects found by the independent reviews, fixed before merging.**
 
@@ -2117,7 +2132,7 @@ total beside the footprint, or run enough idle repetitions to show both levels.
   screenshot was taken. CI builds and tests Windows x64 and ARM64.
 - The release workflow has run only against a fake `gh` for the calls that write to GitHub (create
   the draft, delete drafts, publish). Its `check` job has never run on a real tag. The first real
-  run is the release of 0.4.1. A temporary rehearsal workflow ran once on the work branch, was
+  run is the release of 0.4.1 (it ran on 2026-12-11, see "After the merge"). A temporary rehearsal workflow ran once on the work branch, was
   removed, and left no release, draft or tag.
 - Pre-releases never become "Latest", so the repository shows no latest release until 1.0.0.
 - Package 1: with reflogs off and a branch stored only in `packed-refs`, the baked hash can be
@@ -2152,19 +2167,59 @@ that last changed it, and jump from there to the commit.
 
 **Mockup screen.** History.
 
-**Main work packages (indicative; the detailed table comes when this iteration is explained).**
+**Go.** The maintainer gave the go on 2026-12-11. The iteration runs on the branch
+`iteration/5-history-blame`, cut from main at `4e359d3`. Work branches are `it5/<name>`, each in
+its own worktree. The version is 0.5.0, in the workspace `Cargo.toml` only; a release follows only on
+the maintainer's word. The mockup is [History.dc.html](design/mockup/History.dc.html).
 
-| Package | Model and effort |
-|---|---|
-| File history through the open `git` process, following renames. | Sonnet, high |
-| Blame data: reading and parsing the blame output. | Sonnet, high |
-| History and blame views per the mockup. | Sonnet, high |
-| Jump from a blamed line or a history entry to its commit in the graph. | Sonnet, medium |
+**Decisions of the interview of 2026-12-11.** Recorded in the
+[design decisions](design/decisions.md#iteration-5-file-history-and-blame) and the
+[architecture decisions](architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame).
+In short:
 
-Moved here from iteration 4 on 2026-12-10: package I, the investigation of the third window drawing
-buffer ("Postpone it to iteration 5, hopefully by then there's something in the discussion,
-otherwise we reconsider between options 1, 2 and 3, or others"). It needs this iteration's own
-explanation and go.
+- Ways in: a "History" button in the diff header, an icon on changed-file rows, and a right-click
+  menu with "File history", "File blame" and "Copy file path". The finder stays as it is.
+- History starts at the commit the user came from and goes back, following renames. A line "Show N
+  later commits" adds the later commits of the checked-out branch above. One "Uncommitted changes"
+  row at the top when the file differs from HEAD.
+- "Show in graph" closes the history and selects the commit in the graph. No syntax colours. The Diff
+  view is the product's own, with its options.
+- Blame is plain by default, with two switches, "Detect moved lines" and "Detect copied lines", off
+  at every start. The history screen always opens in Diff view; "File blame" opens File view with
+  blame on. Large and binary files follow the diff view's limit; blame can be stopped.
+- The Windows title bar is forced dark by a Windows call. A settings file that cannot be read is kept
+  as a backup with a notice. The finder shows `~` for the home folder. The caret of an empty text box
+  is drawn before the placeholder.
+- Benchmark: history and blame figures are recorded, not gated; the window-buffer memory is
+  reported beside the footprint. The three existing gates stay the only gates.
+- Not in this iteration: recents counting the open tabs, and the third window buffer.
+
+**Work packages** (author; reviewer). The models, efforts and the merges by Haiku at low effort are
+the main agent's plan as explained to the maintainer before the go, not separate decisions.
+
+| Package | Author | Reviewer |
+|---|---|---|
+| 1. Documents and version | Sonnet, medium | Sonnet, medium |
+| 2. File history in the core: two streamed git runs and their parser | Sonnet, high | Opus, high |
+| 3. Blame in the core: streamed `git blame --incremental`, the two detection switches, partial results, stop | Sonnet, high | Opus, high |
+| 4. The file on disk: data for the "Uncommitted changes" row, kept current by the automatic refresh | Sonnet, high | Sonnet, high |
+| 5. History screen: header, commit list, Diff view, right panel, close, "Show in graph" | Sonnet, high | Sonnet, high |
+| 6. File view and blame gutter | Sonnet, high | Sonnet, high |
+| 7. History button in the diff header and the row icon | Sonnet, medium | Sonnet, medium |
+| 8. Right-click file menu | Sonnet, high | Sonnet, high |
+| 9. Dark Windows title bar | Sonnet, high | Opus, high |
+| 10. Unreadable settings file kept as a backup, with a notice | Sonnet, high | Sonnet, high |
+| 11. Finder paths with `~`, caret before the placeholder | Sonnet, medium | Sonnet, medium |
+| 12. Benchmark: dataset with a long file, history and blame figures, window-buffer memory | Sonnet, high | Sonnet, high |
+| 13. Close-out | Sonnet, medium | Sonnet, medium |
+
+Package I (the third window drawing buffer) was moved here from iteration 4 on 2026-12-10
+("Postpone it to iteration 5, hopefully by then there's something in the discussion, otherwise we
+reconsider between options 1, 2 and 3, or others"). On 2026-12-11 the maintainer postponed it again:
+it is not in this iteration. The upstream discussion (zed-industries/zed, discussion 68093) had no
+reply on 2026-12-11. The clause "look at the discussion again when the review iterations are
+planned" is from the text of the option the maintainer chose, "Postpone again, not in iteration
+5"; the same option adds that the benchmark reports the window-buffer memory beside the footprint.
 
 **Risks.** Blame on a long file with a long history is slow in Git itself; the view must show
 partial results while it waits.
@@ -2336,4 +2391,6 @@ the open questions of the iteration 3 outcome. None is a decision.
 | Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | The maintainer tried it on 2026-12-10 (see Iteration 4); the rest stays open: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
 | Three flaky test candidates with no owner | Investigated in iteration 4 (package 3): two fixed with a confirmed cause, one changed on a probable cause, the Windows ARM64 fault unexplained; see the flaky test list above | Iteration 3 outcome |
 | The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
-| Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Open; not done | Iteration 3 fix round outcome |
+| Recents counting the open tabs | Open; not in iteration 5 (decided 2026-12-11) | Iteration 5 interview |
+| The third window buffer (package I) | Postponed again on 2026-12-11; the upstream discussion (zed-industries/zed, discussion 68093) had no reply that day. To be looked at again when the review iterations are planned (from the text of the chosen option, "Postpone again, not in iteration 5"). The benchmark reports the window-buffer memory in iteration 5 | [GPUI third drawable](research/gpui-third-drawable.md); iteration 5 |
+| Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Partly tried on 2026-12-11 (with 0.4.1): search, the tab name, and a look at two display scales from two screenshots. Still open: close and quit leaving no process, right-to-left and emoji text, display sleep and wake, and Stop killing `git.exe`; the rest of the list was not reported | Iteration 3 fix round outcome; Iteration 4 fix round outcome |

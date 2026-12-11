@@ -134,6 +134,52 @@ class Script(unittest.TestCase):
         for key in ("search", "idle-tabs"):
             self.assertNotIn(key, plan)
 
+    # ---- iteration 5: the window-buffer (IOSurface) memory beside the footprint -------------------
+
+    def test_the_header_says_the_iosurface_memory_is_recorded_beside_the_idle_footprint(self):
+        header = text().split("set -u")[0].lower()
+        for needle in ("iosurface", "recorded", "not gated"):
+            self.assertIn(needle, header)
+
+    def test_the_gate_reading_of_the_footprint_is_the_call_it_always_was(self):
+        self.assertIn(
+            "fp_bytes() { /usr/bin/footprint -f bytes --noCategories \"$1\" 2>/dev/null | sed -n 's/.*Footprint: \\([0-9][0-9]*\\) B.*/\\1/p' | head -1; }",
+            text(),
+        )
+
+    def sample_branches(self):
+        body = text().split('case "$label" in\n      cpu_*)')[1].split("esac")[0]
+        return body
+
+    def test_the_iosurface_is_read_for_the_idle_sample_only_after_the_gate_reading(self):
+        body = self.sample_branches()
+        self.assertIn('bench_helpers.py" iosurface $pid', body)
+        # Only the sample named idle (the gate's, also the one with three tabs): the guard names it.
+        self.assertRegex(body, r'\[ "\$label" = idle \]')
+        self.assertLess(body.index("fp_bytes $pid"), body.index("iosurface $pid"))
+        # The processor readings of the idle-cpu run take no footprint, so no extra call either.
+        cpu_branch = text().split('case "$label" in\n      cpu_*)')[1].split("*)")[0]
+        self.assertNotIn("iosurface", cpu_branch)
+
+    def test_a_failed_iosurface_reading_leaves_the_sample_as_it_was(self):
+        body = self.sample_branches()
+        # The fields are added only when the helper printed some, like the processor fields.
+        self.assertIn("${iosf:+,$iosf}", body)
+
+    def test_the_dataset_description_carries_the_long_file_from_prepare_dataset(self):
+        body = text()
+        for key in ("dataset_long_file", "dataset_long_file_old", "dataset_long_file_lines", "dataset_long_file_commits"):
+            self.assertIn(key, body)
+        self.assertIn('"long_file"', body)
+
+    def test_the_diff_dataset_has_its_own_default_folder_unless_a_dataset_folder_was_given(self):
+        body = text()
+        # The folder the plain dataset was found in (prepare_dataset sets DATASET_DIR from its answer) is
+        # not a reason to put the diff dataset beside it: its default folder carries its own head's key.
+        self.assertIn("DATASET_DIR_GIVEN", body)
+        self.assertIn('if [ $DATASET_DIR_GIVEN -eq 1 ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi', body)
+        self.assertIn("DATASET_DIR_GIVEN=1", body.split("while [ $# -gt 0 ]")[1].split("esac")[0])
+
     def test_every_launch_gets_a_fresh_settings_folder_that_is_removed_after_it(self):
         body = text()
         launch = body.split("run_launch() {")[1].split("\n}\n")[0]

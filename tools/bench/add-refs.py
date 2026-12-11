@@ -143,7 +143,7 @@ def verify(repo, want, expect_head):
 # ----------------------------------------------------------------------------------------------
 # Recognition: only a fresh plain data set is touched, and every check comes before the first write.
 # ----------------------------------------------------------------------------------------------
-KNOWN_HEAD = "8542cb6c07617ff2992d57d6dcbdb2ea58f98612"
+KNOWN_HEAD = "55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba"
 GENERATOR_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
 

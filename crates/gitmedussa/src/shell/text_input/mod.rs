@@ -12,6 +12,7 @@
 //! The pixels painted by the canvas are not observable on the test platform (the standing
 //! exception for painting); the editing, the keys and the platform's text input are.
 
+mod caret;
 mod edit;
 mod steppers;
 
@@ -443,7 +444,7 @@ impl TextInput {
             // Taking the keyboard selects everything; the caret stays out of it.
             self.edit.select_all();
         } else if let (Some(line), Some(bounds)) = (&self.layout, self.bounds) {
-            let x = event.position.x - bounds.left() + self.scroll_x;
+            let x = event.position.x - bounds.left() - px(caret::TEXT_INSET) + self.scroll_x;
             self.edit.set_cursor(line.closest_index_for_x(x));
         }
         cx.notify();
@@ -519,7 +520,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<Bounds<Pixels>> {
         let line = self.layout.as_ref()?;
         let range = self.edit.bytes_of_utf16_range(&range_utf16);
-        let left = element_bounds.left() - self.scroll_x;
+        let left = element_bounds.left() + px(caret::TEXT_INSET) - self.scroll_x;
         Some(Bounds::from_corners(
             point(left + line.x_for_index(range.start), element_bounds.top()),
             point(left + line.x_for_index(range.end), element_bounds.bottom()),
@@ -534,7 +535,8 @@ impl EntityInputHandler for TextInput {
     ) -> Option<usize> {
         let bounds = self.bounds?;
         let line = self.layout.as_ref()?;
-        let index = line.index_for_x(at.x - bounds.left() + self.scroll_x)?;
+        let index =
+            line.index_for_x(at.x - bounds.left() - px(caret::TEXT_INSET) + self.scroll_x)?;
         Some(self.edit.utf16_of_byte(index))
     }
 }
@@ -595,13 +597,13 @@ impl Render for TextInput {
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
                     .cursor_text()
                     .size_full()
-                    .pl(px(if icon_at.is_some() {
+                    .pl(px(caret::padding_left(if icon_at.is_some() {
                         30.
                     } else if bare {
                         0.
                     } else {
                         10.
-                    }))
+                    })))
                     .pr(px(if look.is_some() {
                         // The arrows take the right end, and the text stops short of them.
                         2. * STEPPER_W + 2.
@@ -694,7 +696,7 @@ fn paint_line(
             line.x_for_index(index)
         }
     };
-    let width = bounds.size.width;
+    let width = bounds.size.width - px(caret::TEXT_INSET);
     let caret = at(cursor);
     if caret - scroll > width - px(2.) {
         scroll = caret - width + px(2.);
@@ -714,7 +716,7 @@ fn paint_line(
         this.layout = (!shaped.placeholder).then(|| line.clone());
     });
     let top = bounds.top() + (bounds.size.height - shaped.line_height) / 2.;
-    let left = bounds.left() - scroll;
+    let left = bounds.left() + px(caret::text_start(f32::from(scroll)));
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         if !shaped.placeholder && !selection.is_empty() {
             let from = left + at(selection.start);
@@ -737,7 +739,18 @@ fn paint_line(
         );
         if focus.is_focused(window) && selection.is_empty() {
             window.paint_quad(fill(
-                Bounds::new(point(left + caret, top), size(px(1.), shaped.line_height)),
+                Bounds::new(
+                    point(
+                        bounds.left()
+                            + px(caret::caret_x(
+                                shaped.placeholder,
+                                f32::from(caret),
+                                f32::from(scroll),
+                            )),
+                        top,
+                    ),
+                    size(px(caret::CARET_W), shaped.line_height),
+                ),
                 theme::text(),
             ));
         }

@@ -10,6 +10,12 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# The default folder of each dataset is keyed by the first eight characters of its known head, so a
+# generator that changes the history gets a new folder and the old one is left alone. The refs
+# dataset has the plain head.
+PLAIN_FOLDER = "synthetic-100k-55829ba2"
+DIFF_FOLDER = "synthetic-100k-diff-3d20570b"
+REFS_FOLDER = "synthetic-100k-refs-55829ba2"
 SCRIPT = os.path.join(HERE, "prepare-dataset.sh")
 
 # The fake generator: `fake <folder> [--commits N]`. It logs each call, writes N empty commits with
@@ -26,6 +32,17 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 i=1
 while [ $i -le $n ]; do
   export GIT_AUTHOR_DATE="2026-01-01T00:00:0$i+0000" GIT_COMMITTER_DATE="2026-01-01T00:00:0$i+0000"
+  if [ -n "$FAKE_LONG" ]; then
+    # A long file made, moved once and edited, the way the real generator does it.
+    if [ $i -eq 1 ]; then
+      mkdir -p "$dir/src/core"; for l in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "line $l"; done > "$dir/src/core/graph_layout.rs"
+    elif [ $i -eq 2 ]; then
+      mkdir -p "$dir/src/graph"; git -C "$dir" mv src/core/graph_layout.rs src/graph/layout.rs; echo "line 21" >> "$dir/src/graph/layout.rs"
+    else
+      echo "line $i" >> "$dir/src/graph/layout.rs"
+    fi
+    git -C "$dir" add -A
+  fi
   git -C "$dir" commit -q --allow-empty -m "c$i" || exit 1
   i=$((i + 1))
 done
@@ -158,7 +175,7 @@ class PrepareDataset(unittest.TestCase):
         )
         # The fake makes 3 commits by default, so the known head of the real dataset does not match.
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
+        self.assertIn("55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba", proc.stderr)
         # The real dataset is made with no option: the generator is called with the folder only.
         self.assertEqual(len(self.calls()), 1)
         self.assertEqual(len(self.calls()[0].split()), 1)
@@ -172,7 +189,54 @@ class PrepareDataset(unittest.TestCase):
         proc = subprocess.run(["/bin/bash", SCRIPT, "--print-default-dir"], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, XDG_CACHE_HOME=self.root))
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k"))
+        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", PLAIN_FOLDER))
+
+    def test_an_older_dataset_in_the_cache_is_left_alone_and_a_new_folder_is_made_beside_it(self):
+        old = os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k")
+        os.makedirs(old)
+        with open(os.path.join(old, "precious.txt"), "w") as f:
+            f.write("made by an older generator\n")
+        full = dict(os.environ, FAKE_LOG=self.log, XDG_CACHE_HOME=self.root)
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--generator", self.fake, "--commits", "5"],
+            env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(os.path.exists(os.path.join(old, "precious.txt")))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(old))), sorted(["synthetic-100k", PLAIN_FOLDER]))
+        self.assertIn("older", proc.stderr)
+        self.assertIn("not used and not deleted", proc.stderr)
+
+    def test_no_note_about_an_older_dataset_when_there_is_none(self):
+        full = dict(os.environ, FAKE_LOG=self.log, XDG_CACHE_HOME=self.root)
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--generator", self.fake, "--commits", "5"],
+            env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("not deleted", proc.stderr)
+
+    # ---- The long file of the blame benchmark ---------------------------------------------------
+
+    def test_a_dataset_with_the_long_file_describes_it_from_the_dataset_itself(self):
+        proc, out = self.run_script(FAKE_LONG="1", FAKE_EXTRA="3")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out["dataset_long_file"], "src/graph/layout.rs")
+        self.assertEqual(out["dataset_long_file_old"], "src/core/graph_layout.rs")
+        self.assertEqual(out["dataset_long_file_lines"], "27")
+        self.assertEqual(out["dataset_long_file_commits"], "8")
+
+    def test_the_same_description_comes_from_a_reused_dataset(self):
+        _, first = self.run_script(FAKE_LONG="1")
+        proc, out = self.run_script("--expect-head", first["dataset_head"])
+        self.assertEqual(out["dataset_reused"], "true")
+        for key in ("dataset_long_file", "dataset_long_file_old", "dataset_long_file_lines", "dataset_long_file_commits"):
+            self.assertEqual(out[key], first[key], key)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_dataset_without_the_long_file_says_nothing_about_it(self):
+        _, out = self.run_script()
+        self.assertFalse([k for k in out if k.startswith("dataset_long_file")], out)
 
     # ---- The diff dataset: the same history with two commits of large files on top -------------
 
@@ -180,7 +244,7 @@ class PrepareDataset(unittest.TestCase):
         proc = subprocess.run(["/bin/bash", SCRIPT, "--diff-fixtures", "--print-default-dir"], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, XDG_CACHE_HOME=self.root))
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k-diff"))
+        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", DIFF_FOLDER))
         _, out = self.run_script("--diff-fixtures")
         self.assertEqual(out["dataset_name"], "synthetic-100k-diff")
         self.assertIn("--diff-fixtures", self.calls()[0].split())
@@ -196,8 +260,8 @@ class PrepareDataset(unittest.TestCase):
             env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
         )
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("ce40372fb268ab1410f8afe2cd4542285325c1af", proc.stderr)
-        self.assertNotIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
+        self.assertIn("3d20570baf984c2e7767fbf71ed72fad22734273", proc.stderr)
+        self.assertNotIn("55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba", proc.stderr)
         self.assertEqual(self.calls()[0].split()[1:], ["--diff-fixtures"])
 
     # ---- The refs dataset: the same history plus 500 branches, 500 tags, remotes and stashes ---
@@ -211,7 +275,7 @@ class PrepareDataset(unittest.TestCase):
         proc = subprocess.run(["/bin/bash", SCRIPT, "--refs-fixtures", "--print-default-dir"], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, XDG_CACHE_HOME=self.root))
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k-refs"))
+        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", REFS_FOLDER))
 
     def test_the_refs_dataset_is_the_plain_history_made_by_the_generator_with_no_extra_option(self):
         proc, out = self.run_script("--refs-fixtures")
@@ -243,7 +307,7 @@ class PrepareDataset(unittest.TestCase):
             env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
         )
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
+        self.assertIn("55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba", proc.stderr)
         self.assertEqual(os.listdir(os.path.dirname(self.dir)), [])
 
     def test_a_reused_refs_dataset_with_a_missing_tag_is_refused_and_left_alone(self):
