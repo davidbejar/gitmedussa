@@ -87,15 +87,48 @@ pub struct TrackedEntry {
 /// history is asked for, and what a menu offers "File history" and "File blame" for.
 ///
 /// `list` and `entry` are the row's; `snapshot` is the panel's state, which has the other list.
+/// The answer is `None` for a file `HEAD` does not have:
+/// - an untracked file, and a file new to the index (`Added`), also when it was edited on disk
+///   after ("AM": its unstaged row is `Modified`, but its staged twin is `Added`);
+/// - a conflicted path whose status kind says `HEAD` (ours) lacks it: deleted by us, added by
+///   them, both added, both deleted.
+///
+/// Otherwise it is the name the file has at `HEAD`: the old path of a rename or copy, which the
+/// staged entry has and the unstaged entry of the same file ("RM") has not, so that one takes it
+/// from its staged twin; else the path itself (a deleted file included). A twin that is not in
+/// the snapshot (a list cut at [`LIST_LIMIT`]) is not looked for further.
 pub(crate) fn history_path(
     list: List,
     entry: &TrackedEntry,
-    _snapshot: &Snapshot,
+    snapshot: &Snapshot,
 ) -> Option<Box<[u8]>> {
-    if list == List::Untracked || entry.status() == ChangeStatus::Added {
+    if list == List::Untracked {
         return None;
     }
-    Some(entry.old_path.as_deref().unwrap_or(entry.path()).into())
+    let twin = (list == List::Unstaged)
+        .then(|| snapshot.tracked_at(List::Staged, entry.path()))
+        .flatten();
+    let new_to_the_index =
+        |entry: &TrackedEntry| entry.conflict.is_none() && entry.status() == ChangeStatus::Added;
+    if new_to_the_index(entry) || twin.is_some_and(new_to_the_index) {
+        return None;
+    }
+    if matches!(
+        entry.conflict,
+        Some(
+            Conflict::DeletedByUs
+                | Conflict::AddedByThem
+                | Conflict::BothAdded
+                | Conflict::BothDeleted
+        )
+    ) {
+        return None;
+    }
+    let old_path = entry
+        .old_path
+        .as_deref()
+        .or_else(|| twin.and_then(|twin| twin.old_path.as_deref()));
+    Some(old_path.unwrap_or(entry.path()).into())
 }
 
 /// What a row's glyph looks like.
@@ -402,7 +435,6 @@ pub fn directory_of(snapshot: &Snapshot, list: List, first: usize) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::Conflict;
 
     fn tracked(path: &str) -> TrackedEntry {
         TrackedEntry {
