@@ -10,6 +10,7 @@ extern crate self as gitmedussa_core;
 #[path = "../tests/support/mod.rs"]
 pub(crate) mod test_support;
 
+pub mod blame;
 pub mod changes;
 pub mod commit;
 pub mod commit_object;
