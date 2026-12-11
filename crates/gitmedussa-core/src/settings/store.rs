@@ -27,26 +27,75 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
+use super::backup::keep_aside;
 use super::file::{read_file, write_atomic, FileRead, Fs, RealFs};
 use super::folder::{default_folder, resolve_folder, Platform, FILE_NAME};
 use super::model::Settings;
 use super::text::FORMAT_VERSION;
 use std::ffi::OsString;
 
-/// Something worth telling the person once. It never carries a path or file content.
+/// Why the settings file could not be used. The program decides what to do from this value;
+/// nothing needs to read a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadFailure {
+    /// The file exists but could not be opened or read, even after a few tries (no permission,
+    /// held by another program, a folder in its place, a failing disk). Its content is unknown.
+    CannotOpen(io::ErrorKind),
+    /// The file is bigger than [`MAX_FILE_BYTES`](super::MAX_FILE_BYTES), too big to be ours.
+    TooLarge,
+    /// The file has no usable first line and is not valid UTF-8 (a binary file, a file in
+    /// another encoding).
+    NotText,
+    /// The file is text, but not a gitMedussa settings file: no header with a version.
+    Unparsable,
+}
+
+/// What the file at the start told, as a typed value. A file that is [`Missing`](FileState::Missing)
+/// or [`Empty`](FileState::Empty) is a first start: defaults, nothing to keep, nothing to say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    /// No settings file (first start), or no folder to look in.
+    Missing,
+    /// A file with no byte in it.
+    Empty,
+    /// A file with a header that was read, line by line, as far as it is understood. Unknown keys
+    /// and sections (a file of a newer version), damaged lines and a newer version do not make
+    /// the file unreadable.
+    Read,
+    /// The file cannot be used as a whole.
+    Failed(ReadFailure),
+}
+
+/// What was done with a file that could not be used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// The file was moved aside, inside the settings folder, to this file name (a name only,
+    /// never a path). The defaults are used and the next save makes a new file.
+    Aside(String),
+    /// The file was left where it is and is never written over in this run: its content could
+    /// not be read, so nobody can tell that it is not a good file.
+    InPlace,
+    /// The file could not be moved aside (this error). It was left where it is, and the program
+    /// writes no settings in this run, so it is never written over.
+    InPlaceAfterFailedBackup(io::ErrorKind),
+}
+
+/// Something worth telling the person once. It carries a file name at most, never a path or file
+/// content.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     /// No settings folder could be told: the settings live in memory only.
     NoFolder,
-    /// The settings file exists but could not be read: the defaults are used. If another program
-    /// held it open for the whole of a few tries, it is not written over for the whole run.
-    Unreadable(io::ErrorKind),
-    /// The settings file is too big to be ours: the defaults are used.
-    TooLarge,
-    /// The settings file is not a gitMedussa settings file: the defaults are used, and the first
-    /// save replaces it.
-    NotSettings,
+    /// The settings file could not be used (`why`), the defaults are used, and `kept` says what
+    /// became of the file.
+    Unreadable {
+        /// Why.
+        why: ReadFailure,
+        /// What was done with the file.
+        kept: Kept,
+    },
     /// The file was written by a newer gitMedussa (this version number). It was read as far as
     /// understood, and it is never written over: a save does nothing for the whole run (see
     /// [`SettingsStore::newer_version`]).
@@ -130,9 +179,11 @@ pub struct SettingsStore {
     notices: Vec<Notice>,
     /// The version of a file of a newer program, which is kept as it is.
     newer: Option<u32>,
-    /// The file could not be opened at start-up because another program held it: it is kept as
-    /// it is, like a file of a newer version.
-    busy: bool,
+    /// The file is left as it is for the whole run, like a file of a newer version: it could not
+    /// be read, or it could not be moved aside.
+    left_alone: bool,
+    /// What the file at start-up was.
+    file_state: FileState,
 }
 
 impl SettingsStore {
@@ -143,6 +194,21 @@ impl SettingsStore {
     }
 
     fn open_with(fs: &dyn Fs, folder: Option<PathBuf>) -> SettingsStore {
+        SettingsStore::open_at(fs, folder, SystemTime::now())
+    }
+
+    /// [`open`](SettingsStore::open) on `fs`, with `now` as the time a backup is named after.
+    ///
+    /// A file that cannot be used is never written over:
+    ///
+    /// - one that was read but is not ours (too big, not text, no header) is moved aside to
+    ///   `settings.txt.unreadable-<UTC time>` in the same folder, and the defaults are used;
+    /// - one that could not be opened or read is left where it is, and nothing is written in
+    ///   this run;
+    /// - one that could not be moved aside is left where it is, and nothing is written either.
+    ///
+    /// Each case gives one [`Notice::Unreadable`]. A missing file and an empty one give none.
+    fn open_at(fs: &dyn Fs, folder: Option<PathBuf>, now: SystemTime) -> SettingsStore {
         let mut store = SettingsStore {
             folder,
             settings: Settings::new(),
@@ -152,28 +218,32 @@ impl SettingsStore {
             written: Arc::new(Mutex::new(0)),
             notices: Vec::new(),
             newer: None,
-            busy: false,
+            left_alone: false,
+            file_state: FileState::Missing,
         };
-        let Some(folder) = &store.folder else {
+        let Some(folder) = store.folder.clone() else {
             store.notices.push(Notice::NoFolder);
             return store;
         };
-        match read_file(fs, &folder.join(FILE_NAME)) {
-            FileRead::Missing => {}
-            FileRead::TooLarge => store.notices.push(Notice::TooLarge),
-            FileRead::Busy(kind) => {
-                // Most likely a good file that another program held for a moment: not ours to
-                // replace with the defaults.
-                store.busy = true;
-                store.notices.push(Notice::Unreadable(kind));
+        let failure = match read_file(fs, &folder.join(FILE_NAME)) {
+            FileRead::Missing => None,
+            FileRead::TooLarge => Some(ReadFailure::TooLarge),
+            // A permission or a sharing problem is most likely a good file that another program
+            // holds: not ours to replace with the defaults. Any other failure is the same.
+            FileRead::Busy(kind) | FileRead::Unreadable(kind) => {
+                Some(ReadFailure::CannotOpen(kind))
             }
-            FileRead::Unreadable(kind) => store.notices.push(Notice::Unreadable(kind)),
-            FileRead::Bytes(bytes) if bytes.is_empty() => {}
+            FileRead::Bytes(bytes) if bytes.is_empty() => {
+                store.file_state = FileState::Empty;
+                None
+            }
             FileRead::Bytes(bytes) => {
                 let parsed = Settings::parse(&bytes);
                 match parsed.version {
-                    None => store.notices.push(Notice::NotSettings),
+                    None if std::str::from_utf8(&bytes).is_err() => Some(ReadFailure::NotText),
+                    None => Some(ReadFailure::Unparsable),
                     Some(version) => {
+                        store.file_state = FileState::Read;
                         if version > FORMAT_VERSION {
                             store.newer = Some(version);
                             store.notices.push(Notice::NewerVersion(version));
@@ -185,9 +255,24 @@ impl SettingsStore {
                         }
                         store.settings = parsed.settings;
                         store.last_text = String::from_utf8(bytes).ok();
+                        None
                     }
                 }
             }
+        };
+        if let Some(why) = failure {
+            store.file_state = FileState::Failed(why);
+            let kept = match why {
+                ReadFailure::CannotOpen(_) => Kept::InPlace,
+                ReadFailure::TooLarge | ReadFailure::NotText | ReadFailure::Unparsable => {
+                    match keep_aside(fs, &folder, now) {
+                        Ok(name) => Kept::Aside(name),
+                        Err(error) => Kept::InPlaceAfterFailedBackup(error.kind()),
+                    }
+                }
+            };
+            store.left_alone = !matches!(kept, Kept::Aside(_));
+            store.notices.push(Notice::Unreadable { why, kept });
         }
         store
     }
@@ -215,6 +300,18 @@ impl SettingsStore {
     /// one saved.
     pub fn newer_version(&self) -> Option<u32> {
         self.newer
+    }
+
+    /// What the file at start-up was: missing, empty, read, or failed with the reason.
+    pub fn file_state(&self) -> FileState {
+        self.file_state
+    }
+
+    /// Whether this run never writes the file, because it could not be read or could not be
+    /// moved aside (see [`Kept`]). A file of a newer version is the other such case
+    /// ([`SettingsStore::newer_version`]).
+    pub fn is_left_alone(&self) -> bool {
+        self.left_alone
     }
 
     /// The settings now.
@@ -253,7 +350,7 @@ impl SettingsStore {
     /// flight, or the file was written by a newer version, which is never written over).
     pub fn begin_save(&mut self) -> Option<PendingSave> {
         let folder = self.folder.clone()?;
-        if self.newer.is_some() || self.busy || !self.is_changed() {
+        if self.newer.is_some() || self.left_alone || !self.is_changed() {
             return None;
         }
         let text = self.settings.to_text();
@@ -286,7 +383,7 @@ impl SettingsStore {
         if self.folder.is_none() {
             return Ok(SaveOutcome::MemoryOnly);
         }
-        if self.newer.is_some() || self.busy {
+        if self.newer.is_some() || self.left_alone {
             return Ok(SaveOutcome::Kept);
         }
         match self.begin_save() {
@@ -562,52 +659,75 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_garbage_or_foreign_file_gives_the_defaults() {
-        for (bytes, notices) in [
-            (&b""[..], vec![]),
-            (
-                b"\x00\x01\x02\xff\xfe garbage \x80",
-                vec![Notice::NotSettings],
-            ),
-            (b"{\"json\": 1}", vec![Notice::NotSettings]),
-            (b"gitmedussa-settings", vec![Notice::NotSettings]),
-        ] {
-            let dir = TempDir::new("settings-garbage");
-            std::fs::write(file(&dir), bytes).unwrap();
-            let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
-            assert_eq!(store.settings(), &Settings::new(), "{bytes:?}");
-            assert_eq!(store.take_notices(), notices, "{bytes:?}");
-            store.update(|s| {
-                s.tabs.open(p("a"), id);
-            });
-            assert_eq!(
-                store.save().unwrap(),
-                SaveOutcome::Written,
-                "the app can save over it"
-            );
-            assert_eq!(
-                SettingsStore::open(Some(dir.path().to_path_buf()))
-                    .settings()
-                    .tabs
-                    .tabs(),
-                [p("a")]
-            );
-        }
+    fn an_empty_file_gives_the_defaults_without_a_notice_and_is_written_over() {
+        let dir = TempDir::new("settings-empty");
+        std::fs::write(file(&dir), b"").unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.file_state(), FileState::Empty);
+        assert!(store.take_notices().is_empty());
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
+        assert!(backups(&dir).is_empty(), "there was nothing to keep");
     }
 
     #[test]
-    fn a_folder_in_place_of_the_file_is_survived() {
+    fn the_reason_a_file_is_not_used_is_a_typed_value() {
+        let big = [
+            b"gitmedussa-settings 1\n".to_vec(),
+            vec![b'#'; super::super::text::MAX_FILE_BYTES],
+        ]
+        .concat();
+        let cases: [(&[u8], ReadFailure); 6] = [
+            (b"\x00\x01\x02\xff\xfe garbage \x80", ReadFailure::NotText),
+            (b"\xff\xfeg\x00i\x00t\x00", ReadFailure::NotText),
+            (b"{\"json\": 1}", ReadFailure::Unparsable),
+            (b"gitmedussa-settings", ReadFailure::Unparsable),
+            (b"gitmedussa-settings one\n", ReadFailure::Unparsable),
+            (&big, ReadFailure::TooLarge),
+        ];
+        for (bytes, why) in cases {
+            let dir = TempDir::new("settings-why");
+            std::fs::write(file(&dir), bytes).unwrap();
+            let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+            assert_eq!(store.file_state(), FileState::Failed(why), "{why:?}");
+            let kept = backups(&dir);
+            assert_eq!(
+                store.take_notices(),
+                [Notice::Unreadable {
+                    why,
+                    kept: Kept::Aside(kept[0].clone())
+                }],
+                "{why:?}"
+            );
+        }
+        let dir = TempDir::new("settings-why-missing");
+        assert_eq!(
+            SettingsStore::open(Some(dir.path().to_path_buf())).file_state(),
+            FileState::Missing
+        );
+    }
+
+    #[test]
+    fn a_folder_in_place_of_the_file_is_left_alone_and_nothing_is_written() {
         let dir = TempDir::new("settings-dir-file");
         std::fs::create_dir(file(&dir)).unwrap();
         let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
         assert_eq!(store.settings(), &Settings::new());
-        assert!(matches!(store.take_notices()[..], [Notice::Unreadable(_)]));
+        assert!(matches!(
+            store.take_notices()[..],
+            [Notice::Unreadable {
+                why: ReadFailure::CannotOpen(_),
+                kept: Kept::InPlace
+            }]
+        ));
         store.update(|s| {
             s.tabs.open(p("a"), id);
         });
-        assert!(store.save().is_err());
-        assert!(store.is_changed());
+        assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
         assert!(file(&dir).is_dir());
+        assert!(backups(&dir).is_empty());
     }
 
     #[test]
@@ -620,24 +740,24 @@ mod tests {
             ..Recording::default()
         };
         let mut store = SettingsStore::open_with(&fs, Some(dir.path().to_path_buf()));
-        assert!(matches!(store.take_notices()[..], [Notice::Unreadable(_)]));
+        assert!(matches!(
+            store.take_notices()[..],
+            [Notice::Unreadable {
+                why: ReadFailure::CannotOpen(io::ErrorKind::PermissionDenied),
+                kept: Kept::InPlace
+            }]
+        ));
+        assert!(store.is_left_alone());
+        assert!(
+            backups(&dir).is_empty(),
+            "a file that could not be opened is not moved"
+        );
         store.update(|s| {
             s.tabs.open(p("a"), id);
         });
         assert!(store.begin_save().is_none());
         assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
         assert_eq!(std::fs::read_to_string(file(&dir)).unwrap(), text);
-    }
-
-    #[test]
-    fn a_huge_file_is_ignored() {
-        let dir = TempDir::new("settings-huge");
-        let mut bytes = b"gitmedussa-settings 1\ntab = ~/code/a\n".to_vec();
-        bytes.resize(super::super::text::MAX_FILE_BYTES + 1, b'#');
-        std::fs::write(file(&dir), bytes).unwrap();
-        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
-        assert_eq!(store.settings(), &Settings::new());
-        assert_eq!(store.take_notices(), [Notice::TooLarge]);
     }
 
     #[test]
@@ -674,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_this_version_or_a_damaged_one_is_not_protected() {
+    fn a_file_of_this_version_or_a_damaged_one_is_written_over_and_a_foreign_one_is_kept() {
         let dir = TempDir::new("settings-not-newer");
         std::fs::write(
             file(&dir),
@@ -694,6 +814,7 @@ mod tests {
             s.tabs.open(p("c"), id);
         });
         assert_eq!(store.save().unwrap(), SaveOutcome::Written);
+        assert_eq!(backups(&dir).len(), 1, "the foreign file was kept");
     }
 
     /// The names in the settings folder that start like a backup of the file.
@@ -786,6 +907,190 @@ mod tests {
         assert_eq!(second.settings().tabs.tabs(), [p("a")]);
         assert!(second.take_notices().is_empty());
         assert_eq!(backups(&dir), kept);
+    }
+
+    /// A moment to name backups after: 2026-12-11 10:15:00 UTC.
+    fn then() -> SystemTime {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_796_984_100)
+    }
+
+    fn open_then(fs: &dyn Fs, dir: &TempDir) -> SettingsStore {
+        SettingsStore::open_at(fs, Some(dir.path().to_path_buf()), then())
+    }
+
+    #[test]
+    fn the_backup_is_named_after_the_utc_time() {
+        let dir = TempDir::new("settings-name");
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        let mut store = open_then(&RealFs, &dir);
+        assert_eq!(
+            store.take_notices(),
+            [Notice::Unreadable {
+                why: ReadFailure::Unparsable,
+                kept: Kept::Aside("settings.txt.unreadable-20261211T101500Z".into())
+            }]
+        );
+    }
+
+    #[test]
+    fn a_second_failure_in_the_same_second_never_replaces_a_backup() {
+        let dir = TempDir::new("settings-same-second");
+        std::fs::write(file(&dir), b"first").unwrap();
+        open_then(&RealFs, &dir);
+        std::fs::write(file(&dir), b"second").unwrap();
+        open_then(&RealFs, &dir);
+        std::fs::write(file(&dir), b"third").unwrap();
+        open_then(&RealFs, &dir);
+        let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        assert_eq!(read("settings.txt.unreadable-20261211T101500Z"), b"first");
+        assert_eq!(
+            read("settings.txt.unreadable-20261211T101500Z-2"),
+            b"second"
+        );
+        assert_eq!(read("settings.txt.unreadable-20261211T101500Z-3"), b"third");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_in_the_name_of_the_backup_is_not_followed_or_replaced() {
+        let dir = TempDir::new("settings-taken-link");
+        let outside = TempDir::new("settings-taken-link-outside");
+        let name = "settings.txt.unreadable-20261211T101500Z";
+        std::os::unix::fs::symlink(outside.path().join("nothing"), dir.path().join(name)).unwrap();
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        open_then(&RealFs, &dir);
+        assert!(
+            !outside.path().join("nothing").exists(),
+            "nothing was made through the link"
+        );
+        assert!(std::fs::symlink_metadata(dir.path().join(name))
+            .unwrap()
+            .is_symlink());
+        assert_eq!(
+            std::fs::read(dir.path().join(format!("{name}-2"))).unwrap(),
+            b"garbage"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_file_is_moved_and_its_target_is_not_touched() {
+        let dir = TempDir::new("settings-link");
+        let outside = TempDir::new("settings-link-outside");
+        let target = outside.path().join("elsewhere.txt");
+        std::fs::write(&target, b"not settings").unwrap();
+        std::os::unix::fs::symlink(&target, file(&dir)).unwrap();
+        let mut store = open_then(&RealFs, &dir);
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
+        assert_eq!(std::fs::read(&target).unwrap(), b"not settings");
+        let moved = dir.path().join("settings.txt.unreadable-20261211T101500Z");
+        assert!(std::fs::symlink_metadata(moved).unwrap().is_symlink());
+        assert!(!std::fs::symlink_metadata(file(&dir)).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn only_the_newest_five_backups_are_kept() {
+        let dir = TempDir::new("settings-prune");
+        let old = |n: u32| format!("settings.txt.unreadable-2026110{n}T000000Z");
+        for n in 1..=5 {
+            std::fs::write(dir.path().join(old(n)), format!("old {n}")).unwrap();
+        }
+        // Things that look a little like backups and are not: never removed.
+        std::fs::write(dir.path().join("settings.txt.unreadable-notes"), b"mine").unwrap();
+        std::fs::write(dir.path().join("settings.txt.bak"), b"mine").unwrap();
+        std::fs::create_dir(dir.path().join("settings.txt.unreadable-20260101T000000Z")).unwrap();
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        open_then(&RealFs, &dir);
+        let mut kept = backups(&dir);
+        kept.retain(|name| name != "settings.txt.unreadable-notes");
+        kept.retain(|name| name != "settings.txt.unreadable-20260101T000000Z");
+        assert_eq!(
+            kept,
+            [
+                old(2),
+                old(3),
+                old(4),
+                old(5),
+                "settings.txt.unreadable-20261211T101500Z".into()
+            ],
+            "the oldest plain backup went"
+        );
+        assert!(dir.path().join("settings.txt.unreadable-notes").exists());
+        assert!(dir.path().join("settings.txt.bak").exists());
+        assert!(dir
+            .path()
+            .join("settings.txt.unreadable-20260101T000000Z")
+            .is_dir());
+    }
+
+    #[test]
+    fn a_backup_that_cannot_be_made_leaves_the_file_and_writes_nothing() {
+        let dir = TempDir::new("settings-backup-fails");
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        let fs = Recording {
+            fail_rename: true,
+            ..Recording::default()
+        };
+        let mut store = open_then(&fs, &dir);
+        assert_eq!(store.settings(), &Settings::new());
+        assert!(matches!(
+            store.take_notices()[..],
+            [Notice::Unreadable {
+                why: ReadFailure::Unparsable,
+                kept: Kept::InPlaceAfterFailedBackup(_)
+            }]
+        ));
+        assert!(store.is_left_alone());
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        assert!(store.begin_save().is_none());
+        assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
+        assert_eq!(std::fs::read(file(&dir)).unwrap(), b"garbage");
+        assert!(backups(&dir).is_empty());
+    }
+
+    #[test]
+    fn a_backup_held_up_for_a_moment_is_tried_again() {
+        let dir = TempDir::new("settings-backup-held");
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        let fs = Recording::default();
+        fs.denied_renames.set(2);
+        let mut store = open_then(&fs, &dir);
+        assert!(matches!(
+            store.take_notices()[..],
+            [Notice::Unreadable {
+                kept: Kept::Aside(_),
+                ..
+            }]
+        ));
+        assert_eq!(backups(&dir).len(), 1);
+    }
+
+    #[test]
+    fn a_healthy_file_costs_one_read_and_no_other_disk_call() {
+        let dir = TempDir::new("settings-healthy-calls");
+        std::fs::write(file(&dir), "gitmedussa-settings 1\ntab = ~/code/a\n").unwrap();
+        let fs = Recording::default();
+        open_then(&fs, &dir);
+        assert_eq!(fs.reads.get(), 1);
+        assert!(fs.calls.borrow().is_empty(), "{:?}", fs.calls.borrow());
+    }
+
+    #[test]
+    fn making_a_backup_only_touches_paths_inside_the_settings_folder() {
+        let dir = TempDir::new("settings-backup-inside");
+        std::fs::write(file(&dir), b"garbage").unwrap();
+        let fs = Recording::default();
+        open_then(&fs, &dir);
+        let calls = fs.calls.borrow();
+        assert!(!calls.is_empty());
+        for (kind, path) in calls.iter() {
+            assert!(path.starts_with(dir.path()), "{kind} {path:?}");
+        }
     }
 
     #[test]

@@ -82,10 +82,13 @@ A file moved between the two systems reads back as well as the target system can
 
 ### Reading is tolerant
 
-Reading never fails and never panics. No usable first line, an empty file or a file over 1 MiB
-gives the defaults. Otherwise each line is read on its own:
+Reading never panics. No usable first line, an empty file or a file over 1 MiB gives the defaults
+(what then happens to the file is under "A file that cannot be used" below). Otherwise each line
+is read on its own:
 
-- an unknown key or section, and the lines of an unknown section, are skipped;
+- an unknown key or section, and the lines of an unknown section, are skipped. A file written by
+  a newer version, with keys this version does not know, is therefore read as usual and is never
+  treated as damaged;
 - a damaged line (no `=`, a broken escape, an unknown word) is skipped, and the rest is kept;
 - a value out of range (a width not in `(0, 4096]`, a word that is not a choice) is read as "not
   set", which means the program's default;
@@ -100,9 +103,51 @@ most 100 tabs, 10 recents and 200 fold choices per repository are kept.
 
 A read that fails because another program holds the file open for a moment (access denied, or a
 sharing violation on Windows; a replacing write can cause it) is tried again up to three times, 20
-ms apart: 60 ms at the worst, and only in that rare case. A missing file is reported at once. If
-the file stays held, the store starts with the defaults, says the file was unreadable, and does not
-write for the whole run, so the file is never replaced by defaults it merely could not open.
+ms apart: 60 ms at the worst, and only in that rare case. A missing file is reported at once.
+
+### A file that cannot be used
+
+A damaged file is never silently replaced by the defaults (maintainer's decision of 2026-12-11).
+The store tells why as a typed value (`SettingsStore::file_state`): `Missing`, `Empty`, `Read`, or
+`Failed` with `ReadFailure::CannotOpen`, `TooLarge`, `NotText` or `Unparsable`. What happens, by
+case:
+
+| The file | Reason | What the program does | Notice |
+| --- | --- | --- | --- |
+| does not exist | `Missing` | defaults; the first save makes the file | none (a first start) |
+| is empty | `Empty` | defaults; nothing to keep; the first save writes over it | none |
+| has a header, with unknown or damaged lines, or of a newer version | `Read` | read as far as understood (see above) | none; a newer version is never written over |
+| is bigger than 1 MiB | `TooLarge` | moved aside; defaults | yes, with the backup's name |
+| is not valid UTF-8 and has no header (binary, UTF-16) | `NotText` | moved aside; defaults | yes, with the backup's name |
+| is text with no `gitmedussa-settings <number>` first line | `Unparsable` | moved aside; defaults | yes, with the backup's name |
+| cannot be opened or read (no permission, held beyond the short wait, a folder in its place, a failing disk) | `CannotOpen` | left exactly where it is; nothing is written in this run; defaults in memory | yes: it was left as it is, and settings are not saved in this session |
+| could not be moved aside (the rename failed) | one of the three above | left where it is; nothing is written in this run | yes: it could not be kept aside, and settings are not saved in this session |
+
+The backup is the file itself, moved (renamed) inside the settings folder, never copied and never
+taken out of it. A link in place of the file is moved as a link; its target is not followed or
+touched. The name is `settings.txt.unreadable-<UTC time>`, for example
+`settings.txt.unreadable-20261211T101500Z`: no colon, so it is a legal name on Windows too, and the
+names sort by time. If that name is taken (even by a dangling link) the program tries `-2`, `-3`
+and so on, so an existing backup is never replaced. The backups do not pile up without end: only
+the newest five are kept, and making a sixth removes the oldest. Only plain files whose name has
+exactly the form above are ever removed; any other file in the folder is left alone. The number
+five and the name are working choices of the package.
+
+The move happens once, at start, before anything can be saved over the file. The next start finds
+no file (or the good file the first run saved), so it makes no second backup and shows no notice. A
+healthy file is never moved, and a healthy start makes no disk call beyond the one read.
+
+What the user can do with a backup: open it in a text editor and copy back what is worth keeping
+(the lines are plain `key = value`), or delete it. To try it again as it is, close gitMedussa and
+rename it to `settings.txt`. The program never reads a backup.
+
+The notice is one plain sentence, for example "The settings file could not be read. It was kept as
+settings.txt.unreadable-20261211T101500Z and the defaults are used." It names the file, never the
+folder, so the home folder and the user name are not shown. It is a strip above the centre of the
+window, drawn on the welcome screen too (it belongs to the window, not to a repository). It does
+not block anything, and its close button dismisses it for the run. The sentences and the layout
+are working choices of the package. The other things the store notes (no folder, a newer version,
+damaged lines) are not shown to the user yet.
 
 ### Writing is atomic
 
