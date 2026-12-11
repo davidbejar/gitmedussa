@@ -541,3 +541,28 @@ fn showing_another_commit_takes_the_target_mark_off(cx: &mut TestAppContext) {
         "row 1 of the next commit is not the target"
     );
 }
+
+#[gpui::test]
+fn closing_the_only_tab_drops_the_menu(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    let only = rig.main.read_with(cx, |main, _| main.tabs()[0].id);
+    right_click_row(cx, "details-row-0");
+    let weak = menu(&rig, cx).expect("a menu is open").downgrade();
+    rig.main.update(cx, |main, cx| {
+        main.close_tab(only, cx);
+    });
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none(), "the menu went with the only tab");
+}
+
+#[gpui::test]
+fn going_back_to_the_welcome_screen_drops_the_menu(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-0");
+    let weak = menu(&rig, cx).expect("a menu is open").downgrade();
+    rig.main.update(cx, |main, cx| main.show_welcome(cx));
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none(), "the menu went with every tab");
+}
