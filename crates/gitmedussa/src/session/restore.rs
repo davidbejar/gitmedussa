@@ -31,7 +31,7 @@ impl Remembered {
         if let Some(path) = command_line {
             let key = lexical_id(path);
             let exact = tabs.tabs().iter().any(|tab| lexical_id(tab) == key);
-            match tab_holding(tabs.tabs(), path).filter(|_| !exact) {
+            match tab_holding(tabs.tabs(), path, has_git_entry).filter(|_| !exact) {
                 Some(at) => {
                     tabs.set_active(at);
                 }
@@ -60,13 +60,23 @@ pub(crate) fn git_entry_between(folder: &Path, top: &Path) -> bool {
     folder
         .ancestors()
         .take_while(|dir| *dir != top)
-        .any(|dir| dir.join(".git").symlink_metadata().is_ok())
+        .any(has_git_entry)
+}
+
+/// Whether `dir` holds a `.git` entry (a folder, or a file as a submodule or a linked work tree
+/// has). One file system lookup.
+fn has_git_entry(dir: &Path) -> bool {
+    dir.join(".git").symlink_metadata().is_ok()
 }
 
 /// The saved tab whose repository holds `folder`: the deepest tab `folder` is inside, unless
 /// `folder` is another repository (see [`git_entry_between`]). A folder with a `..` in it is in
 /// none: nothing is read from the disk to find where it leads.
-fn tab_holding(tabs: &[PathBuf], folder: &Path) -> Option<usize> {
+fn tab_holding(
+    tabs: &[PathBuf],
+    folder: &Path,
+    has_git_entry: impl Fn(&Path) -> bool,
+) -> Option<usize> {
     if folder
         .components()
         .any(|part| part == std::path::Component::ParentDir)
@@ -75,7 +85,13 @@ fn tab_holding(tabs: &[PathBuf], folder: &Path) -> Option<usize> {
     }
     tabs.iter()
         .enumerate()
-        .filter(|(_, top)| folder.starts_with(top) && !git_entry_between(folder, top))
+        .filter(|(_, top)| {
+            folder.starts_with(top)
+                && !folder
+                    .ancestors()
+                    .take_while(|dir| *dir != top.as_path())
+                    .any(&has_git_entry)
+        })
         .max_by_key(|(_, top)| top.components().count())
         .map(|(at, _)| at)
 }
@@ -185,5 +201,70 @@ mod tests {
         let restore = Remembered::new(&s, None);
         assert_eq!(restore.view, s.view);
         assert_eq!(restore.folds, s.fold_repos());
+    }
+
+    // ---- which saved tab holds a folder (no disk: the `.git` lookup is given) ---------------
+
+    use std::cell::RefCell;
+
+    fn paths(names: &[&str]) -> Vec<PathBuf> {
+        names.iter().map(PathBuf::from).collect()
+    }
+
+    /// The tab holding `folder`, and the folders whose `.git` was looked for, in order.
+    fn holding(tabs: &[&str], folder: &str, git_at: &[&str]) -> (Option<usize>, Vec<PathBuf>) {
+        let looked = RefCell::new(Vec::new());
+        let found = tab_holding(&paths(tabs), Path::new(folder), |dir| {
+            looked.borrow_mut().push(dir.to_path_buf());
+            git_at.iter().any(|at| Path::new(at) == dir)
+        });
+        (found, looked.into_inner())
+    }
+
+    #[test]
+    fn the_deepest_of_two_nested_saved_tabs_holds_the_folder() {
+        assert_eq!(holding(&["/a", "/a/b"], "/a/b/c", &[]).0, Some(1));
+        assert_eq!(holding(&["/a/b", "/a"], "/a/b/c", &[]).0, Some(0));
+    }
+
+    #[test]
+    fn a_folder_with_a_parent_part_is_held_by_no_tab_and_nothing_is_looked_up() {
+        let (found, looked) = holding(&["/a"], "/a/b/../c", &[]);
+        assert_eq!(found, None);
+        assert!(looked.is_empty(), "{looked:?}");
+    }
+
+    #[test]
+    fn a_tab_holds_by_path_component_not_by_text() {
+        assert_eq!(holding(&["/a/foo"], "/a/foobar", &[]).0, None);
+        assert_eq!(holding(&["/a/foo"], "/a/foo/bar", &[]).0, Some(0));
+    }
+
+    #[test]
+    fn a_trailing_separator_makes_no_difference() {
+        assert_eq!(holding(&["/a"], "/a/b/", &[]).0, Some(0));
+        assert_eq!(holding(&["/a/b"], "/a/b/", &[]).0, Some(0));
+        assert_eq!(holding(&["/a/b/"], "/a/b", &[]).0, Some(0));
+    }
+
+    #[test]
+    fn a_folder_that_is_a_saved_tab_is_found_without_a_lookup() {
+        let (found, looked) = holding(&["/x", "/a/b"], "/a/b", &[]);
+        assert_eq!(found, Some(1));
+        assert!(looked.is_empty(), "{looked:?}");
+    }
+
+    #[test]
+    fn the_walk_up_stops_at_the_first_git_entry() {
+        let (found, looked) = holding(&["/a"], "/a/b/c/d", &["/a/b/c"]);
+        assert_eq!(found, None, "another repository");
+        assert_eq!(looked, paths(&["/a/b/c/d", "/a/b/c"]));
+    }
+
+    #[test]
+    fn the_walk_up_stops_at_the_first_saved_tab_with_one_lookup_for_each_level_before_it() {
+        let (found, looked) = holding(&["/a", "/a/b"], "/a/b/c/d", &[]);
+        assert_eq!(found, Some(1));
+        assert_eq!(looked, paths(&["/a/b/c/d", "/a/b/c"]));
     }
 }

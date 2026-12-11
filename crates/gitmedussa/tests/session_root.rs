@@ -86,24 +86,30 @@ fn a_tab_opened_from_a_subfolder_is_saved_as_the_top_once_it_has_loaded(cx: &mut
 }
 
 #[gpui::test]
-fn the_saved_top_comes_back_with_its_name_before_it_loads(cx: &mut TestAppContext) {
+fn a_tab_opened_from_a_subfolder_has_the_repository_name_at_the_next_start_before_it_loads(
+    cx: &mut TestAppContext,
+) {
+    // First run: open from the subfolder, let it load, and what the window would save.
     let first = {
         let mut rig = tabs_common::open(cx);
         rig.open_folder(&sub());
         rig.feed(&sub(), history(&folder("one"), 5));
         snapshot(&mut rig)
     };
-    // Restart with two tabs saved; the one that is not active is not started.
-    let mut both = first.clone();
-    both.tabs = gitmedussa_core::settings::TabSet::from_parts(
-        vec![folder("other"), folder("one")],
-        Some(0),
-        Vec::new(),
-        |path: &Path| lexical_id(path),
+    // Second run: another tab is the active one, so the tab opened from the subfolder is not
+    // loaded; the tab list is what the first run saved.
+    let mut tabs = vec![folder("other")];
+    tabs.extend(first.tabs.tabs().iter().cloned());
+    let mut second = first.clone();
+    second.tabs =
+        gitmedussa_core::settings::TabSet::from_parts(tabs, Some(0), Vec::new(), |path: &Path| {
+            lexical_id(path)
+        });
+    let mut rig = open_start(cx, false, start(&second, None));
+    assert_eq!(
+        rig.titles(),
+        [("other".to_string(), true), ("one".to_string(), false)]
     );
-    let mut rig = open_start(cx, false, start(&both, None));
-    let titles = rig.titles();
-    assert_eq!(titles[1].0, "one");
     let started = rig.main.read_with(rig.cx, |m, _| m.tabs()[1].started);
     assert!(!started, "the tab was not loaded");
 }
@@ -268,4 +274,46 @@ fn a_command_line_folder_that_is_a_saved_top_is_still_its_tab(cx: &mut TestAppCo
     let saved = saved_tabs(&[&repo.top], 0);
     let rig = open_start(cx, false, start(&saved, Some(&repo.top)));
     assert_eq!(rig.load_count(), 1);
+}
+
+/// Retry on the tab shown, as the user does.
+fn retry(rig: &mut Rig<'_>) {
+    let at = rig
+        .cx
+        .debug_bounds("retry-load")
+        .expect("the error page is drawn")
+        .center();
+    rig.cx.simulate_click(at, gpui::Modifiers::none());
+    rig.cx.run_until_parked();
+}
+
+/// A load that found the top of the work tree and then failed.
+fn found_the_top_then_failed(top: &Path) -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let mut events = history(top, 0);
+    events.truncate(1);
+    events.push(tabs_common::failed());
+    events
+}
+
+#[gpui::test]
+fn a_retry_that_fails_keeps_the_repository_name_the_saved_top_and_its_folds(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open_start(cx, false, start(&legacy(), None));
+    rig.feed(&sub(), found_the_top_then_failed(&folder("one")));
+    assert_eq!(rig.titles(), [("one".to_string(), true)]);
+    retry(&mut rig);
+    // The load that retry starts is for the repository's top, and it fails as well.
+    rig.feed(&folder("one"), found_the_top_then_failed(&folder("one")));
+    assert_eq!(rig.titles(), [("one".to_string(), true)]);
+    let kept = snapshot(&mut rig);
+    assert_eq!(kept.tabs.tabs(), [folder("one")]);
+    assert!(kept.tabs.recents().is_empty(), "{:?}", kept.tabs.recents());
+    let live = rig
+        .main
+        .read_with(rig.cx, |m, _| m.recent_repositories().to_vec());
+    assert_eq!(live, [folder("one")]);
+    assert_eq!(kept.fold_repos().len(), 1);
+    assert_eq!(kept.fold_repos()[0].repo, folder("one"));
+    assert_eq!(kept.fold_repos()[0].folds, tags());
 }
