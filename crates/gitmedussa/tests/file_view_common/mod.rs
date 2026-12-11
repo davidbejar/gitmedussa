@@ -101,7 +101,8 @@ pub fn content_of(data: Vec<u8>, link: bool) -> FileContent {
 
 /// Answers the last text request with `content` and lets the view take it.
 pub fn answer(calls: &Rc<RefCell<FileCalls>>, cx: &mut VisualTestContext, content: FileContent) {
-    answer_job(calls, cx, calls.borrow().loads.len() - 1, content);
+    let last = calls.borrow().loads.len() - 1;
+    answer_job(calls, cx, last, content);
 }
 
 /// Answers text request number `n` (from 0).

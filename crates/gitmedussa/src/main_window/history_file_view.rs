@@ -59,6 +59,13 @@ impl MainView {
         self.history.file_view.views.get(&id)?.upgrade()
     }
 
+    /// The panel of the work tree's status of the page shown: what the automatic refresh feeds.
+    /// For tests, which make the refresh happen by hand.
+    pub fn uncommitted_panel(&self) -> Option<Entity<UncommittedPanel>> {
+        let id = self.active_page()?;
+        Some(self.page(id)?.panels.uncommitted.clone())
+    }
+
     /// Gives the screen `history` of page `id` its File view, and has the page's automatic refresh
     /// reach it. The subscription goes with the screen.
     pub(super) fn attach_file_view(
