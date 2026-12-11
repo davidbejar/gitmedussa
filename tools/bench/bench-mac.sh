@@ -90,7 +90,7 @@ EXIT_WAIT_LIMIT=11
 EXIT_PRIVACY=12
 
 LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
-NO_DATASET=0; RECORDED_ONLY=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_CHOICE=synthetic-100k
+NO_DATASET=0; RECORDED_ONLY=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_DIR_GIVEN=0; DATASET_CHOICE=synthetic-100k
 OUT_ROOT="$REPO/docs/benchmarks"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -102,7 +102,7 @@ while [ $# -gt 0 ]; do
     --force) FORCE=1 ;;
     --out-root) [ $# -ge 2 ] || { echo "--out-root needs a value" >&2; exit 2; }; OUT_ROOT="$2"; shift ;;
     --no-index) NO_INDEX=1 ;;
-    --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
+    --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; DATASET_DIR_GIVEN=1; shift ;;
     --dataset) [ $# -ge 2 ] || { echo "--dataset needs a value" >&2; exit 2; }; DATASET_CHOICE="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
@@ -184,7 +184,7 @@ prepare_diff_dataset() {
   [ "$DATASET_NAME" = synthetic-100k ] || return 0
   # A recorded-only run has no diff launch.
   [ $RECORDED_ONLY -eq 1 ] && return 0
-  if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
+  if [ $DATASET_DIR_GIVEN -eq 1 ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
   case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   # The diff run is recorded, never gated: a failure here must not stop the gate runs. Warn, skip the
   # diff launch (HAVE_DIFF stays 0, so no diff_plan or diff_dataset is recorded) and go on.
