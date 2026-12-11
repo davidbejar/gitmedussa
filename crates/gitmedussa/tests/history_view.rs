@@ -817,14 +817,12 @@ fn a_row_is_selected_by_its_commit_not_by_where_it_was_when_drawn(cx: &mut TestA
     send_later(&calls, cx, later_rows(103, 3));
     send_later(&calls, cx, later_ended());
     click(cx, "history-later");
-    let selected_now = cx.update(|window, app| {
-        history.update(app, |h, cx| h.select_commit(oid(98), window, cx))
-    });
+    let selected_now =
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(oid(98), window, cx)));
     assert!(selected_now);
     assert_eq!(selected(&history, cx), Some(oid(98)));
-    let missing = cx.update(|window, app| {
-        history.update(app, |h, cx| h.select_commit(oid(500), window, cx))
-    });
+    let missing =
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(oid(500), window, cx)));
     assert!(!missing, "not a row");
     assert_eq!(selected(&history, cx), Some(oid(98)));
 }

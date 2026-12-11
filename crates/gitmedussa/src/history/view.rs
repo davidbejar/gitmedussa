@@ -392,9 +392,10 @@ impl HistoryView {
 
     // ---- What the user does -----------------------------------------------------------------
 
-    pub(super) fn click_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Selects the extra row, as a click on it does.
+    pub fn select_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        if self.model.select_item(ix) {
+        if self.model.select_extra() {
             self.selection_moved(cx);
         }
     }
@@ -402,11 +403,18 @@ impl HistoryView {
     /// Selects commit `id` as a click on its row does. False when it is not a row.
     pub fn select_commit(
         &mut self,
-        _id: ObjectId,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        id: ObjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> bool {
-        false
+        window.focus(&self.focus, cx);
+        if self.model.position(id).is_none() {
+            return false;
+        }
+        if self.model.select_id(id) {
+            self.selection_moved(cx);
+        }
+        true
     }
 
     pub(super) fn show_later(&mut self, window: &mut Window, cx: &mut Context<Self>) {

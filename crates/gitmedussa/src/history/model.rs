@@ -419,6 +419,22 @@ impl Model {
         }
     }
 
+    /// Where commit `id` is among the rows.
+    pub fn position(&self, id: ObjectId) -> Option<usize> {
+        self.rows.position(id)
+    }
+
+    /// Selects the extra row. True when the selection changed; false too when there is none.
+    pub fn select_extra(&mut self) -> bool {
+        if self.extra.is_none() {
+            return false;
+        }
+        let changed = self.selected != Some(Selected::Extra);
+        self.selected = Some(Selected::Extra);
+        self.selected_row = None;
+        changed
+    }
+
     /// Selects commit `id` when it is a row. True when the selection changed.
     pub fn select_id(&mut self, id: ObjectId) -> bool {
         match self.rows.position(id) {
