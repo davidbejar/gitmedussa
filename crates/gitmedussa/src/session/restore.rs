@@ -30,7 +30,9 @@ impl Remembered {
         let mut tabs = settings.tabs.clone();
         if let Some(path) = command_line {
             let key = lexical_id(path);
-            // The same spelling of a saved tab needs no walk.
+            // The same spelling of a saved tab needs no walk. (The walk compares paths as they
+            // are; this also ignores letter case and the kind of slash on Windows, as the saved
+            // tabs do, so it is not redundant there.)
             let exact = tabs.tabs().iter().any(|tab| lexical_id(tab) == key);
             let holder = if exact {
                 None
@@ -89,6 +91,10 @@ fn tab_holding(
         .components()
         .any(|part| part == std::path::Component::ParentDir)
     {
+        return None;
+    }
+    // In memory first: with no saved tab above the folder, nothing is looked up on the disk.
+    if !tabs.iter().any(|tab| folder.starts_with(tab)) {
         return None;
     }
     for dir in folder.ancestors() {
