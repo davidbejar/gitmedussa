@@ -998,8 +998,12 @@ of the package's author, not a decision of the maintainer; each is marked.
 - `--diff-merges=first-parent` (a working choice). Without it `--follow` lists no merge, because it
   prints nothing for a commit with no diff, while a plain path log lists one: the two runs would
   disagree. With it a merge is compared with its first parent, as the changed files of a commit are,
-  and is listed once when the file differs from it. Tested on a merge that resolved a conflict, and
-  on a merge that left the file alone (not listed).
+  and is listed once when the file differs from it. Tested on a merge that resolved a conflict, on
+  a merge that left the file alone (not listed), and on clean merges. The visible consequence: an
+  ordinary merge of a branch that changed the file is a row of its own beside the branch's commit,
+  and a commit listed from the user's changed-file row (which is also against the first parent) is
+  always there. The maintainer may prefer no merge rows; that means dropping the option, and
+  `--follow` then lists none.
 - `-M50%` and `-l1000` are what the changed files use (`diff.renames` and `diff.renameLimit` cannot
   change them). `--no-renames` in the later run does the same for the setting `diff.renames`.
   `--no-relative` and `--ignore-submodules=none` likewise for `diff.relative` and

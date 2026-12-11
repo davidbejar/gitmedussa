@@ -283,6 +283,56 @@ fn a_merge_that_changed_the_file_against_its_first_parent_is_listed_once() {
     assert_eq!(d.rows[0].status, Modified);
 }
 
+/// The visible consequence of listing merges against their first parent: an ordinary merge that
+/// brings in a branch which changed the file is a row of its own, next to the branch's own commit
+/// (the two show the same change, one as the branch made it, one as it arrived). Merged the other
+/// way round, where the first parent is the branch, the merge changes nothing in the file against
+/// its first parent and is not a row.
+#[test]
+fn a_clean_merge_of_a_branch_that_changed_the_file_is_a_row_of_its_own() {
+    let mut s = Script::new();
+    let base = s.add(
+        ScriptCommit::new("base")
+            .write("f.txt", &lines("a", 6))
+            .write("o.txt", "o\n"),
+    );
+    let side = s.add(
+        ScriptCommit::new("side")
+            .branch("side")
+            .parents(&[base])
+            .write("f.txt", &lines("b", 6)),
+    );
+    let main = s.add(
+        ScriptCommit::new("main")
+            .parents(&[base])
+            .write("o.txt", "o2\n"),
+    );
+    // Main takes the branch: the file differs from the first parent (main).
+    let into_main = s.add(
+        ScriptCommit::new("merge side into main")
+            .branch("into-main")
+            .parents(&[main, side])
+            .write("f.txt", &lines("b", 6)),
+    );
+    // The branch takes main: the file is as the first parent (the branch) has it.
+    let into_side = s.add(
+        ScriptCommit::new("merge main into side")
+            .branch("into-side")
+            .parents(&[side, main])
+            .write("o.txt", "o2\n"),
+    );
+    let f = fixture("clean-merge", &s);
+    let d = earlier(&f, into_main, b"f.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [into_main, side, base]);
+    assert_eq!(d.rows[0].status, Modified);
+    let d = earlier(&f, into_side, b"f.txt").unwrap();
+    assert_eq!(
+        ids_of(&d, &f),
+        [side, base],
+        "the merge left the file as its first parent had it"
+    );
+}
+
 #[test]
 fn a_start_that_is_not_head_gives_only_the_history_before_it() {
     let mut s = Script::new();

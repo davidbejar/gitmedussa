@@ -38,11 +38,13 @@
 //!
 //! - **Merges.** A merge is compared with its first parent only, as the changed files of a
 //!   commit are (`--diff-merges=first-parent`). It is listed once when that comparison shows the
-//!   file changed, and not when it does not. Without that option `--follow` lists no merge at
+//!   file changed, and not when it does not. So an ordinary merge of a branch that changed the
+//!   file is a row next to the branch's own commit (tested). Without that option `--follow` lists no merge at
 //!   all, because it prints nothing for a commit without a diff.
-//! - **The walk.** It is Git's own default history simplification: when a merge is the same as
-//!   one parent in the file, only that parent's side is followed, so a side branch whose change
-//!   a merge then overrode may not show. `--follow` follows one name at a time, so a file that
+//! - **The walk.** It is Git's own default history simplification (the author's reading of
+//!   Git's documentation, not tested here): when a merge is the same as one parent in the file,
+//!   only that parent's side is followed, so a side branch whose change a merge then overrode may
+//!   not show. `--follow` follows one name at a time, so a file that
 //!   was renamed differently on two branches is followed down one of them.
 //! - **The starting commit.** The list starts at the newest commit at or before `start` that
 //!   changed the file. When `start` itself changed it (the usual case: the user came from a
