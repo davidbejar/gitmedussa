@@ -739,6 +739,18 @@ fn the_indent_heuristic_setting_does_not_change_the_answer() {
     assert_eq!(dump(&blame_at(&repo, &c2, b"f.txt", NONE).unwrap()), clean);
 }
 
+#[test]
+fn a_missing_ignore_revs_file_in_the_config_does_not_fail_the_blame() {
+    let (_d, mut r) = new_repo("ignore-missing");
+    r.write(b"f.txt", b"a\nb\n").unwrap();
+    let c1 = r.commit(b"Ann", "first").unwrap();
+    // A common global setting: the file is in some repositories only.
+    r.git(&["config", "blame.ignoreRevsFile", ".git-blame-ignore-revs"]).unwrap();
+    let repo = open(r.dir());
+    assert_eq!(owners(&blame_at(&repo, &c1, b"f.txt", NONE).unwrap()), same(&[&c1, &c1]));
+    assert_eq!(owners(&on_disk(&repo, b"f.txt", NONE)), same(&[&c1, &c1]));
+}
+
 // ---- reading in pieces, and stopping --------------------------------------------------------
 
 fn blame_output(root: &Path, commit: &str, path: &str) -> Vec<u8> {
