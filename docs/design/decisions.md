@@ -303,8 +303,12 @@ by the package's author; none was asked of the maintainer.
   (one row, one diff of both together), a deletion on disk, a file staged for deletion, a conflict
   (against `HEAD`). It is not there for a clean file, for an untracked name with nothing at
   `HEAD`, or for a file that was renamed after the start commit (names are not followed
-  forward). A staged rename that is not committed yet has a row under the old name (it is a
-  deletion on disk against `HEAD`).
+  forward). A rename that is staged and not committed yet has a row under the old name, and
+  the row says what happened: its strip reads "Renamed to <new path>", and its diff is `HEAD`'s
+  file under the old name against the file on disk under the new one (so a pure rename shows
+  that nothing differs, and a rename with an edit shows the edit). The History button and the
+  row icon open the history of such a file under the old name, the name at `HEAD`, so this is
+  where users land. If the new name is then gone from the disk, the row is a deletion again.
 - **Whatever the start commit.** The row does not depend on where the history started or on
   whether the start is on the checked-out branch: it is about the file at `HEAD` and on disk. This
   differs from "Show N later commits", which appears only on the checked-out branch.
@@ -320,9 +324,17 @@ by the package's author; none was asked of the maintainer.
   or goes, or its diff is read again, without moving the list, the selection or the scroll
   position. If the row goes while it is selected, the first commit row is selected. A refresh
   that finds nothing new leaves the diff view as it is.
-- **Known limits.** A file that is staged and then edited back to `HEAD`'s content still has a
-  row, and its diff says that nothing differs. A file past the first 1,000 entries of the staged
-  or the unstaged list (the panel keeps no more) has no row.
+- **Known limits.**
+  - A file that is staged and then edited back to `HEAD`'s content still has a row, because the
+    status does differ, and its diff says that nothing differs.
+  - The same holds for a file taken out of the index with `git rm --cached` and left on disk with
+    the content `HEAD` has: the status lists a deletion and an untracked file, the row is kept,
+    and its diff says that nothing differs.
+  - A file past the first 1,000 entries of the staged or the unstaged list (the panel keeps no
+    more) has no row.
+  - Once package 6's File side is shown, the row's diff is still read in the background while
+    the File side is on screen. It is a small cost (one read of one file on each refresh while
+    the row is selected), and it is accepted.
 
 ## After iteration 5: code review and documentation
 

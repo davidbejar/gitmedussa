@@ -214,6 +214,35 @@ fn a_cancel_before_the_reads_start_refuses_them() {
     );
 }
 
+/// With no ticket from the caller, the diff takes the mark itself, at its first read, and the
+/// reader keeps it: a cancel that comes later refuses the reader's next request. That is why a
+/// reader is for one call (see the documentation of `work_tree_diff`).
+#[test]
+fn with_no_caller_ticket_the_mark_is_taken_by_the_diff_and_kept_by_the_reader() {
+    let dir = TempDir::new("wtdiff-own-ticket");
+    let root = base(&dir);
+    std::fs::write(root.join("a.txt"), "one\nedited\nthree\n").unwrap();
+    let repo = repository(&root);
+    let mut reader = ObjectReader::new(&repo);
+    let request = unstaged(&root, "a.txt");
+    let first = work_tree_diff(&repo, &mut reader, &request);
+    assert!(
+        matches!(first, WorkTreeDiff::Diff(DiffOutcome::Text(_))),
+        "{first:?}"
+    );
+    reader.canceller().cancel();
+    let second = work_tree_diff(&repo, &mut reader, &request);
+    assert!(
+        matches!(
+            second,
+            WorkTreeDiff::Diff(DiffOutcome::Failed(
+                gitmedussa_core::Error::Cancelled { .. }
+            ))
+        ),
+        "a reader used after a cancel refuses: {second:?}"
+    );
+}
+
 #[test]
 fn a_file_gone_since_the_status_is_not_on_disk() {
     let dir = TempDir::new("wtdiff-gone");

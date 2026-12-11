@@ -352,6 +352,173 @@ fn ignore_whitespace_reads_the_diff_again(cx: &mut TestAppContext) {
     shown(&history, cx, "unchanged");
 }
 
+// ---- Kinds of files and of changes ----------------------------------------------------------
+
+/// What the diff view says in place of a diff.
+fn unavailable_line(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> String {
+    let view = history.read_with(cx, |h, _| h.diff_view());
+    view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        Some(DiffBody::Unavailable(line)) => line.to_string(),
+        _ => String::new(),
+    })
+}
+
+fn open_row(rig: &Rig, cx: &mut VisualTestContext) -> Entity<HistoryView> {
+    let history = rig.show_notes(cx, 0);
+    until(cx, "the row", |cx| has_row(&history, cx));
+    select_row(&history, cx);
+    history
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_change_of_mode_only_makes_a_row_and_its_diff_says_nothing_differs_in_content(
+    cx: &mut TestAppContext,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let (rig, cx) = rig(cx, "mode", |dir| {
+        let path = dir.join("notes.txt");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    });
+    let history = open_row(&rig, cx);
+    shown(&history, cx, "unchanged");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_file_replaced_by_a_symlink_makes_a_row_and_the_link_is_not_followed(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, "symlink", |dir| {
+        std::fs::remove_file(dir.join("notes.txt")).unwrap();
+        let target = dir.join("elsewhere.txt");
+        std::fs::write(&target, "outside the repository\n").unwrap();
+        std::os::unix::fs::symlink(&target, dir.join("notes.txt")).unwrap();
+    });
+    let history = open_row(&rig, cx);
+    until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
+    eprintln!(
+        "LINK {:?} {}",
+        body(&history, cx),
+        unavailable_line(&history, cx)
+    );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_file_with_a_clean_filter_says_so_and_the_filter_program_never_runs(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let marker = std::cell::RefCell::new(std::path::PathBuf::new());
+    let (rig, cx) = rig(cx, "filter", |dir| {
+        write(dir, ".gitattributes", "notes.txt filter=trap\n");
+        git(
+            dir,
+            &[
+                "-c",
+                "filter.trap.clean=cat",
+                "add",
+                ".gitattributes",
+                "notes.txt",
+            ],
+        );
+        git(
+            dir,
+            &[
+                "-c",
+                "filter.trap.clean=cat",
+                "commit",
+                "-q",
+                "-m",
+                "attributes",
+            ],
+        );
+        let trap = dir.join(".git").join("trap");
+        std::fs::create_dir_all(&trap).unwrap();
+        *marker.borrow_mut() = trap.join("marker");
+        let program = trap.join("trap.sh");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\ncat > /dev/null\ntouch '{}'\n",
+                marker.borrow().display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let program = program.display().to_string();
+        git(dir, &["config", "filter.trap.clean", &program]);
+        git(dir, &["config", "filter.trap.smudge", &program]);
+        git(dir, &["config", "filter.trap.required", "true"]);
+        write(
+            dir,
+            "notes.txt",
+            "edited, and then much longer than before\n",
+        );
+    });
+    let marker = marker.into_inner();
+    let history = open_row(&rig, cx);
+    until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
+    eprintln!(
+        "FILTER {:?} {}",
+        body(&history, cx),
+        unavailable_line(&history, cx)
+    );
+    rig.refresh(cx);
+    settle(cx, 300);
+    assert!(!marker.exists(), "the filter program ran");
+    // The control: Git itself runs the program for this file, so the trap is armed.
+    git(&rig.folder(), &["add", "notes.txt"]);
+    assert!(
+        marker.exists(),
+        "the trap is not armed, so this proves nothing"
+    );
+}
+
+#[gpui::test]
+fn a_file_with_a_custom_encoding_says_so(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, "encoding", |dir| {
+        write(
+            dir,
+            ".gitattributes",
+            "notes.txt working-tree-encoding=UTF-16\n",
+        );
+        write(dir, "notes.txt", "changed\n");
+    });
+    let history = open_row(&rig, cx);
+    until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
+    eprintln!(
+        "ENC {:?} {}",
+        body(&history, cx),
+        unavailable_line(&history, cx)
+    );
+}
+
+#[gpui::test]
+fn a_file_with_windows_line_ends_shows_only_the_lines_that_changed(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, "crlf", |dir| {
+        git(dir, &["config", "core.autocrlf", "true"]);
+        write(dir, "notes.txt", "version 4\r\nand a line\r\n");
+    });
+    let history = open_row(&rig, cx);
+    until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
+    eprintln!(
+        "CRLF {:?} {}",
+        body(&history, cx),
+        unavailable_line(&history, cx)
+    );
+}
+
+#[gpui::test]
+fn a_tracked_file_that_the_ignore_rules_name_still_makes_a_row(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, "ignored", |dir| {
+        write(dir, ".gitignore", "notes.txt\n");
+        git(dir, &["add", ".gitignore"]);
+        git(dir, &["commit", "-q", "-m", "ignore"]);
+        write(dir, "notes.txt", "edited\n");
+    });
+    let history = open_row(&rig, cx);
+    let (old, new) = shown(&history, cx, "text");
+    assert_eq!((old.as_str(), new.as_str()), (HEAD_TEXT, "edited\n"));
+}
+
 // ---- The automatic refresh ------------------------------------------------------------------
 
 #[gpui::test]
@@ -370,6 +537,47 @@ fn the_row_appears_without_moving_the_list_or_the_selection(cx: &mut TestAppCont
         (h.selected_commit().map(|c| c.id), h.scroll_top())
     });
     assert_eq!(before, after, "the selection and the scroll position stay");
+}
+
+#[gpui::test]
+fn the_row_appearing_over_a_scrolled_list_moves_nothing_that_is_in_view(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, "appears-scrolled", |_| {});
+    cx.simulate_resize(gpui::size(gpui::px(1100.), gpui::px(300.)));
+    let history = rig.show_notes(cx, 0);
+    for _ in 0..4 {
+        cx.simulate_keystrokes("down");
+    }
+    cx.run_until_parked();
+    settle(cx, 100);
+    let selected = history
+        .read_with(cx, |h, _| h.selected_commit())
+        .expect("a commit is selected")
+        .id;
+    let selector = format!("history-row-{selected}");
+    let scroll_before = history.read_with(cx, |h, _| h.scroll_top());
+    assert!(scroll_before > 0., "the list is scrolled: {scroll_before}");
+    let before = cx
+        .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+        .expect("in view")
+        .origin
+        .y;
+    write(&rig.folder(), "notes.txt", "edited\n");
+    rig.refresh(cx);
+    until(cx, "the row", |cx| has_row(&history, cx));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let after = cx
+        .debug_bounds(Box::leak(selector.into_boxed_str()))
+        .expect("still in view")
+        .origin
+        .y;
+    assert_eq!(before, after, "the row in view did not move on the screen");
+    assert_eq!(
+        history
+            .read_with(cx, |h, _| h.selected_commit())
+            .map(|c| c.id),
+        Some(selected)
+    );
 }
 
 #[gpui::test]

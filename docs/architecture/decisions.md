@@ -1449,8 +1449,14 @@ symlink followed and no filter run; a core test
 **The state comes from the panel.** `file_of` reads the snapshot of the uncommitted-changes panel,
 which the automatic refresh keeps current, so the row asks for no status run. `HEAD`'s side is the
 staged entry's old side, else the unstaged entry's (the index is `HEAD`), and for a conflict the
-"ours" side, which is `HEAD`. A staged rename gives `HEAD`'s side under the old name only. The
-panel keeps 1,000 entries of each list, so a file past that has no row.
+"ours" side, which is `HEAD`. A staged rename gives `HEAD`'s side under the old name only; the
+request keeps that blob and reads the disk under the NEW name (`UncommittedFile.renamed_to`),
+which needs no core change because the request names the old side by its blob. The row's strip
+says "Renamed to <new path>" through `HistoryView::set_extra_detail`; a new name that is gone
+from the disk, or an old name back on disk, is read under that name without a rename. A file
+staged for deletion and back on disk counts as on disk also when the status lists it inside an
+untracked folder (`dir/` as one item). The panel keeps 1,000 entries of each list, so a file past
+that has no row.
 
 **What follows the refresh.** The owner subscribes to the panel's `StatusApplied` (sent on every
 read, changed or not) and to the screen's `HistoryEvent`. The row is set with `set_extra_row`;
@@ -1467,13 +1473,20 @@ ticket the caller gave the reader (it used to take its own, after those runs, wh
 stop lost; the core test `a_cancel_before_the_reads_start_refuses_them` and the window test
 `a_stop_that_comes_while_the_read_is_starting_leaves_no_process` pin it). The screen's stop hook,
 a newer read and a selection of a commit call the `Stop`. The read has a thread of its own
-(`history-uncommitted-diff`), not the shared pool, because it can wait long on Git. The two
+(`history-uncommitted-diff`), not the shared pool, because it can wait long on Git. A
+reader is for one call: `work_tree_diff` keeps a ticket that is on the reader, so a reader
+reused after a cancel refuses the next diff (the port makes a reader for each call). The two
 short runs (`git config`, `git check-attr`) are not killed by a stop: they end by themselves and
 the answer is dropped. A `git` that stays silent in those runs is left to the window's silence
 watchdog, which is the author's reading of the core's documentation and was not run for this row.
 
 **A fix in the screen.** `set_extra_row(None)` while the extra row was selected moved the
-selection in the model but did not update the strip, the diff or the event. It does now.
+selection in the model but did not update the strip, the diff or the event. It does now. When
+no commit row is there to move to yet, the pane is cleared (it said the old diff).
+
+**The File side (package 6, when merged).** The owner reads the row's diff on every refresh while
+the row is selected, also while the File side is the one shown. This is a small cost, accepted
+for now: the owner does not know which side is on screen.
 
 **Tests.** `tests/history_uncommitted.rs` (real repositories, real `git` through the stand-in),
 `tests/history_uncommitted_stop.rs` (the stand-in hangs `cat-file`; the process of the row is
