@@ -606,6 +606,10 @@ fn the_extra_row_sits_on_top_and_the_switch_shows_only_with_a_file_view(cx: &mut
     let history = open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
     send_log(&calls, cx, HistoryMessage::Rows(rows(30, 2)));
     assert!(!drawn(cx, "history-extra"));
+    // The window registers the File view (package 6): the switch shows; without one it does not.
+    assert!(drawn(cx, "history-view-file"));
+    history.update(cx, |h, cx| h.set_file_view(None, cx));
+    cx.run_until_parked();
     assert!(!drawn(cx, "history-view-file"), "no File view, no switch");
     history.update(cx, |h, cx| {
         h.set_extra_row(Some("Uncommitted changes".into()), None, cx)

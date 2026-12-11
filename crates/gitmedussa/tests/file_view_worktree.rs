@@ -34,10 +34,6 @@ fn refresh(fv: &Fv, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn bytes(text: &str) -> gitmedussa::FileContent {
-    content_of(text.as_bytes().to_vec(), false)
-}
-
 #[gpui::test]
 fn the_extra_row_shows_the_file_on_disk(cx: &mut TestAppContext) {
     let (fv, cx) = open_file_side(cx);
