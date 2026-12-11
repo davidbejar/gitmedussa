@@ -11,6 +11,7 @@
 //! package. A refresh keeps the selected file, the opened untracked folders and the scroll
 //! positions. The panel tells its owner what the user did with typed events: [`FileChosen`].
 
+mod menu;
 mod model;
 mod port;
 mod view;
@@ -20,6 +21,7 @@ pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_menu::FileMenuRequested;
 use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
 use gpui::{Context, EventEmitter, Task, UniformListScrollHandle};
 use std::sync::Arc;
@@ -92,12 +94,15 @@ pub struct UncommittedPanel {
     /// Set when a read of the status was stopped because Git did not answer; what is shown is
     /// the state before. Cleared by the next state that is applied.
     stopped: bool,
+    /// The file row the open right-click menu is about (see [`menu`]).
+    menu_mark: Option<(List, Box<[u8]>)>,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
 impl EventEmitter<StatusApplied> for UncommittedPanel {}
 impl EventEmitter<StatusFailed> for UncommittedPanel {}
 impl EventEmitter<UncommittedPressed> for UncommittedPanel {}
+impl EventEmitter<FileMenuRequested> for UncommittedPanel {}
 
 impl UncommittedPanel {
     /// A panel with nothing to show. Cheap: it is made when the window is.
@@ -117,6 +122,7 @@ impl UncommittedPanel {
             listings: Default::default(),
             relist: Default::default(),
             stopped: false,
+            menu_mark: None,
         }
     }
 
@@ -478,11 +484,6 @@ impl UncommittedPanel {
             self.rebuild_rows();
             cx.notify();
         }
-    }
-
-    /// The file row the open right-click menu is about: its list and path.
-    pub fn menu_mark(&self) -> Option<(List, &[u8])> {
-        None
     }
 
     /// The layout of the lists.
