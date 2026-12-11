@@ -58,12 +58,16 @@ the Git you already have and with the remotes and credentials you already use.
   with no reload.
 - **Search commits.** Type in the search box (Cmd/Ctrl+F) and the matching commits light up while
   the others dim, with a match count. Enter and Shift+Enter step through the matches. It looks at
-  the first line of the message, the author and the hash, and the graph stays whole.
+  the first line of the message, the author and the hash, and the graph stays whole. Two arrows
+  at the right end of the box step to the previous and the next match.
 - **A finder for everything.** Cmd/Ctrl+P opens one box for open and recent repositories,
   branches, tags, stashes, the changed files of the selected commit (Enter opens the diff) and
   commands. Cmd/Ctrl+Shift+P shows the commands only. Commands that write are listed greyed out.
 - **Repository tabs.** Open several repositories at once and switch with Cmd/Ctrl+1 to 9 or
   Ctrl+Tab. Cmd/Ctrl+W closes a tab. Opening a folder that is already open switches to its tab.
+- **About.** A card with the logo, the version and the commit the program was built from, and a
+  link to the repository. It opens from the application menu on the Mac and from the finder's
+  command "About gitMedussa".
 - **It remembers.** The open tabs, the recent repositories and your view choices (diff layout,
   word diff, whitespace, path or tree list, column and panel widths) come back at the next start.
   They are kept in one small file in your user folder, never in a repository.
@@ -107,8 +111,9 @@ including features. gitMedussa is written in Rust with no garbage collector and 
 interface on the graphics card through [GPUI](docs/architecture/decisions.md). Every iteration is
 measured against fixed limits on a repository of 100,000 commits and hundreds of branches. In the
 latest official run (iteration 4, on a MacBook Pro with an M1 Pro chip), the first rows of that
-history appeared after a median of 211 ms and the idle application used a median of 79 MB. The
-limits and every figure are in the [benchmark results](docs/benchmarks/README.md) and in the
+history appeared after a median of 211 ms and the idle application used a median of 79 MB. The fix
+round's run is under "Where the project stands". The limits and every figure are in the
+[benchmark results](docs/benchmarks/README.md) and in the
 [roadmap](docs/roadmap.md#speed-gates-and-the-benchmark).
 
 **Beautiful is not a finish, it is a feature.** The look is designed first and approved before it
@@ -117,7 +122,8 @@ own palette, type and icons. See the [design decisions](docs/design/decisions.md
 
 **One native application for macOS and Windows.** One codebase, no browser engine inside.
 Apple Silicon Macs and Windows on x64 and ARM64 are the targets. Installers for all three are
-built by CI, and none has been released yet.
+built by CI. Releases will be published on the repository's Releases page from version 0.4.1 on, as
+pre-releases, and they will be unsigned.
 
 **It works with the Git you have.** gitMedussa uses the Git already installed on your machine and
 bundles none of its own, so it behaves like the Git you know. It talks to any remote through your
@@ -155,7 +161,7 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 
 | Milestone | What you get | State |
 |---|---|---|
-| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: five of six iterations built (0 to 4) |
+| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: five of six iterations built and merged (0 to 4); fix round 0.4.1 built, waiting for the merge |
 | 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
 | 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
 | 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
@@ -164,11 +170,16 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 
 *Status on 2026-12-11.*
 
-- **Built and merged:** iterations 0 to 3. The application opens a repository, draws its history
+- **Built and merged:** iterations 0 to 4. The application opens a repository, draws its history
   as a graph, shows commit details and diffs, the left panel, the uncommitted changes and stashes,
   and refreshes by itself. Refresh by hand with Cmd+R on macOS, or Ctrl+R or F5 on Windows.
-- **Built, waiting for the maintainer's merge:** iteration 4, with commit search, the finder and
-  command palette, repository tabs, and saved tabs and view choices.
+  Iteration 4 (version 0.4.0) added commit search, the finder and command palette, repository
+  tabs, and saved tabs and view choices. It was merged on 2026-12-11 at 04:17 UTC (pull request
+  #25).
+- **Built, waiting for the maintainer's merge:** the fix round, version 0.4.1. It adds the About
+  card with the version, previous and next arrows in the search box, a short match count in a
+  narrow window, and a restored tab that has the repository's name. It also adds the workflow that
+  will publish releases. Version 0.4.1 is not released.
 - **Speed:** the iteration 4 benchmark, run on 2026-12-10 on commit `e5b8c2b`, passed all three
   limits on the 100,000-commit test repository: first rows after a median of 211 ms and at worst
   225 ms over 10 launches (limit 350 ms), a median of 78.5 MB idle (limit 120 MB), and memory
@@ -178,14 +189,22 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   limits were lifted from 300 ms and 100 MB for iteration 4. Searching 100,000 commits for a
   common word settles in about 150 ms, and three tabs of that size open together use about 104 MB, at worst
   120 MB over three runs (both recorded, not limits: three full 100,000-commit histories).
+- **Speed, fix round:** the official run of 2026-12-11 on commit `d81b4c9` passed all three
+  limits: first rows after a median of 250 ms (worst 279 ms), a median of 94.5 MB idle, and memory
+  growth of 2.5 %. The machine was busy at the start, and the idle memory of this application
+  is either about 74 or about 90 MB from one launch to the next, so these are higher than the
+  iteration 4 figures above without a change in the program; see the
+  [benchmark notes](docs/benchmarks/README.md#idle-memory-is-bimodal) and the
+  [fix round results](docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md).
 - **Next:** iteration 5 (file history and blame) starts when the maintainer gives the go. The
   details are in the [roadmap](docs/roadmap.md).
-- **No public release yet.** CI builds unsigned installers for macOS (a `.dmg`) and for Windows
-  (a setup program for x64 and for ARM64). Because they are unsigned, both systems show a warning
-  when you open them. The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or
-  ARM64. The Windows builds are built and tested by CI. The maintainer opened a real repository on
-  Windows on 2026-12-10 and found nothing wrong; the iteration 4 features (tabs, search, finder,
-  saved tabs) have not been tried there.
+- **Releases.** From version 0.4.1 on, releases will be published on the repository's Releases page
+  as pre-releases. Until then there is no download. CI builds unsigned installers for macOS (a
+  `.dmg`) and for Windows (a setup program for x64 and for ARM64). Because they are unsigned, both
+  systems show a warning when you open them. The minimum system is macOS 27 on Apple Silicon, or
+  Windows on x64 or ARM64. The Windows builds are built and tested by CI. The maintainer opened a
+  real repository on Windows on 2026-12-10 and found nothing wrong; the iteration 4 features (tabs,
+  search, finder, saved tabs) have not been tried there.
 - **Want to try it now?** Build it yourself, with
   [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
   To run CI's macOS steps on your own Mac, see [local CI](docs/development/local-ci.md).

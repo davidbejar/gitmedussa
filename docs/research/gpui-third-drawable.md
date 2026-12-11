@@ -188,3 +188,27 @@ Facts found by a search of the Zed repository on 2026-12-10. They are cited by n
   to 3 (a commit mirrored at git.secluded.site, patch `098adf3`), and the Zed blog post
   "Optimizing the Metal pipeline to maintain 120 FPS in GPUI". Neither discusses memory. Search
   the issue tracker by hand before posting.
+
+## Addition of 2026-12-11: an A/B of the iteration 4 build and the fix round build
+
+Prepared by a subagent (Sonnet, high effort) for the main agent, on the maintainer's Mac, with the
+machine load recorded. The official fix round run showed an idle footprint of 94.5 MB against
+78.5 MB in iteration 4, and first rows at 250 ms against 211 ms. To see whether the program had
+changed, the build of `e7dfba7` (iteration 4) and the build of `d81b4c9` (fix round) were run
+alternately on the same machine on the same day: 14 idle runs each and 6 first-rows launches each.
+
+- No difference between the builds. The idle footprint is bimodal on both: about 74 MB or about
+  90 to 94 MB. The level is decided by 5 s after launch and stays flat to 40 s. Each build was on
+  the high level in 6 of 14 runs.
+- `footprint` by category puts the whole difference in IOSurface: 32 MB in 9 regions on a low run,
+  48 MB in 10 regions on a high run. That is one extra window drawable of about 16.6 MB (2560 x
+  1600 x 4 bytes at the 1280 x 800 window, scale 2.0).
+- Machine load did not change the rate: with 10 busy processes, 3 of 6 runs were high.
+- First rows, alternating and unloaded: `e7dfba7` median 226 ms (208 to 237), `d81b4c9` median
+  215 ms (194 to 234). Under deliberate load both went to 475 to 650 ms.
+- Read as: the official run's three high idle runs were three draws of the high state (an
+  inference: chance, a few percent to under 10 %), and its slower first rows were the machine's
+  load (an inference; the load average at its start was 9.73, against 6.71 in iteration 4).
+- Not established: what decides whether a run reaches the third drawable; why today's two levels
+  (74 and 90 MB) are about 4 MB under the levels of the official runs (78.5 and 94.5 MB).
+- The raw files of this check are not in the repository.

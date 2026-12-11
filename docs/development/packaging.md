@@ -5,11 +5,17 @@ work is done by `.github/workflows/package.yml` and the scripts in `packaging/`.
 
 ## What is built
 
-| Target | File | Tool | Size at 0.0.0 |
-|---|---|---|---|
-| macOS, Apple Silicon | `gitmedussa-<version>-macos-arm64.dmg` | `hdiutil` (ULMO, LZMA) | 1.8 MB |
-| Windows x64 | `gitmedussa-<version>-windows-x64-setup.exe` | Inno Setup 6 | 4.2 MB |
-| Windows ARM64 | `gitmedussa-<version>-windows-arm64-setup.exe` | Inno Setup 6 | 4.0 MB |
+| Target | File | Tool | Size, first build (version 0.0.0) | Size of the CI artifact, 0.4.1 |
+|---|---|---|---|---|
+| macOS, Apple Silicon | `gitmedussa-<version>-macos-arm64.dmg` | `hdiutil` (ULMO, LZMA) | 1.8 MB | 2,765,912 bytes |
+| Windows x64 | `gitmedussa-<version>-windows-x64-setup.exe` | Inno Setup 6 | 4.2 MB | 4,975,629 bytes |
+| Windows ARM64 | `gitmedussa-<version>-windows-arm64-setup.exe` | Inno Setup 6 | 4.0 MB | 4,673,797 bytes |
+
+The first sizes were measured when the packaging was first built, at version 0.0.0, and have not
+been measured again. The last column is the size of the zipped artifact that the Package run
+48750365060 (commit `4726873`, 2026-12-11) uploaded for each target, as the GitHub API reports it.
+It is the size of the archive, not of the installer file inside it, so the two columns are not
+exactly comparable.
 
 The version is the `[workspace.package]` version of the root `Cargo.toml`.
 
@@ -95,7 +101,7 @@ Every package job installs and starts the result, so a broken installer fails CI
   on a machine with a different GPU or display set-up than the runners.
 - The workflow's `gate` job lets pushes to work branches (`it<n>/**`) build installers only when
   `packaging/**` or the workflow file changed in that push. Pushes to `iteration/**`, pull requests
-  to `main` and manual runs always build.
+  to `main`, manual runs and calls from the release workflow always build.
 
 ## Icons
 
@@ -128,7 +134,116 @@ gh run download <run id> --dir installers
 ```
 
 The files are named with the version. Artifacts expire after the repository's retention period
-(90 days by default). Publishing to GitHub Releases is a later step.
+(90 days by default). Releases are published by the release workflow (next section).
+
+## Releases
+
+From 0.4.1 on, pushing a tag `v<version>` publishes a GitHub release. The workflow is
+`.github/workflows/release.yml`; its logic is in `packaging/release/release.sh`, tested by
+`packaging/release/test-release.sh` (run by the `bench-tools` job of CI).
+
+### Trigger
+
+Only a pushed tag of the form `v<major>.<minor>.<patch>`, digits only (for example `v0.4.1`).
+GitHub runs the workflow file of the tagged commit, so a tag on a commit without
+`release.yml` starts nothing. The tag `v0.4.0` (annotated, on GitHub, on commit `e7dfba7`) is such
+a tag: it has no release and never gets one. The script also refuses any version below 0.4.1.
+
+### What it checks, before building
+
+The `check` job (read-only):
+
+1. The tag has the exact form `v<digits>.<digits>.<digits>` (no leading zeros) and equals `v` plus
+   the `[workspace.package]` version of `Cargo.toml` at the tagged commit; the version is 0.4.1 or
+   later.
+2. The tag on GitHub names the commit that was checked out (an annotated tag is followed to its
+   commit).
+3. That commit is on `main`'s own line: the tip of `origin/main` or one of its first parents. The
+   merge commits and squashed commits that pull requests leave on `main` are on that line; a
+   commit of a work branch that was merged in is not, and cannot be released.
+
+`release.sh` reads the tags and `main` from GitHub without a token (the checkout keeps no
+credentials). That works only while the repository is public.
+
+### What it builds
+
+The `build` job calls the Package workflow (`package.yml`, through its `workflow_call` trigger)
+with `release: true`: the same three installers and smoke tests as on every pull request. The
+called workflow runs inside the tag-push run, so its checkout is `github.sha`, the tagged commit
+that the `check` job compared with the tag on GitHub; `GITMEDUSSA_COMMIT` is that commit. Both the
+`check` job and the release build fail unless the checked-out commit (`git rev-parse HEAD`) is the
+run's commit (`$GITHUB_SHA`), so the installers are built from the commit that was checked, not
+only by the way `actions/checkout` works. The release flag also makes the gate let the build
+through and leaves out the cargo cache, so a published installer never depends on a cache written
+by another run.
+
+No input of `package.yml` names a commit to check out. `package.yml` can also be started by hand
+(`workflow_dispatch`), and the two triggers share the `inputs` context: a checkout taken from an
+input would let a manual run on `main` build code that the input names, in `main`'s cache scope
+(CodeQL rule `actions/cache-poisoning/poisonable-step`). `tools/test_workflows.py`, run by the
+`bench-tools` job, reads the workflows as text. It fails if a workflow that can be started by hand
+(`workflow_dispatch` in any form: a key, quoted or not, a list or a single word after `on:`), or
+any workflow it calls (quoted or not), has an `actions/checkout` step whose `ref:` or
+`repository:`, in block or flow style, is anything other than none, `github.sha`, `github.ref`
+or `github.event.pull_request.head.sha`. That covers an input, `env.` and a step output alike,
+without tracing where a value comes from. Limit: a checkout done by hand inside a `run:` script
+(`git checkout`, `git fetch`) is not seen; GitHub's CodeQL scan of the pull request is the second
+net for that. The same test checks that the release is marked as one, that its build skips the
+cargo cache and passes the gate, and that both commit checks above exist, run before any build
+step and, in `package.yml`, only for a release.
+
+### What it publishes
+
+The `publish` job is the only one with a write token (`contents: write`). It:
+
+1. checks the downloaded files are exactly the three installers of the version, none empty, and
+   writes `SHA256SUMS` for them;
+2. refuses to go on if a **published** release for the tag already exists (it is never overwritten);
+   deletes every **draft** for the tag. A failed earlier run leaves such a draft; a draft made by
+   hand for the tag is deleted too, so do not prepare release notes in a draft for the tag;
+3. creates a draft release from the existing tag (`gh release create --draft --verify-tag`, so it
+   never creates a tag), titled `gitMedussa <version>`, marked pre-release below 1.0.0, with the
+   three installers and `SHA256SUMS`, and notes: the files, that they are unsigned and how to open
+   them (including that Smart App Control, when on, blocks them with no way round), a link to the
+   roadmap at the tag, then GitHub's generated change notes;
+4. reads the draft back: exactly the four files, all uploaded, none empty; the title; and every
+   hand-written line on unsigned installers in the notes. It checks the tag still names the built
+   commit, and only then publishes the draft;
+5. reads the published release back and checks its four files again.
+
+A failure at any step before the last leaves at most a draft, which only people with write access
+can see.
+
+### How to release
+
+After the version in `Cargo.toml` (and `Cargo.lock`) is bumped and merged to `main`:
+
+```sh
+git switch main && git pull --ff-only
+git tag -a v0.4.1 -m "gitMedussa 0.4.1" && git push origin v0.4.1
+```
+
+Push the one tag by name, never with `git push --tags`: GitHub creates no push event when more
+than three tags are pushed at once, so the release would silently not start. Then follow the run
+under Actions, Release (`gh run list --workflow release.yml`). Without a cargo cache the build
+takes about 20 minutes.
+
+### Recovery
+
+| Where it failed | What is left | What to do |
+|---|---|---|
+| `check`: tag form or version | nothing | Delete the tag (`git push origin :refs/tags/v<version>`, `git tag -d v<version>`), fix the version on main through a pull request, tag again. If anyone may have fetched the tag, bump the version instead of reusing the name. |
+| `check`: not on main | nothing | Delete the tag, merge to main first, tag a commit of main (on its first-parent line). If anyone may have fetched the tag, bump the version instead. |
+| `check`: the tag names another commit | nothing | The tag was moved while the run waited; the run of the newer tag push is the one that counts. |
+| `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again; if anyone may have fetched the tag, bump the version instead. |
+| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. If the same step fails again, it is not a passing fault: either check the draft by hand (four files, title, notes) and publish it on the release page, or fix through a pull request and release a bumped version. |
+| `publish`, a published release already exists | the published release | Nothing is changed. Releasing the same version again is a decision for the maintainer: delete that release by hand first, or bump the version. |
+| `publish`, after the release was made public (the final read-back) | the published release | Check the release page by hand. A re-run stops at "already published" and changes nothing. |
+
+Use "Re-run failed jobs", not "Re-run all jobs": a full re-run uploads the installer artifacts
+again under the same names, which has not been tried. Do not delete the tag of a published
+release. A deleted tag should not be pushed again on a different commit if anyone may have
+fetched it; bump the version instead.
 
 ## Installing an unsigned build
 

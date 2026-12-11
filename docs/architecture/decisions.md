@@ -169,7 +169,7 @@ are in the [roadmap](../roadmap.md).
 | Closing a diff | Selecting another commit, the work-tree row or nothing closes it. | |
 | Word-level marks | Words inside strings and comments are marked. Lines are paired by similarity above 40% within a window of 16. Blocks over 64 lines, and lines over 4,096 bytes or 1,024 tokens, get no marks. | |
 | Commit details | A fixed header, a scrolling message block and a separately scrolling, virtualised file list. The commit-object parser lives in the details worker, because the store has no message body. | |
-| Menus and shortcuts | Native menu bar on macOS (with Quit and Cmd+Q). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
+| Menus and shortcuts | Native menu bar on macOS (the application menu holds About gitMedussa above Quit with Cmd+Q; the separator between them is a working choice that follows the Mac convention, see the design decisions). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
 | Memory after a large diff (macOS) | The heap is freed (live heap 5.1, 43.6 and 5.1 MB over five cycles, with a counting allocator in tests) but the process footprint stays above its starting level. A review with the real worker on a 200,000-line file: 27.1 MB before any diff, then about 15, 22 and 26.5 MB above that after cycles, then flat. The official benchmark (a different run, 100,000-commit repository open): 95.4 MB before, 97.5, 122.2, 115.4, 122.8 and 114.0 MB closed. Both show the macOS allocator keeping freed buffers. Presizing buffers is an open question. This is in iteration 3 (decided 2026-12-06). | |
 
 Not done in iteration 2, now decided for iteration 3 (see "Iteration 3: left panel, uncommitted
@@ -937,3 +937,36 @@ maintainer. The rest of this section is the package author's finding, not a deci
 | Matching time (macOS, release, 5,000 candidates: 500 names, 4,500 paths) | Score all, best of 30: query `d` 157 us, `mw` 175 us, `diff` 346 us, `sync vi` 197 us, `src gra` 591 us, no match 65 us. `top 50` adds 2 to 28 us (the most for an empty query, which has nothing to select); by group the same within 5 us. Well under a millisecond: no slicing is needed on the main thread. Not measured on Windows. |
 | Case and accents | Smart case, per query word; normalisation on (one way). |
 | Order | `tier`, score, caller's order, shorter text, list position. |
+
+## Decisions of 2026-12-11 (fix round after iteration 4): versions, tags and releases
+
+Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
+
+**Versions.**
+
+- The product carries versions from now on. Iteration 4 is version 0.4.0 and its fix round is
+  0.4.1. Milestone 1 will be version 1.0.0. Looking back, iteration 3 was 0.3.0 and its fix round
+  0.3.1; nothing in the past is changed or re-tagged for them.
+- The examples give a pattern, `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its
+  fix rounds, and `1.0.0` at milestone 1; the pattern is a reading of them, not a separate
+  decision. Versions after 1.0.0 are not decided.
+- The version lives in one place, the workspace version in `Cargo.toml`. The installers' file names
+  follow it. The application shows it as "Version 0.4.1 (e7dfba7)": the version and the short
+  commit of the build. Where the application shows it is in the
+  [design decisions](../design/decisions.md).
+
+**Tags and releases.**
+
+- Each version from 0.4.1 on gets a git tag `v<version>` on main and a GitHub release with the
+  three installers (the `.dmg`, and the Windows installers for x64 and ARM64).
+- The tag `v0.4.0` marks the main of 2026-12-11 (commit `e7dfba7`, the merge of pull request #25).
+  It has no release. The first public release is 0.4.1.
+- A release is made by a CI workflow that runs when the tag is pushed. It checks that the tag
+  equals the version in `Cargo.toml` and that the commit is on main, builds the three installers
+  from that commit and publishes the release. The workflow is described in
+  [packaging and installers](../development/packaging.md).
+- Every release below 1.0.0 is marked as a pre-release, with a note that the installers are
+  unsigned and how to open them on macOS and Windows.
+- Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
+  the maintainer has merged the pull request (for example when the maintainer says to release
+  0.4.1). Never without that instruction.

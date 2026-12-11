@@ -14,7 +14,7 @@ use super::sources::{
 };
 use crate::diff::DiffMode;
 use crate::main_window::{
-    CloseTab, FocusSearch, MainView, NextTab, OpenRepository, PreviousTab, Quit, Refresh,
+    About, CloseTab, FocusSearch, MainView, NextTab, OpenRepository, PreviousTab, Quit, Refresh,
 };
 use crate::shell::commit_details::format::lossy;
 use crate::shell::commit_details::model::Files;
@@ -326,6 +326,7 @@ fn run_command(
         Command::NextTab => window.dispatch_action(Box::new(NextTab), cx),
         Command::PreviousTab => window.dispatch_action(Box::new(PreviousTab), cx),
         Command::Quit => window.dispatch_action(Box::new(Quit), cx),
+        Command::About => window.dispatch_action(Box::new(About), cx),
         Command::ToggleDetails => {
             let open = main.right_panel_open();
             main.set_right_panel_open(!open, cx);

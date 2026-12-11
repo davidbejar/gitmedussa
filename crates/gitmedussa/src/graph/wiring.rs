@@ -977,6 +977,7 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
     }
     // A top just found may be the repository of another tab: one tab for each.
     if named {
+        main.work_tree_found(id, cx);
         main.close_duplicate_of(id, cx);
     }
 }

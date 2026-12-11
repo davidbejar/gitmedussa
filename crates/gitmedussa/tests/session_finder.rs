@@ -66,3 +66,50 @@ fn choosing_a_recent_opens_its_tab(cx: &mut TestAppContext) {
     assert_eq!(titles.len(), 3);
     assert_eq!(titles.last(), Some(&("older-project".to_string(), true)));
 }
+
+#[gpui::test]
+fn a_repository_opened_from_a_subfolder_is_listed_by_its_top_open_and_closed(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open_start(cx, false, StartState::Welcome);
+    rig.cx.update(|_, cx| gitmedussa::bind_text_input_keys(cx));
+    let sub = session_common::folder("hoops-academy").join("deploy");
+    rig.open_folder(&sub);
+    rig.feed(&sub, history(&session_common::folder("hoops-academy"), 5));
+    for closed in [false, true] {
+        if closed {
+            let id = rig.active();
+            rig.close(id);
+        }
+        rig.cx.simulate_keystrokes(MODE_ALL);
+        let labels = finder(&mut rig).read_with(rig.cx, |f, _| f.row_labels());
+        assert_eq!(
+            labels
+                .iter()
+                .filter(|l| l.as_str() == "hoops-academy")
+                .count(),
+            1,
+            "closed: {closed}, {labels:?}"
+        );
+        assert!(!labels.iter().any(|l| l == "deploy"), "{labels:?}");
+        rig.cx.simulate_keystrokes("escape");
+    }
+}
+
+#[gpui::test]
+fn a_restored_top_is_listed_with_its_name_and_path_before_it_loads(cx: &mut TestAppContext) {
+    let saved = settings(&["other", "hoops-academy"], 0, &[]);
+    let mut rig = open_start(
+        cx,
+        false,
+        StartState::Restored(Box::new(Remembered::new(&saved, None))),
+    );
+    rig.cx.update(|_, cx| gitmedussa::bind_text_input_keys(cx));
+    let tabs = rig.main.read_with(rig.cx, |m, _| m.tabs());
+    assert!(!tabs[1].started);
+    assert_eq!(tabs[1].title, "hoops-academy");
+    assert_eq!(tabs[1].identity, session_common::folder("hoops-academy"));
+    rig.cx.simulate_keystrokes(MODE_ALL);
+    let labels = finder(&mut rig).read_with(rig.cx, |f, _| f.row_labels());
+    assert!(labels.iter().any(|l| l == "hoops-academy"), "{labels:?}");
+}

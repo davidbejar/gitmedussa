@@ -176,6 +176,7 @@ mod tests {
             common_dir: "/x/.git".into(),
             is_bare: true,
             commit_graph: crate::git::CommitGraph::Missing,
+            opened_inside_work_tree: false,
         }
     }
 

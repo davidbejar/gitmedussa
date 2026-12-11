@@ -55,8 +55,16 @@ open = section tags
   skips them as unknown keys).
 - `panel.details_collapsed` is read and written by the file code, but the application does not use
   it: the right panel follows the selection.
+- `tab` and `recent` name a repository by the top of its work tree once the tab's load has found
+  it (the load learns it at no extra Git run), so a restored tab has the repository's name before
+  it loads. Until a tab has loaded, and for a repository with no work tree (a bare one), the
+  folder that was opened is written. A file written by an older build may name a subfolder: that
+  tab keeps the subfolder's name until it has loaded once, and is written with the top from then
+  on. Nothing is read from the disk at start to correct it earlier.
 - `[folds <path>]` starts the fold choices of one repository (only what differs from the panel's
-  default). They are kept for open tabs and recents only, so the file stays small.
+  default), named like the tabs (the top of the work tree once known). They are kept for open tabs
+  and recents only, so the file stays small. Folds saved by an older build under a subfolder are
+  found for that tab, and are written under the top after its load.
 - Comments start with `#`. A `\r\n` line end and a leading byte order mark are read.
 
 ### Paths and names

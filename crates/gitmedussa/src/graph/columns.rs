@@ -53,6 +53,15 @@ pub const META_MIN: f32 = 56.;
 /// The widest the date column of the compact layout may be dragged to.
 pub const META_MAX: f32 = 240.;
 
+/// The narrowest centre that gets the wide layout.
+pub const WIDE_CENTRE_MIN: f32 =
+    LABEL_W + GRAPH_MIN + MESSAGE_MIN + AUTHOR_W + DATE_W + SHA_W + RIGHT_PAD;
+
+/// Whether a centre `layout` wide gets the wide layout (else the compact one).
+pub fn is_wide(layout: f32) -> bool {
+    layout >= WIDE_CENTRE_MIN
+}
+
 /// The two ways the centre is laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -160,8 +169,7 @@ pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Cho
     let labels_wanted = chosen
         .labels
         .map_or(LABEL_W, |w| w.clamp(LABEL_MIN, LABEL_MAX));
-    let wide_meta = AUTHOR_W + DATE_W + SHA_W;
-    if layout.min(centre) >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
+    if is_wide(layout.min(centre)) {
         let graph_wanted = chosen
             .graph
             .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, GRAPH_MAX));
@@ -533,6 +541,18 @@ mod tests {
             (184., 72., 160., 304.)
         );
         assert_eq!(budget(733.5, 1, &none()).mode, Mode::Compact);
+    }
+
+    #[test]
+    fn the_wide_test_is_the_one_the_budget_uses() {
+        assert_eq!(WIDE_CENTRE_MIN, 734.);
+        for centre in [0., 360., 660., 733.5, 733.99, 734., 734.5, 1180., 3000.] {
+            assert_eq!(
+                is_wide(centre),
+                budget(centre, 1, &none()).mode == Mode::Wide,
+                "centre {centre}"
+            );
+        }
     }
 
     #[test]

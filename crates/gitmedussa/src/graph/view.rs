@@ -436,12 +436,16 @@ impl GraphView {
         self.session.as_ref().and_then(|s| s.head_label())
     }
 
-    /// The top folder of the work tree, once the loader has said so; `None` before that and for
-    /// a bare repository.
+    /// The top folder of the work tree that names the repository, once the loader has said so:
+    /// the work tree the opened folder is inside of (and that claims this git dir). `None`
+    /// before that, for a bare repository, and when `core.worktree` names a folder elsewhere: the
+    /// repository is then named, saved and opened again by the folder that was opened. The
+    /// loader's own `work_tree` stays what the watcher is given.
     pub fn work_tree(&self) -> Option<&std::path::Path> {
         self.session
             .as_ref()
             .and_then(|s| s.info())
+            .filter(|info| info.opened_inside_work_tree)
             .and_then(|info| info.work_tree.as_deref())
     }
 

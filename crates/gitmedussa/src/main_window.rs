@@ -1,11 +1,12 @@
 //! The main window.
 
+mod about_slot;
 mod finder_slot;
 mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
-use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
+use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
 use crate::overlay::bind_overlay_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
@@ -18,7 +19,7 @@ use crate::shell::panels::Edge;
 use crate::shell::search_box::SearchBox;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
-use crate::shell::text_input::TextInput;
+use crate::shell::text_input::{StepperLook, TextInput};
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
     git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
@@ -60,6 +61,8 @@ actions!(
         /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
         /// repository shown nothing handles it, so the menu item is disabled.
         FocusSearch,
+        /// gitMedussa > About gitMedussa: show the About dialog.
+        About,
         /// Quit the application.
         Quit
     ]
@@ -163,7 +166,7 @@ pub fn bind_main_keys(cx: &mut App) {
     }
 }
 
-/// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
+/// Sets the application menu bar: the application menu (About, Quit), File (Open Repository,
 /// Close Tab) and View (Refresh, Next Tab, Previous Tab), and handles Quit. On macOS this is the
 /// native menu bar.
 /// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
@@ -171,7 +174,11 @@ pub fn bind_main_keys(cx: &mut App) {
 pub fn install_app_menus(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([
-        Menu::new(PRODUCT_NAME).items([MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit)]),
+        Menu::new(PRODUCT_NAME).items([
+            MenuItem::action(format!("About {PRODUCT_NAME}"), About),
+            MenuItem::separator(),
+            MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit),
+        ]),
         Menu::new("File").items([
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
             MenuItem::action("Close Tab", CloseTab),
@@ -348,6 +355,8 @@ pub struct MainView {
     answer: SilenceAnswerFn,
     /// The finder: its source, and the finder itself while it is open.
     finder: finder_slot::FinderSlot,
+    /// The About dialog, while it is open.
+    about: about_slot::AboutSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
     search: SearchBox,
     /// The recent repositories (see [`MainView::recent_repositories`]); kept with or without a
@@ -403,6 +412,7 @@ impl MainView {
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
+            about: about_slot::AboutSlot::default(),
             search: SearchBox::new(cx),
             recents,
             link: None,
@@ -519,15 +529,6 @@ impl MainView {
     /// The title of the tab: the folder name, or "Welcome" with no repository.
     pub fn tab_title(&self) -> &str {
         self.shown().map_or(WELCOME_TITLE, |page| page.tab_title())
-    }
-
-    /// Names the repository by the top of its work tree (what the loader found, at no extra Git
-    /// run) instead of the folder that was opened, which may be a subfolder. Cheap to call after
-    /// every drain: it redraws only when the name changes.
-    pub fn set_work_tree(&mut self, work_tree: Option<&Path>, cx: &mut Context<Self>) {
-        if let (Some(top), Some(page)) = (work_tree, self.shown_mut()) {
-            page.set_work_tree(top, cx);
-        }
     }
 
     /// The repository folder as the status bar shows it, or "No repository".
@@ -653,6 +654,18 @@ impl MainView {
     /// from code use [`GraphView::set_search_query`] on [`MainView::graph`].
     pub fn search_input(&self) -> Entity<TextInput> {
         self.search.input()
+    }
+
+    /// How the two arrows in the search box looked in the last frame; `None` when the box showed
+    /// none (no match to step to).
+    pub fn search_steppers_look(&self, cx: &App) -> Option<StepperLook> {
+        self.search.input().read(cx).steppers_look()
+    }
+
+    /// The count the toolbar showed beside the search box in the last frame, as written (the
+    /// short form in a narrow window); `None` when it showed none.
+    pub fn search_count_shown(&self) -> Option<SharedString> {
+        self.search.count_shown()
     }
 
     /// The panels of page `id`, if the window still has it.
@@ -1234,11 +1247,13 @@ impl Render for MainView {
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
         let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
+        // The centre the open panel leaves: the graph chooses its layout from it, and so does the
+        // toolbar's count (the short form wherever the graph is in its compact layout).
+        let layout = panels::open_centre(self.left_width, self.right_width, total);
         if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
             // layout follows the centre the open panel leaves, so collapsing switches no layout.
-            let layout = panels::open_centre(self.left_width, self.right_width, total);
             graph.read(cx).expect_width(total - left - right, layout);
         }
         let (left, right) = (px(left), px(right));
@@ -1268,7 +1283,9 @@ impl Render for MainView {
             .shown()
             .filter(|page| page.error_page().is_none())
             .and_then(|page| page.graph.clone());
-        let search = self.search.frame(searched.as_ref(), window, cx);
+        let search = self
+            .search
+            .frame(searched.as_ref(), !is_wide(layout), window, cx);
         let current = self.shown();
         let page = current.and_then(RepositoryPage::error_page);
         let content = if let Some(error) = page {
@@ -1505,10 +1522,11 @@ impl Render for MainView {
         // focused element upward, and the shell's own handlers (open, close, refresh) must not
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
+        let about = self.about_layer(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
-        if finder.is_none() && window.focused(cx).is_none() {
+        if finder.is_none() && about.is_none() && window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
         }
         div()
@@ -1520,8 +1538,10 @@ impl Render for MainView {
             .on_action(cx.listener(|this, _: &OpenFinderCommands, window, cx| {
                 this.toggle_finder(FinderMode::Commands, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &About, window, cx| this.open_about(window, cx)))
             .child(shell)
             .children(finder)
+            .children(about)
     }
 }
 

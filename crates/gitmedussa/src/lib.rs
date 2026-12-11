@@ -1,10 +1,12 @@
 //! The gitMedussa application: window setup and views. The binary in `main.rs` only calls [`run`].
 
+mod about;
 mod bench;
 mod cli;
 mod diff;
 mod finder;
 mod graph;
+mod logo;
 mod main_window;
 mod overlay;
 mod page;
@@ -12,6 +14,7 @@ mod refresh;
 mod session;
 mod shell;
 mod theme;
+pub mod version;
 
 use cli::Command;
 use gitmedussa_core::settings::SettingsStore;
@@ -22,6 +25,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+pub use about::{AboutCard, REPOSITORY_URL};
 pub use diff::{
     bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
     DiffEvent, DiffHeader, DiffMode, DiffSource, DiffView, Layout, MarkKind, Md5State, PaintedBody,
@@ -44,7 +48,7 @@ pub use graph::{
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
+    open_main_window, refresh_keys, About, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
     OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
     TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
     STASH_UNPLACED_NOTE,
@@ -75,7 +79,9 @@ pub use shell::stash_details::{
     StashFileChosen, StashPanel, StashPressed,
 };
 pub use shell::tab_bar::{TAB_MAX_W, TAB_MIN_W};
-pub use shell::text_input::{bind_text_input_keys, TextInput, TextInputEvent};
+pub use shell::text_input::{
+    bind_text_input_keys, StepperLook, TextInput, TextInputEvent, STEPPER_W,
+};
 pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,

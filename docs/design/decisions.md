@@ -161,6 +161,32 @@ Decided on 2026-12-10 in the question dialog. Text in quotes is the maintainer's
 | Saving and restoring working choices (not asked, not decisions) | What is saved of the view choices: the diff view's four choices, Path or Tree of each of the three right-panel contents (two new keys, `uncommitted.layout` and `stash.layout`, written only when `tree`), the graph's column widths, the two side panels' widths (cut to what a drag allows) and the left panel's folds per repository. Not saved: whether the right panel is open (it follows the selection). A folder on the command line is opened and shown in addition to the restored tabs (the tab that has it when there is one). The recent repositories are the repositories opened or shown, most recent first, ten at most, open tabs included; showing a tab moves it to the front; the file keeps the ones that are not open tabs, and a start puts the open tabs in front of them. A settings file written by a newer version is read as far as it is understood and never written over for the whole run (no notice is shown: the program has no place for one yet). A damaged or foreign file gives the defaults and is replaced by the next save. Writes follow a change after a pause of 0.4 s (one write for a burst, at most one more after a write in flight), run on the background executor, and the last state is also written at the quit and when the window is closed. The column widths and the folds have no change event: they are written at the next tab event, change of window focus, change of a diff or Path/Tree choice, drag of a panel divider or the quit, so a crash right after changing one can lose it. A benchmark run reads and writes no settings. | 2026-12-11 |
 | Right panel slide animation | Not built. "Number 2 is not needed, to me it looks good as it is, and is fast, which is normally a priority in this project." The panel keeps changing in one frame. | 2026-12-10 |
 
+## Fix round after iteration 4 (0.4.1): About, search arrows, saved root
+
+Decided by the maintainer on 2026-12-11.
+
+| Topic | Decision | Date |
+|---|---|---|
+| About dialog | The application shows its version in an About dialog: a card inside the main window, on the overlay layer the finder uses. It holds the logo, the name gitMedussa, the version line and a link to the GitHub repository. No author. The version line reads "Version 0.4.1 (e7dfba7)": the version and the short commit of the build. | 2026-12-11 |
+| Reaching About | From "About gitMedussa" above Quit in the Mac's application menu, and from an "About gitMedussa" finder command on both systems. | 2026-12-11 |
+| Reaching About, reason | Note, not a decision: Windows has no menu bar, which is why the finder command exists; the maintainer chose it knowing this. | 2026-12-11 |
+| Search arrows | Two arrow buttons inside the search box, at its right end: up for the previous match and down for the next. They show only when there are matches. They do what Shift+Enter and Enter do. The down arrow takes the accent colour while the keyboard is in the box, so it is evident that Enter goes to the next match. No tooltips. | 2026-12-11 |
+| Short count | In a narrow window the count reads "2/2" in place of "2 of 2", and "0/2" when no match is selected. | 2026-12-11 |
+| Saved root | Once a tab has loaded, the saved tab and the recent-repositories entry hold the repository's root folder, not the folder that was opened. The bug this fixes: a restored tab that was opened from a subfolder showed the subfolder's name until it loaded. | 2026-12-11 |
+
+### About dialog: working choices (not asked, not decisions)
+
+Taken by the author of package 2 of the 0.4.1 round; the maintainer has not decided them.
+
+| Topic | Working choice | Date |
+|---|---|---|
+| Logo | The approved full mark `docs/design/logo/gitmedussa-mark.svg`, 84 px, painted as 35 paths from a constant table, in its own colours. The parts the SVG fills with the dark ground colour (the eyes of the five snake heads, the almond eyes of the face, the gaps where two snakes cross and the centres of the three nodes) are painted in the card's own colour. Drawing the SVG as an image was tried and rejected: it added 1.8 MB to the release binary; the paths add 16.7 KB. Nothing is decoded or held while the card is closed. | 2026-12-11 |
+| Link | The text is `github.com/davidbejar/gitmedussa`; a click opens `https://github.com/davidbejar/gitmedussa` through `cx.open_url`. Pointer cursor, underline on hover, no tooltip. | 2026-12-11 |
+| Card | Centred in the window over the finder's dimmed scrim, 320 px wide, with the finder card's radius, border, colours and shadow. The version line is not selectable or copyable. | 2026-12-11 |
+| Behind the card | While About is open, Cmd/Ctrl+P, Shift+P, O, W, F and the tab keys do nothing, as with the finder, and the wheel and hover behind it reach nothing. Opening About while the finder is open closes the finder and shows About; opening it twice does not stack two. The keyboard goes back to where it was. | 2026-12-11 |
+| Command and key | No key is bound to About and its finder command shows none. The command reads "About gitMedussa", described as "The version of the program and its web page". | 2026-12-11 |
+| Menu | The separator between About and Quit in the Mac's application menu follows the Mac convention; the maintainer asked for About above Quit only. | 2026-12-11 |
+
 ## After iteration 5: code review and documentation
 
 | Topic | Decision | Date |
