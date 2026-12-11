@@ -521,24 +521,6 @@ impl MainView {
         self.shown().map_or(WELCOME_TITLE, |page| page.tab_title())
     }
 
-    /// Names the repository by the top of its work tree (what the loader found, at no extra Git
-    /// run) instead of the folder that was opened, which may be a subfolder. Cheap to call after
-    /// every drain: it redraws only when the name changes.
-    pub fn set_work_tree(&mut self, work_tree: Option<&Path>, cx: &mut Context<Self>) {
-        let Some(top) = work_tree else {
-            return;
-        };
-        let Some(id) = self.active else {
-            return;
-        };
-        if self
-            .page_mut(id)
-            .is_some_and(|page| page.set_work_tree(top, cx))
-        {
-            self.work_tree_found(id, cx);
-        }
-    }
-
     /// The repository folder as the status bar shows it, or "No repository".
     pub fn repository_label(&self) -> &str {
         self.shown().map_or(NO_REPOSITORY, |page| page.label())

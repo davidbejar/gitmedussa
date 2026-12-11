@@ -99,7 +99,7 @@ impl Recents {
         let id = |path: &Path| {
             let identity = rows
                 .iter()
-                .find(|row| row.path == path || row.identity == path)
+                .find(|row| row.path == path)
                 .map_or(path, |row| row.identity.as_path());
             lexical_id(identity)
         };

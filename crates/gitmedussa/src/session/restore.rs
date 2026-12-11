@@ -30,8 +30,14 @@ impl Remembered {
         let mut tabs = settings.tabs.clone();
         if let Some(path) = command_line {
             let key = lexical_id(path);
+            // The same spelling of a saved tab needs no walk.
             let exact = tabs.tabs().iter().any(|tab| lexical_id(tab) == key);
-            match tab_holding(tabs.tabs(), path, has_git_entry).filter(|_| !exact) {
+            let holder = if exact {
+                None
+            } else {
+                tab_holding(tabs.tabs(), path, has_git_entry)
+            };
+            match holder {
                 Some(at) => {
                     tabs.set_active(at);
                 }
@@ -69,9 +75,11 @@ fn has_git_entry(dir: &Path) -> bool {
     dir.join(".git").symlink_metadata().is_ok()
 }
 
-/// The saved tab whose repository holds `folder`: the deepest tab `folder` is inside, unless
-/// `folder` is another repository (see [`git_entry_between`]). A folder with a `..` in it is in
-/// none: nothing is read from the disk to find where it leads.
+/// The saved tab whose repository holds `folder`: one walk up from `folder`, which ends at the
+/// first saved tab (the deepest one, and `folder` itself when it is a saved tab, with no lookup
+/// at all) or at the first folder with a `.git` entry (`folder` is another repository then, and
+/// no tab holds it). At most one `has_git_entry` lookup for each level. A folder with a `..` in
+/// it is in none: nothing is read from the disk to find where it leads.
 fn tab_holding(
     tabs: &[PathBuf],
     folder: &Path,
@@ -83,17 +91,15 @@ fn tab_holding(
     {
         return None;
     }
-    tabs.iter()
-        .enumerate()
-        .filter(|(_, top)| {
-            folder.starts_with(top)
-                && !folder
-                    .ancestors()
-                    .take_while(|dir| *dir != top.as_path())
-                    .any(&has_git_entry)
-        })
-        .max_by_key(|(_, top)| top.components().count())
-        .map(|(at, _)| at)
+    for dir in folder.ancestors() {
+        if let Some(at) = tabs.iter().position(|tab| tab == dir) {
+            return Some(at);
+        }
+        if has_git_entry(dir) {
+            return None;
+        }
+    }
+    None
 }
 
 #[cfg(test)]

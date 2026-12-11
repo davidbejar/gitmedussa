@@ -425,9 +425,9 @@ impl MainView {
     }
 
     /// Opens the repository of tab `id` again in the same place: a new page for the same
-    /// folder replaces the old one (retry after an error, a repository that moved). The new
-    /// page is shown when the old one was, and is started by the open request. Returns the new
-    /// page's id.
+    /// repository (its top once known, else the folder opened) replaces the old one (retry after
+    /// an error, a repository that moved). The new page is shown when the old one was, and is
+    /// started by the open request. Returns the new page's id.
     pub(crate) fn reload_page(&mut self, id: PageId, cx: &mut Context<Self>) -> Option<PageId> {
         let index = self.tab_index(id)?;
         let was_active = self.active == Some(id);
@@ -435,7 +435,11 @@ impl MainView {
             self.sync_choices(cx);
             self.active = None;
         }
-        let path = self.pages[index].path().to_path_buf();
+        // The repository's top once known: the tab is made again by what it stands for, so it
+        // keeps the repository's name and is saved by it even if this load fails too. The new
+        // page does not carry the top over: its load names it again, which saves it and moves
+        // its folds.
+        let path = self.pages[index].identity().to_path_buf();
         let old = self.pages.remove(index);
         old.close(cx);
         let page = self.new_page(path.clone(), cx);
