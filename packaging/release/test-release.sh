@@ -90,6 +90,7 @@ cargo_toml "$toml" 0.0.0
 expect "check-tag: 0.0.0 is refused" 1 "$script" check-tag v0.0.0 "$toml"
 
 cargo_toml "$toml" 0.4.1
+# shellcheck disable=SC2016 # single quotes on purpose: these tags must not be expanded
 for t in 0.4.1 v0.4 v0.4.1.2 v0.4.1-rc1 V0.4.1 v01.4.1 v0.04.1 v0.4.01 "v0.4.1 " " v0.4.1" \
     'v0.4.1;true' 'v0.4.1$(id)' "$(printf 'v0.4.1\nv0.4.1')" "" refs/tags/v0.4.1; do
     expect "check-tag: '$t' is not a version tag" 1 "$script" check-tag "$t" "$toml"
@@ -303,6 +304,7 @@ start() { # start <releases JSON>: a fresh fake repository and a fresh set of in
     : >"$FAKE_LOG"
     dist "$d" 0.4.1
 }
+# shellcheck disable=SC2329 # called through expect
 publish() { PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.1 "${PRE:-true}" "${COMMIT:-$a}" owner/repo "$d" "$remote"; }
 state() { jq -c "$@" "$FAKE_STATE"; }
 log() { cat "$FAKE_LOG"; }
@@ -332,7 +334,8 @@ expect "publish: after a failed run left drafts" 0 publish
 has "publish: the old draft is deleted" "$(log)" "-X DELETE repos/owner/repo/releases/7"
 has "publish: every old draft is deleted" "$(log)" "-X DELETE repos/owner/repo/releases/8"
 same "publish: the other release is untouched, the new one is public" \
-    "$(state '[.[] | {id, draft}]')" '[{"id":1,"draft":false},{"id":9,"draft":false}]'
+    "$(state '[.[] | {id: (.id > 8), tag_name, draft}]')" \
+    '[{"id":false,"tag_name":"v0.4.0x","draft":false},{"id":false,"tag_name":"v0.4.1","draft":false}]'
 
 start "[$(rel 3 v0.4.1 false)]"
 expect "publish: a published release is never touched" 1 publish
