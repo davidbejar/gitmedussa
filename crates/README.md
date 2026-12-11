@@ -97,7 +97,7 @@ iteration 2.
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
 | `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the stashes, `status`, the ignored folders, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
+| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the file history (earlier and later commits, and the ancestor check), the stashes, `status`, the ignored folders, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
@@ -413,6 +413,31 @@ query is set. Without a repository the box is the old dimmed label and takes not
   `set_search_slice_rows(Some(n))` replaces the time budget by a row budget (tests).
 
 Selectors: `toolbar-search` (the box), `toolbar-search-count`.
+
+## File history
+
+`gitmedussa_core::file_log` is the data side of a file's history, with no user interface. A
+request names a repository, a starting commit (an `ObjectId`) and a path (bytes); the answer is a
+stream of `FileLogBatch`es, newest first. Each `FileLogEntry` has the commit id, parents, author
+name and email, author time and offset, subject, a `FileLogStatus` (added, modified, deleted,
+renamed, copied, type-changed), the path the file has at that commit, and, for a rename or a copy,
+the old path or the source.
+
+| Item | What it does |
+|---|---|
+| `FileLogRun::start(repo, &FileLogRequest)` | Starts the earlier history: `git log --follow` from the start commit back in time. Returns at once. |
+| `FileLogRun::start_later(repo, &LaterCommitsRequest)` | Starts the later commits between the start (left out) and a head id, newest first. Asks Git first (`merge-base --is-ancestor`) and returns `None` when the start is not part of the head. Waits for that one short run: call it on a worker thread. A start that is the head gives a finished empty run. A file moved after the start is followed to its new name (one more run per move, at most 32): see the module documentation. |
+| `FileLogRun::collect_with(sink)` | Reads the run to its end on the calling thread; the sink gets each batch (at most `FILE_LOG_BATCH`, never empty) and returns `false` to stop. Returns the number of entries, or `Cancelled`, `GitFailed`, `MalformedOutput`. |
+| `FileLogRun::canceller()` | A `FileLogCancel`, `Send` and `Sync`, that kills the `git` processes of the run. Dropping the run does too. |
+
+The path is hostile data: it follows `--`, is read literally, and an empty one, one with a NUL, and
+on Windows one that is not UTF-8 or has a backslash are refused before a process starts. Merges are
+compared with their first parent. The tests use real Git on repositories written by the scripted
+builder of `gitmedussa-testrepo` (`Script`, `ScriptCommit`: commits, renames, deletions, merges
+and any path bytes through `git fast-import`, no work tree). The benchmark
+(`tests/file_log_bench.rs`, ignored) prints the time to the first batch and to the end. The runs'
+options and the figures are in the
+[architecture decisions](../docs/architecture/decisions.md).
 
 ## Graph layout
 

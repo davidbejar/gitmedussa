@@ -18,6 +18,7 @@ pub mod diff;
 pub mod error;
 pub mod event;
 pub mod file_list;
+pub mod file_log;
 pub mod fuzzy;
 pub mod git;
 pub mod graph;
@@ -53,6 +54,10 @@ pub use diff::{
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
+pub use file_log::{
+    FileLogBatch, FileLogCancel, FileLogEntry, FileLogRequest, FileLogRun, FileLogStatus,
+    LaterCommitsRequest, FILE_LOG_BATCH,
+};
 #[cfg(feature = "test-support")]
 pub use git::set_test_silence_limits;
 pub use git::{

@@ -111,8 +111,8 @@
 //! every failure is a `Failed`, never a panic.
 
 mod control;
-mod fields;
-mod record;
+pub(crate) mod fields;
+pub(crate) mod record;
 pub(crate) mod refs;
 mod stashes;
 
