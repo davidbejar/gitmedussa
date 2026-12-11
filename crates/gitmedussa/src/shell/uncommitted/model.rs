@@ -83,19 +83,19 @@ pub struct TrackedEntry {
     pub submodule: bool,
 }
 
-/// The path to ask the history of a working file for, or `None` when the file has no history at
-/// `HEAD`: an untracked file and a file that is new to the index have none. For a rename or copy
-/// it is the path the file came from, the name it has at `HEAD`.
-pub fn history_path(
+/// The one rule for which path a row of the uncommitted lists has at `HEAD`, if any: what its
+/// history is asked for, and what a menu offers "File history" and "File blame" for.
+///
+/// `list` and `entry` are the row's; `snapshot` is the panel's state, which has the other list.
+pub(crate) fn history_path(
     list: List,
-    status: ChangeStatus,
-    path: &[u8],
-    old_path: Option<&[u8]>,
+    entry: &TrackedEntry,
+    _snapshot: &Snapshot,
 ) -> Option<Box<[u8]>> {
-    if list == List::Untracked || status == ChangeStatus::Added {
+    if list == List::Untracked || entry.status() == ChangeStatus::Added {
         return None;
     }
-    Some(old_path.unwrap_or(path).into())
+    Some(entry.old_path.as_deref().unwrap_or(entry.path()).into())
 }
 
 /// What a row's glyph looks like.
@@ -402,6 +402,7 @@ pub fn directory_of(snapshot: &Snapshot, list: List, first: usize) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gitmedussa_core::Conflict;
 
     fn tracked(path: &str) -> TrackedEntry {
         TrackedEntry {
@@ -506,5 +507,120 @@ mod tests {
         assert_eq!(status_of(StatusChange::Conflicted), ChangeStatus::Modified);
         assert_eq!(status_of(StatusChange::Copied), ChangeStatus::Renamed);
         assert_eq!(status_of(StatusChange::Added), ChangeStatus::Added);
+    }
+
+    fn with(path: &str, change: StatusChange, old_path: Option<&str>) -> TrackedEntry {
+        TrackedEntry {
+            change,
+            old_path: old_path.map(|old| old.as_bytes().into()),
+            ..tracked(path)
+        }
+    }
+
+    fn conflicted(path: &str, kind: Conflict) -> TrackedEntry {
+        TrackedEntry {
+            change: StatusChange::Conflicted,
+            conflict: Some(kind),
+            ..tracked(path)
+        }
+    }
+
+    fn asked(list: List, entry: &TrackedEntry, snapshot: &Snapshot) -> Option<Vec<u8>> {
+        history_path(list, entry, snapshot).map(|path| path.to_vec())
+    }
+
+    #[test]
+    fn a_plain_row_asks_for_its_own_path() {
+        let modified = with("a.rs", StatusChange::Modified, None);
+        let deleted = with("b.rs", StatusChange::Deleted, None);
+        let s = Snapshot {
+            staged: vec![modified.clone()],
+            unstaged: vec![deleted.clone()],
+            ..Default::default()
+        };
+        assert_eq!(asked(List::Staged, &modified, &s), Some(b"a.rs".to_vec()));
+        assert_eq!(asked(List::Unstaged, &deleted, &s), Some(b"b.rs".to_vec()));
+    }
+
+    #[test]
+    fn a_staged_rename_or_copy_asks_for_the_old_path() {
+        let renamed = with("new.rs", StatusChange::Renamed, Some("old.rs"));
+        let copied = with("copy.rs", StatusChange::Copied, Some("orig.rs"));
+        let s = Snapshot {
+            staged: vec![renamed.clone(), copied.clone()],
+            ..Default::default()
+        };
+        assert_eq!(asked(List::Staged, &renamed, &s), Some(b"old.rs".to_vec()));
+        assert_eq!(asked(List::Staged, &copied, &s), Some(b"orig.rs".to_vec()));
+    }
+
+    #[test]
+    fn added_and_untracked_have_no_history() {
+        let added = with("new.rs", StatusChange::Added, None);
+        let s = Snapshot {
+            staged: vec![added.clone()],
+            unstaged: vec![added.clone()],
+            ..Default::default()
+        };
+        assert_eq!(asked(List::Staged, &added, &s), None);
+        assert_eq!(asked(List::Unstaged, &added, &s), None, "git add -N");
+        assert_eq!(asked(List::Untracked, &added, &s), None);
+    }
+
+    #[test]
+    fn the_unstaged_row_of_a_staged_rename_takes_the_old_path_of_its_twin() {
+        let staged = with("kept.rs", StatusChange::Renamed, Some("keep.rs"));
+        let unstaged = with("kept.rs", StatusChange::Modified, None);
+        let s = Snapshot {
+            staged: vec![staged.clone()],
+            unstaged: vec![unstaged.clone()],
+            ..Default::default()
+        };
+        assert_eq!(asked(List::Staged, &staged, &s), Some(b"keep.rs".to_vec()));
+        assert_eq!(
+            asked(List::Unstaged, &unstaged, &s),
+            Some(b"keep.rs".to_vec())
+        );
+    }
+
+    #[test]
+    fn the_unstaged_row_of_a_file_added_to_the_index_has_no_history() {
+        // "AM": added to the index, then edited on disk.
+        let staged = with("new.rs", StatusChange::Added, None);
+        let unstaged = with("new.rs", StatusChange::Modified, None);
+        let s = Snapshot {
+            staged: vec![staged.clone()],
+            unstaged: vec![unstaged.clone()],
+            ..Default::default()
+        };
+        assert_eq!(asked(List::Staged, &staged, &s), None);
+        assert_eq!(asked(List::Unstaged, &unstaged, &s), None);
+    }
+
+    #[test]
+    fn a_twin_of_another_path_does_not_count() {
+        let staged = with("other.rs", StatusChange::Added, None);
+        let unstaged = with("a.rs", StatusChange::Modified, None);
+        let s = Snapshot {
+            staged: vec![staged],
+            unstaged: vec![unstaged.clone()],
+            ..Default::default()
+        };
+        assert_eq!(asked(List::Unstaged, &unstaged, &s), Some(b"a.rs".to_vec()));
+    }
+
+    #[test]
+    fn a_conflicted_row_has_a_history_unless_head_lacks_the_path() {
+        let s = Snapshot::default();
+        let ask = |kind| asked(List::Unstaged, &conflicted("c.rs", kind), &s);
+        // The status kind says HEAD (ours) lacks the path.
+        assert_eq!(ask(Conflict::DeletedByUs), None);
+        assert_eq!(ask(Conflict::AddedByThem), None);
+        assert_eq!(ask(Conflict::BothAdded), None);
+        assert_eq!(ask(Conflict::BothDeleted), None);
+        // Otherwise HEAD has it.
+        assert_eq!(ask(Conflict::BothModified), Some(b"c.rs".to_vec()));
+        assert_eq!(ask(Conflict::DeletedByThem), Some(b"c.rs".to_vec()));
+        assert_eq!(ask(Conflict::AddedByUs), Some(b"c.rs".to_vec()));
     }
 }
