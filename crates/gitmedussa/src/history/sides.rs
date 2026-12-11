@@ -17,6 +17,9 @@ use gitmedussa_core::{
     ObjectReader, Result,
 };
 
+/// The mode of a folder entry in a tree.
+const FOLDER_MODE: u32 = 0o040000;
+
 /// One side of a diff: a blob and its mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Side {
@@ -43,19 +46,59 @@ pub trait Objects {
 
 /// The tree a commit object names.
 pub fn tree_of_commit(commit: &[u8]) -> Option<ObjectId> {
-    todo!("{commit:?}")
+    let line = commit.strip_prefix(b"tree ")?;
+    let end = line.iter().position(|&b| b == b'\n').unwrap_or(line.len());
+    ObjectId::from_hex_bytes(&line[..end]).ok()
 }
 
 /// The entry called `name` in a tree object: its mode and its id. Whether it is a folder is in the
 /// mode (`0o040000`).
 pub fn find_in_tree(tree: &[u8], name: &[u8]) -> Option<Side> {
-    todo!("{tree:?} {name:?}")
+    let mut rest = tree;
+    while !rest.is_empty() {
+        let space = rest.iter().position(|&b| b == b' ')?;
+        let nul = space + 1 + rest[space + 1..].iter().position(|&b| b == 0)?;
+        let id_end = nul + 1 + 20;
+        let id = rest.get(nul + 1..id_end)?;
+        if &rest[space + 1..nul] == name {
+            let mode = std::str::from_utf8(&rest[..space])
+                .ok()
+                .and_then(|text| u32::from_str_radix(text, 8).ok())?;
+            let blob = ObjectId::from_bytes(id.try_into().ok()?);
+            return Some(Side { blob, mode });
+        }
+        rest = &rest[id_end..];
+    }
+    None
 }
 
 /// The file at `path` in `commit`, or `None` when the commit has no such file (or it is a
 /// folder).
 pub fn resolve(objects: &mut dyn Objects, commit: ObjectId, path: &[u8]) -> Result<Option<Side>> {
-    todo!("{commit:?} {path:?}")
+    let Some(object) = objects.read(commit)? else {
+        return Ok(None);
+    };
+    let Some(mut tree) = tree_of_commit(&object) else {
+        return Ok(None);
+    };
+    let mut parts = path.split(|&b| b == b'/').peekable();
+    while let Some(name) = parts.next() {
+        let Some(bytes) = objects.read(tree)? else {
+            return Ok(None);
+        };
+        let Some(entry) = find_in_tree(&bytes, name) else {
+            return Ok(None);
+        };
+        let is_folder = entry.mode == FOLDER_MODE;
+        if parts.peek().is_none() {
+            return Ok((!is_folder).then_some(entry));
+        }
+        if !is_folder {
+            return Ok(None);
+        }
+        tree = entry.blob;
+    }
+    Ok(None)
 }
 
 /// The sides of a row of status `status` at `commit` (with first parent `parent`, none for a root
@@ -68,7 +111,18 @@ pub fn sides_of(
     path: &[u8],
     old_path: Option<&[u8]>,
 ) -> Result<Sides> {
-    todo!("{commit:?} {parent:?} {status:?} {path:?} {old_path:?}")
+    let old = match (status, parent) {
+        (FileLogStatus::Added, _) | (_, None) => None,
+        (FileLogStatus::Renamed | FileLogStatus::Copied, Some(parent)) => {
+            resolve(objects, parent, old_path.unwrap_or(path))?
+        }
+        (_, Some(parent)) => resolve(objects, parent, path)?,
+    };
+    let new = match status {
+        FileLogStatus::Deleted => None,
+        _ => resolve(objects, commit, path)?,
+    };
+    Ok(Sides { old, new })
 }
 
 /// The request the diff view's worker takes for a row: the sides found, no line counts yet, the
@@ -80,7 +134,25 @@ pub fn request_for(
     sides: Sides,
     ignore_whitespace: bool,
 ) -> FileRequest {
-    todo!("{commit:?} {path:?} {status:?} {sides:?} {ignore_whitespace}")
+    let status = match status {
+        FileLogStatus::Added => ChangeStatus::Added,
+        FileLogStatus::Deleted => ChangeStatus::Deleted,
+        FileLogStatus::Renamed => ChangeStatus::Renamed,
+        FileLogStatus::TypeChanged => ChangeStatus::TypeChanged,
+        FileLogStatus::Modified | FileLogStatus::Copied => ChangeStatus::Modified,
+    };
+    FileRequest {
+        commit,
+        path: path.into(),
+        status,
+        old_blob: sides.old.map(|side| side.blob),
+        new_blob: sides.new.map(|side| side.blob),
+        old_mode: sides.old.map_or(0, |side| side.mode),
+        new_mode: sides.new.map_or(0, |side| side.mode),
+        counts: LineCounts::Pending,
+        ignore_whitespace,
+        force: false,
+    }
 }
 
 /// The real objects: a `cat-file` reader. Objects larger than 64 MB are refused.
