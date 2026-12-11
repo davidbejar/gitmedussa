@@ -5,12 +5,8 @@
 
 use super::model::Files;
 use super::{CommitDetailsPanel, FileHistoryRequested};
-use crate::shell::history_icon::history_icon;
-use crate::theme;
-use gpui::{
-    div, px, AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled,
-};
+use crate::shell::history_icon::row_icon_button;
+use gpui::{AnyElement, Context};
 
 impl CommitDetailsPanel {
     /// The row under the pointer, if it is a file row: where the icon is drawn.
@@ -59,29 +55,10 @@ impl CommitDetailsPanel {
         index: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .id(("details-history", row))
-            .debug_selector(move || format!("details-history-{row}"))
-            .absolute()
-            .right(px(8.))
-            .top(px(3.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(22.))
-            .rounded(px(5.))
-            .bg(theme::left_panel())
-            .border_1()
-            .border_color(theme::border())
-            .cursor_pointer()
-            .hover(|style| style.bg(theme::chip()))
-            .active(|style| style.bg(theme::border()))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                // The row under it must not take the click as its own.
-                cx.stop_propagation();
-                this.request_file_history(index, cx);
-            }))
-            .child(history_icon(theme::muted()))
-            .into_any_element()
+        row_icon_button(
+            ("details-history", row),
+            format!("details-history-{row}"),
+            cx.listener(move |this, _, _, cx| this.request_file_history(index, cx)),
+        )
     }
 }

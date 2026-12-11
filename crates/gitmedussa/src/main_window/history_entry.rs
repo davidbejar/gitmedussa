@@ -21,16 +21,30 @@ impl MainView {
     ) {
         let target = match crate::graph::file_diff::commit_file_history_target(self, id) {
             Some(target) => target,
-            None => crate::graph::wip_diff::working_file_path(self, id)
-                .and_then(|path| Some((path, self.head_of(id, cx)?))),
+            None => crate::graph::wip_diff::working_file_history_path(self, id)
+                .and_then(|path| Some((path, self.head_commit(id, cx)?))),
         };
         if let Some((path, start)) = target {
             self.open_file_history(&path, start, ViewKind::Diff, window, cx);
         }
     }
 
+    /// Opens the history of the working file `path` (what it is called at `HEAD`) from `HEAD`'s
+    /// commit of page `id`, in Diff view. Nothing happens while `HEAD` is not known.
+    pub(crate) fn open_history_at_head(
+        &mut self,
+        id: PageId,
+        path: &[u8],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(head) = self.head_commit(id, cx) {
+            self.open_file_history(path, head, ViewKind::Diff, window, cx);
+        }
+    }
+
     /// HEAD's commit as the graph of page `id` knows it: the checked-out branch or a detached HEAD.
-    fn head_of(&self, id: PageId, cx: &Context<Self>) -> Option<ObjectId> {
+    pub(crate) fn head_commit(&self, id: PageId, cx: &Context<Self>) -> Option<ObjectId> {
         let graph = self.page(id)?.graph.as_ref()?;
         graph
             .read(cx)

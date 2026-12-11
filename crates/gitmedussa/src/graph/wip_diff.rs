@@ -17,7 +17,7 @@ use crate::diff::{
 };
 use crate::main_window::MainView;
 use crate::page::PageId;
-use crate::shell::uncommitted::{FileChosen, List};
+use crate::shell::uncommitted::{history_path, FileChosen, List};
 use gitmedussa_core::{RunOrigin, WorkTreeFileRequest};
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 
@@ -115,9 +115,9 @@ pub(super) fn open(
         task: None,
         _events: events,
     });
-    // An uncommitted file shows its history from HEAD.
-    view.update(cx, |view, cx| view.set_history_button(true, cx));
     load(main, id, RunOrigin::User, cx);
+    // An uncommitted file shows its history from HEAD, where it has one.
+    sync_history_button(main, id, cx);
     if new_view {
         main.show_page_diff(id, view, window, cx);
     }
@@ -304,6 +304,8 @@ pub(super) fn status_changed(
     if !unchanged {
         load(main, id, origin, cx);
     }
+    // The file may have moved to another list, or become a rename.
+    sync_history_button(main, id, cx);
 }
 
 /// The diff in the centre was closed: its view is emptied (a large text freed off the UI thread)
@@ -316,13 +318,32 @@ pub(super) fn closed(open: OpenWipFile, cx: &mut gpui::App) {
     free_in_background(held, cx);
 }
 
-/// The path of the working file whose diff is shown, as bytes.
-pub(crate) fn working_file_path(main: &mut MainView, id: PageId) -> Option<Vec<u8>> {
+/// The path to ask the history of the working file shown for (see [`history_path`]); `None` when
+/// no working file is shown or it has no history.
+pub(crate) fn working_file_history_path(main: &mut MainView, id: PageId) -> Option<Vec<u8>> {
     let open = main
         .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
         .and_then(|work_tree| work_tree.file.as_ref())?;
-    Some(open.path.to_vec())
+    history_path(open.list, open.status, &open.path, open.old_path.as_deref())
+        .map(|path| path.to_vec())
+}
+
+/// Shows the History button of the working file's diff only where it can work: the file has a
+/// history at `HEAD` and `HEAD` is known.
+pub(crate) fn sync_history_button(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let head_known = main.head_commit(id, cx).is_some();
+    let Some(open) = main
+        .scope_mut(id)
+        .and_then(|scope| scope.work_tree_mut())
+        .and_then(|work_tree| work_tree.file.as_ref())
+    else {
+        return;
+    };
+    let on = head_known
+        && history_path(open.list, open.status, &open.path, open.old_path.as_deref()).is_some();
+    open.view
+        .update(cx, |view, cx| view.set_history_button(on, cx));
 }
 
 #[cfg(test)]

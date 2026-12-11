@@ -97,7 +97,7 @@ pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
     Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkTreePort, LIST_LIMIT,
+    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the

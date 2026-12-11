@@ -5,7 +5,45 @@
 //! The pixels it paints are not observable on the test platform (the standing exception for
 //! painting); where it is placed is.
 
-use gpui::{canvas, point, px, Bounds, IntoElement, PathBuilder, Pixels, Rgba, Styled, Window};
+use crate::theme;
+use gpui::{
+    canvas, div, point, px, AnyElement, App, Bounds, ClickEvent, ElementId, InteractiveElement,
+    IntoElement, ParentElement, PathBuilder, Pixels, Rgba, StatefulInteractiveElement, Styled,
+    Window,
+};
+
+/// The history icon of a file row: a small bordered square at the right end of the row, with the
+/// hover and pressed colours of the other icon buttons. A click calls `on_click` and goes no
+/// further: the row under it does not take it as its own.
+pub fn row_icon_button(
+    id: impl Into<ElementId>,
+    selector: String,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .absolute()
+        .right(px(8.))
+        .top(px(3.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(22.))
+        .rounded(px(5.))
+        .bg(theme::left_panel())
+        .border_1()
+        .border_color(theme::border())
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::chip()))
+        .active(|style| style.bg(theme::border()))
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            on_click(event, window, cx);
+        })
+        .child(history_icon(theme::muted()))
+        .into_any_element()
+}
 
 /// A 13 by 13 clock outline in `color`.
 pub fn history_icon(color: impl Into<Rgba>) -> impl IntoElement {

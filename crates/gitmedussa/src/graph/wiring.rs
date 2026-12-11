@@ -22,7 +22,7 @@ use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use crate::shell::stash_details::{StashFileChosen, StashPressed};
 use crate::shell::uncommitted::{
     real_work_tree, FileChosen, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkTreePort,
+    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort,
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
@@ -859,6 +859,17 @@ fn connect_details(
             wip_diff::open(main, id, chosen, window, cx)
         },
     ));
+    subscriptions.push(cx.subscribe_in(
+        &uncommitted,
+        window,
+        move |main, _, event: &WorkFileHistoryRequested, window, cx| {
+            main.open_history_at_head(id, &event.path, window, cx)
+        },
+    ));
+    // The history of a working file starts at HEAD: its icon and button show once HEAD is known.
+    subscriptions.push(cx.subscribe(graph, move |main, _, _: &GraphEvent, cx| {
+        sync_working_history(main, id, cx)
+    }));
     let stashes = panels.stash.clone();
     subscriptions.push(cx.subscribe_in(
         &stashes,
@@ -993,4 +1004,16 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
         main.work_tree_found(id, cx);
         main.close_duplicate_of(id, cx);
     }
+}
+
+/// Tells the uncommitted panel and the open working file's diff whether `HEAD` is known, which
+/// decides if their history icon and button are shown.
+fn sync_working_history(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let known = main.head_commit(id, cx).is_some();
+    if let Some(panels) = main.panels(id) {
+        panels
+            .uncommitted
+            .update(cx, |panel, cx| panel.set_history_enabled(known, cx));
+    }
+    wip_diff::sync_history_button(main, id, cx);
 }

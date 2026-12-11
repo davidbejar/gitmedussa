@@ -568,15 +568,7 @@ fn the_hovered_row_is_forgotten_when_the_list_is_replaced(cx: &mut TestAppContex
         .update(cx, |p, cx| p.show(summary, generation + 1, 0, cx));
     assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), None);
     // And when the panel is cleared.
-    rig.panel.update(cx, |p, cx| p.clear(cx));
-    cx.run_until_parked();
-    hover(cx, "graph-row-3");
-    click(cx, "graph-row-3");
-    let generation = rig
-        .panel
-        .read_with(cx, |p, _| p.shown().map(|s| s.generation))
-        .unwrap();
-    rig.details_reply(cx, generation, DetailsReply::Files(listing(&raw_two())));
+    rig.details_reply(cx, generation + 1, DetailsReply::Files(listing(&raw_two())));
     hover(cx, "details-row-1");
     assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), Some(1));
     rig.panel.update(cx, |p, cx| p.clear(cx));

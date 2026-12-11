@@ -145,6 +145,7 @@ impl CommitDetailsPanel {
     ) {
         self.header = Some(HeaderText::new(&summary, now));
         self.committer_text = None;
+        self.hovered_row = None;
         self.files_scroll
             .scroll_to_item_strict(0, ScrollStrategy::Top);
         let shown = Shown::new(summary, generation);
@@ -194,6 +195,7 @@ impl CommitDetailsPanel {
     /// closed).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.note = None;
+        self.hovered_row = None;
         self.header = None;
         self.derived = None;
         self.committer_text = None;

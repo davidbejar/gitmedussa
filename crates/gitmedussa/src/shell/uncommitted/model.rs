@@ -83,6 +83,21 @@ pub struct TrackedEntry {
     pub submodule: bool,
 }
 
+/// The path to ask the history of a working file for, or `None` when the file has no history at
+/// `HEAD`: an untracked file and a file that is new to the index have none. For a rename or copy
+/// it is the path the file came from, the name it has at `HEAD`.
+pub fn history_path(
+    list: List,
+    status: ChangeStatus,
+    path: &[u8],
+    old_path: Option<&[u8]>,
+) -> Option<Box<[u8]>> {
+    if list == List::Untracked || status == ChangeStatus::Added {
+        return None;
+    }
+    Some(old_path.unwrap_or(path).into())
+}
+
 /// What a row's glyph looks like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
