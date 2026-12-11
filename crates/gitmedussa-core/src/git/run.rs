@@ -63,8 +63,8 @@
 //! - `FileLog`, `LaterCommits`: `--literal-pathspecs log`, the diff-safe options, the file-log
 //!   options (see `FILE_LOG_COMMON`), `--follow -M50% -l1000` for the first and `--no-renames
 //!   --no-follow` for the second, the global `-c core.precomposeUnicode=false` (and
-//!   `-c diff.renameLimit=1000` for the first) before `log`, `--end-of-options`, the revision (`<id>`, or `<id>..<id>`: hex by
-//!   construction), `--` and one path. The path is bytes from the repository's own data, treated
+//!   `-c diff.renameLimit=1000` for the first) before `log`, `--end-of-options`, the revision
+//!   (`<id>`, or `<id>..<id>`: hex by construction), `--` and one path. The path is bytes from the repository's own data, treated
 //!   as hostile: it follows `--`, `--literal-pathspecs` makes it no pattern and no pathspec magic,
 //!   and a path that is empty, holds a NUL, or (Windows) is not UTF-8 or holds a backslash is
 //!   refused before any process starts. No `GIT_FLUSH=0`: Git flushes after each commit on a

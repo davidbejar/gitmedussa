@@ -419,15 +419,16 @@ Selectors: `toolbar-search` (the box), `toolbar-search-count`.
 `gitmedussa_core::file_log` is the data side of a file's history, with no user interface. A
 request names a repository, a starting commit (an `ObjectId`) and a path (bytes); the answer is a
 stream of `FileLogBatch`es, newest first. Each `FileLogEntry` has the commit id, parents, author
-name and email, author time and offset, subject, a `ChangeStatus`, the path the file has at that
-commit, and, for a rename, the old path.
+name and email, author time and offset, subject, a `FileLogStatus` (added, modified, deleted,
+renamed, copied, type-changed), the path the file has at that commit, and, for a rename or a copy,
+the old path or the source.
 
 | Item | What it does |
 |---|---|
 | `FileLogRun::start(repo, &FileLogRequest)` | Starts the earlier history: `git log --follow` from the start commit back in time. Returns at once. |
-| `FileLogRun::start_later(repo, &LaterCommitsRequest)` | Starts the later commits between the start (left out) and a head id, newest first. Asks Git first (`merge-base --is-ancestor`) and returns `None` when the start is not part of the head. Waits for that one short run: call it on a worker thread. Does not follow a rename after the start: see the module documentation. |
+| `FileLogRun::start_later(repo, &LaterCommitsRequest)` | Starts the later commits between the start (left out) and a head id, newest first. Asks Git first (`merge-base --is-ancestor`) and returns `None` when the start is not part of the head. Waits for that one short run: call it on a worker thread. A start that is the head gives a finished empty run. A file moved after the start is followed to its new name (one more run per move, at most 32): see the module documentation. |
 | `FileLogRun::collect_with(sink)` | Reads the run to its end on the calling thread; the sink gets each batch (at most `FILE_LOG_BATCH`, never empty) and returns `false` to stop. Returns the number of entries, or `Cancelled`, `GitFailed`, `MalformedOutput`. |
-| `FileLogRun::canceller()` | A `FileLogCancel`, `Send` and `Sync`, that kills the `git` process. Dropping the run does too. |
+| `FileLogRun::canceller()` | A `FileLogCancel`, `Send` and `Sync`, that kills the `git` processes of the run. Dropping the run does too. |
 
 The path is hostile data: it follows `--`, is read literally, and an empty one, one with a NUL, and
 on Windows one that is not UTF-8 or has a backslash are refused before a process starts. Merges are

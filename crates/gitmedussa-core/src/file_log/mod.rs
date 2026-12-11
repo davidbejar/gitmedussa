@@ -10,7 +10,8 @@
 //! changed the file from `start` back in time, following renames.
 //!
 //! ```text
-//! git --literal-pathspecs log --no-ext-diff --no-textconv --submodule=short --root
+//! git --literal-pathspecs -c core.precomposeUnicode=false -c diff.renameLimit=1000 log
+//!     --no-ext-diff --no-textconv --submodule=short --root
 //!     --diff-merges=first-parent -z --date=raw --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s
 //!     --name-status --no-relative --ignore-submodules=none --follow -M50% -l1000
 //!     --end-of-options <start> -- <path>
@@ -18,48 +19,74 @@
 //!
 //! **The later commits** ([`FileLogRun::start_later`], a [`LaterCommitsRequest`]): the commits
 //! that changed the file after `start`, up to the checked-out commit `head`, newest first. The
-//! same options, with `--no-renames` in place of `--follow -M50% -l1000`, and
-//! `<start>..<head>` as the revision.
+//! same options, with `--no-renames --no-follow` in place of `--follow -M50% -l1000` (and no
+//! `diff.renameLimit` option), and `<start>..<head>` as the revision. A file that was moved after `start` is followed by more
+//! runs of this kind, see "The later commits, and a file that moved".
 //!
-//! Both are typed runs of the Git engine (`git/run.rs`), pinned in its table. The path is bytes
-//! from the repository's own data and is treated as hostile: it comes after `--`, it is taken
-//! literally (`--literal-pathspecs`: no pattern, no pathspec magic), and an empty path, one with
-//! a NUL, and on Windows one that is not UTF-8 or holds a backslash are refused before a process
-//! starts. The revision is an [`ObjectId`] (40 hex digits by construction) behind
-//! `--end-of-options`. There is no `GIT_FLUSH=0`: entries are few and far between, so Git
-//! flushes after each commit and each arrives as it is found.
+//! Both are typed runs of the Git engine (`git/run.rs`), pinned in its table. Each also carries
+//! two global options that fix what the path means: `-c core.precomposeUnicode=false` (Git on a
+//! Mac rewrites a path it is given to its composed Unicode form, so the decomposed name of one
+//! file would name another) and, for the earlier history, `-c diff.renameLimit=1000` (the limit
+//! `--follow` reads: `-l1000` does not reach it, and a repository that sets it low loses a rename
+//! among several others). The path is bytes from the repository's own data and is treated as
+//! hostile: it comes after `--`, it is taken literally (`--literal-pathspecs`: no pattern, no
+//! pathspec magic), and an empty path, one with a NUL, and on Windows one that is not UTF-8 or
+//! holds a backslash are refused before a process starts. The revision is an [`ObjectId`] (40 hex
+//! digits by construction) behind `--end-of-options`. There is no `GIT_FLUSH=0`: entries are few
+//! and far between, so Git flushes after each commit and each arrives as it is found.
 //!
 //! # What an entry is
 //!
 //! Each commit comes with what it did to the file, against its first parent: a [`FileLogStatus`]
-//! of added, modified, deleted, renamed or type-changed; the path the file has at that commit
-//! (for a deletion, the path it removed); and for a rename, the path it had before
-//! ([`FileLogEntry::renamed_from`]). Older entries of a followed history carry the older name.
+//! of added, modified, deleted, renamed, copied or type-changed; the path the file has at that
+//! commit (for a deletion, the path it removed); and for a rename, the path it had before
+//! ([`FileLogEntry::renamed_from`]), for a copy the path it was copied from
+//! ([`FileLogEntry::copied_from`]). Older entries of a followed history carry the older name.
 //!
-//! - **Merges.** A merge is compared with its first parent only, as the changed files of a
-//!   commit are (`--diff-merges=first-parent`). It is listed once when that comparison shows the
-//!   file changed, and not when it does not. So an ordinary merge of a branch that changed the
-//!   file is a row next to the branch's own commit (tested). Without that option `--follow` lists no merge at
-//!   all, because it prints nothing for a commit without a diff.
-//! - **The walk.** It is Git's own default history simplification (the author's reading of
-//!   Git's documentation, not tested here): when a merge is the same as one parent in the file,
-//!   only that parent's side is followed, so a side branch whose change a merge then overrode may
-//!   not show. `--follow` follows one name at a time, so a file that
-//!   was renamed differently on two branches is followed down one of them.
+//! - **Merges** (a working choice of the author). A merge is compared with its first parent only,
+//!   as the changed files of a commit are (`--diff-merges=first-parent`). It is an entry when that
+//!   comparison shows the file changed, and not when it does not (Git prints such a merge for a
+//!   plain path log, with no status record; it is dropped). So an ordinary merge of a branch that
+//!   changed the file is a row next to the branch's own commit (tested). Without the option
+//!   `--follow` lists no merge at all, because it prints nothing for a commit without a diff.
+//!   (The later run has no `--follow`, so it has Git's default history simplification: a side
+//!   branch whose change a merge then overrode may not show there. Checked on a merge made with
+//!   `-s ours`: a plain path log omits the side's commit, `--follow` lists it.)
+//! - **The walk.** `--follow` does no history simplification (checked against Git 2.54): it lists
+//!   every commit that changed the file, on every branch, and follows one name at a time. A file
+//!   that was renamed differently on two branches is followed down the name the walk has when it
+//!   reaches each commit; a rename made on a side branch while the main line edited the old name
+//!   shows, in the middle of the history, as a deletion of the old name (the side branch's
+//!   commits that follow carry the other name, which the walk does not know). A limit of Git's
+//!   `--follow`, not worked around.
 //! - **The starting commit.** The list starts at the newest commit at or before `start` that
 //!   changed the file. When `start` itself changed it (the usual case: the user came from a
 //!   changed file of that commit) it is the first entry. When it is a merge that took the file
-//!   unchanged from its first parent, it is not listed, and the first entry is an older commit.
-//! - **A copy** keeps its source: it is reported as an added file, with no old path.
+//!   unchanged from its first parent, it is not listed, and the first entry is an older commit:
+//!   a screen must not take the first entry for the start commit. For the same reason the later
+//!   commits begin after `start`, not after the first entry.
+//! - **A copy.** `--follow` detects copies as well as renames. A copy is an entry of status
+//!   [`FileLogStatus::Copied`] with its source in [`FileLogEntry::copied_from`], and the entries
+//!   after it (older) are the source's, under the source's name.
 //! - **An unknown path** is an empty result, not an error: no batch is sent and the count is 0.
 //!
-//! # The later commits, and why they stop at a rename
+//! # The later commits, and a file that moved
 //!
-//! Git follows a name back in time, never forward. The later run asks for the commits that
-//! changed the file under the name it had at `start`. If a later commit renamed the file, that
-//! commit is listed as a deletion of the old name, and the commits after it, which use the new
-//! name, are not found. This is a limit of the run, written down and tested; the consumer sees
-//! it as a last (oldest of the later) entry whose status is [`FileLogStatus::Deleted`].
+//! Git follows a name back in time, never forward, so the plain later run (`<start>..<head>` for
+//! the name the file had at `start`) shows a move as a deletion of the old name, and finds nothing
+//! under the new name. This module follows the move (a working choice of the author): when the
+//! newest entry of a later run is a deletion, it asks for the changed files of that commit (the
+//! same run as the details panel's, `-M50% -l1000`) and looks for a rename of this very file. If
+//! there is one, the later commits of the new name since that commit are read next (they are newer
+//! than it), then that commit, as an entry of status [`FileLogStatus::Renamed`] with the new name
+//! and the old one in [`FileLogEntry::renamed_from`], then the rest of the first run, so the rows
+//! stay newest first and each has the name of its time. This repeats for the new name, at most 32
+//! times; a move beyond that stays a deletion. If the commit has no rename of the file, it is a
+//! real deletion and stays one. The limits: only the newest entry is looked at, so a file that was
+//! moved and then given its old name again by a later commit is not followed; a rename that the
+//! commit's changed files do not show (more than their list holds, or made on a side branch the
+//! later run does not reach) stays a deletion; and each move costs one more `git` run, so a
+//! history with many moves takes that many.
 //!
 //! Whether `start` is part of the checked-out branch is asked of Git with one short
 //! `git merge-base --is-ancestor <start> <head>` (a typed run), before the log is started:
@@ -70,21 +97,33 @@
 //! which has the commit-graph file, costs less than walking the store. `head` is an id the
 //! caller gives (the commit `HEAD` named when the screen opened), not the word `HEAD`, so the
 //! answer and the list agree whatever happens to `HEAD` meanwhile. The check waits for a process:
-//! call `start_later` on a worker thread.
+//! call `start_later` on a worker thread. A `start` that is `head` is a finished run with no entry
+//! (not `None`), and no `git` run is made for it, so its ids are not even looked up. When the
+//! repository has no commit yet (`HEAD` unborn) there is no head to give: the caller skips the
+//! later run.
 //!
 //! # Batches and stopping
 //!
-//! Entries arrive in [`FileLogBatch`]es, newest first, in the pattern of the history load: an
-//! entry is sent as soon as Git's output so far has been parsed (so the first one arrives with
-//! Git's first flush), and a batch never holds more than [`FILE_LOG_BATCH`] entries. A batch is
-//! never empty. `git log --follow` walks the whole history of the repository (about 0.8 s for
-//! 41,000 commits, with its first byte after about 20 ms), so the last entry may come long
-//! after the first.
+//! Entries arrive in [`FileLogBatch`]es, newest first. The first batch is sent as soon as its
+//! first entry is parsed. After that a batch is sent when it holds [`FILE_LOG_BATCH`] entries, or
+//! when Git's output so far is all parsed and the last batch went at least 30 ms ago (the pause of
+//! the history load's partial batches), so a burst is not cut into a batch for every few entries.
+//! The cost, a working choice: an entry that comes within 30 ms of the last batch waits for the
+//! next entry of the run or for its end, which is long if Git then walks a long way without
+//! finding another. `git log --follow` walks the whole history of the repository (about 0.6 s
+//! for 100,000 commits, with its first byte after about 20 ms), so the last entry may come long
+//! after the first. A batch is never empty.
+//!
+//! Known limits, not worked around: a path that was a folder at an older commit lists several
+//! records for that commit, and the one about the file is taken, but an entry may be handed out
+//! before the others of its commit are read; and the memory of a batch is bounded by the 512
+//! entries it holds, each with a parent list of up to the parent cap of the history load.
 //!
 //! The run stops when [`FileLogCancel::cancel`] is called, when the sink returns `false`, or when
-//! the [`FileLogRun`] is dropped: `git` is killed, and [`FileLogRun::collect_with`] returns
-//! [`Error::Cancelled`]. A `git` that fails (an unknown start, a damaged repository) is
-//! [`Error::GitFailed`] after the entries that came before it were delivered.
+//! the [`FileLogRun`] is dropped: every `git` run it started is killed, and
+//! [`FileLogRun::collect_with`] returns [`Error::Cancelled`]. A `git` that fails (an unknown
+//! start, a damaged repository) is [`Error::GitFailed`] after the entries that came before it
+//! were delivered.
 
 mod batch;
 mod parse;
@@ -105,8 +144,8 @@ use parse::{ParseError, Parser};
 /// The most entries in one batch.
 pub const FILE_LOG_BATCH: usize = 512;
 
-/// After the first batch, entries wait for this long since the last batch was sent, unless a full
-/// batch is ready: the same pause as the history load's partial batches.
+/// After the first batch, a partial batch is sent when this long has passed since the last one:
+/// the same pause as the history load's partial batches.
 const BATCH_PAUSE: Duration = Duration::from_millis(30);
 
 /// The most renames of a file after the start that the later run follows one after the other.
@@ -136,12 +175,15 @@ pub struct LaterCommitsRequest {
     pub path: Vec<u8>,
 }
 
+/// Stops one `git` run.
+type Kill = Box<dyn Fn() + Send + Sync>;
+
 /// Stops a [`FileLogRun`] from any thread. Cheap to clone; `Send` and `Sync`.
 #[derive(Clone)]
 pub struct FileLogCancel {
     cancelled: Arc<AtomicBool>,
     /// Ways to kill each `git` run the run started (a later run may start several).
-    kills: Arc<Mutex<Vec<Box<dyn Fn() + Send + Sync>>>>,
+    kills: Arc<Mutex<Vec<Kill>>>,
 }
 
 impl fmt::Debug for FileLogCancel {
@@ -355,22 +397,21 @@ impl<F: FnMut(FileLogBatch) -> bool> Output<'_, F> {
     /// Called after an entry was added; `drained` is true when what Git wrote so far is all
     /// parsed, so that reading on would wait for it. The first batch is sent at once. After that
     /// a batch goes when it is full, or when the reading would wait and the last batch was sent
-    /// at least [`BATCH_PAUSE`] ago: if it was sooner, the entries wait out the rest of the pause
-    /// (sleeping here, not reading, so an entry is never held back for longer than the pause
-    /// while Git thinks about the next one). False when the run is to stop.
+    /// at least [`BATCH_PAUSE`] ago, as the history load does. Entries that come sooner than that
+    /// after a batch wait for the next entry of the run, or its end (sleeping out the pause
+    /// instead was tried: it held Git back, as the pipe fills, and doubled the time to the end).
+    /// False when the run is to stop.
     fn added(&mut self, drained: bool) -> bool {
         if self.batch.len() >= self.limit {
             return self.send();
         }
-        if !drained {
-            return true;
+        let due = self
+            .last_sent
+            .is_none_or(|sent| sent.elapsed() >= BATCH_PAUSE);
+        if drained && due {
+            return self.send();
         }
-        if let Some(sent) = self.last_sent {
-            if let Some(wait) = BATCH_PAUSE.checked_sub(sent.elapsed()) {
-                std::thread::sleep(wait);
-            }
-        }
-        self.send()
+        true
     }
 }
 
