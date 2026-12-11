@@ -63,6 +63,7 @@ struct Row {
     subject: String,
     status: FileLogStatus,
     path: Vec<u8>,
+    /// The old path of a rename, or the source of a copy.
     from: Option<Vec<u8>>,
 }
 
@@ -79,7 +80,7 @@ fn rows_of(batch: &FileLogBatch) -> Vec<Row> {
             subject: String::from_utf8_lossy(e.subject()).into_owned(),
             status: e.status(),
             path: e.path().to_vec(),
-            from: e.renamed_from().map(<[u8]>::to_vec),
+            from: e.renamed_from().or(e.copied_from()).map(<[u8]>::to_vec),
         })
         .collect()
 }
@@ -147,7 +148,7 @@ fn statuses(d: &Delivered) -> Vec<FileLogStatus> {
     d.rows.iter().map(|r| r.status).collect()
 }
 
-use FileLogStatus::{Added, Deleted, Modified, Renamed};
+use FileLogStatus::{Added, Copied, Deleted, Modified, Renamed};
 
 // ---- the earlier history -------------------------------------------------------------------
 
@@ -468,6 +469,237 @@ fn a_rename_after_the_start_ends_the_later_list_at_the_commit_that_moved_the_fil
     assert_eq!(ids_of(&d, &f), [4]);
 }
 
+/// A merge that leaves the file as its first parent had it is not a later commit: Git prints it
+/// for a plain path log (with no status record), and it must not become a row of its own.
+#[test]
+fn a_later_merge_that_left_the_file_as_its_first_parent_had_it_is_not_listed() {
+    let mut s = Script::new();
+    s.add(
+        ScriptCommit::new("base")
+            .write("f.txt", &lines("a", 6))
+            .write("x.txt", "x\n"),
+    );
+    let start = s.add(ScriptCommit::new("base edits f").write("f.txt", &lines("b", 6)));
+    let feat = s.add(
+        ScriptCommit::new("feat touches x")
+            .branch("feat")
+            .parents(&[start])
+            .write("x.txt", "x2\n"),
+    );
+    let main = s.add(
+        ScriptCommit::new("main edits f")
+            .parents(&[start])
+            .write("f.txt", &lines("c", 6)),
+    );
+    let merge = s.add(ScriptCommit::new("merge feat").parents(&[main, feat]));
+    let f = fixture("later-merge", &s);
+    let d = later(&f, start, merge, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [main], "{:?}", d.rows);
+    assert_eq!(statuses(&d), [Modified]);
+}
+
+/// A copy is told as a copy, with its source, and the history goes on in the source's name.
+#[test]
+fn a_copy_is_reported_with_its_source_and_the_history_goes_on_under_the_source_name() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add src").write("src.txt", &lines("a", 20)));
+    s.add(ScriptCommit::new("edit src").write("src.txt", &(lines("a", 19) + "edited\n")));
+    s.add(
+        ScriptCommit::new("copy")
+            .copy("src.txt", "dst.txt")
+            .write("dst.txt", &(lines("a", 19) + "copied\n")),
+    );
+    s.add(ScriptCommit::new("edit dst").write("dst.txt", &(lines("a", 18) + "dst\n")));
+    let f = fixture("copy", &s);
+    let d = earlier(&f, 3, b"dst.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [3, 2, 1, 0], "{:?}", d.rows);
+    assert_eq!(statuses(&d), [Modified, Copied, Modified, Added]);
+    assert_eq!(d.rows[1].path, b"dst.txt");
+    assert_eq!(d.rows[1].from.as_deref(), Some(&b"src.txt"[..]));
+    assert_eq!(
+        d.rows[2].path, b"src.txt",
+        "after a copy the rows are the source's, under its name"
+    );
+    assert_eq!(d.rows[3].path, b"src.txt");
+}
+
+// ---- a file moved after the start ----------------------------------------------------------
+
+#[test]
+fn a_rename_after_the_start_is_followed_to_the_new_name() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 8)));
+    let start = s.add(ScriptCommit::new("edit").write("f.txt", &(lines("a", 8) + "x\n")));
+    s.add(ScriptCommit::new("edit before move").write("f.txt", &(lines("a", 8) + "x\ny\n")));
+    s.add(ScriptCommit::new("move").rename("f.txt", "d/g.txt"));
+    s.add(ScriptCommit::new("elsewhere").write("o.txt", "o\n"));
+    let edit = s
+        .add(ScriptCommit::new("edit after move").write("d/g.txt", &(lines("a", 8) + "x\ny\nz\n")));
+    let f = fixture("later-follow", &s);
+    let d = later(&f, start, edit, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [5, 3, 2], "{:?}", d.rows);
+    assert_eq!(statuses(&d), [Modified, Renamed, Modified]);
+    assert_eq!(d.rows[0].path, b"d/g.txt", "a row has the name of its time");
+    assert_eq!(d.rows[1].path, b"d/g.txt");
+    assert_eq!(d.rows[1].from.as_deref(), Some(&b"f.txt"[..]));
+    assert_eq!(d.rows[2].path, b"f.txt");
+    assert_eq!(d.count, 3);
+}
+
+#[test]
+fn two_renames_after_the_start_are_followed_one_after_the_other() {
+    let mut s = Script::new();
+    let start = s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 8)));
+    s.add(ScriptCommit::new("first move").rename("f.txt", "g.txt"));
+    s.add(ScriptCommit::new("edit g").write("g.txt", &(lines("a", 8) + "g\n")));
+    s.add(ScriptCommit::new("second move").rename("g.txt", "h.txt"));
+    let head = s.add(ScriptCommit::new("edit h").write("h.txt", &(lines("a", 8) + "g\nh\n")));
+    let f = fixture("later-chain", &s);
+    let d = later(&f, start, head, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [4, 3, 2, 1], "{:?}", d.rows);
+    assert_eq!(statuses(&d), [Modified, Renamed, Modified, Renamed]);
+    let paths: Vec<&[u8]> = d.rows.iter().map(|r| r.path.as_slice()).collect();
+    assert_eq!(paths, [&b"h.txt"[..], b"h.txt", b"g.txt", b"g.txt"]);
+    assert_eq!(d.rows[1].from.as_deref(), Some(&b"g.txt"[..]));
+    assert_eq!(d.rows[3].from.as_deref(), Some(&b"f.txt"[..]));
+}
+
+#[test]
+fn a_real_deletion_after_the_start_stays_a_deletion() {
+    let mut s = Script::new();
+    let start = s.add(
+        ScriptCommit::new("add")
+            .write("f.txt", &lines("a", 8))
+            .write("o.txt", "o\n"),
+    );
+    s.add(ScriptCommit::new("edit").write("f.txt", &lines("b", 8)));
+    let head = s.add(ScriptCommit::new("delete").delete("f.txt"));
+    let f = fixture("later-delete", &s);
+    let d = later(&f, start, head, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [2, 1]);
+    assert_eq!(statuses(&d), [Deleted, Modified]);
+}
+
+#[test]
+fn a_deletion_and_a_new_file_of_the_same_name_is_not_taken_for_a_rename() {
+    let mut s = Script::new();
+    let start = s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 8)));
+    s.add(ScriptCommit::new("delete").delete("f.txt"));
+    let head = s.add(ScriptCommit::new("new file of the name").write("f.txt", &lines("z", 12)));
+    let f = fixture("later-readd", &s);
+    let d = later(&f, start, head, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [2, 1]);
+    assert_eq!(statuses(&d), [Added, Deleted]);
+}
+
+#[test]
+fn a_start_that_is_the_head_needs_no_git_run_at_all() {
+    let f = fixture("later-same", &later_script());
+    // An id that is not in the repository: asking Git about it would be an error.
+    let unknown = ObjectId::from_hex(&"2".repeat(40)).unwrap();
+    let run = FileLogRun::start_later(
+        &f.repo,
+        &LaterCommitsRequest {
+            start: unknown,
+            head: unknown,
+            path: b"f.txt".to_vec(),
+        },
+    )
+    .unwrap()
+    .expect("a commit is part of itself");
+    let d = deliver(run).unwrap();
+    assert_eq!(d.count, 0);
+}
+
+// ---- config and platform quirks that would change which file is meant ----------------------
+
+/// macOS Git rewrites a path on the command line to its composed form when
+/// `core.precomposeUnicode` is on (Git sets it on a Mac), so the decomposed name of one file
+/// would show the history of another. Other systems never rewrite, and the test holds there too.
+#[test]
+fn a_decomposed_name_is_not_taken_for_its_composed_twin() {
+    let nfd: &[u8] = b"a\xcc\x88.txt";
+    let nfc: &[u8] = b"\xc3\xa4.txt";
+    // The decomposed file alone.
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add nfd").write(nfd, &lines("a", 5)));
+    s.add(ScriptCommit::new("edit nfd").write(nfd, &lines("b", 5)));
+    let f = fixture("nfd-alone", &s);
+    git(&f.root, ["config", "core.precomposeUnicode", "true"]);
+    let d = earlier(&f, 1, nfd).unwrap();
+    assert_eq!(ids_of(&d, &f), [1, 0], "{:?}", d.rows);
+    // Both names: each has its own history.
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add nfd").write(nfd, &lines("a", 5)));
+    s.add(ScriptCommit::new("add nfc").write(nfc, &lines("n", 5)));
+    s.add(ScriptCommit::new("edit nfc").write(nfc, &lines("m", 5)));
+    s.add(ScriptCommit::new("edit nfd").write(nfd, &lines("b", 5)));
+    let f = fixture("nfd-twin", &s);
+    git(&f.root, ["config", "core.precomposeUnicode", "true"]);
+    let d = earlier(&f, 3, nfd).unwrap();
+    assert_eq!(ids_of(&d, &f), [3, 0], "{:?}", d.rows);
+    let d = earlier(&f, 3, nfc).unwrap();
+    assert_eq!(ids_of(&d, &f), [2, 1], "{:?}", d.rows);
+    let d = later(&f, 0, 3, nfd).unwrap().expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [3], "{:?}", d.rows);
+}
+
+/// `-l1000` does not reach the rename search of `--follow`; `diff.renameLimit` does. With a limit
+/// of one, a rename with an edit among several others was lost and the history stopped there.
+#[test]
+fn a_rename_among_many_is_found_whatever_rename_limit_the_repository_sets() {
+    let mut s = Script::new();
+    let mut add = ScriptCommit::new("add");
+    let mut mv = ScriptCommit::new("move them all");
+    for i in 0..6 {
+        let old = format!("old{i}.txt");
+        let new = format!("new{i}.txt");
+        let text = lines(&format!("file {i}"), 12);
+        add = add.write(&old, &text);
+        mv = mv
+            .rename(&old, &new)
+            .write(&new, &(text + &format!("edited {i}\n")));
+    }
+    s.add(add);
+    s.add(mv);
+    let f = fixture("rename-limit", &s);
+    git(&f.root, ["config", "diff.renameLimit", "1"]);
+    for i in 0..6 {
+        let d = earlier(&f, 1, format!("new{i}.txt").as_bytes()).unwrap();
+        assert_eq!(ids_of(&d, &f), [1, 0], "file {i}: {:?}", d.rows);
+        assert_eq!(statuses(&d), [Renamed, Added], "file {i}");
+    }
+}
+
+/// `log.follow=true` makes `git log -- <file>` follow renames, and `--no-renames` does not stop it.
+#[test]
+fn log_follow_in_the_config_does_not_make_the_later_run_follow() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 10)));
+    let start = s.add(ScriptCommit::new("edit").write("f.txt", &lines("b", 10)));
+    s.add(ScriptCommit::new("move").rename("f.txt", "g.txt"));
+    let head = s.add(ScriptCommit::new("new f like g").write("f.txt", &lines("b", 10)));
+    let f = fixture("log-follow", &s);
+    let before = later(&f, start, head, b"f.txt")
+        .unwrap()
+        .expect("on branch");
+    git(&f.root, ["config", "log.follow", "true"]);
+    let after = later(&f, start, head, b"f.txt")
+        .unwrap()
+        .expect("on branch");
+    assert_eq!(after.rows, before.rows);
+}
+
 // ---- stopping and batches ------------------------------------------------------------------
 
 fn long_script(commits: usize) -> Script {
@@ -510,6 +742,21 @@ fn a_long_history_arrives_in_more_than_one_batch() {
     assert!(
         d.batches.len() >= 15 && d.batches.iter().all(|&n| n <= 100),
         "{:?}",
+        d.batches
+    );
+}
+
+/// Entries are handed on in few batches: the first at once, then 512 at a time or after a pause,
+/// not one batch for every few entries.
+#[test]
+fn a_long_history_is_not_cut_into_a_batch_for_every_few_entries() {
+    let f = fixture("coalesce", &long_script(3000));
+    let d = earlier(&f, 2999, b"long.txt").unwrap();
+    assert_eq!(d.count, 3000);
+    assert!(
+        d.batches.len() <= 80,
+        "{} batches: {:?}",
+        d.batches.len(),
         d.batches
     );
 }
@@ -710,7 +957,7 @@ fn config_that_changes_git_logs_output_changes_nothing_here() {
         ("diff.noprefix", "true"),
         ("diff.mnemonicPrefix", "true"),
         ("log.showRoot", "false"),
-        ("log.follow", "false"),
+        ("log.follow", "true"),
         ("log.date", "iso"),
         ("log.decorate", "full"),
         ("log.abbrevCommit", "true"),

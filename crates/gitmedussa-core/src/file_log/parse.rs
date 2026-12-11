@@ -411,32 +411,51 @@ mod tests {
     }
 
     #[test]
-    fn a_commit_without_a_status_record_keeps_the_name_the_walk_has() {
+    fn a_commit_without_a_status_record_is_no_entry_and_leaves_the_name_alone() {
+        // Git prints a merge that equals its first parent in the file, with no status record.
         let mut d = head(A, "", "no diff");
         d.extend(head(B, "", "next"));
         d.extend_from_slice(b"\nR100\0old\0new\0");
         d.extend(head(C, "", "older"));
         d.extend_from_slice(b"\nA\0old\0");
         let got = rows(&d, b"new").unwrap();
-        assert_eq!(got.len(), 3);
-        assert_eq!(
-            (got[0].1, got[0].2.as_slice()),
-            (FileLogStatus::Modified, &b"new"[..])
-        );
-        assert_eq!(got[1].1, FileLogStatus::Renamed);
-        assert_eq!(got[2].2, b"old", "after a rename the walk has the old name");
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].0, B);
+        assert_eq!(got[0].1, FileLogStatus::Renamed);
+        assert_eq!(got[1].2, b"old", "after a rename the walk has the old name");
+        // The same when the commit without a record is the last one of the output.
+        let mut d = head(A, "", "edit");
+        d.extend_from_slice(b"\nM\0f\0");
+        d.extend(head(B, "", "no diff"));
+        assert_eq!(rows(&d, b"f").unwrap().len(), 1);
+        for n in [1, 3, 7] {
+            let src = Dribble(Cursor::new(d.clone()), n);
+            assert_eq!(rows_of(src, b"f").unwrap().len(), 1, "reads of {n}");
+        }
     }
 
     #[test]
-    fn a_copy_is_an_added_file_and_a_type_change_is_its_own_status() {
+    fn a_copy_is_told_with_its_source_and_the_walk_goes_on_under_the_source_name() {
         let mut d = head(A, "", "copy");
         d.extend_from_slice(b"\nC075\0src\0dst\0");
-        d.extend(head(B, "", "link"));
-        d.extend_from_slice(b"\nT\0dst\0");
+        // Two records: the one about `src` is the file, so the walk has moved to the source.
+        d.extend(head(B, "", "edit src"));
+        d.extend_from_slice(b"\nM\0other\0M\0src\0");
+        d.extend(head(C, "", "link"));
+        d.extend_from_slice(b"\nT\0src\0");
         let got = rows(&d, b"dst").unwrap();
-        assert_eq!(got[0].1, FileLogStatus::Added);
-        assert!(got[0].3.is_empty());
-        assert_eq!(got[1].1, FileLogStatus::TypeChanged);
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert_eq!(got[0].1, FileLogStatus::Copied);
+        assert_eq!(got[0].2, b"dst");
+        assert_eq!(got[0].3, b"src", "the source is given as the old path");
+        assert_eq!(got[1].2, b"src");
+        assert_eq!(got[2].1, FileLogStatus::TypeChanged);
+        let mut parser = Parser::new(Cursor::new(d), 64, b"dst");
+        let mut batch = FileLogBatch::default();
+        assert!(parser.next_entry(&mut batch).unwrap());
+        let e = batch.get(0).unwrap();
+        assert_eq!(e.copied_from(), Some(&b"src"[..]));
+        assert_eq!(e.renamed_from(), None, "a copy is not a rename");
     }
 
     #[test]

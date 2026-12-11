@@ -307,7 +307,9 @@ fn expect(
 }
 
 /// The command line of a file-log run after the global options and `--literal-pathspecs`: `first`
-/// tells the two runs apart (`--follow`, or `--no-renames`), `rest` follows it; then the end of the
+/// tells the two runs apart (`--follow`, or `--no-renames`), `rest` follows it. Two global options
+/// come first: `core.precomposeUnicode=false` in both (a Mac would rewrite the path), and
+/// `diff.renameLimit=1000` for the following run (the limit `--follow` reads); then the end of the
 /// options, the revision, `--` and the path.
 fn file_log(
     first: &'static str,
@@ -315,7 +317,11 @@ fn file_log(
     revision: &'static str,
     path: &'static str,
 ) -> Vec<&'static str> {
-    let mut argv: Vec<&'static str> = vec![
+    let mut argv: Vec<&'static str> = vec!["-c", "core.precomposeUnicode=false"];
+    if first == "--follow" {
+        argv.extend(["-c", "diff.renameLimit=1000"]);
+    }
+    argv.extend([
         "log",
         "--no-ext-diff",
         "--no-textconv",
@@ -329,7 +335,7 @@ fn file_log(
         "--no-relative",
         "--ignore-submodules=none",
         first,
-    ];
+    ]);
     argv.extend_from_slice(rest);
     argv.extend(["--end-of-options", revision, "--", path]);
     argv
@@ -906,7 +912,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             ),
             expect(
                 READS_WORK_TREE,
-                &file_log("--no-renames", &[], RANGE, "-dir/\n*"),
+                &file_log("--no-renames", &["--no-follow"], RANGE, "-dir/\n*"),
                 &[],
                 cwd,
                 Stdin::Null,
@@ -1293,4 +1299,8 @@ fn the_later_commits_revision_is_two_ids_joined_by_two_dots() {
     assert_eq!(argv[argv.len() - 3], RANGE);
     assert!(!argv.iter().any(|a| a == "--follow"), "it does not follow");
     assert!(argv.iter().any(|a| a == "--no-renames"));
+    assert!(
+        argv.iter().any(|a| a == "--no-follow"),
+        "log.follow=true in a config does not make it follow"
+    );
 }
