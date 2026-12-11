@@ -6,7 +6,7 @@ mod history_common;
 
 use gitmedussa::{HistoryMessage, HistorySide, HistorySides, HistoryStatus, HistoryView, ViewKind};
 use gitmedussa_core::{FileLogStatus, ObjectId};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
 use history_common::*;
 
 fn rows_in(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> usize {
@@ -21,7 +21,11 @@ fn selected(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> Option
 
 fn ready(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     let (rig, cx) = history_common::open(cx);
-    cx.update(|_, app| gitmedussa::bind_history_keys(app));
+    cx.update(|_, app| {
+        gitmedussa::bind_history_keys(app);
+        gitmedussa::bind_main_keys(app);
+        gitmedussa::bind_finder_keys(app);
+    });
     (rig, cx)
 }
 
@@ -1017,4 +1021,76 @@ fn ignore_whitespace_asks_again_keeps_load_anyway_and_the_next_row_carries_the_c
     assert_eq!(next.commit, oid(29));
     assert!(next.ignore_whitespace);
     assert!(!next.force, "a new row starts without load anyway");
+}
+
+// ---- The finder and the search box over the history -----------------------------------------
+
+fn focused(h: &Entity<HistoryView>, cx: &mut VisualTestContext) -> bool {
+    let h = h.clone();
+    cx.update(|window, app| h.focus_handle(app).is_focused(window))
+}
+
+#[gpui::test]
+fn after_the_finder_closes_the_history_has_the_keyboard_and_escape_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    assert!(
+        focused(&history, cx),
+        "the history has the keyboard on open"
+    );
+    cx.dispatch_action(gitmedussa::OpenFinder);
+    cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.finder_view().is_some()));
+    cx.simulate_keystrokes("escape");
+    assert!(rig.main.read_with(cx, |m, _| m.finder_view().is_none()));
+    assert!(
+        rig.main.read_with(cx, |m, _| m.has_history()),
+        "only the finder closed"
+    );
+    assert!(focused(&history, cx), "the keyboard is back on the history");
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(&history, cx), Some(oid(9)));
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn after_the_search_box_is_left_the_history_has_the_keyboard_and_escape_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    cx.dispatch_action(gitmedussa::FocusSearch);
+    cx.run_until_parked();
+    assert!(!focused(&history, cx), "the search box has the keyboard");
+    cx.simulate_input("abc");
+    // Escape clears the text, a second one leaves the box.
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("escape");
+    assert!(
+        rig.main.read_with(cx, |m, _| m.has_history()),
+        "the history is still open"
+    );
+    assert!(focused(&history, cx), "the keyboard is back on the history");
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn after_the_left_panels_filter_is_left_the_history_has_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    click(cx, "lp-filter");
+    assert!(!focused(&history, cx), "the filter box has the keyboard");
+    cx.simulate_keystrokes("escape");
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+    assert!(focused(&history, cx));
 }
