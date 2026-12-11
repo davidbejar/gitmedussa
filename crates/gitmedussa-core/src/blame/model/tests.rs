@@ -1,4 +1,5 @@
 use super::*;
+use crate::blame::CommitInfo;
 use crate::blame::{BlameBatch, IncrementalParser};
 
 fn hex(n: u32) -> String {

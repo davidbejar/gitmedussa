@@ -30,7 +30,7 @@ use std::mem::size_of;
 use crate::error::{Error, Result};
 use crate::oid::ObjectId;
 
-use super::parser::{Attribution, Author, BlameBatch, CommitInfo, Entry, Origin};
+use super::parser::{Attribution, Author, BlameBatch, Entry, Origin};
 
 const COMMAND: &str = "git blame";
 
@@ -138,8 +138,72 @@ impl BlameModel {
     /// match the blame: for a file on disk, it changed in between). The entries before the bad
     /// one stay applied; after an error stop the run and do not apply more.
     pub fn apply(&mut self, batch: BlameBatch) -> Result<()> {
-        let _ = batch;
-        unimplemented!()
+        self.authors.extend(batch.authors);
+        self.files.extend(batch.files);
+        for commit in batch.commits {
+            if commit.author as usize >= self.authors.len() {
+                return Err(malformed(
+                    "a commit names an author that is not there".into(),
+                ));
+            }
+            let start = u32::try_from(self.text.len())
+                .map_err(|_| malformed("the summaries do not fit in 4 GiB".into()))?;
+            self.text.push_str(&commit.summary);
+            self.commits.push(CommitRecord {
+                id: commit.id,
+                time: commit.time,
+                author: commit.author,
+                summary_start: start,
+                summary_len: commit.summary.len() as u32,
+                tz_minutes: commit.tz_minutes,
+                boundary: commit.boundary,
+            });
+        }
+        let files = self.files.len();
+        for origin in batch.origins {
+            let commit_ok = match origin.attribution {
+                Attribution::NotCommitted => true,
+                Attribution::Commit(c) => (c as usize) < self.commits.len(),
+            };
+            let previous_ok = origin.previous.is_none_or(|p| (p.file as usize) < files);
+            if !commit_ok || origin.file as usize >= files || !previous_ok {
+                return Err(malformed(
+                    "an origin names a commit or a file that is not there".into(),
+                ));
+            }
+            self.origins.push(origin);
+        }
+        for entry in batch.entries {
+            if entry.origin as usize >= self.origins.len() {
+                return Err(malformed(
+                    "an entry names an origin that is not there".into(),
+                ));
+            }
+            let end = entry
+                .result_start
+                .checked_add(entry.count)
+                .filter(|&end| end <= self.line_count)
+                .ok_or_else(|| {
+                    malformed(format!(
+                        "a result of {} lines from line {} is past the end of the file, which has {} lines",
+                        entry.count,
+                        entry.result_start + 1,
+                        self.line_count
+                    ))
+                })?;
+            let lines = &mut self.entry_of[entry.result_start as usize..end as usize];
+            if lines.iter().any(|&slot| slot != 0) {
+                return Err(malformed(format!(
+                    "lines {} to {} are blamed twice",
+                    entry.result_start + 1,
+                    end
+                )));
+            }
+            self.entries.push(entry);
+            lines.fill(self.entries.len() as u32);
+            self.attributed += entry.count;
+        }
+        Ok(())
     }
 
     /// The number of lines of the file.
@@ -166,8 +230,22 @@ impl BlameModel {
     /// What blame says about `line` (from 0); `None` when it is past the end or not attributed
     /// yet.
     pub fn line(&self, line: u32) -> Option<LineBlame<'_>> {
-        let _ = line;
-        unimplemented!()
+        let entry = self.entry_at(line)?;
+        let origin = &self.origins[entry.origin as usize];
+        let commit = match origin.attribution {
+            Attribution::NotCommitted => None,
+            Attribution::Commit(index) => self.commit(index),
+        };
+        Some(LineBlame {
+            attribution: origin.attribution,
+            commit,
+            file: &self.files[origin.file as usize],
+            source_line: entry.source_start + (line - entry.result_start),
+            previous: origin.previous.map(|p| PreviousFile {
+                commit: p.commit,
+                file: &self.files[p.file as usize],
+            }),
+        })
     }
 
     /// What `line` is blamed on; `None` when it is past the end or not attributed yet.
@@ -178,8 +256,21 @@ impl BlameModel {
 
     /// The gutter run that holds `line`; `None` when it is past the end or not attributed yet.
     pub fn gutter_run(&self, line: u32) -> Option<GutterRun> {
-        let _ = line;
-        unimplemented!()
+        let attribution = self.attribution(line)?;
+        let entry = self.entry_at(line)?;
+        let mut start = entry.result_start;
+        while start > 0 && self.attribution(start - 1) == Some(attribution) {
+            start = self.entry_at(start - 1)?.result_start;
+        }
+        let mut end = entry.result_start + entry.count;
+        while self.attribution(end) == Some(attribution) {
+            let next = self.entry_at(end)?;
+            end = next.result_start + next.count;
+        }
+        Some(GutterRun {
+            lines: start..end,
+            attribution,
+        })
     }
 
     /// A commit of the table, by the index [`Attribution::Commit`] holds.
@@ -226,9 +317,6 @@ impl BlameModel {
 fn malformed(detail: String) -> Error {
     Error::malformed_output(COMMAND, detail)
 }
-
-#[allow(dead_code)]
-fn _commit_info_is_used(_: &CommitInfo) {}
 
 #[cfg(test)]
 mod tests;
