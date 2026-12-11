@@ -188,6 +188,32 @@ fn a_request_with_the_head_blob_as_old_side_is_head_against_the_disk() {
     ));
 }
 
+/// A caller that stops a read while its first runs (`git config`, `git check-attr`) are still
+/// going has no request in flight to cancel. The ticket it gave the reader before the call
+/// must therefore still count when the reads start: they are refused, and no `cat-file` is
+/// started for a read that was stopped.
+#[test]
+fn a_cancel_before_the_reads_start_refuses_them() {
+    let dir = TempDir::new("wtdiff-early-cancel");
+    let root = base(&dir);
+    std::fs::write(root.join("a.txt"), "one\nedited\nthree\n").unwrap();
+    let repo = repository(&root);
+    let mut reader = ObjectReader::new(&repo);
+    let canceller = reader.canceller();
+    reader.set_ticket(canceller.ticket());
+    canceller.cancel();
+    let outcome = work_tree_diff(&repo, &mut reader, &unstaged(&root, "a.txt"));
+    assert!(
+        matches!(
+            outcome,
+            WorkTreeDiff::Diff(DiffOutcome::Failed(
+                gitmedussa_core::Error::Cancelled { .. }
+            ))
+        ),
+        "{outcome:?}"
+    );
+}
+
 #[test]
 fn a_file_gone_since_the_status_is_not_on_disk() {
     let dir = TempDir::new("wtdiff-gone");
