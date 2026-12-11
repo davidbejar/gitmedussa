@@ -3,6 +3,7 @@
 
 pub(crate) mod commands;
 mod draw;
+mod home;
 pub mod model;
 mod real;
 pub mod source;
