@@ -855,7 +855,10 @@ fn page_down_and_page_up_move_by_about_a_screen(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.simulate_keystrokes("pagedown");
     let after = selected(&history, cx).unwrap();
-    let moved = (0..200u32).find(|n| oid(*n) == after).map(|n| 100 - n).unwrap();
+    let moved = (0..200u32)
+        .find(|n| oid(*n) == after)
+        .map(|n| 100 - n)
+        .unwrap();
     assert!(moved >= 3 && moved < 59, "moved {moved} rows");
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();

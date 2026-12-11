@@ -59,6 +59,14 @@ actions!(
         SelectPreviousCommit,
         /// Select the commit below the selected one.
         SelectNextCommit,
+        /// Select the commit a screen above.
+        SelectPageUp,
+        /// Select the commit a screen below.
+        SelectPageDown,
+        /// Select the first item of the list.
+        SelectFirstItem,
+        /// Select the last commit of the list.
+        SelectLastItem,
         /// Close the history and go back to the graph.
         CloseHistory
     ]
@@ -76,6 +84,10 @@ pub fn bind_history_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPreviousCommit, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectNextCommit, Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", SelectPageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", SelectPageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("home", SelectFirstItem, Some(KEY_CONTEXT)),
+        KeyBinding::new("end", SelectLastItem, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", CloseHistory, Some(KEY_CONTEXT)),
     ]);
 }
@@ -441,6 +453,12 @@ impl HistoryView {
         if let Some(Selected::Commit(id)) = self.model.selected() {
             cx.emit(HistoryEvent::ShowInGraph(id));
         }
+    }
+
+    /// How many rows a page key moves: the rows in view, less one so that one stays in common.
+    fn page_rows(&self) -> isize {
+        let height = f32::from(self.scroll.0.borrow().base_handle.bounds().size.height);
+        ((height / ROW_H).floor() as isize - 1).max(1)
     }
 
     fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
@@ -876,6 +894,20 @@ impl Render for HistoryView {
                 cx.listener(|this, _: &SelectPreviousCommit, _, cx| this.move_selection(-1, cx)),
             )
             .on_action(cx.listener(|this, _: &SelectNextCommit, _, cx| this.move_selection(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| {
+                let page = this.page_rows();
+                this.move_selection(-page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| {
+                let page = this.page_rows();
+                this.move_selection(page, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &SelectFirstItem, _, cx| this.move_selection(-(1 << 30), cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectLastItem, _, cx| this.move_selection(1 << 30, cx)),
+            )
             .on_action(cx.listener(|_, _: &CloseHistory, _, cx| cx.emit(HistoryEvent::Close)))
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(list).child(right))
