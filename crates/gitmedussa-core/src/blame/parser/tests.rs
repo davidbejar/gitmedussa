@@ -245,9 +245,12 @@ fn a_huge_line_count_is_the_models_to_refuse() {
 
 /// Each of these is refused with an error, wherever the input ends.
 fn malformed() -> Vec<(&'static str, Vec<u8>)> {
-    let h = |rest: &str| format!("{C1} {rest}\n").into_bytes();
+    // A header and then the `filename` line that would end the entry: what is refused is the
+    // header, not an entry left open.
+    let h = |rest: &str| format!("{C1} {rest}\nfilename f\n").into_bytes();
+    let hn = |rest: &str| format!("{C1} {rest}\n").into_bytes();
     let mut table: Vec<(&'static str, Vec<u8>)> = vec![
-        ("a header and nothing else", h("1 1 1")),
+        ("a header and nothing else", hn("1 1 1")),
         (
             "an entry that never ends",
             format!("{C1} 1 1 1\nauthor A\nsummary s\n").into_bytes(),
@@ -273,12 +276,12 @@ fn malformed() -> Vec<(&'static str, Vec<u8>)> {
         ("a double space", h("1  1 1")),
         (
             "an id that is not hex",
-            format!("{} 1 1 1\n", "g".repeat(40)).into_bytes(),
+            format!("{} 1 1 1\nfilename f\n", "g".repeat(40)).into_bytes(),
         ),
-        ("a short id", b"abc 1 1 1\n".to_vec()),
+        ("a short id", b"abc 1 1 1\nfilename f\n".to_vec()),
         (
             "a 64 digit id",
-            format!("{} 1 1 1\n", "a".repeat(64)).into_bytes(),
+            format!("{} 1 1 1\nfilename f\n", "a".repeat(64)).into_bytes(),
         ),
         ("a blank line", b"\n".to_vec()),
         ("text that is no header", b"hello\n".to_vec()),
