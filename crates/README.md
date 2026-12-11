@@ -734,7 +734,7 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
 side. The pattern of the layer is rule M11 of the `gpui-rules` skill.
 
 **The layer** (`overlay::Layer`). `Layer::new(content).dim().top(px(64.)).on_dismiss(|window, cx|
-..)` draws `deferred`, over the whole window, with an `occlude`d element: nothing behind can be
+..)` (`.centred()` puts the content in the middle of the window instead of at the top) draws `deferred`, over the whole window, with an `occlude`d element: nothing behind can be
 clicked, hovered or scrolled. `dim()` is the mockup's scrim (`theme::scrim()`); a press outside the
 content, and Escape when no more specific Escape binding applies (`Dismiss`, key context `Overlay`),
 call `on_dismiss`. `Restore::capture(window, cx, &fallback)` remembers who had the keyboard,
@@ -779,7 +779,7 @@ file id carries its path, so a refresh in between cannot open another file). A r
 `left_panel::jump_to_commit`, the function the left panel's click uses; a file through
 `select_file_at`, `select_entry` or `choose_file`, the calls a click in the right panel makes.
 Commands dispatch the real actions (Open, Refresh, FocusSearch, CloseTab, NextTab, PreviousTab,
-Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and the
+About, Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and the
 write commands are listed greyed out and never run. A command's key hint comes from the same
 constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...);
 `tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
@@ -839,6 +839,28 @@ keystroke builds one `Vec<Candidate>` again (about 40 bytes each) before the mat
 `tests/finder_view.rs` (the panel), `tests/overlay_layer.rs` (the layer), `tests/finder_window.rs`
 (inside the window), and the model's unit tests in `src/finder/model.rs`; `tests/finder_timing.rs`
 prints the open and keystroke times with 5,000 entries (run it with `--release`).
+
+## The About dialog
+
+`src/about.rs` is the card (an element function) and `src/main_window/about_slot.rs` is the window's
+side, on the overlay layer the finder uses (`Layer::new(card).dim().centred()`). It is reached by
+the `About` action: the Mac's application menu item "About gitMedussa" (above a separator and Quit)
+and the finder command "About gitMedussa" (`cmd:about`, on both systems, no key) both dispatch it,
+and the root of the window handles it. Opening it closes the finder first; a second request while it
+is open does nothing; `toggle_finder` does nothing while it is open. The card shows the logo, the
+name, `version::version_text()` and the link text `github.com/davidbejar/gitmedussa`; a click on the
+link calls `cx.open_url` with `about::REPOSITORY_URL` in `open_repository_page`, the one place that
+opens it (the test platform records the address and opens nothing).
+
+The logo is `docs/design/logo/gitmedussa-mark.svg`, embedded with `include_str!` and drawn by GPUI's
+`img` over an `Image` of format SVG (GPUI's resvg; no dependency added). Only its `width` and
+`height` attributes are changed, to 72, so GPUI renders a 144 by 144 bitmap (83 KB) and not the
+1024 by 1024 one the file's own size would give. It sits on a tile of `theme::background()`, the
+colour the mark's eyes and crossing gaps are drawn in. While the dialog is closed the window holds
+nothing of it: the slot is empty, the `Image` is made on open and `remove_asset` drops GPUI's
+decoded copy on close. Tests: `tests/about.rs` (the ways in, the content, closing, the keyboard, the
+link, nothing held when closed) and the unit tests of `src/about.rs` (the embedded SVG, and its
+rendered pixels).
 
 ## Build, test and run
 

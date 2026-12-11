@@ -156,8 +156,8 @@ impl Command {
             | Command::IgnoreWhitespace
             | Command::FilesAsPath
             | Command::FilesAsTree
+            | Command::About
             | Command::Quit => true,
-            Command::About => false,
             Command::Refresh => state.can_refresh,
             Command::SearchCommits => state.can_search,
             Command::CloseTab | Command::ToggleDetails => state.tabs > 0,
@@ -297,7 +297,12 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
                 None,
                 Vec::new(),
             ),
-            Command::About => (s("About"), "", None, Vec::new()),
+            Command::About => (
+                SharedString::from(format!("About {PRODUCT_NAME}")),
+                "The version of the program and its web page",
+                None,
+                Vec::new(),
+            ),
             Command::Quit => (
                 SharedString::from(format!("Quit {PRODUCT_NAME}")),
                 "Close the window and stop the program",

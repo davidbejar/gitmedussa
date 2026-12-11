@@ -14,9 +14,7 @@ use gitmedussa::{
     REPOSITORY_URL,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{
-    point, px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext,
-};
+use gpui::{point, px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -207,12 +205,7 @@ fn the_card_shows_the_name_the_version_line_and_the_link(cx: &mut TestAppContext
     assert_eq!(card.name, "gitMedussa");
     assert_eq!(card.version, gitmedussa::version::version_text());
     assert_eq!(card.link, "github.com/davidbejar/gitmedussa");
-    for part in [
-        "about-logo",
-        "about-name",
-        "about-version",
-        "about-link",
-    ] {
+    for part in ["about-logo", "about-name", "about-version", "about-link"] {
         assert!(cx.debug_bounds(part).is_some(), "{part} is drawn");
     }
 }

@@ -61,7 +61,7 @@ actions!(
         /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
         /// repository shown nothing handles it, so the menu item is disabled.
         FocusSearch,
-        /// Gitmedussa > About: show the About dialog.
+        /// gitMedussa > About gitMedussa: show the About dialog.
         About,
         /// Quit the application.
         Quit
@@ -166,7 +166,7 @@ pub fn bind_main_keys(cx: &mut App) {
     }
 }
 
-/// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
+/// Sets the application menu bar: the application menu (About, Quit), File (Open Repository,
 /// Close Tab) and View (Refresh, Next Tab, Previous Tab), and handles Quit. On macOS this is the
 /// native menu bar.
 /// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
@@ -174,7 +174,11 @@ pub fn bind_main_keys(cx: &mut App) {
 pub fn install_app_menus(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([
-        Menu::new(PRODUCT_NAME).items([MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit)]),
+        Menu::new(PRODUCT_NAME).items([
+            MenuItem::action(format!("About {PRODUCT_NAME}"), About),
+            MenuItem::separator(),
+            MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit),
+        ]),
         Menu::new("File").items([
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
             MenuItem::action("Close Tab", CloseTab),
@@ -1527,10 +1531,11 @@ impl Render for MainView {
         // focused element upward, and the shell's own handlers (open, close, refresh) must not
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
+        let about = self.about_layer(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
-        if finder.is_none() && window.focused(cx).is_none() {
+        if finder.is_none() && about.is_none() && window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
         }
         div()
@@ -1542,8 +1547,10 @@ impl Render for MainView {
             .on_action(cx.listener(|this, _: &OpenFinderCommands, window, cx| {
                 this.toggle_finder(FinderMode::Commands, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &About, window, cx| this.open_about(window, cx)))
             .child(shell)
             .children(finder)
+            .children(about)
     }
 }
 

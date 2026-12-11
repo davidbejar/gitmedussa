@@ -46,8 +46,8 @@ pub use graph::{
     STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use main_window::{
-    bind_main_keys, install_app_menus, About, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
+    bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
+    open_main_window, refresh_keys, About, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
     OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
     TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
     STASH_UNPLACED_NOTE,
