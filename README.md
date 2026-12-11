@@ -122,8 +122,8 @@ own palette, type and icons. See the [design decisions](docs/design/decisions.md
 
 **One native application for macOS and Windows.** One codebase, no browser engine inside.
 Apple Silicon Macs and Windows on x64 and ARM64 are the targets. Installers for all three are
-built by CI. Releases will be published on the repository's Releases page from version 0.4.1 on, as
-pre-releases, and they will be unsigned.
+built by CI. Releases are published on the repository's Releases page from version 0.4.1 on, as
+pre-releases, and they are unsigned.
 
 **It works with the Git you have.** gitMedussa uses the Git already installed on your machine and
 bundles none of its own, so it behaves like the Git you know. It talks to any remote through your
@@ -176,10 +176,10 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   Iteration 4 (version 0.4.0) added commit search, the finder and command palette, repository
   tabs, and saved tabs and view choices. It was merged on 2026-12-11 at 04:17 UTC (pull request
   #25).
-- **Built, waiting for the maintainer's merge:** the fix round, version 0.4.1. It adds the About
-  card with the version, previous and next arrows in the search box, a short match count in a
-  narrow window, and a restored tab that has the repository's name. It also adds the workflow that
-  will publish releases. Version 0.4.1 is not released.
+- **Built, merged and released:** the fix round, version 0.4.1 (pull request #26, merged on
+  2026-12-11). It adds the About card with the version, previous and next arrows in the search box,
+  a short match count in a narrow window, a restored tab that has the repository's name, and the
+  workflow that publishes releases. Version 0.4.1 is published as a pre-release.
 - **Speed:** the iteration 4 benchmark, run on 2026-12-10 on commit `e5b8c2b`, passed all three
   limits on the 100,000-commit test repository: first rows after a median of 211 ms and at worst
   225 ms over 10 launches (limit 350 ms), a median of 78.5 MB idle (limit 120 MB), and memory
@@ -196,15 +196,15 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   iteration 4 figures above without a change in the program; see the
   [benchmark notes](docs/benchmarks/README.md#idle-memory-is-bimodal) and the
   [fix round results](docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md).
-- **Next:** iteration 5 (file history and blame) starts when the maintainer gives the go. The
-  details are in the [roadmap](docs/roadmap.md).
-- **Releases.** From version 0.4.1 on, releases will be published on the repository's Releases page
-  as pre-releases. Until then there is no download. CI builds unsigned installers for macOS (a
-  `.dmg`) and for Windows (a setup program for x64 and for ARM64). Because they are unsigned, both
-  systems show a warning when you open them. The minimum system is macOS 27 on Apple Silicon, or
-  Windows on x64 or ARM64. The Windows builds are built and tested by CI. The maintainer opened a
-  real repository on Windows on 2026-12-10 and found nothing wrong; the iteration 4 features (tabs,
-  search, finder, saved tabs) have not been tried there.
+- **Now:** iteration 5 (file history and blame, version 0.5.0) started on 2026-12-11 on the branch
+  `iteration/5-history-blame`; nothing of it is built yet. The details are in the
+  [roadmap](docs/roadmap.md).
+- **Releases.** Version 0.4.1 is published on the repository's Releases page as a pre-release, with
+  a `.dmg` for macOS and a setup program for Windows on x64 and on ARM64. Releases below 1.0.0 are
+  pre-releases. The installers are unsigned, so both systems show a warning when you open them. The
+  minimum system is macOS 27 on Apple Silicon, or Windows on x64 or ARM64. The Windows builds are
+  built and tested by CI. The maintainer tried 0.4.1 on the Mac and on Windows on 2026-12-11 and
+  reported that search and the tab name work on both.
 - **Want to try it now?** Build it yourself, with
   [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
   To run CI's macOS steps on your own Mac, see [local CI](docs/development/local-ci.md).

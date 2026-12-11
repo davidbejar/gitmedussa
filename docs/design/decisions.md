@@ -187,6 +187,33 @@ Taken by the author of package 2 of the 0.4.1 round; the maintainer has not deci
 | Command and key | No key is bound to About and its finder command shows none. The command reads "About gitMedussa", described as "The version of the program and its web page". | 2026-12-11 |
 | Menu | The separator between About and Quit in the Mac's application menu follows the Mac convention; the maintainer asked for About above Quit only. | 2026-12-11 |
 
+## Iteration 5: file history and blame
+
+Decided on 2026-12-11 in the question dialog. The approved mockup is
+[History.dc.html](mockup/History.dc.html), built as drawn except where a row below says otherwise.
+Text in quotes is the maintainer's own wording. Nothing of this iteration is built yet.
+
+| Topic | Decision | Date |
+|---|---|---|
+| Ways in | All of these: a "History" button in the header of the open diff view; an icon on a changed-file row, shown on the row under the pointer; and a small right-click menu on files with exactly "File history", "File blame" and "Copy file path". "Open file" and "Show in Finder" are not built; the write items stay in their milestones. The finder stays as it is: it keeps opening diffs and does not list tracked files. | 2026-12-11 |
+| Where a file's history starts | Asked where the history starts, the maintainer answered: "Can it can be like 1 and 2 at once, meaning, it shows 2 by default but gives the option to show what happened after (if after exists).?" and then chose "Later on the checked-out branch, added above". So the list starts at the commit the user came from and goes back in time, following renames. | 2026-12-11 |
+| "Show N later commits" | When the file has later commits between the commit the user came from and the checked-out commit (HEAD), a line "Show N later commits" appears at the top of the list. A click adds them above, newest first, and the commit the user came from stays selected. If that commit is not part of the checked-out branch, no line appears. | 2026-12-11 |
+| "Uncommitted changes" row | Included: one row, "Uncommitted changes", at the top, only when the file on disk differs from the checked-out commit. Its Diff view is the file on disk against HEAD, staged and unstaged changes together. Its File view is the file on disk; with blame on, changed lines are marked "Not committed yet". It follows the automatic refresh. | 2026-12-11 |
+| "Show in graph" | Clicks select within the history screen, as in the mockup. A "Show in graph" control on the selected commit's strip closes the history and scrolls the graph to that commit, selected. Closing with Esc or the X returns to the graph where it was. | 2026-12-11 |
+| Syntax colours | None. They are not in milestone 1. | 2026-12-11 |
+| Diff view of the history screen | The product's existing diff view, with its option bar and the app's saved diff choices. | 2026-12-11 |
+| Blame switches | Plain blame by default (git's default, the file followed across renames), plus two switches in the header beside "Show blame": "Detect moved lines" (within the file) and "Detect copied lines" (from other files). Both are off at every start and are not saved. Results are shown as they arrive. | 2026-12-11 |
+| Which view opens first | The history screen always opens in Diff view, from the button and from the row icon. The menu's "File history" opens Diff view; the menu's "File blame" opens File view with blame on. None of this is saved. | 2026-12-11 |
+| Large files | The File view uses the diff view's size limit and its "Load anyway" notice, and the same refusal for binary files. Blame starts only after the file is shown and can be stopped. Closing the screen or selecting another commit stops the git run. | 2026-12-11 |
+| Windows title bar | The native bar is forced dark with a Windows call and its colour is set to match the app. It is not a self-drawn title bar. | 2026-12-11 |
+| Finder paths | The finder shortens the home folder to `~` in repository paths, and the Windows equivalent. | 2026-12-11 |
+| Text box caret | The caret of an empty focused text box is drawn before the placeholder text, not on top of its first letter. | 2026-12-11 |
+
+The settings file that cannot be read, and the two leftovers that are not in this iteration
+(recents counting the open tabs, and the third window buffer), are in the
+[architecture decisions](../architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame)
+and the [roadmap](../roadmap.md#iteration-5-file-history-and-blame).
+
 ## After iteration 5: code review and documentation
 
 | Topic | Decision | Date |
