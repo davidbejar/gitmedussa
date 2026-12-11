@@ -424,3 +424,80 @@ fn the_selected_row_keeps_its_mark_under_the_target_mark(cx: &mut TestAppContext
     assert!(drawn(cx, "details-row-target"));
     let _ = ChangeStatus::Added;
 }
+
+// ---- One menu, and it belongs to the tab ---------------------------------------------------
+
+fn other_tab(rig: &Rig, cx: &mut VisualTestContext) -> gitmedussa::PageId {
+    cx.update(|window, app| {
+        rig.main.update(app, |main, cx| {
+            let id = main.add_page(std::path::PathBuf::from("/work/other"), cx);
+            main.select_page(id, window, cx);
+            id
+        })
+    })
+}
+
+#[gpui::test]
+fn switching_tabs_closes_the_menu_and_the_mark_is_gone_when_coming_back(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    let first = rig.main.read_with(cx, |main, _| main.tabs()[0].id);
+    right_click_row(cx, "details-row-0");
+    assert!(menu(&rig, cx).is_some());
+    other_tab(&rig, cx);
+    cx.run_until_parked();
+    assert!(menu(&rig, cx).is_none(), "the other tab shows no menu");
+    assert!(!drawn(cx, "context-menu"));
+    cx.update(|window, app| {
+        rig.main
+            .update(app, |main, cx| main.select_page(first, window, cx));
+    });
+    cx.run_until_parked();
+    assert!(
+        menu(&rig, cx).is_none(),
+        "the menu did not wait for the tab"
+    );
+    assert_eq!(mark(&rig, cx), None);
+    assert!(!drawn(cx, "details-row-target"));
+}
+
+#[gpui::test]
+fn closing_the_tab_with_a_menu_open_drops_the_menu(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    let first = rig.main.read_with(cx, |main, _| main.tabs()[0].id);
+    right_click_row(cx, "details-row-0");
+    let tab = other_tab(&rig, cx);
+    cx.update(|window, app| {
+        rig.main
+            .update(app, |main, cx| main.select_page(first, window, cx));
+    });
+    right_click_row(cx, "details-row-0");
+    assert!(menu(&rig, cx).is_some());
+    rig.main.update(cx, |main, cx| {
+        main.close_tab(first, cx);
+    });
+    cx.run_until_parked();
+    assert!(menu(&rig, cx).is_none());
+    // The other tab is shown now and has its keys.
+    let shown = rig.main.read_with(cx, |main, _| {
+        main.tabs().iter().find(|t| t.active).map(|t| t.id)
+    });
+    assert_eq!(shown, Some(tab));
+}
+
+#[gpui::test]
+fn the_finder_and_the_about_dialog_take_the_menus_place(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-0");
+    cx.simulate_keystrokes("secondary-p");
+    assert!(menu(&rig, cx).is_none(), "the finder closed the menu");
+    assert!(rig.main.read_with(cx, |m, _| m.finder_view().is_some()));
+    cx.simulate_keystrokes("escape");
+    right_click_row(cx, "details-row-0");
+    assert!(menu(&rig, cx).is_some());
+    cx.update(|window, app| window.dispatch_action(Box::new(gitmedussa::About), app));
+    cx.run_until_parked();
+    assert!(menu(&rig, cx).is_none(), "the About dialog closed the menu");
+}
