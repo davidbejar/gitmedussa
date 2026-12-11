@@ -6,7 +6,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The short commit hash (7 hex characters) of the build, or `None` when the build had no commit
 /// (no git and no `GITMEDUSSA_COMMIT`, for example a source archive). Set by `build.rs`.
 pub fn commit() -> Option<&'static str> {
-    None
+    option_env!("GITMEDUSSA_BUILD_COMMIT").filter(|c| !c.is_empty())
 }
 
 /// `Version 0.4.1 (e7dfba7)`, or `Version 0.4.1` when the build has no commit.
@@ -17,8 +17,10 @@ pub fn version_text() -> String {
 /// The text for a version and an optional commit. A commit that is not exactly seven hex
 /// characters is ignored.
 fn format_version(version: &str, commit: Option<&str>) -> String {
-    let _ = (version, commit);
-    String::new()
+    match commit.filter(|c| c.len() == 7 && c.bytes().all(|b| b.is_ascii_hexdigit())) {
+        Some(commit) => format!("Version {version} ({commit})"),
+        None => format!("Version {version}"),
+    }
 }
 
 #[cfg(test)]

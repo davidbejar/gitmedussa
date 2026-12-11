@@ -12,6 +12,7 @@ use std::{env, fs};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    bake_commit();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -68,4 +69,62 @@ END
     embed_resource::compile(&out, embed_resource::NONE)
         .manifest_required()
         .expect("compile the Windows resource");
+}
+
+/// Passes the short commit hash of the build to the crate as `GITMEDUSSA_BUILD_COMMIT`.
+///
+/// Order: the environment variable `GITMEDUSSA_COMMIT` (CI sets it to the real head commit, since
+/// a pull-request build checks out a synthetic merge commit), else `git rev-parse --short=7 HEAD`.
+/// With neither, nothing is set and the build still succeeds.
+///
+/// Rebuild triggers: a change of `GITMEDUSSA_COMMIT`, and the git files that move when a commit
+/// is made: `HEAD` (branch switch, detached checkout) and the file of the branch it points to.
+/// In a worktree `.git` is a file and `HEAD` lives in the per-worktree git dir, while branch refs
+/// live in the common git dir, so both are asked from git. Limits: a ref that exists only inside
+/// `packed-refs` is not watched (after a `git gc` the branch file is gone until the next commit
+/// rewrites it), and a plain `cargo build` after `git commit --amend` on a packed ref can be stale
+/// until `HEAD` or the branch file changes. A stale hash only affects the About text.
+fn bake_commit() {
+    println!("cargo:rerun-if-env-changed=GITMEDUSSA_COMMIT");
+    let from_env = env::var("GITMEDUSSA_COMMIT")
+        .ok()
+        .and_then(|v| short_hex(&v));
+    let commit = from_env.or_else(|| {
+        watch_git_files();
+        git(&["rev-parse", "--short=7", "HEAD"]).and_then(|v| short_hex(&v))
+    });
+    if let Some(commit) = commit {
+        println!("cargo:rustc-env=GITMEDUSSA_BUILD_COMMIT={commit}");
+    }
+}
+
+/// The first 7 characters of `value` when it starts with 7 hex characters.
+fn short_hex(value: &str) -> Option<String> {
+    let head: String = value.trim().chars().take(7).collect();
+    (head.len() == 7 && head.bytes().all(|b| b.is_ascii_hexdigit())).then_some(head)
+}
+
+/// Runs git in the crate's folder; `None` when git is missing or fails (a source archive).
+fn git(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(env::var("CARGO_MANIFEST_DIR").ok()?)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn watch_git_files() {
+    // `--git-path` prints a path relative to the current directory, so make it absolute.
+    let watch = |what: &str| {
+        if let Some(path) = git(&["rev-parse", "--path-format=absolute", "--git-path", what]) {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    };
+    watch("HEAD");
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watch(&branch);
+    }
 }
