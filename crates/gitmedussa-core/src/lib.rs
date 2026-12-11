@@ -35,6 +35,11 @@ pub mod version;
 pub mod watch;
 pub mod work_tree;
 
+pub use blame::{
+    blame_file_at, blame_file_on_disk, path_at, unquote as unquote_blame_name, Attribution,
+    BlameBatch, BlameCancel, BlameFile, BlameModel, BlameOptions, BlameRun, BlameSource,
+    BlamedCommit, FileText, GutterRun, IncrementalParser, LineBlame, PathAt, PreviousFile,
+};
 pub use changes::{
     changed_files, changed_files_capped, changed_files_from_output, ChangeStatus, ChangeSummary,
     ChangedFile, ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,

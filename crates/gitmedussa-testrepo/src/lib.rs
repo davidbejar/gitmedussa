@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod blame;
 mod data;
 mod fixtures;
 mod rng;
@@ -37,6 +38,8 @@ pub struct Options {
     /// existed.
     pub diff_fixtures: Option<DiffFixtures>,
 }
+
+pub use blame::BlameRepo;
 
 /// Where the fixture files are, relative to the root of the repository.
 pub const FIXTURE_DIR: &str = "bench-diff";
