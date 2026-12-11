@@ -5,6 +5,7 @@
 //! Git run, no file system read.
 
 use super::commands::Command;
+use super::home::{shorten_home, PathStyle};
 use super::source::{Entry, EntryIcon, Group};
 use crate::main_window::TabInfo;
 use crate::page::PageId;
@@ -114,7 +115,12 @@ impl FileList {
 /// The entries of the open tabs and the recent repositories. A recent repository that is open
 /// (its folder is a tab's folder or the top of its work tree) is left out: the tab stands for it.
 /// A path that is not valid text is left out too: its id could not name it.
-pub(crate) fn repository_entries(tabs: &[TabInfo], recents: &[PathBuf]) -> Vec<Entry> {
+pub(crate) fn repository_entries(
+    tabs: &[TabInfo],
+    recents: &[PathBuf],
+    home: Option<&str>,
+) -> Vec<Entry> {
+    let shown = |path: &str| shorten_home(path, home, PathStyle::native());
     let mut entries = Vec::with_capacity(tabs.len() + recents.len());
     for (n, tab) in tabs.iter().enumerate() {
         let mut entry = Entry::new(
@@ -123,7 +129,10 @@ pub(crate) fn repository_entries(tabs: &[TabInfo], recents: &[PathBuf]) -> Vec<E
             Group::REPOSITORIES,
         )
         .kind(MatchKind::Path)
-        .description(format!("Open tab \u{b7} {}", tab.identity.display()))
+        .description(format!(
+            "Open tab \u{b7} {}",
+            shown(&tab.identity.display().to_string())
+        ))
         .icon(EntryIcon::plain(Icon::Repo))
         .order(n as u32);
         if tab.active {
@@ -153,7 +162,7 @@ pub(crate) fn repository_entries(tabs: &[TabInfo], recents: &[PathBuf]) -> Vec<E
                 Group::REPOSITORIES,
             )
             .kind(MatchKind::Path)
-            .description(format!("Recent \u{b7} {text}"))
+            .description(format!("Recent \u{b7} {}", shown(text)))
             .icon(EntryIcon::plain(Icon::Repo))
             .order((tabs.len() + n) as u32),
         );
@@ -363,7 +372,7 @@ mod tests {
             tab(4, "one", "~/code/example/one", false),
             tab(9, "two", "~/code/example/two", true),
         ];
-        let entries = repository_entries(&tabs, &[]);
+        let entries = repository_entries(&tabs, &[], None);
         assert_eq!(ids(&entries), ["repo:4", "repo:9"]);
         assert_eq!(labels(&entries), ["one", "two"]);
         assert_eq!(
@@ -382,10 +391,40 @@ mod tests {
     }
 
     #[test]
+    fn repository_paths_inside_the_home_folder_show_a_tilde() {
+        let home = if cfg!(windows) {
+            "C:\\h\\anna"
+        } else {
+            "/h/anna"
+        };
+        let (open, recent) = if cfg!(windows) {
+            ("C:\\h\\anna\\one", "C:\\h\\anna\\two")
+        } else {
+            ("/h/anna/one", "/h/anna/two")
+        };
+        let sep = if cfg!(windows) { '\\' } else { '/' };
+        let tabs = [tab(1, "one", open, true)];
+        let recents = [PathBuf::from(recent)];
+        let entries = repository_entries(&tabs, &recents, Some(home));
+        assert_eq!(
+            entries[0].description.as_deref(),
+            Some(format!("Open tab \u{b7} ~{sep}one").as_str())
+        );
+        assert_eq!(
+            entries[1].description.as_deref(),
+            Some(format!("Recent \u{b7} ~{sep}two").as_str())
+        );
+        // The id keeps the full path: it opens the repository.
+        assert_eq!(entries[1].id.as_str(), format!("recent:{recent}"));
+        // Only the shown line changes: the label that is matched is the folder name.
+        assert_eq!(entries[1].label, "two");
+    }
+
+    #[test]
     fn a_recent_repository_shows_its_folder_name_and_its_path() {
         let tabs = [tab(1, "one", "~/code/example/one", true)];
         let recents = [PathBuf::from("~/code/example/older")];
-        let entries = repository_entries(&tabs, &recents);
+        let entries = repository_entries(&tabs, &recents, None);
         assert_eq!(ids(&entries), ["repo:1", "recent:~/code/example/older"]);
         assert_eq!(entries[1].label, "older");
         assert_eq!(
@@ -408,7 +447,7 @@ mod tests {
             PathBuf::from("~/code/example/one/sub"),
             PathBuf::from("~/code/example/other"),
         ];
-        let entries = repository_entries(&[open], &recents);
+        let entries = repository_entries(&[open], &recents, None);
         assert_eq!(ids(&entries), ["repo:1", "recent:~/code/example/other"]);
     }
 
@@ -419,7 +458,7 @@ mod tests {
             PathBuf::from("b/y"),
             PathBuf::from("c/z"),
         ];
-        let entries = repository_entries(&[], &recents);
+        let entries = repository_entries(&[], &recents, None);
         assert_eq!(labels(&entries), ["x", "y", "z"]);
         let orders: Vec<u32> = entries.iter().map(|e| e.order).collect();
         assert!(orders.windows(2).all(|w| w[0] < w[1]), "{orders:?}");
@@ -599,7 +638,7 @@ mod tests {
     fn every_id_the_builders_make_reads_back() {
         let tabs = [tab(4, "one", "~/code/example/one", true)];
         let recents = [PathBuf::from("~/code/example/older")];
-        let repositories = repository_entries(&tabs, &recents);
+        let repositories = repository_entries(&tabs, &recents, None);
         assert_eq!(
             parse(repositories[0].id.as_str()),
             Some(Target::Repository(PageId(4)))
@@ -655,7 +694,7 @@ mod tests {
             PathBuf::from("C:\\code\\proj"),
             PathBuf::from("~/code/odd:name"),
         ];
-        let entries = repository_entries(&[], &recents);
+        let entries = repository_entries(&[], &recents, None);
         for (entry, recent) in entries.iter().zip(&recents) {
             assert_eq!(
                 parse(entry.id.as_str()),
@@ -779,7 +818,7 @@ mod tests {
             path: path.as_bytes(),
             status: ChangeStatus::Modified,
         });
-        let total = repository_entries(&tabs, &recents).len()
+        let total = repository_entries(&tabs, &recents, None).len()
             + ref_entries(&refs, &stashes).len()
             + file_entries(facts).len();
         let took = started.elapsed();
