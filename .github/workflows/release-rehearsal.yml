@@ -1,0 +1,60 @@
+name: Release rehearsal (temporary)
+
+# TEMPORARY, removed before the branch is merged. Exercises on a branch push what release.yml
+# does, except the steps that need a version tag and the write token: the call of package.yml with
+# a commit, the cache left out, the artifact download into one folder, the installer check,
+# SHA256SUMS, the notes, and the fetch of main for the is-on-main check. Read-only.
+on:
+  push:
+    branches:
+      - it4f/release-workflow
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      commit: ${{ github.sha }}
+
+  dry-run:
+    name: dry-run
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download the installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gitmedussa-installer-*
+          merge-multiple: true
+          path: dist
+      - name: Check the files, write SHA256SUMS, print the notes
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          ls -lA dist
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' Cargo.toml)
+          bash packaging/release/release.sh check-dist "$version" dist
+          bash packaging/release/release.sh sums dist
+          cat dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
+          bash packaging/release/release.sh notes "$version" true "$REPO"
+      - name: Fetch main and check a commit of main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          bash packaging/release/release.sh check-on-main "$(git rev-parse origin/main)" origin/main
+          if bash packaging/release/release.sh check-on-main "$GITHUB_SHA" origin/main; then
+            echo "this branch's commit should not be on main"; exit 1
+          fi
+      - name: Read the remote's tags without credentials
+        run: git ls-remote --tags origin
