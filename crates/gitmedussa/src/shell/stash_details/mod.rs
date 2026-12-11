@@ -285,6 +285,11 @@ impl StashPanel {
         self.shown.as_ref()?.selected
     }
 
+    /// The entry the open right-click menu is about.
+    pub fn menu_mark(&self) -> Option<usize> {
+        None
+    }
+
     /// The rows of the list.
     pub fn row_count(&self) -> usize {
         match self.shown.as_ref().map(|shown| &shown.files) {
