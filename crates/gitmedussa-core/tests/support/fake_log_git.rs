@@ -10,6 +10,9 @@
 //! - `replay` and `replay-hang` work for `diff-tree` as well (the changed-files tests, which start
 //!   two `diff-tree` runs: the one with `--raw` and the one with `--numstat`): the `--raw` run
 //!   writes `log.bin`, the `--numstat` run writes `numstat.bin` (nothing if it is missing).
+//! - `replay`, `replay-hang` and `replay-chunks` work for `blame` as well: `log.bin` is written, in
+//!   `replay-chunks` in pieces of 37 bytes, each flushed and followed by 2 ms of waiting, so that
+//!   a reader sees the output arrive in many chunks that end inside lines.
 //! - `counts-hang`: for `diff-tree`, the `--raw` run replays `log.bin` and exits 0; the
 //!   `--numstat` run beats `heartbeat` forever without writing.
 //! - `counts-fail` + exit code: the `--raw` run as above; the `--numstat` run prints
@@ -301,7 +304,8 @@ fn main() {
             cat_file(&mode, &first, &args);
         }
     }
-    if command == "log" || command == "for-each-ref" || command == "diff-tree" {
+    if command == "log" || command == "for-each-ref" || command == "diff-tree" || command == "blame"
+    {
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -352,6 +356,27 @@ fn main() {
                 beat_forever(&beside("heartbeat"));
             }
             exit(param.parse().unwrap_or(0));
+        }
+        ("blame", "replay" | "replay-hang") => {
+            let bytes = std::fs::read(beside("log.bin")).unwrap_or_default();
+            if out.write_all(&bytes).is_err() {
+                exit(141);
+            }
+            out.flush().unwrap();
+            if mode == "replay-hang" {
+                beat_forever(&beside("heartbeat"));
+            }
+            exit(param.parse().unwrap_or(0));
+        }
+        ("blame", "replay-chunks") => {
+            let bytes = std::fs::read(beside("log.bin")).unwrap_or_default();
+            for piece in bytes.chunks(37) {
+                if out.write_all(piece).is_err() || out.flush().is_err() {
+                    exit(141);
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            exit(0);
         }
         ("log", "log-hang") => beat_forever(&beside("heartbeat")),
         ("for-each-ref", "refs-hang") => beat_forever(&beside("heartbeat")),
