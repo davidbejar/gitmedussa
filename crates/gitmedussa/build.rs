@@ -77,15 +77,16 @@ END
 /// a pull-request build checks out a synthetic merge commit), else `git rev-parse --short=7 HEAD`.
 /// With neither, nothing is set and the build still succeeds.
 ///
-/// Rebuild triggers: a change of `GITMEDUSSA_COMMIT`, and the git files that move when a commit
-/// is made: `HEAD` (branch switch, detached checkout), the file of the branch it points to, and
-/// `packed-refs` (where a branch lives after `git pack-refs`, `git gc`, a clone or a fetch). A
-/// path is watched only when it exists: cargo reruns the script on every build when a watched path
-/// is missing. In a worktree `.git` is a file and `HEAD` lives in the per-worktree git dir, while
-/// branch refs and `packed-refs` live in the common git dir, so each path is asked from git.
-/// A watched path that does not exist yet is replaced by its nearest existing parent folder, so a
-/// packed branch getting its first loose ref file is noticed. Limit: a folder is scanned for
-/// changes recursively, so a large `.git/refs/heads` costs a little time on each build.
+/// Rebuild triggers: a change of `GITMEDUSSA_COMMIT`, and these git files, each watched only when
+/// it exists (cargo reruns on every build when a watched path is missing) and never a folder (a
+/// folder such as `refs/heads` is shared by all worktrees and would rerun on unrelated branches):
+/// `HEAD` (branch switch, detached checkout), `packed-refs`, the loose ref file of the current
+/// branch, and the reflog `logs/HEAD`. The reflog is per worktree and is appended on every commit,
+/// amend, reset and checkout of this checkout, which is what refreshes the hash when the branch
+/// lives only in `packed-refs`. In a worktree `.git` is a file and the paths are in the per-worktree
+/// or common git dir, so each one is asked from git.
+/// Limit: with reflogs turned off and a packed-only branch, the hash can be stale until `HEAD` or
+/// `packed-refs` changes. It affects only the version text.
 fn bake_commit() {
     println!("cargo:rerun-if-env-changed=GITMEDUSSA_COMMIT");
     let from_env = env::var("GITMEDUSSA_COMMIT")
@@ -123,21 +124,15 @@ fn watch_git_files() {
     // `--git-path` prints a path relative to the current directory, so make it absolute.
     let watch = |what: &str| {
         if let Some(path) = git(&["rev-parse", "--path-format=absolute", "--git-path", what]) {
-            // Cargo reruns on every build when a watched path is missing: watch the nearest
-            // existing folder instead. A new file in it (a packed branch getting its first
-            // commit) changes the folder, and an unchanged folder costs no rebuild.
-            let mut path = std::path::PathBuf::from(path);
-            while !path.exists() {
-                if !path.pop() {
-                    return;
-                }
+            if !std::path::Path::new(&path).exists() {
+                return;
             }
-            let path = path.display();
             println!("cargo:rerun-if-changed={path}");
         }
     };
     watch("HEAD");
     watch("packed-refs");
+    watch("logs/HEAD");
     if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch(&branch);
     }
