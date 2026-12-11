@@ -109,6 +109,12 @@ jobs:
       MATRIX_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
+      # A release builds the run's own commit, the tagged commit the release's check job verified.
+      - name: Check the checkout is the run's commit (release)
+        if: ${{ inputs.release }}
+        run: |
+          head=$(git rev-parse HEAD)
+          [ "$head" = "$GITHUB_SHA" ] || { echo "checked out $head, not the run's commit $GITHUB_SHA"; exit 1; }
       - name: Read the version
         id: version
         run: |

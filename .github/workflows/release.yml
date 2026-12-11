@@ -34,6 +34,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the checkout is the run's commit
+        run: |
+          head=$(git rev-parse HEAD)
+          [ "$head" = "$GITHUB_SHA" ] || { echo "checked out $head, not the run's commit $GITHUB_SHA"; exit 1; }
       - name: Check the tag against the version
         id: tag
         env:

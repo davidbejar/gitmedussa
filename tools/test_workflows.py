@@ -40,12 +40,15 @@ def strip_comments(text):
 
 def called(text):
     """The local reusable workflows a workflow calls (quoted or not)."""
-    return set(re.findall(r"^\s*uses:\s*\./\.github/workflows/([\w.-]+)\s*$", text, re.M))
+    return set(re.findall(
+        r"""^\s*(?:-\s*)?uses:\s*["']?\./\.github/workflows/([\w.-]+?)["']?\s*$""",
+        strip_comments(text), re.M))
 
 
 def can_be_started_by_hand(text):
     """workflow_dispatch in any form: a key (quoted or not), `on: workflow_dispatch`, or a list."""
-    return re.search(r"^\s*workflow_dispatch:", text, re.M) is not None
+    return re.search(r"""(^|[\s\[,"'])workflow_dispatch(["']?\s*:|[\s\],"']|$)""",
+                     strip_comments(text), re.M) is not None
 
 
 def dispatchable(folder):
@@ -97,11 +100,19 @@ def checkout_refs(block):
     """The `ref:` and `repository:` values of a checkout step, block style or flow style."""
     text = strip_comments(block)
     values = re.findall(r"^\s*(?:ref|repository):\s*(.*?)\s*$", text, re.M)
+    for flow in re.findall(r"with:\s*\{(.*?)\}\s*$", text, re.M | re.S):
+        for item in flow.split(","):
+            key, _, value = item.partition(":")
+            if unquote(key) in ("ref", "repository"):
+                values.append(value)
     return [unquote(v) for v in values]
 
 
 def allowed(value):
-    return not re.search(r"\binputs\.|github\.event\.inputs\b", value)
+    if value == "":
+        return True
+    m = re.fullmatch(r"\$\{\{\s*([\w.]+)\s*\}\}", value)
+    return m is not None and m.group(1) in ALLOWED_REFS
 
 
 def violations(folder):
@@ -267,7 +278,7 @@ class ReleaseBuild(unittest.TestCase):
         self.assertEqual(len(found), 1, "one commit assertion in the package job")
         step = blocks[found[0]]
         # Only for a release: pull requests build a merge commit that is not $GITHUB_SHA's head.
-        self.assertRegex(step, r"^\s*if:\s*\$\{\{\s*inputs\.release\s*\}\}\s*$", )
+        self.assertRegex(step, r"(?m)^\s*if:\s*\$\{\{\s*inputs\.release\s*\}\}\s*$")
         self.assertNotRegex(step.split("run:", 1)[1], r"\$\{\{")
         names = names_of(blocks)
         self.assertLess(found[0], names.index("Build release"), "before the build")
