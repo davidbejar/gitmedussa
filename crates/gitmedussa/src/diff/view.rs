@@ -95,6 +95,8 @@ pub enum DiffEvent {
     ComputeMd5(Side),
     /// The user wants the diff closed (the close button, or Escape).
     CloseRequested,
+    /// The History button of the header was pressed: the owner opens the history of the file.
+    HistoryRequested,
 }
 
 /// The layout a mode is drawn in.
@@ -126,6 +128,9 @@ pub struct DiffView {
     /// Whether the header has its close button. A screen that has its own (the file history)
     /// takes it away.
     closable: bool,
+    /// Whether the header has the History button. Off by default: the owner that can say where the
+    /// history starts turns it on.
+    history_button: bool,
 }
 
 impl EventEmitter<DiffEvent> for DiffView {}
@@ -150,6 +155,16 @@ impl DiffView {
             pointer: None,
             kept: None,
             closable: true,
+            history_button: false,
+        }
+    }
+
+    /// Shows the History button in the header or not (not shown by default). Pressing it emits
+    /// [`DiffEvent::HistoryRequested`].
+    pub fn set_history_button(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.history_button != on {
+            self.history_button = on;
+            cx.notify();
         }
     }
 
@@ -649,7 +664,30 @@ fn split_path(path: &str) -> (&str, &str) {
     }
 }
 
-fn file_header(header: &DiffHeader, closable: bool, cx: &mut Context<DiffView>) -> gpui::Div {
+/// The History button of the header: a clock and the word, in the style of the other buttons.
+fn history_button(cx: &mut Context<DiffView>) -> impl IntoElement {
+    button_shell("diff-history")
+        .id("diff-history")
+        .gap(px(6.))
+        .h(px(28.))
+        .px(px(10.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme::border())
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::chip()))
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(DiffEvent::HistoryRequested)))
+        .child(crate::shell::history_icon::history_icon(theme::text()))
+        .child("History")
+}
+
+fn file_header(
+    header: &DiffHeader,
+    closable: bool,
+    history: bool,
+    cx: &mut Context<DiffView>,
+) -> gpui::Div {
     let tone = status_colour(header.status);
     let (folders, name) = split_path(&header.path);
     // The identity takes what the buttons leave, never less than 240 px (the buttons wrap to the
@@ -771,6 +809,7 @@ fn file_header(header: &DiffHeader, closable: bool, cx: &mut Context<DiffView>) 
                 ))
                 .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).bg(theme::border()))
         })
+        .when(history, |controls| controls.child(history_button(cx)))
         .when(closable, |controls| {
             controls.child(
                 div()
@@ -1119,7 +1158,7 @@ impl Render for DiffView {
         let Some(document) = &self.document else {
             return root;
         };
-        let header = file_header(&document.header, self.closable, cx);
+        let header = file_header(&document.header, self.closable, self.history_button, cx);
         let (show_options, content) = match &document.body {
             DiffBody::Text(text) => {
                 if !self.body.has_rows() && (self.convert.is_some() || self.body.is_building()) {

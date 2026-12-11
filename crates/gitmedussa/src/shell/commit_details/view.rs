@@ -308,22 +308,26 @@ impl CommitDetailsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let index = file.index;
-        let mut line = div()
-            .id(("details-file", row))
-            .debug_selector(move || format!("details-row-{row}"))
-            .relative()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .w_full()
-            .h(px(ROW_HEIGHT))
-            .px(px(PAD))
-            .when(layout == FileLayout::Tree, |d| d.pl(px(PAD + 16.)))
-            .text_size(px(12.5))
-            .cursor_pointer()
-            .hover(|style| style.bg(theme::chip()))
-            .tooltip(text_tip(file.title.clone()))
-            .on_click(cx.listener(move |this, _, _, cx| this.select_file(index, cx)));
+        let mut line =
+            div()
+                .id(("details-file", row))
+                .debug_selector(move || format!("details-row-{row}"))
+                .relative()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .w_full()
+                .h(px(ROW_HEIGHT))
+                .px(px(PAD))
+                .when(layout == FileLayout::Tree, |d| d.pl(px(PAD + 16.)))
+                .text_size(px(12.5))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme::chip()))
+                .tooltip(text_tip(file.title.clone()))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.set_row_hover(row, *hovered, cx)
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.select_file(index, cx)));
         if selected {
             line = line.child(
                 div()
@@ -372,6 +376,9 @@ impl CommitDetailsPanel {
                 .child(note)
         }))
         .child(badge(row, file.badge))
+        .when(self.hovered_row == Some(row), |line| {
+            line.child(self.history_icon_button(row, index, cx))
+        })
         .into_any_element()
     }
 }

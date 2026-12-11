@@ -452,7 +452,7 @@ fn a_stop_hook_runs_when_the_tab_is_closed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_stop_hook_runs_when_the_screen_is_dropped(cx: &mut TestAppContext) {
+fn a_stop_hook_does_not_run_twice_when_the_closed_screen_is_dropped(cx: &mut TestAppContext) {
     let (rig, cx) = ready(cx);
     let (history, _calls) = with_rows(&rig, cx, 2);
     let count = counting_hook(&history, cx);
@@ -462,4 +462,48 @@ fn a_stop_hook_runs_when_the_screen_is_dropped(cx: &mut TestAppContext) {
     drop(history);
     cx.run_until_parked();
     assert_eq!(count.get(), 1, "not twice");
+}
+
+/// A source that does nothing but count its stops.
+struct Idle;
+
+impl gitmedussa::HistorySource for Idle {
+    fn start_log(&mut self, _: gitmedussa_core::FileLogRequest, _: gitmedussa::HistorySender) {}
+    fn start_later(
+        &mut self,
+        _: gitmedussa_core::LaterCommitsRequest,
+        _: gitmedussa::HistorySender,
+    ) {
+    }
+    fn start_sides(&mut self, _: gitmedussa::SidesJob, _: gitmedussa::HistorySender) {}
+    fn stop(&mut self) {}
+}
+
+#[gpui::test]
+fn a_stop_hook_runs_once_when_the_screen_is_dropped_without_being_closed(cx: &mut TestAppContext) {
+    let (_rig, cx) = ready(cx);
+    let history = cx.update(|_, app| {
+        app.new(|cx| {
+            HistoryView::new(
+                gitmedussa::HistoryEnv {
+                    path: b"a.rs".to_vec(),
+                    start: oid(30),
+                    head: None,
+                    initial: ViewKind::Diff,
+                    choices: gitmedussa::SharedChoices::new(),
+                    source: Box::new(Idle),
+                    worker: None,
+                    points: None,
+                },
+                cx,
+            )
+        })
+    });
+    let count = counting_hook(&history, cx);
+    assert_eq!(count.get(), 0);
+    // Nothing closes it: the last handle goes, as when a window is removed.
+    drop(history);
+    cx.update(|_, _| {});
+    cx.run_until_parked();
+    assert_eq!(count.get(), 1);
 }

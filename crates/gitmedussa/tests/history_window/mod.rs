@@ -162,8 +162,10 @@ pub fn open<'a>(
 ) -> (World, &'a mut VisualTestContext) {
     // The history's worker threads wake the test scheduler from outside: allow it.
     cx.executor().allow_parking();
-    let dir =
-        Dir(std::env::temp_dir().join(format!("gitmedussa-history-{test}-{}", std::process::id())));
+    let dir = Dir(std::env::temp_dir().join(format!(
+        "gitmedussa-test-{}-history-{test}",
+        std::process::id()
+    )));
     let _ = std::fs::remove_dir_all(&dir.0);
     let folder = dir.0.join("repo");
     let commits = repository(&folder);
