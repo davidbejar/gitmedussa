@@ -58,7 +58,8 @@ pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
         // Renamed in the index: `HEAD` has this name, the index no longer does.
         let disk_mode = if untracked() { MODE_FILE } else { 0 };
         (head_side(renamed), disk_mode)
-    } else if let Some(unstaged) = unstaged {
+    } else {
+        let unstaged = unstaged?;
         // Nothing staged under this name: the index is `HEAD` (a conflict's old side is "ours",
         // which is `HEAD` in a merge, a cherry-pick and a rebase step; `git add -N` has no
         // blob at `HEAD`).
@@ -67,8 +68,6 @@ pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
             _ => head_side(unstaged),
         };
         (head, unstaged.request.new_mode)
-    } else {
-        return None;
     };
     if head.is_none() && disk_mode == 0 {
         return None;

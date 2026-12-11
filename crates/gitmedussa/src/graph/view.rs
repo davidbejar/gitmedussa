@@ -632,8 +632,12 @@ impl GraphView {
     /// is, and gives the graph the keyboard. False, and nothing changes, when there is no such
     /// row (a clean work tree) or the rows are frozen.
     pub fn select_wip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let _ = (window, cx);
-        false
+        if self.frozen.is_some() || self.uncommitted.is_none() {
+            return false;
+        }
+        self.select_with(Selection::Wip, Some(window), cx);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        true
     }
 
     /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
