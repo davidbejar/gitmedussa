@@ -1,0 +1,100 @@
+name: Release
+
+# Publishes a GitHub release when a version tag v<major>.<minor>.<patch> is pushed: checks the tag,
+# builds the three unsigned installers from the tagged commit with the Package workflow, and
+# publishes them with SHA256SUMS. The logic is in packaging/release/release.sh. See
+# docs/development/packaging.md, "Releases".
+on:
+  push:
+    tags:
+      # Only plain version tags; release.sh checks the exact form again.
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+# One run per tag, never cancelled halfway (a cancelled run could leave a draft behind, which the
+# next run deletes, but never a half-published release).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag against the version
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          out=$(bash packaging/release/release.sh check-tag "$TAG" Cargo.toml)
+          echo "$out"
+          echo "$out" >> "$GITHUB_OUTPUT"
+      - name: Find the tagged commit
+        id: commit
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The commit the remote tag names must be the commit checked out here.
+          commit=$(bash packaging/release/release.sh tag-commit "$TAG" origin "$(git rev-parse HEAD)")
+          echo "commit=$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Check the commit is on main
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          bash packaging/release/release.sh check-on-main "$COMMIT" origin/main
+
+  build:
+    name: build
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+
+  publish:
+    name: publish
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The only job with a write token: it creates the release.
+    permissions:
+      contents: write
+    # Pinned to full commits here, where the token can write (resolved from the v4 tags).
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - name: Download the installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: gitmedussa-installer-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+          REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          bash packaging/release/release.sh publish "$TAG" "$VERSION" "$PRERELEASE" "$COMMIT" "$REPO" dist origin
