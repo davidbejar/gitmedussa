@@ -139,11 +139,29 @@ expect "check-on-main: an unknown commit fails" 1 \
     "$script" check-on-main 0123456789012345678901234567890123456789 origin/main "$repo"
 expect "check-on-main: a missing main fails" 1 "$script" check-on-main "$a" origin/nothing "$repo"
 
+# Only main's own line counts (its first parents): a commit of a work branch that was merged into
+# main is an ancestor of main, but it was never main itself and is not released.
+merged="$work/merged"
+git init -q -b main "$merged"
+git -C "$merged" commit -q --allow-empty -m M1
+m1=$(git -C "$merged" rev-parse HEAD)
+git -C "$merged" checkout -q -b work
+git -C "$merged" commit -q --allow-empty -m W1
+w1=$(git -C "$merged" rev-parse HEAD)
+git -C "$merged" checkout -q main
+git -C "$merged" commit -q --allow-empty -m M2
+git -C "$merged" merge -q --no-ff -m "Merge work" work
+mm=$(git -C "$merged" rev-parse HEAD)
+expect "check-on-main: the merge commit on main" 0 "$script" check-on-main "$mm" main "$merged"
+expect "check-on-main: an older commit of main's own line" 0 "$script" check-on-main "$m1" main "$merged"
+expect "check-on-main: a merged work-branch commit fails" 1 "$script" check-on-main "$w1" main "$merged"
+has "check-on-main: the failure says why" "$(cat "$work/stderr")" "first-parent"
+
 # ---------------------------------------------------------------- notes
 expect "notes: pre-release" 0 "$script" notes 0.4.1 true owner/repo
 n=$out
 for needle in "gitMedussa 0.4.1" "pre-release" "unsigned" "Privacy & Security" "Open Anyway" \
-    "More info" "Run anyway" "gitmedussa-0.4.1-macos-arm64.dmg" \
+    "More info" "Run anyway" "Smart App Control" "gitmedussa-0.4.1-macos-arm64.dmg" \
     "gitmedussa-0.4.1-windows-x64-setup.exe" "gitmedussa-0.4.1-windows-arm64-setup.exe" \
     "SHA256SUMS" "https://github.com/owner/repo/blob/v0.4.1/docs/roadmap.md"; do
     has "notes: says '$needle'" "$n" "$needle"
@@ -151,6 +169,28 @@ done
 expect "notes: release" 0 "$script" notes 1.2.0 false owner/repo
 hasnt "notes: a 1.x release is not called a pre-release" "$out" "pre-release"
 expect "notes: a bad pre-release value fails" 2 "$script" notes 0.4.1 maybe owner/repo
+
+# ---------------------------------------------------------------- check-notes
+# A release as GitHub returns it: the title, and a body that is the hand-written notes followed by
+# the generated change notes.
+release_json() { # release_json <title> <body>
+    jq -n --arg n "$1" --arg b "$2" '{name: $n, body: $b}'
+}
+generated=$'## What\'s Changed\n* Some change by @someone in #1'
+body="$("$script" notes 0.4.1 true owner/repo)"$'\n\n'"$generated"
+expect "check-notes: the notes and the title" 0 "$script" check-notes 0.4.1 \
+    <<<"$(release_json "gitMedussa 0.4.1" "$body")"
+expect "check-notes: CRLF line ends are fine" 0 "$script" check-notes 0.4.1 \
+    <<<"$(release_json "gitMedussa 0.4.1" "${body//$'\n'/$'\r\n'}")"
+expect "check-notes: a wrong title fails" 1 "$script" check-notes 0.4.1 \
+    <<<"$(release_json "gitMedussa 0.4.2" "$body")"
+expect "check-notes: no title fails" 1 "$script" check-notes 0.4.1 <<<'{"body": "x"}'
+expect "check-notes: only generated notes fail" 1 "$script" check-notes 0.4.1 \
+    <<<"$(release_json "gitMedussa 0.4.1" "$generated")"
+for needle in "unsigned" "Open Anyway" "Run anyway" "Smart App Control"; do
+    expect "check-notes: notes without the '$needle' line fail" 1 "$script" check-notes 0.4.1 \
+        <<<"$(release_json "gitMedussa 0.4.1" "$(grep -v "$needle" <<<"$body")")"
+done
 
 # ---------------------------------------------------------------- check-dist, sums
 dist() { # dist <dir> <version>: the three installers as the build makes them
@@ -237,7 +277,8 @@ if [ "$1" = api ]; then
         case "$1" in
             -X | --method) method=$2; shift 2 ;;
             --paginate) shift ;;
-            -F | -f) args+=("$2"); shift 2 ;;
+            -F) args+=("typed:$2"); shift 2 ;;
+            -f) args+=("string:$2"); shift 2 ;;
             *) path=$1; shift ;;
         esac
     done
@@ -254,12 +295,16 @@ if [ "$1" = api ]; then
                 { echo "HTTP 404: Not Found" >&2; exit 1; } ;;
         "DELETE repos/owner/repo/releases/"*)
             id=${path##*/}
+            jq -e --argjson id "$id" 'any(.[]; .id == $id)' "$state" >/dev/null ||
+                { echo "HTTP 404: Not Found" >&2; exit 1; }
             save --argjson id "$id" '[.[] | select(.id != $id)]' ;;
         "PATCH repos/owner/repo/releases/"*)
             id=${path##*/}
-            [ "${args[0]}" = draft=false ] || { echo "fake gh: unexpected PATCH ${args[*]}" >&2; exit 1; }
+            # The API wants a JSON boolean: -f would send the string "false".
+            [ "${args[*]}" = typed:draft=false ] || { echo "fake gh: unexpected PATCH ${args[*]}" >&2; exit 1; }
             [ -n "${FAKE_PATCH_FAIL:-}" ] && { echo "HTTP 500" >&2; exit 1; }
-            save --argjson id "$id" 'map(if .id == $id then .draft = false else . end)'
+            save --argjson id "$id" --arg drop "${FAKE_PATCH_DROP_ASSET:-}" \
+                'map(if .id == $id then .draft = false | .assets |= map(select(.name != $drop)) else . end)'
             jq --argjson id "$id" '[.[] | select(.id == $id)][0]' "$state" ;;
         *) echo "fake gh: unexpected api call: $method $path" >&2; exit 1 ;;
     esac
@@ -267,18 +312,29 @@ if [ "$1" = api ]; then
 fi
 if [ "$1 $2" = "release create" ]; then
     shift 2
-    tag="" files=() draft=false pre=false
+    tag="" files=() draft=false pre=false title="" body="" generate=false
     while [ $# -gt 0 ]; do
         case "$1" in
-            --repo | --title | --notes-file) shift 2 ;;
+            --repo) shift 2 ;;
+            --title) title=$2; shift 2 ;;
+            --notes-file) body=$(cat "$2") || exit 1; shift 2 ;;
             --draft) draft=true; shift ;;
             --prerelease) pre=true; shift ;;
-            --verify-tag | --generate-notes) shift ;;
+            --generate-notes) generate=true; shift ;;
+            --verify-tag) shift ;;
             -*) echo "fake gh: unexpected flag $1" >&2; exit 1 ;;
             *) if [ -z "$tag" ]; then tag=$1; else files+=("$1"); fi; shift ;;
         esac
     done
     [ -n "${FAKE_CREATE_FAIL:-}" ] && { echo "HTTP 502: upload failed" >&2; exit 1; }
+    jq -e --arg t "$tag" 'any(.[]; .tag_name == $t and .draft == false)' "$state" >/dev/null &&
+        { echo "a release with the same tag name already exists: $tag" >&2; exit 1; }
+    # Stand-ins for what the real tool might do wrong: drop the file's notes, change the title.
+    [ -n "${FAKE_DROP_NOTES:-}" ] && body=""
+    title=${FAKE_TITLE:-$title}
+    [ "$generate" = true ] && body="$body"$'\n\n'"## What's Changed"$'\n'"* Some change by @someone in #1"
+    # Someone moves the tag on GitHub while the release is being made.
+    [ -n "${FAKE_MOVE_TAG:-}" ] && git --git-dir="$FAKE_REMOTE" tag -f "$tag" "$FAKE_MOVE_TAG" >/dev/null
     assets="[]"
     for f in "${files[@]}"; do
         name=$(basename "$f")
@@ -287,7 +343,8 @@ if [ "$1 $2" = "release create" ]; then
     done
     id=$(( $(jq '[.[].id] | max // 100' "$state") + 1 ))
     save --argjson id "$id" --arg t "$tag" --argjson d "$draft" --argjson p "$pre" --argjson a "$assets" \
-        '. + [{"id": $id, "tag_name": $t, "draft": $d, "prerelease": $p, "assets": $a}]'
+        --arg n "$title" --arg b "$body" \
+        '. + [{"id": $id, "tag_name": $t, "name": $n, "body": $b, "draft": $d, "prerelease": $p, "assets": $a}]'
     echo "https://github.com/owner/repo/releases/tag/untagged-$id"
     exit 0
 fi
@@ -295,7 +352,7 @@ echo "fake gh: unexpected call: $*" >&2
 exit 1
 EOF
 chmod +x "$bin/gh"
-export FAKE_LOG="$work/gh.log" FAKE_STATE="$work/releases.json"
+export FAKE_LOG="$work/gh.log" FAKE_STATE="$work/releases.json" FAKE_REMOTE="$remote"
 
 # The remote's v0.4.1 tag points at $a; the release is built from $a.
 dist "$d" 0.4.1
@@ -320,6 +377,9 @@ has "publish: never makes a tag" "$(log)" "--verify-tag"
 has "publish: generated change notes" "$(log)" "--generate-notes"
 has "publish: marked pre-release" "$(log)" "--prerelease"
 has "publish: titled with the version" "$(log)" "--title gitMedussa 0.4.1"
+same "publish: the release's title" "$(state -r '.[0].name')" "gitMedussa 0.4.1"
+has "publish: the hand-written notes are in the release" "$(state -r '.[0].body')" "Smart App Control"
+has "publish: the generated notes follow" "$(state -r '.[0].body')" "## What's Changed"
 if grep -n 'release create' "$FAKE_LOG" | cut -d: -f1 | head -n1 |
     { read -r c; p=$(grep -n 'PATCH' "$FAKE_LOG" | cut -d: -f1 | head -n1); [ -n "$c" ] && [ -n "$p" ] && [ "$c" -lt "$p" ]; }; then
     ok "publish: made public only after the files are attached"
@@ -360,6 +420,24 @@ start "[]"
 rm "$d/gitmedussa-0.4.1-macos-arm64.dmg"
 expect "publish: a missing installer fails" 1 publish
 same "publish: no gh call without the installers" "$(log)" ""
+
+start "[]"
+FAKE_MOVE_TAG=$b expect "publish: a tag moved while the draft was made fails" 1 publish
+hasnt "publish: a draft for a moved tag is not made public" "$(log)" "PATCH"
+same "publish: the draft for a moved tag stays a draft" "$(state '[.[].draft]')" '[true]'
+git --git-dir="$remote" tag -f v0.4.1 "$a" >/dev/null
+
+start "[]"
+FAKE_DROP_NOTES=1 expect "publish: a draft without the hand-written notes fails" 1 publish
+hasnt "publish: a draft without the notes is not made public" "$(log)" "PATCH"
+
+start "[]"
+FAKE_TITLE="gitMedussa 0.4.2" expect "publish: a draft with a wrong title fails" 1 publish
+hasnt "publish: a draft with a wrong title is not made public" "$(log)" "PATCH"
+
+start "[]"
+FAKE_PATCH_DROP_ASSET=SHA256SUMS expect "publish: a published release missing a file fails" 1 publish
+has "publish: the read-back of the published release says why" "$(cat "$work/stderr")" "does not hold"
 
 start "[]"
 FAKE_PATCH_FAIL=1 expect "publish: a failed publish step fails" 1 publish
