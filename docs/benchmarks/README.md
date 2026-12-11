@@ -56,6 +56,18 @@ repository (`first-rows`, `scroll`, and `idle` with a repository) are in the pro
 not finish, or whose window does not show that folder, ends with a non-ok status (and a non-zero exit
 code) and so never counts.
 
+## Idle memory is bimodal
+
+Added on 2026-12-11. The idle footprint with a repository open has two levels, about 74 MB and
+about 90 to 94 MB, from one launch to the next. The difference is one extra window drawable of
+about 16.6 MB (2560 x 1600 x 4 bytes, window 1280 x 800 at scale 2.0), the effect described in
+[the third window drawable](../research/gpui-third-drawable.md). So two official runs can differ
+by about 16 MB without any change in the program. The fix round's run (94.5 MB) was on the high
+level; the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
+research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work
+planned for iteration 5. Not built: reporting the IOSurface total beside the footprint, or running
+enough idle repetitions to show both levels.
+
 ## The diff measurements (recorded, not gated)
 
 From iteration 2 the product's `diff` scenario measures what the diff feature costs. These figures are
@@ -549,4 +561,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-3-recorded/attempt-1-20261209T155315Z](iteration-3-recorded/attempt-1-20261209T155315Z/summary.md) | iteration-3-recorded | 1 | 2026-12-09T15:53:15Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 | [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 | [iteration-4/attempt-1-20261210T212136Z](iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
+| [iteration-4-fixes/attempt-1-20261211T085024Z](iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
 <!-- results-index:end -->

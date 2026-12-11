@@ -5,11 +5,17 @@ work is done by `.github/workflows/package.yml` and the scripts in `packaging/`.
 
 ## What is built
 
-| Target | File | Tool | Size at 0.0.0 |
-|---|---|---|---|
-| macOS, Apple Silicon | `gitmedussa-<version>-macos-arm64.dmg` | `hdiutil` (ULMO, LZMA) | 1.8 MB |
-| Windows x64 | `gitmedussa-<version>-windows-x64-setup.exe` | Inno Setup 6 | 4.2 MB |
-| Windows ARM64 | `gitmedussa-<version>-windows-arm64-setup.exe` | Inno Setup 6 | 4.0 MB |
+| Target | File | Tool | Size, first build (version 0.0.0) | Size of the CI artifact, 0.4.1 |
+|---|---|---|---|---|
+| macOS, Apple Silicon | `gitmedussa-<version>-macos-arm64.dmg` | `hdiutil` (ULMO, LZMA) | 1.8 MB | 2,765,912 bytes |
+| Windows x64 | `gitmedussa-<version>-windows-x64-setup.exe` | Inno Setup 6 | 4.2 MB | 4,975,629 bytes |
+| Windows ARM64 | `gitmedussa-<version>-windows-arm64-setup.exe` | Inno Setup 6 | 4.0 MB | 4,673,797 bytes |
+
+The first sizes were measured when the packaging was first built, at version 0.0.0, and have not
+been measured again. The last column is the size of the zipped artifact that the Package run
+48750365060 (commit `4726873`, 2026-12-11) uploaded for each target, as the GitHub API reports it.
+It is the size of the archive, not of the installer file inside it, so the two columns are not
+exactly comparable.
 
 The version is the `[workspace.package]` version of the root `Cargo.toml`.
 
