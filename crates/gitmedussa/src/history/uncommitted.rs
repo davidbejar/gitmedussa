@@ -34,13 +34,12 @@ pub struct UncommittedFile {
 pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
     let staged = snapshot.tracked_at(List::Staged, path);
     let unstaged = snapshot.tracked_at(List::Unstaged, path);
-    let untracked = || {
-        snapshot
-            .untracked
-            .iter()
-            .any(|item| !item.is_folder && &*item.path == path)
-    };
+    // On disk and not tracked: a file of the list, or inside a folder the status lists as one
+    // item (nothing else of that folder is tracked).
+    let untracked = || on_disk_untracked(snapshot, path);
     // What `HEAD` has under this name, and what the disk has (its mode; 0 for no file).
+    let mut renamed_to = None;
+    let mut read_path: &[u8] = path;
     let (head, disk_mode) = if let Some(staged) = staged {
         let head = match staged.change {
             // New in the index under this name (a rename's or a copy's new name too).
@@ -58,8 +57,23 @@ pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
     } else if let Some(renamed) = snapshot.staged.iter().find(|entry| {
         entry.change == StatusChange::Renamed && entry.old_path.as_deref() == Some(path)
     }) {
-        // Renamed in the index: `HEAD` has this name, the index no longer does.
-        let disk_mode = if untracked() { MODE_FILE } else { 0 };
+        // Renamed in the index: `HEAD` has this name, the index no longer does. The file lives on
+        // under the new name, so that is where the disk is read; a file back under the old name
+        // is read there instead.
+        let new_mode = snapshot
+            .tracked_at(List::Unstaged, renamed.path())
+            .map_or(renamed.request.new_mode, |unstaged| {
+                unstaged.request.new_mode
+            });
+        let disk_mode = if untracked() {
+            MODE_FILE
+        } else {
+            if new_mode != 0 {
+                renamed_to = Some(renamed.path().to_vec());
+                read_path = renamed.path();
+            }
+            new_mode
+        };
         (head_side(renamed), disk_mode)
     } else {
         let unstaged = unstaged?;
@@ -87,7 +101,7 @@ pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
     Some(UncommittedFile {
         request: WorkTreeFileRequest {
             side: WorkTreeSide::Unstaged,
-            path: path.into(),
+            path: read_path.into(),
             old_blob,
             old_mode,
             new_blob: None,
@@ -96,7 +110,19 @@ pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
             force: false,
         },
         status,
-        renamed_to: None,
+        renamed_to,
+    })
+}
+
+/// Whether `path` is on disk and untracked: listed itself, or inside a listed untracked folder.
+fn on_disk_untracked(snapshot: &Snapshot, path: &[u8]) -> bool {
+    snapshot.untracked.iter().any(|item| {
+        if item.is_folder {
+            path.strip_prefix(&*item.path)
+                .is_some_and(|rest| rest.first() == Some(&b'/'))
+        } else {
+            &*item.path == path
+        }
     })
 }
 
