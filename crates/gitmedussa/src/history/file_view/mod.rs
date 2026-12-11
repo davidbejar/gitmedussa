@@ -11,4 +11,5 @@
 //!   stopped. A hand takes its place in tests.
 
 pub mod index;
+pub mod source;
 pub mod words;

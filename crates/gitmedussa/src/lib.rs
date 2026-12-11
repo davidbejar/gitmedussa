@@ -49,6 +49,10 @@ pub use graph::{
     STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};
+pub use history::file_view::source::{
+    file_source_with_git, real_file_source, BlameJob, FileContent, FileMessage, FileSender,
+    FileSource, Loaded as FileLoaded, StartFileView, TextJob, Wanted as FileWanted,
+};
 pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
 pub use history::{
