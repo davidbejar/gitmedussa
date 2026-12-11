@@ -873,9 +873,7 @@ fn page_down_and_page_up_move_by_about_a_screen(cx: &mut TestAppContext) {
 // ---- HEAD that is not known when the screen opens -------------------------------------------
 
 #[gpui::test]
-fn the_later_run_starts_once_when_the_refs_arrive_after_the_screen_opened(
-    cx: &mut TestAppContext,
-) {
+fn the_later_run_starts_once_when_the_refs_arrive_after_the_screen_opened(cx: &mut TestAppContext) {
     let (rig, cx) = ready(cx);
     let calls = arm(&rig, cx);
     open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);

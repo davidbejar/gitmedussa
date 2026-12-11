@@ -3,13 +3,24 @@
 //! with the page.
 
 use super::MainView;
+use crate::graph::{GraphEvent, GraphView};
 use crate::history::{
     real_source, DiffWorker, HistoryEnv, HistoryEvent, HistoryView, PointSink, StartHistory,
     ViewKind,
 };
 use crate::page::PageId;
 use gitmedussa_core::{ObjectId, RefKind};
-use gpui::{AppContext as _, Context, Entity, Focusable, Window};
+use gpui::{AppContext as _, Context, Entity, Focusable, Subscription, Window};
+
+/// What `HEAD` names, as the graph knows the refs: the checked-out branch or a detached `HEAD`.
+/// `None` for an unborn branch and while the refs are not known.
+fn head_of(graph: &GraphView) -> Option<ObjectId> {
+    graph
+        .refs()
+        .iter()
+        .find(|git_ref| git_ref.kind == RefKind::Head || git_ref.is_checked_out)
+        .map(|git_ref| git_ref.target)
+}
 
 /// What the window keeps for the file history screens.
 pub(super) struct HistorySlot {
@@ -77,14 +88,11 @@ impl MainView {
         let folder = page.identity().to_path_buf();
         // HEAD as the graph knows it: the checked-out branch or a detached HEAD. No such ref (an
         // unborn branch, or the refs are not read yet): no later commits are looked for.
-        let head = page.graph.as_ref().and_then(|graph| {
-            graph
-                .read(cx)
-                .refs()
-                .iter()
-                .find(|git_ref| git_ref.kind == RefKind::Head || git_ref.is_checked_out)
-                .map(|git_ref| git_ref.target)
-        });
+        let head = page
+            .graph
+            .as_ref()
+            .and_then(|graph| head_of(graph.read(cx)));
+        let graph = page.graph.clone();
         let worker = self
             .starters()
             .and_then(|starters| starters.start_details.clone())
@@ -117,6 +125,26 @@ impl MainView {
                 this.history_event(id, event, window, cx)
             },
         );
+        // `HEAD` unknown now (the refs are not read yet): the later commits are asked for when
+        // the graph knows it, once.
+        let subscription = match graph.filter(|_| head.is_none()) {
+            Some(graph) => {
+                let waiting = view.downgrade();
+                let on_refs = cx.subscribe(&graph, move |_, graph, _: &GraphEvent, cx| {
+                    let Some(history) = waiting.upgrade() else {
+                        return;
+                    };
+                    if !history.read(cx).is_waiting_for_head() {
+                        return;
+                    }
+                    if let Some(head) = head_of(graph.read(cx)) {
+                        history.update(cx, |history, _| history.head_known(head));
+                    }
+                });
+                Subscription::join(subscription, on_refs)
+            }
+            None => subscription,
+        };
         let active = self.is_active(id);
         let Some(page) = self.page_mut(id) else {
             return false;

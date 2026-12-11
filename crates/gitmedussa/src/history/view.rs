@@ -164,6 +164,10 @@ pub struct SelectedCommit {
 /// The screen.
 pub struct HistoryView {
     path: Vec<u8>,
+    /// The start commit, kept for a later run that waits for `HEAD`.
+    start: ObjectId,
+    /// True while no later run was started and none was ruled out: `HEAD` was not known at open.
+    waiting_for_head: bool,
     /// The path split for the header: the folders and the name.
     title: (SharedString, SharedString),
     model: Model,
@@ -305,6 +309,8 @@ impl HistoryView {
         }
         HistoryView {
             title: split_title(&path),
+            start,
+            waiting_for_head: head.is_none(),
             path,
             model: Model::new(start),
             source,
@@ -468,6 +474,31 @@ impl HistoryView {
             }
             self.selection_moved(cx);
         }
+    }
+
+    /// `HEAD` is known now (the refs arrived after the screen opened). The later commits are asked
+    /// for, once: a screen that was told `HEAD` when it opened, or that already used this, does
+    /// nothing.
+    pub fn head_known(&mut self, head: ObjectId) {
+        if !self.waiting_for_head {
+            return;
+        }
+        self.waiting_for_head = false;
+        if head != self.start {
+            self.source.start_later(
+                LaterCommitsRequest {
+                    start: self.start,
+                    head,
+                    path: self.path.clone(),
+                },
+                self.out.clone(),
+            );
+        }
+    }
+
+    /// True while the screen waits for `HEAD` to start the later commits.
+    pub fn is_waiting_for_head(&self) -> bool {
+        self.waiting_for_head
     }
 
     // ---- Seams and accessors ----------------------------------------------------------------
