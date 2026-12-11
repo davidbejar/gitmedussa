@@ -62,9 +62,7 @@ impl Recents {
     /// Takes in what a tab event says. `rows` are the tabs now, which may be later than the
     /// event (a subscriber runs after the update that emitted it).
     pub fn apply(&mut self, event: &TabEvent, rows: &[TabRow]) {
-        for row in rows {
-            self.rename(&row.path, &row.identity);
-        }
+        self.name_by_identity(rows);
         match event {
             TabEvent::Opened { id, .. } | TabEvent::Selected { id, .. } => {
                 if let Some(row) = rows.iter().find(|row| row.id == *id) {
@@ -78,6 +76,14 @@ impl Recents {
                 }
             }
             TabEvent::Moved { .. } | TabEvent::Reloaded { .. } => {}
+        }
+    }
+
+    /// The loads of some tabs found the top of their repository: each entry listed by the
+    /// folder a tab was opened as is listed by the top from now on, and a repeat is dropped.
+    pub fn name_by_identity(&mut self, rows: &[TabRow]) {
+        for row in rows {
+            self.rename(&row.path, &row.identity);
         }
     }
 

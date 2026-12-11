@@ -206,7 +206,8 @@ impl MainView {
     }
 
     /// Page `id` has learned the top of its work tree, which is what is saved for it from now
-    /// on: its folds are kept under the top, and a save is asked for (nothing else says that the
+    /// on: its folds are kept under the top, the recents name it by the top, and a save is asked
+    /// for (nothing else says that the
     /// tab's saved name changed). Nothing is read from the disk and no Git run is made: the
     /// load had the top already.
     pub(crate) fn work_tree_found(&mut self, id: PageId, cx: &mut Context<Self>) {
@@ -216,6 +217,8 @@ impl MainView {
                 .left
                 .update(cx, |panel, cx| panel.set_fold_key(&top, cx));
         }
+        let rows = self.tab_rows();
+        self.recents.name_by_identity(&rows);
         self.request_save(cx);
     }
 
