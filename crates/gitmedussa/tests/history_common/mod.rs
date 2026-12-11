@@ -48,8 +48,24 @@ impl HistorySource for Hand {
     }
 }
 
-/// Puts a hand in place of the history's source of the rig's window.
+/// A File view source that does nothing: the tests of the screen itself must not start the real
+/// one, whose worker thread would wake the test scheduler from outside. The File view's own tests
+/// put a hand that records in its place.
+struct Inert;
+
+impl gitmedussa::FileSource for Inert {
+    fn load(&mut self, _: gitmedussa::TextJob, _: gitmedussa::FileSender) {}
+    fn start_blame(&mut self, _: gitmedussa::BlameJob, _: gitmedussa::FileSender) {}
+    fn stop_blame(&mut self) {}
+    fn stop(&mut self) {}
+}
+
+/// Puts a hand in place of the history's source of the rig's window (and an inert one in place of
+/// the File view's).
 pub fn arm(rig: &Rig, cx: &mut VisualTestContext) -> Rc<RefCell<Calls>> {
+    rig.main.update(cx, |main, _| {
+        main.set_file_view_source(Rc::new(|_: &Path| Box::new(Inert)))
+    });
     let calls: Rc<RefCell<Calls>> = Rc::default();
     let made = Rc::clone(&calls);
     let source: StartHistory = Rc::new(move |_: &Path| {
