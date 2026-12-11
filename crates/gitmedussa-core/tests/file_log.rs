@@ -448,27 +448,6 @@ fn a_start_that_is_not_part_of_head_has_no_later_run() {
     assert!(later(&f, 4, 1, b"f.txt").unwrap().is_none());
 }
 
-#[test]
-fn a_rename_after_the_start_ends_the_later_list_at_the_commit_that_moved_the_file() {
-    // The limit, written down: Git follows a name back in time, never forward. The later list
-    // is the commits that changed the name the file had at the start; the commit that moved it
-    // away shows as a deletion, and nothing after it is found under the new name.
-    let mut s = Script::new();
-    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 8)));
-    s.add(ScriptCommit::new("edit").write("f.txt", &(lines("a", 8) + "x\n")));
-    s.add(ScriptCommit::new("edit 2").write("f.txt", &(lines("a", 8) + "x\ny\n")));
-    s.add(ScriptCommit::new("move").rename("f.txt", "g.txt"));
-    s.add(ScriptCommit::new("edit after move").write("g.txt", &(lines("a", 8) + "x\ny\nz\n")));
-    let f = fixture("later-rename", &s);
-    let d = later(&f, 1, 4, b"f.txt").unwrap().expect("on the branch");
-    assert_eq!(ids_of(&d, &f), [3, 2]);
-    assert_eq!(statuses(&d), [Deleted, Modified]);
-    assert_eq!(d.rows[0].path, b"f.txt");
-    // Asked with the name it has at head, there is nothing before the move.
-    let d = later(&f, 3, 4, b"g.txt").unwrap().expect("on the branch");
-    assert_eq!(ids_of(&d, &f), [4]);
-}
-
 /// A merge that leaves the file as its first parent had it is not a later commit: Git prints it
 /// for a plain path log (with no status record), and it must not become a row of its own.
 #[test]
@@ -548,6 +527,9 @@ fn a_rename_after_the_start_is_followed_to_the_new_name() {
     assert_eq!(d.rows[1].from.as_deref(), Some(&b"f.txt"[..]));
     assert_eq!(d.rows[2].path, b"f.txt");
     assert_eq!(d.count, 3);
+    // Asked with the name it has at head, there is nothing between the move and head but the edit.
+    let d = later(&f, 3, edit, b"d/g.txt").unwrap().expect("on branch");
+    assert_eq!(ids_of(&d, &f), [5]);
 }
 
 #[test]
@@ -568,6 +550,25 @@ fn two_renames_after_the_start_are_followed_one_after_the_other() {
     assert_eq!(paths, [&b"h.txt"[..], b"h.txt", b"g.txt", b"g.txt"]);
     assert_eq!(d.rows[1].from.as_deref(), Some(&b"g.txt"[..]));
     assert_eq!(d.rows[3].from.as_deref(), Some(&b"f.txt"[..]));
+}
+
+/// The chain is followed up to a cap (32 moves); after that the move shows as a deletion.
+#[test]
+fn a_very_long_chain_of_moves_is_followed_up_to_a_cap() {
+    let mut s = Script::new();
+    let start = s.add(ScriptCommit::new("add").write("n0.txt", &lines("a", 8)));
+    let mut head = start;
+    for i in 0..35 {
+        head =
+            s.add(ScriptCommit::new("move").rename(format!("n{i}.txt"), format!("n{}.txt", i + 1)));
+    }
+    let f = fixture("later-cap", &s);
+    let d = later(&f, start, head, b"n0.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(d.count, 33, "32 moves followed, then the one that is not");
+    assert_eq!(d.rows[0].status, Deleted);
+    assert!(d.rows[1..].iter().all(|r| r.status == Renamed));
 }
 
 #[test]
@@ -949,6 +950,7 @@ fn config_that_changes_git_logs_output_changes_nothing_here() {
     let f = fixture("config", &s);
     let before = earlier(&f, 2, b"d/g.txt").unwrap();
     assert_eq!(statuses(&before), [Modified, Renamed, Added]);
+    let later_before = later(&f, 0, 2, b"d/f.txt").unwrap().expect("on the branch");
     for (key, value) in [
         ("diff.renames", "false"),
         ("diff.renameLimit", "1"),
@@ -980,7 +982,8 @@ fn config_that_changes_git_logs_output_changes_nothing_here() {
     let after = earlier(&f, 2, b"d/g.txt").unwrap();
     assert_eq!(after.rows, before.rows);
     let later_run = later(&f, 0, 2, b"d/f.txt").unwrap().expect("on the branch");
-    assert_eq!(statuses(&later_run), [Deleted]);
+    assert_eq!(later_run.rows, later_before.rows);
+    assert_eq!(statuses(&later_run), [Modified, Renamed]);
 }
 
 #[test]

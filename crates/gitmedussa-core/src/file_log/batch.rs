@@ -196,6 +196,21 @@ impl FileLogBatch {
 
     /// Adds a copy of `entry`.
     pub(crate) fn push_entry(&mut self, entry: FileLogEntry<'_>) {
+        let old_path = entry
+            .renamed_from()
+            .or(entry.copied_from())
+            .unwrap_or_default();
+        self.push_changed(entry, entry.status(), entry.path(), old_path);
+    }
+
+    /// Adds a copy of `entry` with another status and paths.
+    pub(crate) fn push_changed(
+        &mut self,
+        entry: FileLogEntry<'_>,
+        status: FileLogStatus,
+        path: &[u8],
+        old_path: &[u8],
+    ) {
         self.push(&NewEntry {
             id: entry.id(),
             parents: entry.parents(),
@@ -204,12 +219,9 @@ impl FileLogBatch {
             name: entry.author_name(),
             email: entry.author_email(),
             subject: entry.subject(),
-            status: entry.status(),
-            path: entry.path(),
-            old_path: entry
-                .renamed_from()
-                .or(entry.copied_from())
-                .unwrap_or_default(),
+            status,
+            path,
+            old_path,
         });
     }
 

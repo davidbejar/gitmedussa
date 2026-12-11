@@ -91,16 +91,26 @@ mod parse;
 
 pub use batch::{FileLogBatch, FileLogEntry, FileLogStatus};
 
+use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use crate::changes::{ChangeStatus, ChangedFilesRun};
 use crate::error::{Error, Result};
-use crate::git::{GitCancel, GitStream, Repository, Run};
+use crate::git::{GitStream, Repository, Run};
 use crate::oid::ObjectId;
 use parse::{ParseError, Parser};
 
 /// The most entries in one batch.
 pub const FILE_LOG_BATCH: usize = 512;
+
+/// After the first batch, entries wait for this long since the last batch was sent, unless a full
+/// batch is ready: the same pause as the history load's partial batches.
+const BATCH_PAUSE: Duration = Duration::from_millis(30);
+
+/// The most renames of a file after the start that the later run follows one after the other.
+const MAX_MOVES: usize = 32;
 
 /// Size of one read from `git`.
 const READ_BLOCK: usize = 64 * 1024;
@@ -127,10 +137,19 @@ pub struct LaterCommitsRequest {
 }
 
 /// Stops a [`FileLogRun`] from any thread. Cheap to clone; `Send` and `Sync`.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct FileLogCancel {
     cancelled: Arc<AtomicBool>,
-    git: GitCancel,
+    /// Ways to kill each `git` run the run started (a later run may start several).
+    kills: Arc<Mutex<Vec<Box<dyn Fn() + Send + Sync>>>>,
+}
+
+impl fmt::Debug for FileLogCancel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileLogCancel")
+            .field("cancelled", &self.cancelled.load(Ordering::SeqCst))
+            .finish_non_exhaustive()
+    }
 }
 
 impl FileLogCancel {
@@ -138,15 +157,41 @@ impl FileLogCancel {
     /// once. After the run has ended it changes nothing.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
-        self.git.cancel();
+        for kill in self
+            .kills
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            kill();
+        }
+    }
+
+    /// Adds a run to stop; stops it at once when the cancel has been called already.
+    fn register(&self, kill: impl Fn() + Send + Sync + 'static) {
+        let mut kills = self.kills.lock().unwrap_or_else(PoisonError::into_inner);
+        kills.push(Box::new(kill));
+        if self.cancelled.load(Ordering::SeqCst) {
+            if let Some(kill) = kills.last() {
+                kill();
+            }
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
     }
 }
 
 /// A started file-log run (see the module documentation). Dropping it kills `git`.
 #[derive(Debug)]
 pub struct FileLogRun {
-    stream: GitStream,
+    repo: Repository,
+    /// The log run; none for a later run whose start is its head (nothing to ask Git).
+    stream: Option<GitStream>,
     path: Vec<u8>,
+    /// For a later run: the commit it reads up to, which is also what follows a move.
+    head: Option<ObjectId>,
     cancel: FileLogCancel,
     batch: usize,
 }
@@ -160,17 +205,27 @@ impl FileLogRun {
             start: request.start,
             path: &request.path,
         })?;
-        Ok(FileLogRun::new(stream, &request.path))
+        Ok(FileLogRun::new(repo, Some(stream), &request.path, None))
     }
 
     /// Starts the later commits of `request`, or returns `None` when `request.start` is not
     /// `request.head` or one of its ancestors (no later commits are meaningful then, and no log
-    /// is started). It waits for one short `git merge-base` run: call it on a worker thread.
+    /// is started). When `start` is `head` the answer is a finished run with no entry, and no
+    /// `git` run is made at all (so the ids are not even looked up). Otherwise it waits for one
+    /// short `git merge-base` run: call it on a worker thread.
     pub fn start_later(
         repo: &Repository,
         request: &LaterCommitsRequest,
     ) -> Result<Option<FileLogRun>> {
         Run::check_log_path(&request.path)?;
+        if request.start == request.head {
+            return Ok(Some(FileLogRun::new(
+                repo,
+                None,
+                &request.path,
+                Some(request.head),
+            )));
+        }
         if !is_ancestor(repo, request.start, request.head)? {
             return Ok(None);
         }
@@ -179,17 +234,33 @@ impl FileLogRun {
             head: request.head,
             path: &request.path,
         })?;
-        Ok(Some(FileLogRun::new(stream, &request.path)))
+        Ok(Some(FileLogRun::new(
+            repo,
+            Some(stream),
+            &request.path,
+            Some(request.head),
+        )))
     }
 
-    fn new(stream: GitStream, path: &[u8]) -> FileLogRun {
+    fn new(
+        repo: &Repository,
+        stream: Option<GitStream>,
+        path: &[u8],
+        head: Option<ObjectId>,
+    ) -> FileLogRun {
         let cancel = FileLogCancel {
             cancelled: Arc::new(AtomicBool::new(false)),
-            git: stream.canceller(),
+            kills: Arc::new(Mutex::new(Vec::new())),
         };
+        if let Some(stream) = &stream {
+            let git = stream.canceller();
+            cancel.register(move || git.cancel());
+        }
         FileLogRun {
+            repo: repo.clone(),
             stream,
             path: path.to_vec(),
+            head,
             cancel,
             batch: FILE_LOG_BATCH,
         }
@@ -212,53 +283,143 @@ impl FileLogRun {
     /// then [`Error::Cancelled`]). Errors: [`Error::Cancelled`] after a stop;
     /// [`Error::GitFailed`] when `git` fails, with its stderr excerpt, after the entries that
     /// came before were delivered; [`Error::MalformedOutput`] when the output cannot be read.
-    pub fn collect_with(self, mut sink: impl FnMut(FileLogBatch) -> bool) -> Result<usize> {
+    pub fn collect_with(self, sink: impl FnMut(FileLogBatch) -> bool) -> Result<usize> {
         let FileLogRun {
+            repo,
             stream,
             path,
+            head,
             cancel,
             batch: limit,
         } = self;
-        let label = stream.label().to_string();
-        let mut parser = Parser::new(stream, READ_BLOCK, &path);
-        let mut batch = FileLogBatch::default();
-        let mut delivered = 0usize;
-        // Hands the batch on; false when the run is to stop.
-        let mut send = |batch: &mut FileLogBatch, delivered: &mut usize| -> bool {
-            if batch.is_empty() {
-                return true;
-            }
-            if cancel.cancelled.load(Ordering::SeqCst) {
-                return false;
-            }
-            *delivered += batch.len();
-            if sink(std::mem::take(batch)) {
-                true
-            } else {
-                cancel.cancel();
-                false
-            }
+        let Some(stream) = stream else {
+            return Ok(0);
         };
+        let mut out = Output {
+            sink,
+            batch: FileLogBatch::default(),
+            delivered: 0,
+            limit,
+            last_sent: None,
+            cancel: &cancel,
+        };
+        let reading = Reading {
+            repo: &repo,
+            head,
+            cancel: &cancel,
+        };
+        let result = reading.segment(stream, &path, MAX_MOVES, &mut out);
+        match result {
+            Err(e @ Error::Cancelled { .. }) => Err(e),
+            // Entries already parsed are good whatever came after them.
+            other => {
+                if !out.send() {
+                    return Err(Error::cancelled("git log"));
+                }
+                other.map(|()| out.delivered)
+            }
+        }
+    }
+}
+
+/// Where the entries go: a batch that grows until it is sent on.
+struct Output<'a, F> {
+    sink: F,
+    batch: FileLogBatch,
+    delivered: usize,
+    limit: usize,
+    /// When the last batch was sent; none before the first.
+    last_sent: Option<Instant>,
+    cancel: &'a FileLogCancel,
+}
+
+impl<F: FnMut(FileLogBatch) -> bool> Output<'_, F> {
+    /// Hands the batch on; false when the run is to stop.
+    fn send(&mut self) -> bool {
+        if self.batch.is_empty() {
+            return true;
+        }
+        if self.cancel.is_cancelled() {
+            return false;
+        }
+        self.delivered += self.batch.len();
+        self.last_sent = Some(Instant::now());
+        if (self.sink)(std::mem::take(&mut self.batch)) {
+            true
+        } else {
+            self.cancel.cancel();
+            false
+        }
+    }
+
+    /// Called after an entry was added; `drained` is true when what Git wrote so far is all
+    /// parsed, so that reading on would wait for it. The first batch is sent at once. After that
+    /// a batch goes when it is full, or when the reading would wait and the last batch was sent
+    /// at least [`BATCH_PAUSE`] ago: if it was sooner, the entries wait out the rest of the pause
+    /// (sleeping here, not reading, so an entry is never held back for longer than the pause
+    /// while Git thinks about the next one). False when the run is to stop.
+    fn added(&mut self, drained: bool) -> bool {
+        if self.batch.len() >= self.limit {
+            return self.send();
+        }
+        if !drained {
+            return true;
+        }
+        if let Some(sent) = self.last_sent {
+            if let Some(wait) = BATCH_PAUSE.checked_sub(sent.elapsed()) {
+                std::thread::sleep(wait);
+            }
+        }
+        self.send()
+    }
+}
+
+/// What the reading of the runs of one request shares.
+struct Reading<'a> {
+    repo: &'a Repository,
+    /// Set for a later run, which follows a file that moved after the start.
+    head: Option<ObjectId>,
+    cancel: &'a FileLogCancel,
+}
+
+impl Reading<'_> {
+    /// Reads one log run into `out`. For a later run, when the first entry (the newest) is a
+    /// deletion that was really a move, the later commits of the new name are read first (they
+    /// are newer), then the commit as a rename, then the rest of this run. `moves` is how many
+    /// more of those are allowed.
+    fn segment<F: FnMut(FileLogBatch) -> bool>(
+        &self,
+        stream: GitStream,
+        path: &[u8],
+        moves: usize,
+        out: &mut Output<'_, F>,
+    ) -> Result<()> {
+        let label = stream.label().to_string();
+        let mut parser = Parser::new(stream, READ_BLOCK, path);
+        let mut first = self.head.is_some() && moves > 0;
         let ended = loop {
-            if cancel.cancelled.load(Ordering::SeqCst) {
+            if self.cancel.is_cancelled() {
                 break Ok(false);
             }
-            match parser.next_entry(&mut batch) {
+            let step = if first {
+                first = false;
+                self.first_entry(&mut parser, moves, out)
+            } else {
+                parser.next_entry(&mut out.batch)
+            };
+            match step {
                 Ok(true) => {}
                 Ok(false) => break Ok(true),
+                Err(ParseError::Fatal(e @ Error::Cancelled { .. })) => return Err(e),
                 Err(e) => break Err(e),
             }
-            if (batch.len() >= limit || parser.is_drained()) && !send(&mut batch, &mut delivered) {
+            if !out.added(parser.is_drained()) {
                 break Ok(false);
             }
         };
         let stream = parser.into_inner();
-        if cancel.cancelled.load(Ordering::SeqCst) || matches!(ended, Ok(false)) {
+        if self.cancel.is_cancelled() || matches!(ended, Ok(false)) {
             return Err(Error::cancelled(label)); // dropping the stream kills and reaps Git
-        }
-        // Entries already parsed are good whatever came after them.
-        if !send(&mut batch, &mut delivered) {
-            return Err(Error::cancelled(label));
         }
         match ended {
             Err(ParseError::Fatal(e)) => Err(e),
@@ -270,11 +431,61 @@ impl FileLogRun {
                     "the output ended inside a record",
                 )),
             },
-            _ => {
-                stream.finish()?;
-                Ok(delivered)
-            }
+            _ => stream.finish(),
         }
+    }
+
+    /// Reads the newest entry of a later run into `out`, with what a move of the file asks for.
+    fn first_entry<R: std::io::Read, F: FnMut(FileLogBatch) -> bool>(
+        &self,
+        parser: &mut Parser<R>,
+        moves: usize,
+        out: &mut Output<'_, F>,
+    ) -> std::result::Result<bool, ParseError> {
+        let mut one = FileLogBatch::default();
+        if !parser.next_entry(&mut one)? {
+            return Ok(false);
+        }
+        let entry = one.get(0).expect("an entry was added");
+        let fatal = ParseError::Fatal;
+        match self.moved_to(entry).map_err(fatal)? {
+            Some(new_path) => {
+                let head = self.head.expect("a later run has a head");
+                let stream = self
+                    .repo
+                    .stream(Run::LaterCommits {
+                        start: entry.id(),
+                        head,
+                        path: &new_path,
+                    })
+                    .map_err(fatal)?;
+                let git = stream.canceller();
+                self.cancel.register(move || git.cancel());
+                self.segment(stream, &new_path, moves - 1, out)
+                    .map_err(fatal)?;
+                out.batch
+                    .push_changed(entry, FileLogStatus::Renamed, &new_path, entry.path());
+            }
+            None => out.batch.push_entry(entry),
+        }
+        Ok(true)
+    }
+
+    /// Where the file went, when `entry` (a deletion of the file) moved it: the changed files of
+    /// the commit say so, as they do for anyone looking at it.
+    fn moved_to(&self, entry: FileLogEntry<'_>) -> Result<Option<Vec<u8>>> {
+        if entry.status() != FileLogStatus::Deleted {
+            return Ok(None);
+        }
+        let run = ChangedFilesRun::start(self.repo, entry.id(), entry.parents().first().copied())?;
+        let kill = run.canceller();
+        self.cancel.register(move || kill.cancel());
+        let files = run.collect()?;
+        let moved = files
+            .iter()
+            .find(|f| f.status() == ChangeStatus::Renamed && f.old_path() == Some(entry.path()))
+            .map(|f| f.path().to_vec());
+        Ok(moved)
     }
 }
 
