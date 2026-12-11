@@ -51,11 +51,15 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Values reach the scripts through the environment, never pasted into them.
+    env:
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_EXT: ${{ matrix.ext }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target ${{ matrix.target }}
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target "$MATRIX_TARGET"
           rustup default "$RUST_TOOLCHAIN"
           rustc --version
           cargo --version
@@ -66,7 +70,7 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --target "$MATRIX_TARGET" -- -D warnings
       # Debug profile on purpose: the window tests find elements through debug selectors, which
       # GPUI records only with debug assertions. They run on GPUI's headless test platform.
       - name: Test
@@ -74,7 +78,7 @@ jobs:
         # and drive letters (tests/watch_real_windows.rs).
         env:
           GITMEDUSSA_TEST_MACHINE_WIDE: ${{ matrix.machine_wide }}
-        run: cargo test --workspace --locked --target ${{ matrix.target }}
+        run: cargo test --workspace --locked --target "$MATRIX_TARGET"
       # The tests' fake git programs must end with their test binary (they watch their parent).
       - name: No test fixture process left
         if: runner.os != 'Windows'
@@ -85,11 +89,11 @@ jobs:
           # A pull request runs on a merge commit that exists nowhere else, so it names the
           # pull request's head instead.
           GITMEDUSSA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo build --release --locked --target "$MATRIX_TARGET"
       - name: Collect binary
         run: |
           mkdir -p out
-          cp "target/${{ matrix.target }}/release/gitmedussa${{ matrix.ext }}" out/
+          cp "target/$MATRIX_TARGET/release/gitmedussa$MATRIX_EXT" out/
           ls -l out
       - name: Verify no VC++ runtime dependency (Windows)
         if: runner.os == 'Windows'

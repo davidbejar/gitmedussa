@@ -198,6 +198,8 @@ class Behaviour(Fixture):
 def norm(s):
     s = s.replace("${{ matrix.target }}", TARGET)
     s = s.replace("${{ steps.version.outputs.version }}", "$VERSION")
+    # The workflows pass the matrix through the environment and quote it; the script does not.
+    s = s.replace("$MATRIX_TARGET", TARGET).replace('"', "")
     return " ".join(s.replace("\\\n", " ").split())
 
 

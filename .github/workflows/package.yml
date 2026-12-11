@@ -43,6 +43,7 @@ jobs:
   gate:
     name: gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.g.outputs.run }}
     steps:
@@ -55,9 +56,13 @@ jobs:
           REF: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          # Set only when the release workflow calls this one: a release always builds.
+          INPUT_COMMIT: ${{ inputs.commit }}
         run: |
           run=true
-          if [ "$EVENT" = push ] && [[ "$REF" == refs/heads/it[0-9]* ]]; then
+          if [ -n "$INPUT_COMMIT" ]; then
+            run=true
+          elif [ "$EVENT" = push ] && [[ "$REF" == refs/heads/it[0-9]* ]]; then
             if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
               if git diff --name-only "$BEFORE" "$SHA" | grep -q -E '^(packaging/|\.github/workflows/package\.yml$)'; then
                 run=true
@@ -74,6 +79,8 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # A cold build (a release build uses no cache) took about 18 minutes; generous on purpose.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +100,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Values reach the scripts through the environment, never pasted into them.
+    env:
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,7 +117,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Install Rust
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$MATRIX_TARGET"
           rustup default "$RUST_TOOLCHAIN"
       # Not for a release build: a published installer is built from a clean state, never from a
       # cache another run wrote.
@@ -122,32 +133,40 @@ jobs:
           # A pull request runs on a merge commit that exists nowhere else, so it names the
           # pull request's head instead.
           GITMEDUSSA_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo build --release --locked --target "$MATRIX_TARGET"
 
       - name: Package (macOS dmg)
         if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sh packaging/macos/build-dmg.sh "${{ steps.version.outputs.version }}" \
-            target/${{ matrix.target }}/release/gitmedussa \
-            out/gitmedussa-${{ steps.version.outputs.version }}-macos-arm64.dmg
+          sh packaging/macos/build-dmg.sh "$VERSION" \
+            "target/$MATRIX_TARGET/release/gitmedussa" \
+            "out/gitmedussa-$VERSION-macos-arm64.dmg"
       - name: Smoke test (macOS dmg)
         if: runner.os == 'macOS'
-        run: sh packaging/macos/smoke-test.sh out/gitmedussa-${{ steps.version.outputs.version }}-macos-arm64.dmg "${{ steps.version.outputs.version }}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sh packaging/macos/smoke-test.sh "out/gitmedussa-$VERSION-macos-arm64.dmg" "$VERSION"
 
       - name: Package (Windows installer)
         if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           iscc=$(command -v ISCC.exe || true)
           [ -n "$iscc" ] || iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$iscc" ] || { echo "Inno Setup not found"; exit 1; }
-          "$iscc" //Qp //DAppVersion=${{ steps.version.outputs.version }} //DArch=${{ matrix.arch }} \
-            "//DSourceExe=$(cygpath -w "$PWD/target/${{ matrix.target }}/release/gitmedussa.exe")" \
+          "$iscc" //Qp "//DAppVersion=$VERSION" "//DArch=$MATRIX_ARCH" \
+            "//DSourceExe=$(cygpath -w "$PWD/target/$MATRIX_TARGET/release/gitmedussa.exe")" \
             "//DOutDir=$(cygpath -w "$PWD/out")" packaging/windows/gitmedussa.iss
           ls -l out
       - name: Smoke test (Windows installer)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./packaging/windows/smoke-test.ps1 -Setup "$PWD/out/gitmedussa-${{ steps.version.outputs.version }}-windows-${{ matrix.arch }}-setup.exe" -Arch ${{ matrix.arch }} -Version ${{ steps.version.outputs.version }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./packaging/windows/smoke-test.ps1 -Setup "$PWD/out/gitmedussa-${env:VERSION}-windows-${env:MATRIX_ARCH}-setup.exe" -Arch $env:MATRIX_ARCH -Version $env:VERSION
 
       - name: Show size
         run: ls -l out
