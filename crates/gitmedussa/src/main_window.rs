@@ -10,6 +10,7 @@ use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
 use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
 use crate::overlay::bind_overlay_keys;
+use crate::overlay::menu_view::bind_menu_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
 use crate::session::{Recents, Remembered};
@@ -42,6 +43,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+pub(crate) use file_menu_slot::connect_file_menus;
 pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
 
@@ -144,6 +146,7 @@ pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
     bind_overlay_keys(cx);
+    bind_menu_keys(cx);
     bind_finder_keys(cx);
     cx.bind_keys([
         KeyBinding::new(OPEN_KEY, OpenRepository, None),
@@ -357,6 +360,8 @@ pub struct MainView {
     answer: SilenceAnswerFn,
     /// The finder: its source, and the finder itself while it is open.
     finder: finder_slot::FinderSlot,
+    /// The right-click menu on a file row, while one is open.
+    file_menu: file_menu_slot::FileMenuSlot,
     /// How the file history screen's runs are made, and the benchmark's sink for its points.
     history: history_slot::HistorySlot,
     /// The About dialog, while it is open.
@@ -419,6 +424,7 @@ impl MainView {
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
+            file_menu: file_menu_slot::FileMenuSlot::new(),
             history: history_slot::HistorySlot::new(),
             about: about_slot::AboutSlot::default(),
             search: SearchBox::new(cx),
@@ -1561,10 +1567,15 @@ impl Render for MainView {
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
         let about = self.about_layer(window, cx);
+        let file_menu = self.file_menu_layer(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
-        if finder.is_none() && about.is_none() && window.focused(cx).is_none() {
+        if finder.is_none()
+            && about.is_none()
+            && file_menu.is_none()
+            && window.focused(cx).is_none()
+        {
             window.focus(&self.focus, cx);
         }
         div()
@@ -1580,6 +1591,7 @@ impl Render for MainView {
             .child(shell)
             .children(finder)
             .children(about)
+            .children(file_menu)
     }
 }
 

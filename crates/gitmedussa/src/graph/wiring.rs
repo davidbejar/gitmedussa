@@ -697,6 +697,7 @@ fn connect_details(
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
+    crate::main_window::connect_file_menus(id, panels, subscriptions, window, cx);
     let panel = panels.details.clone();
     let noted = panels.details.clone();
     let stash_panel = panels.stash.clone();

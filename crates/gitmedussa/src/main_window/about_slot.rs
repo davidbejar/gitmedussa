@@ -46,6 +46,7 @@ impl MainView {
         // The finder gives the keyboard back first, so that it is the real holder that is
         // remembered and not the finder's box.
         self.close_finder(window, cx);
+        self.close_file_menu(window, cx);
         let restore = Restore::capture(window, cx, &self.focus);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);

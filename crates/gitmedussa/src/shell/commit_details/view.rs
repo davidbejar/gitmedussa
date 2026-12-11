@@ -308,7 +308,7 @@ impl CommitDetailsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let index = file.index;
-        let mut line = div()
+        let line = div()
             .id(("details-file", row))
             .debug_selector(move || format!("details-row-{row}"))
             .relative()
@@ -324,6 +324,7 @@ impl CommitDetailsPanel {
             .hover(|style| style.bg(theme::chip()))
             .tooltip(text_tip(file.title.clone()))
             .on_click(cx.listener(move |this, _, _, cx| this.select_file(index, cx)));
+        let mut line = self.with_file_menu(line, index, cx);
         if selected {
             line = line.child(
                 div()

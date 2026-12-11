@@ -155,13 +155,15 @@ fn the_menu_opens_at_the_pointer_and_stays_in_the_window(cx: &mut TestAppContext
         panel.top() >= px(0.) && panel.bottom() <= window.height,
         "{panel:?}"
     );
-    // The right panel is at the right edge: the menu flipped to the left of the pointer.
+    // The right panel is at the right edge: the menu flipped to the left of the pointer. The
+    // menu's corner is on a whole pixel, the pointer is not.
+    let near = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() <= 0.5;
     assert!(
-        panel.left() == at.x || panel.right() == at.x,
+        near(panel.left(), at.x) || near(panel.right(), at.x),
         "a side of the menu is at the pointer: {panel:?} {at:?}"
     );
     assert!(
-        panel.top() == at.y || panel.bottom() == at.y,
+        near(panel.top(), at.y) || near(panel.bottom(), at.y),
         "an edge of the menu is at the pointer: {panel:?} {at:?}"
     );
 }
@@ -319,14 +321,10 @@ fn a_click_outside_closes_the_menu_without_selecting_what_is_under_it(cx: &mut T
     let (rig, cx) = ready(cx);
     commit_selected(&rig, cx);
     right_click_row(cx, "details-row-0");
-    let under = row_centre(cx, "details-row-1");
-    // Somewhere that is not the menu: another file row of the panel.
-    let panel = cx.debug_bounds("context-menu").unwrap();
-    let outside = if panel.contains(&under) {
-        row_centre(cx, "details-counts")
-    } else {
-        under
-    };
+    // Another file row, on the right end that the menu does not cover.
+    let row = cx.debug_bounds("details-row-1").unwrap();
+    let outside = point(row.right() - px(10.), row.center().y);
+    assert!(!cx.debug_bounds("context-menu").unwrap().contains(&outside));
     cx.simulate_click(outside, Modifiers::none());
     assert!(menu(&rig, cx).is_none());
     assert_eq!(
@@ -367,9 +365,10 @@ fn a_second_right_click_moves_the_menu_to_the_other_row(cx: &mut TestAppContext)
     commit_selected(&rig, cx);
     right_click_row(cx, "details-row-0");
     let first = menu(&rig, cx).unwrap();
-    // The second row is not under the first menu when it is drawn to the left of the pointer.
-    let second = row_centre(cx, "details-row-1");
-    right_click(cx, second);
+    // The menu covers the row under the pointer and what is below it, to the left of the
+    // pointer: press on the right end of the second row, which it does not cover.
+    let second = cx.debug_bounds("details-row-1").unwrap();
+    right_click(cx, point(second.right() - px(10.), second.center().y));
     let moved = menu(&rig, cx).expect("a menu is open");
     assert_ne!(
         moved.entity_id(),
