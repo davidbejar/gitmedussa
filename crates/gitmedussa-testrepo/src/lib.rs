@@ -324,7 +324,7 @@ pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
         history_time,
         commit_graph_time,
         fixtures: fixture_commits,
-        long_file: None,
+        long_file: tally.long_file,
     })
 }
 

@@ -4,17 +4,23 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use gitmedussa_testrepo::{disk_bytes, generate, DiffFixtures, Options};
+use gitmedussa_testrepo::{disk_bytes, generate, DiffFixtures, LongFile, Options};
 
-const USAGE: &str = "usage: gitmedussa-testrepo <folder> [--commits N] [--branches N] [--tags N] [--seed N] [--no-commit-graph] [--diff-fixtures] [--git PATH]
+const USAGE: &str = "usage: gitmedussa-testrepo <folder> [--commits N] [--branches N] [--tags N] [--seed N] [--no-commit-graph] [--no-long-file] [--diff-fixtures] [--git PATH]
 With no option the folder gets the synthetic-100k dataset: 100000 commits, 400 branches, 40 tags,
 seed 1, commit-graph written. The folder must be missing or empty.
+--no-long-file leaves out the long file that the dataset has for the blame benchmark: one text file of
+about 5000 lines that about one trunk commit in five changes, moved to another folder once.
 --diff-fixtures adds two commits on top of main with large files, for the diff benchmark.";
 
 fn parse() -> Result<(PathBuf, Options), String> {
     let mut args = std::env::args().skip(1);
     let mut dir = None;
-    let mut o = Options::default();
+    // The dataset has the long file; the library's default does not (see `Options::long_file`).
+    let mut o = Options {
+        long_file: Some(LongFile::default()),
+        ..Options::default()
+    };
     fn num<T: std::str::FromStr>(v: Option<String>, flag: &str) -> Result<T, String> {
         v.ok_or(format!("{flag} needs a value"))?
             .parse()
@@ -27,6 +33,7 @@ fn parse() -> Result<(PathBuf, Options), String> {
             "--tags" => o.tags = num(args.next(), &a)?,
             "--seed" => o.seed = num(args.next(), &a)?,
             "--no-commit-graph" => o.commit_graph = false,
+            "--no-long-file" => o.long_file = None,
             "--diff-fixtures" => o.diff_fixtures = Some(DiffFixtures::default()),
             "--git" => o.git = args.next().ok_or("--git needs a value")?.into(),
             "-h" | "--help" => return Err(String::new()),
@@ -65,6 +72,15 @@ fn main() -> ExitCode {
             println!("commit_graph: {}", s.commit_graph);
             println!("head: {}", s.head);
             println!("diff_fixtures: {}", s.fixtures.is_some());
+            match &s.long_file {
+                Some(l) => {
+                    println!("long_file: {}", l.path);
+                    println!("long_file_old_path: {}", l.old_path.as_deref().unwrap_or("-"));
+                    println!("long_file_lines: {}", l.lines);
+                    println!("long_file_commits: {}", l.commits);
+                }
+                None => println!("long_file: none"),
+            }
             println!("history_seconds: {:.2}", s.history_time.as_secs_f64());
             if let Some(t) = s.commit_graph_time {
                 println!("commit_graph_seconds: {:.2}", t.as_secs_f64());

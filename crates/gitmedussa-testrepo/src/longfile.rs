@@ -7,6 +7,26 @@
 //! it: a merge keeps the tree of its first parent, so a change made on a topic branch would never
 //! reach `main`.
 
+use crate::rng::Pcg32;
+
+/// The stream number of the file's random sequence (the history uses another one).
+const STREAM: u64 = 0x6c6f_6e67_6669_6c65;
+
+/// A line of the file is one of a few shapes, filled from these words.
+const NAMES: [&str; 24] = [
+    "offset", "lane", "row", "span", "cursor", "origin", "extent", "slot", "anchor", "bucket",
+    "column", "frame", "gap", "index", "limit", "margin", "node", "order", "phase", "queue",
+    "range", "scale", "tick", "width",
+];
+const CALLS: [&str; 16] = [
+    "measure", "place", "clamp", "advance", "resolve", "reserve", "settle", "commit", "project",
+    "collect", "assign", "fold", "split", "bind", "probe", "emit",
+];
+const WORDS: [&str; 20] = [
+    "keep", "the", "lane", "order", "stable", "when", "rows", "move", "before", "paint", "cached",
+    "values", "must", "match", "after", "resize", "never", "empty", "first", "last",
+];
+
 /// What to put in the long file. The default is what the benchmark dataset has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LongFile {
@@ -45,4 +65,138 @@ pub struct LongFileSummary {
     /// Commits that change the file, the one that creates it and the one that renames it included.
     /// `git log --follow` of the path lists this many.
     pub commits: u32,
+}
+
+/// One change to write into a commit.
+pub struct Change {
+    /// A path to remove (the old path, in the commit that renames the file).
+    pub delete: Option<String>,
+    pub path: String,
+    pub body: String,
+}
+
+pub struct LongFileState {
+    cfg: LongFile,
+    rng: Pcg32,
+    lines: Vec<String>,
+    created: bool,
+    renamed: bool,
+    revision: u32,
+    commits: u32,
+}
+
+impl LongFileState {
+    pub fn new(cfg: LongFile, seed: u64) -> Self {
+        let mut s = LongFileState {
+            rng: Pcg32::new(seed, STREAM),
+            lines: Vec::with_capacity(cfg.lines as usize + 64),
+            cfg,
+            created: false,
+            renamed: false,
+            revision: 0,
+            commits: 0,
+        };
+        for _ in 0..s.cfg.lines.max(1) {
+            let line = s.new_line();
+            s.lines.push(line);
+        }
+        s
+    }
+
+    /// The change that goes into the commit with `mark`, of `total` commits: the creation the
+    /// first time, then (for a share of the calls) an edit of a few places, and the rename at the
+    /// first edit at or after three tenths of the history.
+    pub fn next(&mut self, mark: u32, total: u32) -> Option<Change> {
+        if !self.created {
+            self.created = true;
+            return Some(self.change(None));
+        }
+        if !self.rng.permille(self.cfg.edit_permille) {
+            return None;
+        }
+        self.edit();
+        let rename = !self.renamed && u64::from(mark) * 10 >= u64::from(total) * 3;
+        if rename {
+            self.renamed = true;
+            return Some(self.change(Some(self.cfg.old_path.clone())));
+        }
+        Some(self.change(None))
+    }
+
+    fn change(&mut self, delete: Option<String>) -> Change {
+        self.commits += 1;
+        let mut body = String::with_capacity(self.lines.len() * 40);
+        for line in &self.lines {
+            body.push_str(line);
+            body.push('\n');
+        }
+        // Before the rename the file is at the old path.
+        let path = if self.renamed {
+            self.cfg.path.clone()
+        } else {
+            self.cfg.old_path.clone()
+        };
+        Change { delete, path, body }
+    }
+
+    pub fn summary(&self) -> LongFileSummary {
+        LongFileSummary {
+            path: if self.renamed {
+                self.cfg.path.clone()
+            } else {
+                self.cfg.old_path.clone()
+            },
+            old_path: self.renamed.then(|| self.cfg.old_path.clone()),
+            lines: self.lines.len() as u32,
+            commits: self.commits,
+        }
+    }
+
+    /// One to three places: replace a few lines, insert a few, or delete a few. Inserting and
+    /// deleting are equally likely, so the file stays about as long as it began.
+    fn edit(&mut self) {
+        self.revision += 1;
+        for _ in 0..1 + self.rng.below(3) {
+            let at = self.rng.index(self.lines.len());
+            let roll = self.rng.below(100);
+            if roll < 70 {
+                let count = (1 + self.rng.index(3)).min(self.lines.len() - at);
+                for i in 0..count {
+                    self.lines[at + i] = self.new_line();
+                }
+            } else if roll < 85 {
+                for _ in 0..1 + self.rng.below(2) {
+                    let line = self.new_line();
+                    self.lines.insert(at, line);
+                }
+            } else if self.lines.len() > 100 {
+                let count = (1 + self.rng.index(2)).min(self.lines.len() - at);
+                self.lines.drain(at..at + count);
+            }
+        }
+    }
+
+    /// A line of invented code or comment. The revision number makes it differ from every line
+    /// made before.
+    fn new_line(&mut self) -> String {
+        let indent = " ".repeat(4 * self.rng.index(3));
+        let name = *self.rng.choose(&NAMES);
+        let call = *self.rng.choose(&CALLS);
+        let n = self.revision * 1000 + self.rng.below(1000);
+        match self.rng.below(10) {
+            0 => String::new(),
+            1 | 2 => format!(
+                "{indent}// {} {} {} {} (r{})",
+                self.rng.choose(&WORDS),
+                self.rng.choose(&WORDS),
+                self.rng.choose(&WORDS),
+                self.rng.choose(&WORDS),
+                self.revision
+            ),
+            3 | 4 | 5 => format!("{indent}let {name}_{n} = {call}({name}, {n});"),
+            6 | 7 => format!("{indent}self.{name}.{call}({n});"),
+            8 => format!("{indent}if {name} > {n} {{ return {call}({name}); }}"),
+            _ => format!("{indent}{name}_{n} += {call}(&{name}, {n}) as usize;"),
+        }
+    }
 }
