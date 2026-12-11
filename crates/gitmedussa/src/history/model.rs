@@ -266,11 +266,17 @@ impl Model {
     }
 
     /// The count the line offers, once the later run ended with commits and they are not added.
+    /// The line waits until the earlier run has delivered a row or ended: before that the list
+    /// has nothing to put it above, and a click on it could not keep a place.
     pub fn later_offered(&self) -> Option<usize> {
         match &self.later {
-            Later::Offered(rows) => Some(rows.len()),
+            Later::Offered(rows) if self.line_may_show() => Some(rows.len()),
             _ => None,
         }
+    }
+
+    fn line_may_show(&self) -> bool {
+        !self.rows.is_empty() || !matches!(self.status, Status::Loading)
     }
 
     /// The bytes of heap memory the rows hold (the later ones too).
@@ -359,6 +365,7 @@ impl Model {
     /// The user clicked the line: the later commits are added above, the line goes. The selected
     /// commit stays selected. `None` when no line is offered.
     pub fn show_later(&mut self) -> Option<Shift> {
+        self.later_offered()?;
         let Later::Offered(rows) = std::mem::take(&mut self.later) else {
             return None;
         };
@@ -366,6 +373,10 @@ impl Model {
         self.rows.prepend(rows);
         if let Some(row) = &mut self.selected_row {
             *row += added;
+        }
+        if self.selected.is_none() {
+            // Nothing was selected (the earlier run ended with no row): the newest row is.
+            self.select_row(0);
         }
         self.revision += 1;
         Some(Shift {
