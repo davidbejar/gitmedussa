@@ -1,0 +1,300 @@
+//! What a right-click on a file row asks for: the three items of the menu, which of them work for
+//! that file, and the place each one opens. The panels that list files (a commit's, the work
+//! tree's, a stash's) work out a [`FileMenuTarget`] and tell the window with
+//! [`FileMenuRequested`]; the window draws the menu ([`crate::overlay::menu`]) and acts on the
+//! choice. Plain data and pure functions: nothing here needs a window.
+//!
+//! The items are exactly "File history", "File blame" and "Copy file path" (decided 2026-12-11).
+//! The rules for which work are working choices, listed in the report of the package:
+//!
+//! - A file of a commit: history from that commit. Blame too, unless the commit deleted the file
+//!   or the file is a submodule (there is nothing to blame at that commit).
+//! - A file of the work tree: history and blame start at `HEAD`'s commit, with the path `HEAD`
+//!   knows. Not for an untracked file, a file that is new in the index, a rename or copy (`HEAD`
+//!   knows another path), or a repository with no commit yet.
+//! - A file of a stash: no history and no blame.
+//! - Copying works for every file whose path is text: the path as Git shows it, relative to the
+//!   top of the work tree, with forward slashes; for a rename the new path. A path that is not
+//!   valid UTF-8 cannot be copied faithfully, so that item is disabled.
+
+use crate::overlay::menu::MenuItem;
+use crate::shell::uncommitted::{List, Mark};
+use gitmedussa_core::{ChangeStatus, ObjectId};
+use gpui::{Pixels, Point};
+
+/// The mode of a submodule entry.
+const SUBMODULE_MODE: u32 = 0o160000;
+
+/// The words of the three items, in the order they are shown.
+pub const HISTORY_LABEL: &str = "File history";
+/// See [`HISTORY_LABEL`].
+pub const BLAME_LABEL: &str = "File blame";
+/// See [`HISTORY_LABEL`].
+pub const COPY_LABEL: &str = "Copy file path";
+
+/// What the menu can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileMenuAction {
+    /// Open the file's history in the Diff view.
+    History,
+    /// Open the file's history in the File view with blame on.
+    Blame,
+    /// Put the file's path on the clipboard.
+    CopyPath,
+}
+
+/// The order of the items.
+pub const ACTIONS: [FileMenuAction; 3] = [
+    FileMenuAction::History,
+    FileMenuAction::Blame,
+    FileMenuAction::CopyPath,
+];
+
+/// A file at a commit: where its history or blame starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The path at `start`: bytes, relative to the top of the work tree.
+    pub path: Box<[u8]>,
+    /// The commit the user came from.
+    pub start: ObjectId,
+}
+
+/// What one file row offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMenuTarget {
+    copy: Option<String>,
+    history: Option<Place>,
+    blame: Option<Place>,
+}
+
+impl FileMenuTarget {
+    /// A file a commit changed. `path` is the path after the commit (before it for a deleted
+    /// file); `modes` are the modes before and after.
+    pub fn commit_file(
+        _commit: ObjectId,
+        _status: ChangeStatus,
+        _path: &[u8],
+        _modes: (u32, u32),
+    ) -> FileMenuTarget {
+        FileMenuTarget {
+            copy: None,
+            history: None,
+            blame: None,
+        }
+    }
+
+    /// A file of the work tree. `head` is the commit `HEAD` names (`None` before the first
+    /// commit); `list` and `mark` say where the row stands and what it shows; `path` is the path
+    /// on disk (the new one for a rename or copy).
+    pub fn working_file(
+        _head: Option<ObjectId>,
+        _list: List,
+        _mark: Mark,
+        _submodule: bool,
+        _path: &[u8],
+    ) -> FileMenuTarget {
+        FileMenuTarget {
+            copy: None,
+            history: None,
+            blame: None,
+        }
+    }
+
+    /// A file of a stash.
+    pub fn stash_file(_path: &[u8]) -> FileMenuTarget {
+        FileMenuTarget {
+            copy: None,
+            history: None,
+            blame: None,
+        }
+    }
+
+    /// The three items, in order, with the ones that cannot work disabled.
+    pub fn items(&self) -> Vec<MenuItem> {
+        Vec::new()
+    }
+
+    /// Where `action` starts; `None` for the copy and for an action that does not work here.
+    pub fn place(&self, _action: FileMenuAction) -> Option<&Place> {
+        None
+    }
+
+    /// The text of the path to copy, when it can be copied.
+    pub fn copy_text(&self) -> Option<&str> {
+        self.copy.as_deref()
+    }
+}
+
+/// Which row the menu is about, so that the panel can show it as the menu's target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowMark {
+    /// File `index` of the commit's changed-file list.
+    Commit(usize),
+    /// The file at the path in a list of the work tree.
+    Working(List, Box<[u8]>),
+    /// Entry `index` of the stash's list.
+    Stash(usize),
+}
+
+/// The user right-clicked a file row of a panel: the window opens the menu at `position`.
+#[derive(Clone, Debug)]
+pub struct FileMenuRequested {
+    /// Where the pointer was, in window coordinates.
+    pub position: Point<Pixels>,
+    /// What the row offers.
+    pub target: FileMenuTarget,
+    /// The row.
+    pub mark: RowMark,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u8) -> ObjectId {
+        ObjectId::from_bytes([n; 20])
+    }
+
+    fn enabled(target: &FileMenuTarget) -> Vec<(String, bool)> {
+        target
+            .items()
+            .into_iter()
+            .map(|item| (item.label.to_string(), item.enabled))
+            .collect()
+    }
+
+    fn all(on: [bool; 3]) -> Vec<(String, bool)> {
+        ["File history", "File blame", "Copy file path"]
+            .iter()
+            .zip(on)
+            .map(|(label, on)| (label.to_string(), on))
+            .collect()
+    }
+
+    #[test]
+    fn a_file_of_a_commit_offers_the_three_items_from_that_commit() {
+        let target =
+            FileMenuTarget::commit_file(id(3), ChangeStatus::Modified, b"src/a.rs", (0o100644, 0o100644));
+        assert_eq!(enabled(&target), all([true, true, true]));
+        let place = Place {
+            path: b"src/a.rs"[..].into(),
+            start: id(3),
+        };
+        assert_eq!(target.place(FileMenuAction::History), Some(&place));
+        assert_eq!(target.place(FileMenuAction::Blame), Some(&place));
+        assert_eq!(target.place(FileMenuAction::CopyPath), None);
+        assert_eq!(target.copy_text(), Some("src/a.rs"));
+    }
+
+    #[test]
+    fn a_renamed_file_uses_and_copies_the_new_path() {
+        // The commit's list gives the path after the commit for a rename.
+        let target = FileMenuTarget::commit_file(
+            id(3),
+            ChangeStatus::Renamed,
+            b"new/name.rs",
+            (0o100644, 0o100644),
+        );
+        assert_eq!(target.copy_text(), Some("new/name.rs"));
+        assert_eq!(
+            target.place(FileMenuAction::History).map(|p| &*p.path),
+            Some(&b"new/name.rs"[..])
+        );
+    }
+
+    #[test]
+    fn a_file_the_commit_deleted_has_history_but_nothing_to_blame() {
+        let target =
+            FileMenuTarget::commit_file(id(3), ChangeStatus::Deleted, b"gone.rs", (0o100644, 0));
+        assert_eq!(enabled(&target), all([true, false, true]));
+        assert!(target.place(FileMenuAction::Blame).is_none());
+    }
+
+    #[test]
+    fn a_submodule_has_history_but_nothing_to_blame() {
+        let target = FileMenuTarget::commit_file(
+            id(3),
+            ChangeStatus::Modified,
+            b"vendor/lib",
+            (0o160000, 0o160000),
+        );
+        assert_eq!(enabled(&target), all([true, false, true]));
+    }
+
+    #[test]
+    fn a_path_that_is_not_text_cannot_be_copied_but_still_has_history() {
+        let target = FileMenuTarget::commit_file(
+            id(3),
+            ChangeStatus::Added,
+            b"d\xffir/f.txt",
+            (0, 0o100644),
+        );
+        assert_eq!(enabled(&target), all([true, true, false]));
+        assert_eq!(target.copy_text(), None);
+    }
+
+    #[test]
+    fn a_tracked_file_of_the_work_tree_starts_at_head() {
+        for (list, mark) in [
+            (List::Unstaged, Mark::Modified),
+            (List::Staged, Mark::Modified),
+            (List::Unstaged, Mark::Deleted),
+            (List::Staged, Mark::Deleted),
+            (List::Unstaged, Mark::Conflict),
+        ] {
+            let target = FileMenuTarget::working_file(Some(id(7)), list, mark, false, b"a.txt");
+            assert_eq!(enabled(&target), all([true, true, true]), "{list:?} {mark:?}");
+            let place = target.place(FileMenuAction::History).unwrap();
+            assert_eq!((&*place.path, place.start), (&b"a.txt"[..], id(7)));
+            assert_eq!(target.place(FileMenuAction::Blame), Some(place));
+        }
+    }
+
+    #[test]
+    fn an_untracked_file_has_no_history_and_no_blame_but_can_be_copied() {
+        let target =
+            FileMenuTarget::working_file(Some(id(7)), List::Untracked, Mark::Untracked, false, b"new.txt");
+        assert_eq!(enabled(&target), all([false, false, true]));
+        assert_eq!(target.copy_text(), Some("new.txt"));
+    }
+
+    #[test]
+    fn a_file_new_to_the_index_or_renamed_has_no_path_at_head() {
+        for mark in [Mark::Added, Mark::Renamed] {
+            let target = FileMenuTarget::working_file(Some(id(7)), List::Staged, mark, false, b"b.txt");
+            assert_eq!(enabled(&target), all([false, false, true]), "{mark:?}");
+        }
+    }
+
+    #[test]
+    fn with_no_commit_yet_the_work_tree_has_no_history() {
+        let target = FileMenuTarget::working_file(None, List::Unstaged, Mark::Modified, false, b"a.txt");
+        assert_eq!(enabled(&target), all([false, false, true]));
+    }
+
+    #[test]
+    fn a_submodule_of_the_work_tree_has_history_but_no_blame() {
+        let target =
+            FileMenuTarget::working_file(Some(id(7)), List::Unstaged, Mark::Modified, true, b"vendor/lib");
+        assert_eq!(enabled(&target), all([true, false, true]));
+    }
+
+    #[test]
+    fn a_file_of_a_stash_can_only_be_copied() {
+        let target = FileMenuTarget::stash_file(b"src/a.rs");
+        assert_eq!(enabled(&target), all([false, false, true]));
+        assert_eq!(target.copy_text(), Some("src/a.rs"));
+    }
+
+    #[test]
+    fn the_actions_follow_the_items() {
+        assert_eq!(
+            ACTIONS,
+            [
+                FileMenuAction::History,
+                FileMenuAction::Blame,
+                FileMenuAction::CopyPath
+            ]
+        );
+    }
+}
