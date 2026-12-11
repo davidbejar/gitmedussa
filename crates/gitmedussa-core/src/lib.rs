@@ -56,6 +56,7 @@ pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use file_log::{
     FileLogBatch, FileLogCancel, FileLogEntry, FileLogRequest, FileLogRun, LaterCommitsRequest,
+    FILE_LOG_BATCH,
 };
 #[cfg(feature = "test-support")]
 pub use git::set_test_silence_limits;
