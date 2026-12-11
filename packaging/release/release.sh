@@ -21,9 +21,10 @@
 #   release.sh check-assets <version>    (reads one release as JSON on standard input)
 #       The release holds exactly the three installers and SHA256SUMS, all uploaded, none empty.
 #   release.sh publish <tag> <version> <prerelease> <commit> <owner/repo> <folder> [<remote>]
-#       The whole release, with `gh`: deletes drafts of the tag left by a failed run, creates a
-#       draft from the existing tag with the four files, checks the draft, and only then makes it
-#       public. Never touches a published release and never creates a tag.
+#       The whole release, with `gh`: deletes every draft of the tag (a failed run leaves one; a
+#       draft made by hand for the tag goes too), creates a draft from the existing tag with the
+#       four files, checks the draft, and only then makes it public. Never touches a published
+#       release and never creates a tag.
 #
 # Exit codes: 0 done, 1 a check failed, 2 wrong usage.
 set -u

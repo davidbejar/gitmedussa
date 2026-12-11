@@ -168,7 +168,8 @@ The `publish` job is the only one with a write token (`contents: write`). It:
 1. checks the downloaded files are exactly the three installers of the version, none empty, and
    writes `SHA256SUMS` for them;
 2. refuses to go on if a **published** release for the tag already exists (it is never overwritten);
-   deletes any **draft** for the tag, which only a failed earlier run leaves;
+   deletes every **draft** for the tag. A failed earlier run leaves such a draft; a draft made by
+   hand for the tag is deleted too, so do not prepare release notes in a draft for the tag;
 3. creates a draft release from the existing tag (`gh release create --draft --verify-tag`, so it
    never creates a tag), titled `gitMedussa <version>`, marked pre-release below 1.0.0, with the
    three installers and `SHA256SUMS`, and notes: the files, that they are unsigned and how to open
@@ -198,7 +199,7 @@ Then follow the run under Actions, Release (`gh run list --workflow release.yml`
 | `check`: not on main | nothing | Delete the tag, merge to main first, tag a commit of main. |
 | `check`: the tag names another commit | nothing | The tag was moved while the run waited; the run of the newer tag push is the one that counts. |
 | `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again. |
-| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: the draft is deleted and made again. Or delete the draft by hand. |
+| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. Or delete the draft by hand. |
 | `publish`, a published release already exists | the published release | Nothing is changed. Releasing the same version again is a decision for the maintainer: delete that release by hand first, or bump the version. |
 | `publish`, after the release was made public (the final read-back) | the published release | Check the release page by hand. A re-run stops at "already published" and changes nothing. |
 
