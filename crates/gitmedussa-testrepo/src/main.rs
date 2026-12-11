@@ -75,7 +75,10 @@ fn main() -> ExitCode {
             match &s.long_file {
                 Some(l) => {
                     println!("long_file: {}", l.path);
-                    println!("long_file_old_path: {}", l.old_path.as_deref().unwrap_or("-"));
+                    println!(
+                        "long_file_old_path: {}",
+                        l.old_path.as_deref().unwrap_or("-")
+                    );
                     println!("long_file_lines: {}", l.lines);
                     println!("long_file_commits: {}", l.commits);
                 }

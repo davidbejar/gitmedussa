@@ -509,6 +509,43 @@ fn the_same_options_give_the_same_fixture_commits() {
 
 // ---- The long file of the blame benchmark -----------------------------------------------------
 
+/// The dataset of the speed benchmark, with the long file, as the binary makes it. Run with:
+/// `cargo test --release -p gitmedussa-testrepo -- --ignored --nocapture full_synthetic_100k_with_the_long_file`
+#[test]
+#[ignore = "generates 100,000 commits and a long file; takes tens of seconds and about 140 MB"]
+fn full_synthetic_100k_with_the_long_file() {
+    let t = Temp::new("full-long");
+    let start = std::time::Instant::now();
+    let s = generate(
+        &t.0,
+        &Options {
+            long_file: Some(gitmedussa_testrepo::LongFile::default()),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    println!("100k with the long file: {:?}, {s:#?}", start.elapsed());
+    // The graph is the plain dataset's; only the trees (so the ids) differ.
+    assert_eq!(s.commits, 100_000);
+    assert_eq!((s.merges, s.octopus_merges, s.branches), (12_153, 526, 400));
+    assert_eq!(s.head, "55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba");
+    assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 100_000);
+    let long = s.long_file.expect("the long file");
+    assert_eq!(long.path, "src/graph/layout.rs");
+    assert!(
+        (4_900..=5_100).contains(&long.lines),
+        "{} lines",
+        long.lines
+    );
+    assert!(
+        (1_900..=2_200).contains(&long.commits),
+        "{} commits",
+        long.commits
+    );
+    let followed = lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path]);
+    assert_eq!(followed.len() as u32, long.commits);
+}
+
 use gitmedussa_testrepo::LongFile;
 
 /// A long file small enough for a fast test: 300 lines, changed by two trunk commits in five.
@@ -532,14 +569,7 @@ fn with_long_file(commits: u32, seed: u64) -> Options {
 /// Everything the long file must not touch: parents, authors, dates, messages and ref names, one
 /// line per commit, newest first. Only the ids differ, because the trees do.
 fn history_without_ids(dir: &Path) -> Vec<String> {
-    lines(
-        dir,
-        &[
-            "log",
-            "--all",
-            "--format=%P|%an|%ae|%at|%cn|%ct|%s",
-        ],
-    )
+    lines(dir, &["log", "--all", "--format=%P|%an|%ae|%at|%cn|%ct|%s"])
 }
 
 #[test]
@@ -556,9 +586,18 @@ fn the_long_file_leaves_the_graph_and_the_commit_data_alone() {
     .unwrap();
     let b = generate(&long.0, &with_long_file(800, 5)).unwrap();
     assert_ne!(a.head, b.head, "the trees differ, so the ids do");
-    assert_eq!((a.commits, a.merges, a.octopus_merges), (b.commits, b.merges, b.octopus_merges));
-    assert_eq!((a.branches, a.unmerged_branches, a.remote_branches), (b.branches, b.unmerged_branches, b.remote_branches));
-    assert_eq!((a.tags, a.annotated_tags, a.authors), (b.tags, b.annotated_tags, b.authors));
+    assert_eq!(
+        (a.commits, a.merges, a.octopus_merges),
+        (b.commits, b.merges, b.octopus_merges)
+    );
+    assert_eq!(
+        (a.branches, a.unmerged_branches, a.remote_branches),
+        (b.branches, b.unmerged_branches, b.remote_branches)
+    );
+    assert_eq!(
+        (a.tags, a.annotated_tags, a.authors),
+        (b.tags, b.annotated_tags, b.authors)
+    );
     // The parents are listed by id, so compare the shape through the commit data and the refs.
     let strip = |rows: Vec<String>| -> Vec<String> {
         rows.into_iter()
@@ -598,7 +637,11 @@ fn the_long_file_has_the_lines_and_the_commits_the_summary_says() {
     let followed = lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path]);
     assert_eq!(followed.len() as u32, long.commits);
     // About two in five of the trunk commits: far fewer than all commits, far more than a few.
-    assert!(long.commits > 30 && long.commits < 400, "{} commits", long.commits);
+    assert!(
+        long.commits > 30 && long.commits < 400,
+        "{} commits",
+        long.commits
+    );
     assert!(s.fixtures.is_none() && s.commits == 1_200);
 }
 
@@ -619,19 +662,48 @@ fn the_file_is_renamed_once_in_the_first_half_of_its_history() {
     // `--follow` goes back through the rename to the creation, under the old path.
     let names = lines(
         &t.0,
-        &["log", "--follow", "--name-status", "--format=%H", "-M", "--", &long.path],
+        &[
+            "log",
+            "--follow",
+            "--name-status",
+            "--format=%H",
+            "-M",
+            "--",
+            &long.path,
+        ],
     );
     let renames: Vec<&String> = names.iter().filter(|l| l.starts_with('R')).collect();
     assert_eq!(renames.len(), 1, "one rename: {names:?}");
     assert!(renames[0].contains(&old) && renames[0].contains(&long.path));
     let last = names.last().unwrap();
-    assert!(last.starts_with('A') && last.contains(&old), "created at the old path: {last}");
+    assert!(
+        last.starts_with('A') && last.contains(&old),
+        "created at the old path: {last}"
+    );
     // The rename sits in the first half of the commits that change the file.
     let followed = lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path]);
-    let renamed_at = lines(&t.0, &["log", "--follow", "--diff-filter=R", "--format=%H", "--", &long.path]);
+    let renamed_at = lines(
+        &t.0,
+        &[
+            "log",
+            "--follow",
+            "--diff-filter=R",
+            "--format=%H",
+            "--",
+            &long.path,
+        ],
+    );
     assert_eq!(renamed_at.len(), 1);
-    let position = followed.iter().rev().position(|h| *h == renamed_at[0]).unwrap();
-    assert!(position < followed.len() / 2, "rename is commit {position} of {}", followed.len());
+    let position = followed
+        .iter()
+        .rev()
+        .position(|h| *h == renamed_at[0])
+        .unwrap();
+    assert!(
+        position < followed.len() / 2,
+        "rename is commit {position} of {}",
+        followed.len()
+    );
 }
 
 #[test]
@@ -640,9 +712,10 @@ fn the_changes_are_spread_over_the_history_and_over_the_authors() {
     let s = generate(&t.0, &with_long_file(2_000, 9)).unwrap();
     let long = s.long_file.unwrap();
     let order = lines(&t.0, &["rev-list", "--first-parent", "--reverse", "HEAD"]);
-    let touching: BTreeSet<String> = lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path])
-        .into_iter()
-        .collect();
+    let touching: BTreeSet<String> =
+        lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path])
+            .into_iter()
+            .collect();
     let at: Vec<usize> = order
         .iter()
         .enumerate()
@@ -651,12 +724,20 @@ fn the_changes_are_spread_over_the_history_and_over_the_authors() {
         .collect();
     let n = order.len();
     for quarter in 0..4 {
-        let inside = at.iter().filter(|&&i| i >= quarter * n / 4 && i < (quarter + 1) * n / 4).count();
-        assert!(inside > 10, "quarter {quarter} has {inside} changes of {}", at.len());
+        let inside = at
+            .iter()
+            .filter(|&&i| i >= quarter * n / 4 && i < (quarter + 1) * n / 4)
+            .count();
+        assert!(
+            inside > 10,
+            "quarter {quarter} has {inside} changes of {}",
+            at.len()
+        );
     }
-    let authors: BTreeSet<String> = lines(&t.0, &["log", "--follow", "--format=%ae", "--", &long.path])
-        .into_iter()
-        .collect();
+    let authors: BTreeSet<String> =
+        lines(&t.0, &["log", "--follow", "--format=%ae", "--", &long.path])
+            .into_iter()
+            .collect();
     assert!(authors.len() >= 10, "{} authors", authors.len());
 }
 
@@ -667,16 +748,30 @@ fn each_edit_changes_a_few_lines_not_the_whole_file() {
     let long = s.long_file.unwrap();
     let stat = lines(
         &t.0,
-        &["log", "--follow", "-M", "--numstat", "--format=%H", "--", &long.path],
+        &[
+            "log",
+            "--follow",
+            "-M",
+            "--numstat",
+            "--format=%H",
+            "--",
+            &long.path,
+        ],
     );
     let mut checked = 0;
-    for row in stat.iter().filter(|l| l.contains(&long.path) || l.contains("graph_layout")) {
+    for row in stat
+        .iter()
+        .filter(|l| l.contains(&long.path) || l.contains("graph_layout"))
+    {
         let mut parts = row.split('\t');
         let added: u32 = parts.next().unwrap().parse().unwrap();
         let removed: u32 = parts.next().unwrap().parse().unwrap();
         // The creation adds every line; every later change is a handful.
         if removed > 0 || added < 250 {
-            assert!(added <= 12 && removed <= 12, "{added} added, {removed} removed");
+            assert!(
+                added <= 12 && removed <= 12,
+                "{added} added, {removed} removed"
+            );
             checked += 1;
         }
     }
@@ -704,14 +799,27 @@ fn blame_runs_on_the_long_file_and_names_the_commits_that_wrote_its_lines() {
     let blame = git(&t.0, &["blame", "--incremental", "HEAD", "--", &long.path]);
     let blamed: BTreeSet<&str> = blame
         .lines()
-        .filter(|l| l.len() > 40 && l.as_bytes()[40] == b' ' && l[..40].bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|l| {
+            l.len() > 40
+                && l.as_bytes()[40] == b' '
+                && l[..40].bytes().all(|b| b.is_ascii_hexdigit())
+        })
         .map(|l| &l[..40])
         .collect();
     assert!(blamed.len() > 10, "{} commits in the blame", blamed.len());
-    let touching: BTreeSet<String> = lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path])
-        .into_iter()
-        .collect();
+    let touching: BTreeSet<String> =
+        lines(&t.0, &["log", "--follow", "--format=%H", "--", &long.path])
+            .into_iter()
+            .collect();
     assert!(blamed.iter().all(|h| touching.contains(*h)));
+}
+
+/// Fixed ids for a small repository with the long file, like the one above for the plain history.
+#[test]
+fn small_repository_with_the_long_file_has_the_same_ids_on_every_platform() {
+    let t = Temp::new("golden-long");
+    let s = generate(&t.0, &with_long_file(500, 11)).unwrap();
+    assert_eq!(s.head, "04ade4cc9cba9f23f7d64ff87c9abe8c184f58fd");
 }
 
 #[test]
