@@ -1025,6 +1025,16 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         let name = kind(row);
         let (argv, stdin, cmd) = built(row, &git);
         assert!(cmd.is_watched(), "{name} is not watched for silence");
+        // The label is what the user reads in an error and in the silence question: `git` and the
+        // subcommand, never the value of an option that comes before it (`-c key=value`).
+        let label = cmd.label();
+        let word = label
+            .strip_prefix("git ")
+            .unwrap_or_else(|| panic!("the label of {name} is {label:?}"));
+        assert!(
+            word.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+            "the label of {name} is {label:?}, not `git <subcommand>`"
+        );
         assert_eq!(argv, expected_argv(want), "the command line of {name}");
         for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
             // `pretty.c` reads a format with a `%` as a format of its own and never looks it up
@@ -1297,6 +1307,11 @@ fn the_later_commits_revision_is_two_ids_joined_by_two_dots() {
     .unwrap();
     let argv: Vec<String> = cmd.argv().iter().map(text).collect();
     assert_eq!(argv[argv.len() - 3], RANGE);
+    assert_eq!(
+        cmd.label(),
+        "git log",
+        "the `-c` options come before the subcommand and are not it"
+    );
     assert!(!argv.iter().any(|a| a == "--follow"), "it does not follow");
     assert!(argv.iter().any(|a| a == "--no-renames"));
     assert!(

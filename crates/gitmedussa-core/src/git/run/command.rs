@@ -205,15 +205,22 @@ impl GitCommand {
     }
 
     /// The command in words for error messages: `git` and its subcommand (the first argument
-    /// that is not an option), for example `git log`; `git --version` for the version check.
+    /// that is not an option or the value of `-c` or `-C`), for example `git log`; `git
+    /// --version` for the version check.
     pub(super) fn label(&self) -> String {
-        match self
-            .args
-            .iter()
-            .find(|a| !a.to_string_lossy().starts_with('-'))
-            .or(self.args.first())
-        {
-            Some(word) => format!("git {}", word.to_string_lossy()),
+        let mut args = self.args.iter();
+        let mut subcommand = None;
+        while let Some(arg) = args.next() {
+            let text = arg.to_string_lossy();
+            if text == "-c" || text == "-C" {
+                args.next(); // the value, which is no subcommand
+            } else if !text.starts_with('-') {
+                subcommand = Some(text.into_owned());
+                break;
+            }
+        }
+        match subcommand.or_else(|| self.args.first().map(|a| a.to_string_lossy().into_owned())) {
+            Some(word) => format!("git {word}"),
             None => "git".to_string(),
         }
     }

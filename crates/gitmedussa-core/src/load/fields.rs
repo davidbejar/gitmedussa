@@ -35,6 +35,11 @@ impl<R: Read> FieldReader<R> {
         }
     }
 
+    /// The source, for a caller that has to wait on it.
+    pub(crate) fn source_mut(&mut self) -> &mut R {
+        &mut self.src
+    }
+
     /// Gives the source back, dropping what was read but not handed out.
     pub(crate) fn into_inner(self) -> R {
         self.src

@@ -225,6 +225,14 @@ impl FileLogBatch {
         });
     }
 
+    /// Takes the last entry out again.
+    pub(crate) fn pop(&mut self) {
+        if let Some(record) = self.records.pop() {
+            self.text.truncate(record.text_at as usize);
+            self.parents.truncate(record.parents_at as usize);
+        }
+    }
+
     /// Adds an entry. The parser keeps every length within the sizes of the record fields.
     pub(crate) fn push(&mut self, e: &NewEntry<'_>) {
         let record = Record {

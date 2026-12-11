@@ -397,7 +397,12 @@ const OPEN: &[&str] = &[
 impl Run<'_> {
     /// Whether `path` may be asked for by a file-log run: see [`log_path_arg`].
     pub(crate) fn check_log_path(path: &[u8]) -> Result<()> {
-        log_path_arg(path, cfg!(windows)).map(drop)
+        Run::check_log_path_for(path, cfg!(windows))
+    }
+
+    /// [`Run::check_log_path`] for the rules of another system (`windows`), for tests.
+    pub(crate) fn check_log_path_for(path: &[u8], windows: bool) -> Result<()> {
+        log_path_arg(path, windows).map(drop)
     }
 
     /// The command for this run in `repo`. Fails only when a path cannot be passed to this
