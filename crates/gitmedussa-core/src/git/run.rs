@@ -61,8 +61,9 @@
 //! - `Status`: `status --ignore-submodules=dirty` and [`STATUS`]. No input.
 //! - `IgnoredFolders`: `status --ignore-submodules=dirty` and [`IGNORED_FOLDERS`]. No input.
 //! - `FileLog`, `LaterCommits`: `--literal-pathspecs log`, the diff-safe options, the file-log
-//!   options (see `FILE_LOG_COMMON`), `--follow -M50% -l1000` for the first and `--no-renames`
-//!   for the second, `--end-of-options`, the revision (`<id>`, or `<id>..<id>`: hex by
+//!   options (see `FILE_LOG_COMMON`), `--follow -M50% -l1000` for the first and `--no-renames
+//!   --no-follow` for the second, the global `-c core.precomposeUnicode=false` (and
+//!   `-c diff.renameLimit=1000` for the first) before `log`, `--end-of-options`, the revision (`<id>`, or `<id>..<id>`: hex by
 //!   construction), `--` and one path. The path is bytes from the repository's own data, treated
 //!   as hostile: it follows `--`, `--literal-pathspecs` makes it no pattern and no pathspec magic,
 //!   and a path that is empty, holds a NUL, or (Windows) is not UTF-8 or holds a backslash is
@@ -332,11 +333,20 @@ const FILE_LOG_COMMON: &[&str] = &[
     "--ignore-submodules=none",
 ];
 /// `--follow` makes the walk track the file across renames; `-M50%` and `-l1000` fix the rename
-/// detection against `diff.renames` and `diff.renameLimit`, as for the changed files.
+/// detection against `diff.renames` and `diff.renameLimit`, as for the changed files. `-l1000`
+/// does not reach the rename search of `--follow` (checked with Git 2.54), the config key does:
+/// see [`FILE_LOG_FOLLOW_CONFIG`].
 const FILE_LOG_FOLLOW: &[&str] = &["--follow", RENAME_SCORE, "-l1000"];
 /// The later commits do not follow: Git follows a name back in time, never forward. `--no-renames`
-/// fixes the output against `diff.renames`.
-const FILE_LOG_LATER: &[&str] = &["--no-renames"];
+/// fixes the output against `diff.renames`, and `--no-follow` (the negation of `--follow`, in Git
+/// since 2.31 at the latest) against `log.follow=true`, which `--no-renames` does not stop.
+const FILE_LOG_LATER: &[&str] = &["--no-renames", "--no-follow"];
+/// Global options of both file-log runs: a Mac's Git (which sets `core.precomposeUnicode`) would
+/// otherwise rewrite the path it is given to its composed form, and so name another file.
+const FILE_LOG_CONFIG: &[&str] = &["-c", "core.precomposeUnicode=false"];
+/// Global options of the following run only: `diff.renameLimit` is the limit `--follow` reads (a
+/// repository that sets it to a small number loses a rename among several others).
+const FILE_LOG_FOLLOW_CONFIG: &[&str] = &["-c", "diff.renameLimit=1000"];
 
 const STASHES: &[&str] = &[
     "-g",
@@ -501,12 +511,14 @@ impl Run<'_> {
             }
             Run::FileLog { start, path } => file_log(
                 repo,
+                FILE_LOG_FOLLOW_CONFIG,
                 FILE_LOG_FOLLOW,
                 start.to_hex().as_str().to_owned(),
                 path,
             )?,
             Run::LaterCommits { start, head, path } => file_log(
                 repo,
+                &[],
                 FILE_LOG_LATER,
                 format!("{}..{}", start.to_hex().as_str(), head.to_hex().as_str()),
                 path,
@@ -701,6 +713,7 @@ fn path_arg(path: &[u8]) -> Result<OsString> {
 /// filter to switch off.
 fn file_log(
     repo: &Repository,
+    config: &[&str],
     options: &[&str],
     revision: String,
     path: &[u8],
@@ -708,6 +721,8 @@ fn file_log(
     let path = log_path_arg(path, cfg!(windows))?;
     Ok(in_repository(repo)
         .arg("--literal-pathspecs")
+        .args(FILE_LOG_CONFIG)
+        .args(config)
         .arg("log")
         .args(DIFF_SAFE)
         .args(FILE_LOG_COMMON)

@@ -126,13 +126,13 @@ impl<R: Read> Parser<R> {
                     old_path: first,
                 }
             }
-            // A copy keeps its source, so for the file's history it is a file that appeared.
+            // `--follow` detects copies too, and goes on with the source's history.
             b'C' => {
                 let second = self.path()?;
                 Change {
-                    status: FileLogStatus::Added,
+                    status: FileLogStatus::Copied,
                     path: second,
-                    old_path: Vec::new(),
+                    old_path: first,
                 }
             }
             b'A' => plain(FileLogStatus::Added, first),
@@ -145,13 +145,23 @@ impl<R: Read> Parser<R> {
     /// Reads the commits of the output into `batch` up to the next entry that is complete, and
     /// returns true when it added one; false at the end of the output.
     pub(crate) fn next_entry(&mut self, batch: &mut FileLogBatch) -> Result<bool, ParseError> {
+        loop {
+            if let Some(added) = self.commit(batch)? {
+                return Ok(added);
+            }
+        }
+    }
+
+    /// Reads one commit: `Some(true)` when it was added to `batch`, `Some(false)` at the end of
+    /// the output, `None` when the commit had no record about the file and is no entry.
+    fn commit(&mut self, batch: &mut FileLogBatch) -> Result<Option<bool>, ParseError> {
         let first = loop {
             let first = match self.held.take() {
                 Some(field) => field,
                 None => match self.field(SHORT_CAP)? {
                     Some((field, false)) => field,
                     Some((_, true)) => return Err(bad("an id is too long")),
-                    None => return Ok(false),
+                    None => return Ok(Some(false)),
                 },
             };
             if self.skipping && is_status(&first) {
@@ -189,12 +199,11 @@ impl<R: Read> Parser<R> {
                 break;
             }
         }
-        let change = change.unwrap_or_else(|| Change {
-            // A commit without a record about the file: Git said nothing, so say what is known.
-            status: FileLogStatus::Modified,
-            path: self.current.clone(),
-            old_path: Vec::new(),
-        });
+        // A commit with no record about the file is no entry: with `--diff-merges=first-parent` Git
+        // also prints a merge that equals its first parent in the file, with no status record.
+        let Some(change) = change else {
+            return Ok(None);
+        };
         batch.push(&NewEntry {
             id: header.id,
             parents: &header.parents,
@@ -207,12 +216,15 @@ impl<R: Read> Parser<R> {
             path: &change.path,
             old_path: &change.old_path,
         });
-        self.current = if change.status == FileLogStatus::Renamed {
+        self.current = if matches!(
+            change.status,
+            FileLogStatus::Renamed | FileLogStatus::Copied
+        ) {
             change.old_path
         } else {
             change.path
         };
-        Ok(true)
+        Ok(Some(true))
     }
 
     /// The six fields of a commit, the first of them already read.
@@ -328,7 +340,10 @@ mod tests {
                 e.id().to_hex().as_str().to_string(),
                 e.status(),
                 e.path().to_vec(),
-                e.renamed_from().unwrap_or_default().to_vec(),
+                e.renamed_from()
+                    .or(e.copied_from())
+                    .unwrap_or_default()
+                    .to_vec(),
             ));
         }
     }
