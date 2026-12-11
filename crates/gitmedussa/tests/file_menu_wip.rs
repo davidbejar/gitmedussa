@@ -197,6 +197,7 @@ fn a_right_click_selects_nothing_and_marks_the_row_as_the_target(cx: &mut TestAp
     );
     let target = cx.debug_bounds("uncommitted-row-target").expect("drawn");
     assert_eq!(target, cx.debug_bounds(row).unwrap());
+    assert_target_look(cx, "uncommitted-row-target");
     cx.simulate_keystrokes("escape");
     assert!(panel.read_with(cx, |p, _| p.menu_mark().is_none()));
     assert!(!drawn(cx, "uncommitted-row-target"));

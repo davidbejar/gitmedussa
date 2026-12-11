@@ -154,6 +154,7 @@ fn a_right_click_opens_no_diff_and_marks_the_row_as_the_target(cx: &mut TestAppC
         cx.debug_bounds("stash-row-target"),
         cx.debug_bounds("stash-row-1")
     );
+    assert_target_look(cx, "stash-row-target");
     cx.simulate_keystrokes("escape");
     assert_eq!(panel.read_with(cx, |p, _| p.menu_mark()), None);
     assert!(!drawn(cx, "stash-row-target"));

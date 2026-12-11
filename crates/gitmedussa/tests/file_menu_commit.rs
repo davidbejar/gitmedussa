@@ -192,6 +192,7 @@ fn the_row_under_the_menu_is_shown_as_its_target(cx: &mut TestAppContext) {
         .expect("the target is drawn");
     let row = cx.debug_bounds("details-row-1").unwrap();
     assert_eq!(target, row);
+    assert_target_look(cx, "details-row-target");
     cx.simulate_keystrokes("escape");
     assert_eq!(mark(&rig, cx), None, "the mark goes with the menu");
     assert!(!drawn(cx, "details-row-target"));
