@@ -1,0 +1,472 @@
+//! The drawing of the File view: the panels for what is not text, and the lines in view with
+//! their gutter.
+//!
+//! Only the lines that meet the viewport are built, from the scroll position of one
+//! [`ScrollState`] (the diff view's, with its scrollbars). A canvas in the body measures the
+//! viewport and the content and pulls the position inside it; when what it measures is not what
+//! the frame was built for, it asks for one more frame.
+//!
+//! GPUI's test platform cannot see pixels: what is built is read back through
+//! [`FileView::painted`] when recording is on. The look (colours, sizes, the band) is the part
+//! that is not tested; it follows docs/design/mockup/History.dc.html.
+
+use super::view::{
+    Content, FileView, LineDown, LineUp, PageDown, PageUp, PaintedGutter, PaintedLine, ScrollEnd,
+    ScrollHome, KEY_CONTEXT,
+};
+use super::words::{self, gutter_text, NOT_COMMITTED};
+use crate::diff::{
+    action_button, display_line, panel, quiet, scrollbar, title, truncation_marker, Axis, LINE_H,
+};
+use crate::shell::commit_details::tooltip::text_tip;
+use crate::theme;
+use gitmedussa_core::blame::{Attribution, BlameModel};
+use gitmedussa_core::ObjectId;
+use gpui::{
+    canvas, div, prelude::*, px, rgb, AnyElement, Context, FontWeight, MouseMoveEvent, Rgba,
+    ScrollEvent, SharedString, Window,
+};
+use std::rc::Rc;
+
+/// The room above the first line.
+pub const PAD_TOP: f64 = 6.;
+/// The room under the last line.
+const PAD_BOTTOM: f64 = 24.;
+/// The width of the column of line numbers.
+const NUM_W: f32 = 48.;
+/// The width of the blame gutter.
+pub const GUTTER_W: f32 = 216.;
+/// The space between the numbers and the text.
+const TEXT_PAD_L: f32 = 6.;
+/// The space after the longest line, at the end of the horizontal scroll.
+const TEXT_PAD_R: f32 = 24.;
+/// The size of the code font.
+const CODE_SIZE: f32 = 12.5;
+/// The size of the line numbers and of the gutter's words.
+const SMALL_SIZE: f32 = 11.5;
+/// The colour of the band of a line that is not committed yet, `#9aa3b2`.
+const MUTED_BAND: u32 = 0x9aa3b2;
+/// How much of the viewport is built before the first measure.
+const FIRST_VIEWPORT: f32 = 1000.;
+
+impl gpui::Render for FileView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.count_draw();
+        let root = div()
+            .debug_selector(|| "file-view".into())
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .bg(theme::centre())
+            .text_color(theme::text());
+        match self.content() {
+            Content::Nothing => root,
+            Content::Loading => {
+                root.child(panel("file-state-loading").child(quiet("Reading the file\u{2026}")))
+            }
+            Content::Notice(notice) => {
+                let notice = notice.clone();
+                root.child(
+                    panel(notice.selector)
+                        .child(title(notice.title))
+                        .children(notice.lines.into_iter().map(quiet))
+                        .when(notice.load_anyway, |panel| {
+                            panel.child(action_button(
+                                "file-load-anyway",
+                                "Load anyway",
+                                cx.listener(|this, _, _, cx| this.load_anyway(cx)),
+                            ))
+                        }),
+                )
+            }
+            Content::Text(_) => root.child(self.text_body(window, cx)),
+        }
+    }
+}
+
+impl FileView {
+    fn text_body(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (data_lines, widest) = match self.text() {
+            Some((_, indexed)) => (indexed.lines(), indexed.widest()),
+            None => (0, 0),
+        };
+        let gutter_w = if self.blame_on() { GUTTER_W } else { 0. };
+        let geometry = Rc::clone(&self.geometry);
+        geometry.lines.set(data_lines);
+        geometry.widest.set(widest);
+        geometry.gutter_w.set(gutter_w);
+        let viewport_h = match self.scroll.viewport().1 {
+            h if h > 0. => h,
+            _ => FIRST_VIEWPORT,
+        };
+        let (top, left) = (self.scroll.top(), self.scroll.left());
+        geometry.built.set((top, left, self.scroll.viewport().1));
+
+        // Points and the blame's start wait for the frame to be presented.
+        let text_gen = self.announce_text();
+        let due = if self.points_armed() {
+            self.due_points()
+        } else {
+            Vec::new()
+        };
+        if text_gen.is_some() || !due.is_empty() {
+            let weak = cx.weak_entity();
+            cx.defer(move |cx| {
+                weak.update(cx, |this, cx| this.presented(text_gen, due, cx))
+                    .ok();
+            });
+        }
+
+        let first = (((top - PAD_TOP) / LINE_H).floor().max(0.)) as u32;
+        let last = ((((top + f64::from(viewport_h) - PAD_TOP) / LINE_H).ceil() as i64 + 1)
+            .clamp(0, i64::from(data_lines))) as u32;
+        let x0 = gutter_w + NUM_W + TEXT_PAD_L;
+        let text_x = x0 - left as f32;
+
+        let record = self.recording();
+        let mut painted = Vec::new();
+        let mut rows = Vec::with_capacity((last.saturating_sub(first)) as usize);
+        for n in first..last {
+            let y = (PAD_TOP + f64::from(n) * LINE_H - top) as f32;
+            rows.push(self.row(n, y, text_x, gutter_w, record.then_some(&mut painted), cx));
+        }
+        if record {
+            self.set_painted(painted);
+        }
+
+        let scroll = Rc::clone(&self.scroll);
+        let measure = Rc::clone(&geometry);
+        let measure_scroll = Rc::clone(&self.scroll);
+        div()
+            .id("file-body")
+            .debug_selector(|| "file-body".into())
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .on_action(cx.listener(|this, _: &LineUp, _, cx| this.key_scroll(-LINE_H, cx)))
+            .on_action(cx.listener(|this, _: &LineDown, _, cx| this.key_scroll(LINE_H, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| {
+                let page = this.page();
+                this.key_scroll(-page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| {
+                let page = this.page();
+                this.key_scroll(page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ScrollHome, _, cx| this.key_to(0., cx)))
+            .on_action(cx.listener(|this, _: &ScrollEnd, _, cx| this.key_to(1e12, cx)))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.on_scroll(event, cx)))
+            .on_mouse_move(
+                cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                    this.hover_at(event.position, cx)
+                }),
+            )
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered {
+                    this.hover_gone(cx);
+                }
+            }))
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        measure_body(&measure, &measure_scroll, bounds, window, cx)
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .children(rows)
+            .child(scrollbar(Axis::Vertical, Rc::clone(&scroll)))
+            .child(scrollbar(Axis::Horizontal, scroll))
+            .into_any_element()
+    }
+
+    /// One line: its text, then the part that stays in place when the text scrolls sideways (the
+    /// gutter and the number).
+    fn row(
+        &self,
+        n: u32,
+        y: f32,
+        text_x: f32,
+        gutter_w: f32,
+        painted: Option<&mut Vec<PaintedLine>>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (data, indexed) = self.text().expect("text is shown");
+        let raw = indexed.line(data, n);
+        let shown = display_line(raw);
+        let mut text = shown.text;
+        if shown.omitted > 0 {
+            text.push(' ');
+            text.push_str(&truncation_marker(shown.omitted));
+        }
+        let text = SharedString::from(text);
+
+        let info = gutter_gutter(self, n);
+        let bg: Rgba = info.as_ref().map_or_else(theme::centre, |i| i.bg);
+        if let Some(painted) = painted {
+            painted.push(PaintedLine {
+                line: n,
+                top: y,
+                text: text.clone(),
+                gutter: info.as_ref().and_then(|i| i.painted.clone()),
+                band: info.as_ref().map(|i| i.band),
+                of_selected: info.as_ref().is_some_and(|i| i.selected),
+                hot: info.as_ref().is_some_and(|i| i.hot),
+            });
+        }
+
+        let number = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_end()
+            .w(px(NUM_W))
+            .pr(px(10.))
+            .text_size(px(SMALL_SIZE))
+            .text_color(theme::muted())
+            .child(SharedString::from((n + 1).to_string()));
+
+        let cluster = div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .h(px(LINE_H as f32))
+            .flex()
+            .flex_none()
+            .bg(bg)
+            .when(gutter_w > 0., |d| d.child(self.gutter_cell(n, info, cx)))
+            .child(number);
+
+        div()
+            .debug_selector(move || format!("file-line-{n}"))
+            .absolute()
+            .top(px(y))
+            .left(px(0.))
+            .w_full()
+            .h(px(LINE_H as f32))
+            .bg(bg)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(text_x))
+                    .h(px(LINE_H as f32))
+                    .flex()
+                    .items_center()
+                    .whitespace_nowrap()
+                    .font_family(theme::MONO)
+                    .text_size(px(CODE_SIZE))
+                    .child(text),
+            )
+            .child(cluster)
+            .into_any_element()
+    }
+
+    fn gutter_cell(&self, n: u32, info: Option<GutterInfo>, cx: &mut Context<Self>) -> AnyElement {
+        let base = div()
+            .id(("file-gutter", n as usize))
+            .debug_selector(move || format!("file-gutter-{n}"))
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(px(GUTTER_W))
+            .h(px(LINE_H as f32))
+            .text_size(px(SMALL_SIZE));
+        let Some(info) = info else {
+            return base.into_any_element();
+        };
+        let tip = self.tip_for(n).map(SharedString::from);
+        let entry = info.entry.map(|entry| {
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(6.))
+                .pl(px(10.))
+                .pr(px(8.))
+                .children(entry.avatar.map(|(initials, colour)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(16.))
+                        .rounded_full()
+                        .bg(rgb(colour))
+                        .text_color(rgb(0xffffff))
+                        .text_size(px(7.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(initials)
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .when(entry.muted, |d| d.text_color(theme::muted()))
+                        .child(entry.author),
+                )
+                .children(
+                    entry
+                        .ago
+                        .map(|ago| div().flex_none().text_color(theme::muted()).child(ago)),
+                )
+                .children(entry.short.map(|short| {
+                    div()
+                        .flex_none()
+                        .text_color(theme::muted())
+                        .font_family(theme::MONO)
+                        .text_size(px(11.))
+                        .child(short)
+                }))
+        });
+        let commit = info.commit;
+        base.when_some(tip, |d, tip| d.tooltip(text_tip(tip)))
+            .when_some(commit, |d, commit| {
+                d.cursor_pointer().on_click(
+                    cx.listener(move |this, _, window, cx| this.select_blamed(commit, window, cx)),
+                )
+            })
+            .child(entry.unwrap_or_else(|| div().flex_1().min_w_0()))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(3.))
+                    .h(px(LINE_H as f32))
+                    .bg(rgb(info.band)),
+            )
+            .into_any_element()
+    }
+}
+
+/// What the gutter says about one line.
+struct GutterInfo {
+    band: u32,
+    bg: Rgba,
+    selected: bool,
+    hot: bool,
+    commit: Option<ObjectId>,
+    entry: Option<Entry>,
+    painted: Option<PaintedGutter>,
+}
+
+struct Entry {
+    avatar: Option<(SharedString, u32)>,
+    author: SharedString,
+    ago: Option<SharedString>,
+    short: Option<SharedString>,
+    muted: bool,
+}
+
+/// The gutter of line `n`; `None` when blame has not reached it.
+fn gutter_gutter(view: &FileView, n: u32) -> Option<GutterInfo> {
+    let model: &BlameModel = view.gutter()?;
+    let run = model.gutter_run(n)?;
+    let hot = view.hover_line.is_some_and(|h| run.lines.contains(&h));
+    let first = run.lines.start == n;
+    match run.attribution {
+        Attribution::NotCommitted => Some(GutterInfo {
+            band: MUTED_BAND,
+            bg: if hot {
+                theme::blame_hot()
+            } else {
+                theme::blame_even()
+            },
+            selected: false,
+            hot,
+            commit: None,
+            entry: first.then(|| Entry {
+                avatar: None,
+                author: NOT_COMMITTED.into(),
+                ago: None,
+                short: None,
+                muted: true,
+            }),
+            painted: first.then(|| PaintedGutter {
+                author: SharedString::default(),
+                ago: SharedString::default(),
+                short: SharedString::default(),
+                not_committed: true,
+            }),
+        }),
+        Attribution::Commit(index) => {
+            let commit = model.commit(index)?;
+            let selected = view.selected_id() == Some(commit.id);
+            let bg = if hot {
+                theme::blame_hot()
+            } else if selected {
+                theme::blame_selected()
+            } else if words::odd_background(&commit.id) {
+                theme::blame_odd()
+            } else {
+                theme::blame_even()
+            };
+            let text = first.then(|| gutter_text(&commit, view.now()));
+            Some(GutterInfo {
+                band: words::band_colour(&commit.id),
+                bg,
+                selected,
+                hot,
+                commit: Some(commit.id),
+                painted: text.as_ref().map(|t| PaintedGutter {
+                    author: t.author.clone().into(),
+                    ago: t.ago.clone().into(),
+                    short: t.short.clone().into(),
+                    not_committed: false,
+                }),
+                entry: text.map(|t| Entry {
+                    avatar: Some((t.initials.into(), t.avatar)),
+                    author: t.author.into(),
+                    ago: Some(t.ago.into()),
+                    short: Some(t.short.into()),
+                    muted: false,
+                }),
+            })
+        }
+    }
+}
+
+/// Measures the viewport and the content, pulls the scroll position inside them, and asks for
+/// another frame when the rows were built for something else.
+fn measure_body(
+    geometry: &super::view::Geometry,
+    scroll: &crate::diff::ScrollState,
+    bounds: gpui::Bounds<gpui::Pixels>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let viewport = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    geometry
+        .origin
+        .set((f32::from(bounds.origin.x), f32::from(bounds.origin.y)));
+    if geometry.cell.get() == 0. {
+        let mono = gpui::font(theme::MONO);
+        let id = window.text_system().resolve_font(&mono);
+        let cell = window
+            .text_system()
+            .advance(id, px(CODE_SIZE), '0')
+            .map_or(CODE_SIZE * 0.6, |s| f32::from(s.width));
+        geometry.cell.set(cell);
+    }
+    let x0 = geometry.gutter_w.get() + NUM_W + TEXT_PAD_L;
+    let content_w = geometry.widest.get() as f32 * geometry.cell.get() + TEXT_PAD_R;
+    let pane = (viewport.0 - x0).max(1.);
+    let max_left = f64::from(content_w - pane);
+    let max_top =
+        PAD_TOP + f64::from(geometry.lines.get()) * LINE_H + PAD_BOTTOM - f64::from(viewport.1);
+    scroll.set_pane(pane);
+    scroll.set_extent(viewport, max_top, max_left);
+    if geometry.built.get() != (scroll.top(), scroll.left(), viewport.1) {
+        geometry
+            .built
+            .set((scroll.top(), scroll.left(), viewport.1));
+        cx.notify(window.current_view());
+    }
+}

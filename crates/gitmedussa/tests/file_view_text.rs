@@ -112,8 +112,10 @@ fn only_the_lines_in_view_are_built_for_a_file_of_twenty_thousand_lines(cx: &mut
     cx.run_until_parked();
     let lines = texts(&fv, cx);
     assert!((10..=120).contains(&lines.len()), "{}", lines.len());
-    assert_eq!(lines[0].0, 15_000);
-    assert_eq!(lines[0].1, "line 15001");
+    // The line above may be partly in view: the first built is the one at the top or just above.
+    assert!((14_999..=15_000).contains(&lines[0].0), "{}", lines[0].0);
+    assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 15_000);
+    assert!(lines.iter().any(|l| l.1 == "line 15001"));
 }
 
 #[gpui::test]
@@ -173,10 +175,12 @@ fn another_row_loads_that_commit_and_keeps_the_scroll_line(cx: &mut TestAppConte
     assert_eq!(shown(&fv, cx), FileShown::Text { lines: 2_000 });
     answer(&fv.files, cx, numbered_text(2_100));
     assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 500);
-    // A shorter file clamps the line to its last.
+    // A shorter file clamps the position to the end of the file: its last line is at the bottom.
     select(&fv, cx, 28);
     answer(&fv.files, cx, numbered_text(100));
-    assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 99);
+    let (_, viewport_h) = fv.view.read_with(cx, |v, _| v.viewport());
+    let end = ((100. * 20. + 6. + 24. - f64::from(viewport_h)) / 20.).floor() as u32;
+    assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), end);
 }
 
 #[gpui::test]

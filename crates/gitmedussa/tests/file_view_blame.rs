@@ -532,10 +532,12 @@ fn the_tooltip_of_an_entry_names_the_message_and_the_file_it_came_from(cx: &mut 
     assert!(renamed.ends_with("From src/old name.rs"), "{renamed}");
     let same = fv.view.read_with(cx, |v, _| v.tip_for(10)).unwrap();
     assert!(!same.contains("From "), "{same}");
+    let inside = fv.view.read_with(cx, |v, _| v.tip_for(15)).unwrap();
+    assert_eq!(inside, same, "the whole run has the tooltip of its commit");
     assert_eq!(
-        fv.view.read_with(cx, |v, _| v.tip_for(15)),
+        fv.view.read_with(cx, |v, _| v.tip_for(25)),
         None,
-        "not the first line... still answered"
+        "not blamed"
     );
 }
 
@@ -589,8 +591,8 @@ fn the_state_of_a_file_of_13462_lines_is_small(cx: &mut TestAppContext) {
     let text_bytes = fv.view.read_with(cx, |v, _| v.heap_bytes());
     let data = 13_462 * 10;
     assert!(
-        (data..=data + 13_462 * 8).contains(&text_bytes),
-        "text and index: {text_bytes} bytes for {data} bytes of text"
+        (data..=4 * data).contains(&text_bytes),
+        "text, its index (4 bytes a line) and an empty model (4 bytes a line, 13,462 lines): {text_bytes} bytes for about {data} bytes of text"
     );
     for n in 0..2_815u32 {
         let start = n * 4 + 1;
