@@ -981,7 +981,9 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 ## Decisions of 2026-12-11 (interview for iteration 5): file history and blame
 
 Answered by the maintainer in the question dialog on 2026-12-11. The user-facing decisions are in
-the [design decisions](../design/decisions.md). Nothing of this iteration is built yet.
+the [design decisions](../design/decisions.md). The runs in the core and the history screen are
+built (the sections at the end of this file); the other parts of the iteration are described when
+they are built.
 
 **Reading the history of a file.**
 
@@ -1071,6 +1073,122 @@ the window keeps its native bar (`appears_transparent` stays false). Everything 
   setting "Show accent colour on title bars", and may remove the visible difference between an
   active and an inactive window. The folder picker is the system's own dialog and follows the
   system theme, not the application's.
+
+## Blame in the core (iteration 5, package 3)
+
+What was built and which options the runs use. Choices marked "working choice" were made by the
+package's subagent and are open to the maintainer's change. Nothing here is a decision of the
+maintainer unless it says so.
+
+**The runs.**
+
+```text
+git <global -c options> -c blame.showRoot=false blame --incremental --no-textconv \
+    --diff-algorithm=myers --indent-heuristic --no-ignore-revs-file [-M] [-C] <commit> -- <path>
+git <global -c options> --literal-pathspecs ... the same without <commit>   (the file on disk)
+```
+
+- The commit is a validated full object id (40 hex digits), so it cannot be read as an option,
+  and the path comes after `--`. The path is bytes, never a lossy string, and must be one file
+  name (not empty, no NUL, no empty, `.` or `..` part).
+- `-M` and `-C` are two separate switches, both off by default. Git's `-C` includes `-M`, so the
+  switches are not independent inside Git. `-M` needs a moved block of 20 or more alphanumeric
+  characters, `-C` 40 or more, and the source file must be changed in the same commit.
+- The file on disk is blamed as a change on top of `HEAD`. Lines changed on disk or staged are
+  reported under the all-zero id, which the model keeps as "not committed yet", not as a commit.
+  Git does read the index, to find the path and its mode, but blames the file on disk, so staged
+  changes are not told apart from other uncommitted ones. The run is a work-tree run: it needs
+  `work_tree()` and neutralises filter drivers.
+- During a merge Git adds `MERGE_HEAD` as a parent of the file on disk: lines that came from the
+  merged branch are blamed on their commits, and in a conflicted file both sides keep their
+  commits and only the markers are not committed. This is Git's behaviour. It is not changed
+  here, and a test pins it so the view's author knows. A file that is new on the merged branch
+  is not in `HEAD`, so `blame_file_on_disk` says `NotInHead` for it although Git would blame
+  it (working choice: the conservative answer).
+- A work-tree run does not start for a path that the disk check refuses (not a file or a link
+  inside the work tree, a link to another folder on the way, a clean or process filter, a
+  `working-tree-encoding`). Without this check Git, given the path, reads through a link to a
+  folder outside the work tree and blames that file (the lines it counts and which of them match
+  the history leak; the content does not). The check is the same one `blame_file_on_disk` makes,
+  and it runs in `BlameRun::start`.
+- The text of the file is looked up through the long-lived object reader (commit, tree, entries),
+  so no command line holds the path and no new run is needed. It uses the diff view's limits and
+  rules and no second ones.
+
+**Why each option (all working choices).** Checked on Git 2.54 (Apple Git-157) with a
+repository that sets each value.
+
+- `--no-textconv`: plain blame runs `diff.<driver>.textconv` programs. Pinned off.
+- `--diff-algorithm=myers`, `--indent-heuristic`: `diff.algorithm` and `diff.indentHeuristic`
+  change which lines are blamed. The command line wins over the config.
+- `--no-ignore-revs-file`: `blame.ignoreRevsFile` changes the attribution, and when it names a
+  file the repository does not have (a common global setting) every blame fails. `-c
+  blame.ignoreRevsFile=` does not reset it (the empty entry sorts first), and
+  `--ignore-revs-file=` does not either (its empty entry comes after the config's in the same
+  list, and Git opens the missing file). `--no-ignore-revs-file` clears the list before any file
+  is read. Found in review; in Git's source at v2.31.0 it is a string-list option that is cleared
+  when negated.
+- `-c blame.showRoot=false`: with `true` the `boundary` line is not printed. The model keeps the
+  mark.
+- Not pinned, since they changed nothing in `--incremental` output: `blame.coloring`,
+  `blame.date`, `blame.markIgnoredLines`, `blame.markUnblamableLines`.
+- `--end-of-options` is not used. The commit cannot be an option and the path follows `--`.
+- A known difference: Git applies `.mailmap` to blame's names even with `log.mailmap=false` and
+  `mailmap.file=/dev/null`. It cannot be switched off. The gutter can show a mapped name where
+  the graph shows the recorded one. Working choice: leave it and document it.
+
+**Not verified.** Only Git 2.54 was available. On the minimum Git, 2.31.0, these were not
+checked: that `--no-textconv`, `--no-ignore-revs-file`, `--diff-algorithm=myers`
+and `--indent-heuristic` are accepted by `blame`, and what `--end-of-options` does there. My
+reading is that blame passes unknown options on to the diff option parser, so the first and the
+last two are accepted, but that is only a reading. The CI runs on whatever Git the runners have.
+
+**The model.** `BlameModel` holds one `u32` per line (the slot of its entry), the entries (a run
+of consecutive lines: source line, count, origin), the origins (commit, file name, previous),
+the commits (author index, time, zone, summary offset), the authors and file names once each, and
+the gutter runs (a map from the first line of a run to its end and attribution, joined as entries
+are applied, so `gutter_run` is a search among the runs and not a walk over entries; a file where
+Git prints one entry for each line has one run). Output arrives in any order and is applied as it
+comes. For a file of 13,462 lines and 2,815 commits (about 3,000 entries and as many runs, 7
+authors, 3 file names, summaries of about 10 bytes) the test measures 638,848 bytes, 47.5 bytes
+per line, of which about 120 KB is the runs (counted at 40 bytes each, an estimate). Summaries of
+60 bytes would add about 140 KB, about 0.78 MB in all. These figures are the model only. The
+parser keeps tables of the commits, authors, file names and origins it has seen until the run
+ends, which are extra while the run lasts (my estimate for this file is some 0.2 to 0.3 MB; not
+measured). The test asserts under 1 MiB for the model.
+
+**The parser.** `IncrementalParser` takes bytes in any chunking and keeps no more than one
+line and one entry, besides those tables. Unknown keys are skipped. Malformed input (a
+header-like line before `filename`, a count of zero, a number over 32 bits, a bad quote, a bad
+time or zone, an unfinished entry at the end, a line over 64 KiB that is not free text) is an
+error and never a panic. A line over 64 KiB that is a commit's subject, or the name or mail of
+its author or committer, is cut to its first 64 KiB, and the summary and names are cut again
+to their own limits (working choice: the blame of a file does not fail for what somebody
+wrote in a message). Authors and summaries that are not UTF-8 are converted with replacement
+characters; file names stay bytes. A parse error kills `git` and ends the read at once
+(working choice; the read does not wait for Git to finish), and a cancel that comes with it is
+still a cancel.
+
+**Windows.** A path with a backslash or a colon is refused where the program runs on Windows,
+as the work-tree reads (`disk.rs`) already do. A tree entry whose name holds a colon or a
+backslash (made on another system) is therefore `Absent` on Windows. The rule is one function with a
+parameter for the platform, so that it is tested on every system.
+
+**Working choices on the text.**
+
+- Binary means a NUL byte in the first 8,000 bytes (the diff view's rule, which is Git's), not
+  any NUL byte as a looser reading of "NUL bytes" would have it.
+- The line count of the text and of the model agree: both count a last line without an end, and
+  an empty file has no lines. CRLF does not change the count.
+- A file on disk that a driver converts on the way in (a clean or a process filter), or that
+  has a `working-tree-encoding`, is refused (`UsesFilter`, `UsesEncoding`): blame would not be
+  the blame of what Git stores. A driver with only a smudge command is not refused. The raw
+  bytes on disk are shown otherwise.
+- A path that is not a file of `HEAD` is `NotInHead` from `blame_file_on_disk`, before any run
+  (untracked, new in the index only, no commit yet). `FileText::link` marks the text of a
+  symbolic link (mode 120000 at a commit, a link on disk).
+- `diff.algorithm=patience` and `diff.indentHeuristic=false` each have a test with a real pair
+  of file versions where plain Git blames other lines, found by a random search.
 
 ## Iteration 5 (package 2): the file history runs
 
@@ -1170,9 +1288,12 @@ without the second `-c`, with `--no-renames --no-follow`, and `<start>..<head>` 
   application's commit store holds parents but no id-to-row map, and Git has the commit-graph file.
   Exit code 1 is an answer, not an error. The head is an object id given by the caller, not the word
   `HEAD`.
-- A path that is empty, holds a NUL, or on Windows is not UTF-8 or holds a backslash is refused
-  before any process starts (a working choice for Windows, where Git reads a backslash as a
-  separator; not tested on Windows).
+- A path that is not the name of one file is refused before any process starts, by the blame runs'
+  rule (`blame_path_refusal`, shared: empty, a NUL, an empty part, `.` or `..`, and on Windows a
+  backslash or a colon), and on Windows also a path that is not UTF-8 (a working choice for Windows,
+  where Git reads a backslash as a separator; tested through a parameter on every system, and on
+  Windows by CI). Before the merge with the blame package the file-log rule was its own (empty,
+  NUL, and on Windows a backslash or not UTF-8); a colon and the empty parts were not refused.
 - Git versions: `--end-of-options` since 2.24.0 (RelNotes 2.24.0; `revision.c` at v2.31.0 handles
   it). `--diff-merges=first-parent` is in `Documentation/diff-options.txt` at v2.31.0 and not at
   v2.30.0 (`Documentation/RelNotes/2.31.0.txt`: "git log learned a new --diff-merges=<how> option").
@@ -1189,3 +1310,117 @@ without the second `-c`, with `--no-renames --no-follow`, and `<start>..<head>` 
   a row to every merge that Git printed with no record, counted 1,981 entries in the first
   figure's range; the 929 are the commits that changed the file. Before the batches were
   coalesced the earlier history came in 3,389 batches.)
+
+## Iteration 5 (package 5): the file history screen
+
+Where the screen lives, who runs what, and the seams the next packages use. What the user sees and
+how it differs from the mockup is in the
+[design decisions](../design/decisions.md#the-file-history-screen-as-built-iteration-5-package-5).
+The choices below are the package author's working choices unless a decision is named.
+
+**Modules** (`crates/gitmedussa/src/history/`).
+
+- `model.rs`: the list as pure state (items, rows, the selection by commit id, the later line, the
+  extra row). No GPUI, no threads.
+- `chunk.rs`: the rows, in chunks of one record per row and one byte buffer of text.
+- `text.rs`, `list.rs`, `strip.rs`: the words, the rows as elements with a text cache of 512 rows,
+  and the strip and banner.
+- `sides.rs`: the two blobs of a row, found by walking the commit's trees.
+- `source.rs`: what the screen asks of Git and how it is stopped. The real source runs Git; a test
+  puts a hand in its place and sends messages in any shape.
+- `diff_pane.rs`: the diff view and the worker of the diff for the row shown.
+- `view.rs`: the screen (`HistoryView`). `points.rs`: the benchmark's timing points.
+- `main_window/history_slot.rs`: opening, closing and the events, in the window.
+
+**Which thread runs what.**
+
+- The foreground thread owns the screen, the model, the pane and the text cache. One task drains the
+  screen's channel and applies everything that is waiting as one update (`apply`), so a burst of
+  batches is one change of the screen and one draw.
+- Three threads of the real source read Git: `file-history-log` (the earlier history),
+  `file-history-later` (the ancestor check, then the later commits) and `file-history-sides` (one
+  long-lived `git cat-file` for the whole screen). The two log threads convert each batch of the
+  core to a chunk, so the conversion is off the foreground thread.
+- The diff itself is read by a worker of the screen's own (the details worker the window starts for
+  a page), asked for the row's `FileRequest`. Its replies come back on a channel that a second task
+  drains.
+
+**The tree walk.** A row knows its commit, first parent, status and paths, not the blobs. The
+sides job walks the commit's tree and then each folder of the path with one `cat-file` reader, and
+the same for the parent (or the old path of a rename or a copy). It is exact for every status. The
+answer carries the job number and is shown only when it is the latest job of the screen.
+
+**The stop contract and its layers.** Every run of the screen is stopped when the screen is closed
+(Escape, the X, "Show in graph"), replaced, or dropped with its tab or window.
+
+- `HistoryView::stop` calls `HistorySource::stop`, then the stop hooks registered on the view; the
+  view's `Drop` calls `stop`. The window's `drop_page_history` and the page's `close` use them.
+- A `Stop` (`source.rs`) holds the kills of the processes of a worker. A worker registers each kill
+  when it starts the process; a kill registered after the stop runs at once.
+- The core's `FileLogCancel` kills the `git log`. The ancestor check is registered with the same
+  cancel before it is waited for (see the seam below), so closing during a slow `merge-base` ends
+  the wait and kills it.
+- A newer selection cuts the read of the one before only when that read has stalled for 100 ms
+  (`ObjectCancel::cancel_if_stalled`, as the details worker does), and a stale answer is dropped by
+  its job number. Quick selections therefore do not start a `cat-file` each.
+- The stop tests (`tests/history_stop.rs`) use a stand-in `git` written in Rust
+  (`examples/history-stand-in-git.rs`), so they run on Windows too, with no `ps`. Run `cargo build
+  -p gitmedussa --examples` before `cargo test --test history_stop` (a test target does not build
+  examples). Proof on Windows is the CI run.
+
+**One update per drain; selection by id.** The selection is a commit id (or the extra row). A row
+click, a key and the later line all go through the model, which keeps the id; the row index is only
+a cache moved when rows are added above. Items put above a scrolled list move the scroll offset by
+as much, so the screen does not move; at the top nothing is changed.
+
+**The text cache.** The text of a row (subject, second line, short id, initials) is built when the
+row first comes into view and kept for 512 rows, so a frame builds no string for a row seen before.
+
+**Memory.** A chunk is sized exactly (`shrink`) and a path that repeats is stored once. A realistic
+row (author 18 bytes, subject 68, path 69) takes 158 bytes; before the change it was 264. 100,000
+rows are about 15.8 MB (the rows' chunks only).
+
+**Seams for the next packages.** All are on `HistoryView`, which `MainView::history_view()` gives.
+`MainView::open_file_history(path, start, kind, window, cx)` is the one way in and does not change.
+
+- `set_extra_row(label, note)` puts a row above everything ("Uncommitted changes", package 4).
+  `select_extra` and `select_commit(id)` select as a click does.
+- `HistoryEvent::SelectionChanged(HistorySelection)` says what is selected: `Extra`, or `Commit`
+  with the id, the first parent, the status, the path and the old path (`SelectedCommit`).
+- Package 4's own diff: while the extra row is selected, `show_extra_document(document)` puts a
+  `DiffDocument` in the diff view, with the controls alive. Their events come back as
+  `HistoryEvent::ExtraDiff(DiffEvent)` for the owner to answer. Or `show_extra_request(header,
+  request)` has the screen's worker read a `FileRequest`, and the screen answers "Load anyway",
+  "Ignore whitespace" and "Compute MD5" itself. Both give false when the extra row is not the
+  selection.
+- Package 6: `set_file_view(view)` shows the Diff / File switch and the File side;
+  `set_header_extra(view)` puts the blame switches in the header. The list keys act only when the
+  list has the keyboard, so the File view takes its own keys (Escape still closes the screen).
+  `add_stop_hook(hook)` runs `hook` once when the screen is stopped, by any way of closing or by
+  `Drop`, so that the File view's runs end with the screen.
+- The core's seam for this package: `FileLogCancel::new()` and `FileLogRun::start_later_with(repo,
+  request, &cancel)`. `start_later` is `start_later_with` with a new cancel. The ancestor check is
+  registered with the cancel before it is waited for, and a cancel made before the call starts no
+  process. A cancelled check is `Error::Cancelled`.
+
+**Working choices.**
+
+- A diff that the page is asked to show closes the history. "Show in graph" closes it and clears
+  the diff that was underneath. This keeps one thing on the right side of the page.
+- `HEAD` is read once, when the screen opens, from the graph's refs (the ref that is the head or is
+  checked out). When no ref is known yet, the later run starts once when the refs arrive.
+- A failed later run shows nothing: no line and no error.
+- A merge is diffed against its first parent; a copy against its source.
+- The line "Show N later commits" waits for the earlier run's first row or its end.
+- After the search box, the left panel's filter or the finder is left, the keyboard goes to the
+  history. Whether focusing the search should close the history is a question for the maintainer.
+
+**Limits.**
+
+- All rows are kept in memory (about 158 bytes each). 100,000 rows are 15.8 MB for the chunks alone; a file with more is
+  not expected.
+- The later run follows at most 32 moves of the file after the start (the core's cap).
+- A start that is not on the checked-out branch gets no later commits.
+- One `cat-file` per screen; a very deep path is a few reads per side.
+- Stopping on Windows is tested through the stand-in `git`; it has run on CI only.
+- Typing in the toolbar search while the history is open filters the hidden graph with no feedback.

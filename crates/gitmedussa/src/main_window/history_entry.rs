@@ -6,7 +6,6 @@
 use super::MainView;
 use crate::history::ViewKind;
 use crate::page::PageId;
-use gitmedussa_core::{ObjectId, RefKind};
 use gpui::{Context, Window};
 
 impl MainView {
@@ -22,7 +21,7 @@ impl MainView {
         let target = match crate::graph::file_diff::commit_file_history_target(self, id) {
             Some(target) => target,
             None => crate::graph::wip_diff::working_file_history_path(self, id, cx)
-                .and_then(|path| Some((path, self.head_commit(id, cx)?))),
+                .and_then(|path| Some((path, self.head_of_page(id, cx)?))),
         };
         if let Some((path, start)) = target {
             self.open_file_history(&path, start, ViewKind::Diff, window, cx);
@@ -38,19 +37,8 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(head) = self.head_commit(id, cx) {
+        if let Some(head) = self.head_of_page(id, cx) {
             self.open_file_history(path, head, ViewKind::Diff, window, cx);
         }
-    }
-
-    /// HEAD's commit as the graph of page `id` knows it: the checked-out branch or a detached HEAD.
-    pub(crate) fn head_commit(&self, id: PageId, cx: &Context<Self>) -> Option<ObjectId> {
-        let graph = self.page(id)?.graph.as_ref()?;
-        graph
-            .read(cx)
-            .refs()
-            .iter()
-            .find(|git_ref| git_ref.kind == RefKind::Head || git_ref.is_checked_out)
-            .map(|git_ref| git_ref.target)
     }
 }

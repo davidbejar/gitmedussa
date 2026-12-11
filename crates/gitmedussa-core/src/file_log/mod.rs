@@ -30,8 +30,9 @@
 //! `--follow` reads: `-l1000` does not reach it, and a repository that sets it low loses a rename
 //! among several others). The path is bytes from the repository's own data and is treated as
 //! hostile: it comes after `--`, it is taken literally (`--literal-pathspecs`: no pattern, no
-//! pathspec magic), and an empty path, one with a NUL, and on Windows one that is not UTF-8 or
-//! holds a backslash are refused before a process starts. The revision is an [`ObjectId`] (40 hex
+//! pathspec magic), and a path that is not one file name is refused before a process starts: the
+//! blame runs' rule (empty, a NUL, an empty part, `.` or `..`, and on Windows a backslash or a
+//! colon), and on Windows one that is not UTF-8. The revision is an [`ObjectId`] (40 hex
 //! digits by construction) behind `--end-of-options`. There is no `GIT_FLUSH=0`: entries are few
 //! and far between, so Git flushes after each commit and each arrives as it is found.
 //!
@@ -84,7 +85,7 @@
 //! times; a move beyond that stays a deletion. If the commit has no rename of the file, it is a
 //! real deletion and stays one. A commit that two of these runs both found (the same move made on
 //! two branches that were then merged) is listed once. A name the system cannot ask about (on
-//! Windows, with a backslash or not UTF-8) is not followed: the commit stays a deletion and the
+//! Windows, with a backslash or a colon, or not UTF-8) is not followed: the commit stays a deletion and the
 //! run goes on. The limits: only the newest entry is looked at, so a file that was
 //! moved and then given its old name again by a later commit is not followed; a rename that the
 //! commit's changed files do not show (more than their list holds, or made on a side branch the
@@ -205,7 +206,23 @@ impl fmt::Debug for FileLogCancel {
     }
 }
 
+impl Default for FileLogCancel {
+    fn default() -> Self {
+        FileLogCancel::new()
+    }
+}
+
 impl FileLogCancel {
+    /// A cancel that no run belongs to yet. Give it to [`FileLogRun::start_later_with`], which
+    /// registers the `git` runs it starts, so that [`FileLogCancel::cancel`] also stops the
+    /// ancestor check that `start_later` waits for.
+    pub fn new() -> FileLogCancel {
+        FileLogCancel {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            kills: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
     /// Kills `git`; [`FileLogRun::collect_with`] then returns [`Error::Cancelled`]. Returns at
     /// once. After the run has ended it changes nothing.
     pub fn cancel(&self) {
@@ -252,7 +269,7 @@ pub struct FileLogRun {
 impl FileLogRun {
     /// Starts the earlier history of `request`. Returns at once; the run is read by
     /// [`FileLogRun::collect_with`]. Fails for a path the engine refuses (empty, with a NUL, on
-    /// Windows not UTF-8 or with a backslash) and when `git` cannot be started.
+    /// Windows not UTF-8, or with a backslash or a colon) and when `git` cannot be started.
     pub fn start(repo: &Repository, request: &FileLogRequest) -> Result<FileLogRun> {
         let stream = repo.stream(Run::FileLog {
             start: request.start,
@@ -270,16 +287,34 @@ impl FileLogRun {
         repo: &Repository,
         request: &LaterCommitsRequest,
     ) -> Result<Option<FileLogRun>> {
+        FileLogRun::start_later_with(repo, request, &FileLogCancel::new())
+    }
+
+    /// [`FileLogRun::start_later`] with a cancel made by the caller (`FileLogCancel::new`). The
+    /// ancestor check's `git` is registered with it before it is waited for, so a
+    /// [`FileLogCancel::cancel`] from another thread ends the wait at once with
+    /// [`Error::Cancelled`] and kills that `git`; the run that is returned is stopped by the same
+    /// cancel (and by [`FileLogRun::canceller`], which gives a clone of it). A cancel is one-shot
+    /// and belongs to one run: once cancelled it stays cancelled, so make a new one for the next.
+    pub fn start_later_with(
+        repo: &Repository,
+        request: &LaterCommitsRequest,
+        cancel: &FileLogCancel,
+    ) -> Result<Option<FileLogRun>> {
         Run::check_log_path(&request.path)?;
+        if cancel.is_cancelled() {
+            return Err(Error::cancelled("git merge-base"));
+        }
         if request.start == request.head {
-            return Ok(Some(FileLogRun::new(
+            return Ok(Some(FileLogRun::with_cancel(
                 repo,
                 None,
                 &request.path,
                 Some(request.head),
+                cancel.clone(),
             )));
         }
-        if !is_ancestor(repo, request.start, request.head)? {
+        if !is_ancestor(repo, request.start, request.head, cancel)? {
             return Ok(None);
         }
         let stream = repo.stream(Run::LaterCommits {
@@ -287,11 +322,12 @@ impl FileLogRun {
             head: request.head,
             path: &request.path,
         })?;
-        Ok(Some(FileLogRun::new(
+        Ok(Some(FileLogRun::with_cancel(
             repo,
             Some(stream),
             &request.path,
             Some(request.head),
+            cancel.clone(),
         )))
     }
 
@@ -301,10 +337,16 @@ impl FileLogRun {
         path: &[u8],
         head: Option<ObjectId>,
     ) -> FileLogRun {
-        let cancel = FileLogCancel {
-            cancelled: Arc::new(AtomicBool::new(false)),
-            kills: Arc::new(Mutex::new(Vec::new())),
-        };
+        FileLogRun::with_cancel(repo, stream, path, head, FileLogCancel::new())
+    }
+
+    fn with_cancel(
+        repo: &Repository,
+        stream: Option<GitStream>,
+        path: &[u8],
+        head: Option<ObjectId>,
+        cancel: FileLogCancel,
+    ) -> FileLogRun {
         if let Some(stream) = &stream {
             let git = stream.canceller();
             cancel.register(move || git.cancel());
@@ -591,13 +633,26 @@ impl Reading<'_> {
 }
 
 /// Whether `ancestor` is `descendant` or one of its ancestors, asked of Git.
-fn is_ancestor(repo: &Repository, ancestor: ObjectId, descendant: ObjectId) -> Result<bool> {
+/// The run is registered with `cancel` before it is waited for, so a cancel from another thread
+/// kills it and ends the wait with [`Error::Cancelled`].
+fn is_ancestor(
+    repo: &Repository,
+    ancestor: ObjectId,
+    descendant: ObjectId,
+    cancel: &FileLogCancel,
+) -> Result<bool> {
     let stream = repo.stream(Run::IsAncestor {
         ancestor,
         descendant,
     })?;
     let label = stream.label().to_string();
-    let (status, stderr) = stream.finish_with_stderr()?;
+    let git = stream.canceller();
+    cancel.register(move || git.cancel());
+    let finished = stream.finish_with_stderr();
+    if cancel.is_cancelled() {
+        return Err(Error::cancelled(label));
+    }
+    let (status, stderr) = finished?;
     match status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),

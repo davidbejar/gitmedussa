@@ -338,7 +338,7 @@ pub(crate) fn working_file_history_path(
 /// Shows the History button of the working file's diff only where it can work: the file has a
 /// history at `HEAD` and `HEAD` is known.
 pub(crate) fn sync_history_button(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
-    let head_known = main.head_commit(id, cx).is_some();
+    let head_known = main.head_of_page(id, cx).is_some();
     let on = head_known && working_file_history_path(main, id, cx).is_some();
     let Some(open) = main
         .scope_mut(id)

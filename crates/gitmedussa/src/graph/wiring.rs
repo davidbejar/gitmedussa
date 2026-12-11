@@ -1009,7 +1009,7 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
 /// Tells the uncommitted panel and the open working file's diff whether `HEAD` is known, which
 /// decides if their history icon and button are shown.
 fn sync_working_history(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
-    let known = main.head_commit(id, cx).is_some();
+    let known = main.head_of_page(id, cx).is_some();
     if let Some(panels) = main.panels(id) {
         panels
             .uncommitted

@@ -33,15 +33,19 @@ use super::points::{HistoryPoint, PointSink};
 use super::source::{HistorySource, Message, Sender};
 use super::strip::{self, Strip};
 use super::text::lossy;
-use crate::diff::{segment, segmented, DiffChoices, DiffEvent, DiffView, SharedChoices};
+use crate::diff::{
+    segment, segmented, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffView, SharedChoices,
+};
 use crate::graph::scrollbar_view::{scrollbar, ScrollbarState};
 use crate::graph::DetailsPort;
+use crate::shell::left_panel::icons::{icon, Icon};
 use crate::shell::messages::{error_text, ErrorText};
 use crate::theme;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use futures::StreamExt;
 use gitmedussa_core::{
-    DetailsEvent, Error, FileEvent, FileLogRequest, FileLogStatus, LaterCommitsRequest, ObjectId,
+    DetailsEvent, Error, FileEvent, FileLogRequest, FileLogStatus, FileRequest,
+    LaterCommitsRequest, ObjectId,
 };
 use gpui::{
     actions, div, point, prelude::*, px, uniform_list, AnyElement, AnyView, App, ClickEvent,
@@ -59,6 +63,14 @@ actions!(
         SelectPreviousCommit,
         /// Select the commit below the selected one.
         SelectNextCommit,
+        /// Select the commit a screen above.
+        SelectPageUp,
+        /// Select the commit a screen below.
+        SelectPageDown,
+        /// Select the first item of the list.
+        SelectFirstItem,
+        /// Select the last commit of the list.
+        SelectLastItem,
         /// Close the history and go back to the graph.
         CloseHistory
     ]
@@ -76,6 +88,10 @@ pub fn bind_history_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPreviousCommit, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectNextCommit, Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", SelectPageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", SelectPageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("home", SelectFirstItem, Some(KEY_CONTEXT)),
+        KeyBinding::new("end", SelectLastItem, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", CloseHistory, Some(KEY_CONTEXT)),
     ]);
 }
@@ -98,8 +114,21 @@ pub enum HistoryEvent {
     ShowInGraph(ObjectId),
     /// A choice of the diff view changed: the settings file keeps it.
     ChoicesChanged,
-    /// The selection moved to another row (or the first row was selected).
-    SelectionChanged,
+    /// The selection moved to another row (or the first row was selected): what is selected now.
+    SelectionChanged(HistorySelection),
+    /// The user used a control of the diff view ("Load anyway", "Ignore whitespace", "Compute
+    /// MD5") while the extra row's own diff is shown ([`HistoryView::show_extra_document`]): its
+    /// owner answers, as the screen cannot.
+    ExtraDiff(DiffEvent),
+}
+
+/// What is selected in the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistorySelection {
+    /// The extra row ([`HistoryView::set_extra_row`]).
+    Extra,
+    /// A commit of the history.
+    Commit(SelectedCommit),
 }
 
 /// The diff view's worker of the screen, with the channels of its replies.
@@ -152,6 +181,10 @@ pub struct SelectedCommit {
 /// The screen.
 pub struct HistoryView {
     path: Vec<u8>,
+    /// The start commit, kept for a later run that waits for `HEAD`.
+    start: ObjectId,
+    /// True while no later run was started and none was ruled out: `HEAD` was not known at open.
+    waiting_for_head: bool,
     /// The path split for the header: the folders and the name.
     title: (SharedString, SharedString),
     model: Model,
@@ -165,6 +198,10 @@ pub struct HistoryView {
     file_view: Option<AnyView>,
     header_extra: Option<AnyView>,
     extra_note: Option<SharedString>,
+    /// True while the extra row's owner has its own document in the diff view: the controls of
+    /// the diff view then go to the owner.
+    owner_document: bool,
+    stop_hooks: Vec<Box<dyn FnOnce()>>,
     strip: Option<Strip>,
     failure: Option<ErrorText>,
     texts: TextCache,
@@ -190,7 +227,7 @@ impl Focusable for HistoryView {
 
 impl Drop for HistoryView {
     fn drop(&mut self) {
-        self.source.stop();
+        self.stop();
     }
 }
 
@@ -264,10 +301,20 @@ impl HistoryView {
                 | DiffEvent::WordDiffChanged(_)
                 | DiffEvent::WholeFileChanged(_) => cx.emit(HistoryEvent::ChoicesChanged),
                 DiffEvent::IgnoreWhitespaceChanged(_) => {
-                    this.pane.diff_event(event, cx);
+                    if this.owner_document {
+                        cx.emit(HistoryEvent::ExtraDiff(event.clone()));
+                    } else {
+                        this.pane.diff_event(event, cx);
+                    }
                     cx.emit(HistoryEvent::ChoicesChanged);
                 }
-                DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => this.pane.diff_event(event, cx),
+                DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => {
+                    if this.owner_document {
+                        cx.emit(HistoryEvent::ExtraDiff(event.clone()));
+                    } else {
+                        this.pane.diff_event(event, cx);
+                    }
+                }
                 // The history's own diff has no such button.
                 DiffEvent::HistoryRequested => {}
             },
@@ -295,6 +342,8 @@ impl HistoryView {
         }
         HistoryView {
             title: split_title(&path),
+            start,
+            waiting_for_head: head.is_none(),
             path,
             model: Model::new(start),
             source,
@@ -306,6 +355,8 @@ impl HistoryView {
             file_view: None,
             header_extra: None,
             extra_note: None,
+            owner_document: false,
+            stop_hooks: Vec::new(),
             strip: None,
             failure: None,
             texts: TextCache::default(),
@@ -326,6 +377,7 @@ impl HistoryView {
     /// Applies every message that was waiting, as one change of the screen.
     fn apply(&mut self, messages: Vec<Message>, cx: &mut Context<Self>) {
         let mut moved = false;
+        let above = self.model.items_above_rows();
         for message in messages {
             match message {
                 Message::Rows(chunk) => moved |= self.model.push(chunk).selection_changed,
@@ -346,21 +398,39 @@ impl HistoryView {
                 }
             }
         }
+        self.keep_place(above);
         if moved {
             self.selection_moved(cx);
         }
         cx.notify();
     }
 
+    /// Items were put above the rows (or taken away): when the list is scrolled, the offset moves
+    /// by as much, so the rows in view stay where they are. At the top nothing is changed: the new
+    /// item shows there.
+    fn keep_place(&mut self, above_before: usize) {
+        let delta = self.model.items_above_rows() as isize - above_before as isize;
+        if delta == 0 || self.scroll_top() <= 0. {
+            return;
+        }
+        let base = self.scroll.0.borrow().base_handle.clone();
+        let offset = base.offset();
+        let y = (offset.y - px(ROW_H * delta as f32)).min(px(0.));
+        base.set_offset(point(offset.x, y));
+    }
+
     /// The selection is on another row: the strip and the diff follow.
     fn selection_moved(&mut self, cx: &mut Context<Self>) {
-        match self.model.selected() {
+        self.owner_document = false;
+        let selection = match self.model.selected() {
             Some(Selected::Commit(_)) => {
-                if let Some(row) = self.model.selected_row() {
-                    self.strip = Some(Strip::of(&row));
-                    let job = self.pane.show(&row, cx);
-                    self.source.start_sides(job, self.out.clone());
-                }
+                let Some(row) = self.model.selected_row() else {
+                    return;
+                };
+                self.strip = Some(Strip::of(&row));
+                let job = self.pane.show(&row, cx);
+                self.source.start_sides(job, self.out.clone());
+                HistorySelection::Commit(selected_commit_of(&row))
             }
             Some(Selected::Extra) => {
                 self.strip = None;
@@ -369,24 +439,44 @@ impl HistoryView {
                     .clone()
                     .unwrap_or_else(|| SharedString::new_static(NO_DIFF_YET));
                 self.pane.show_nothing(note, cx);
+                HistorySelection::Extra
             }
-            None => {}
-        }
-        cx.emit(HistoryEvent::SelectionChanged);
+            None => return,
+        };
+        cx.emit(HistoryEvent::SelectionChanged(selection));
         cx.notify();
     }
 
     // ---- What the user does -----------------------------------------------------------------
 
-    pub(super) fn click_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Selects the extra row, as a click on it does.
+    pub fn select_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        if self.model.select_item(ix) {
+        if self.model.select_extra() {
             self.selection_moved(cx);
         }
     }
 
+    /// Selects commit `id` as a click on its row does. False when it is not a row.
+    pub fn select_commit(
+        &mut self,
+        id: ObjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        window.focus(&self.focus, cx);
+        if self.model.position(id).is_none() {
+            return false;
+        }
+        if self.model.select_id(id) {
+            self.selection_moved(cx);
+        }
+        true
+    }
+
     pub(super) fn show_later(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        let before = self.model.selected();
         let Some(shift) = self.model.show_later() else {
             return;
         };
@@ -398,6 +488,9 @@ impl HistoryView {
             offset.x,
             offset.y - px(ROW_H * shift.items_down as f32),
         ));
+        if before.is_none() && self.model.selected().is_some() {
+            self.selection_moved(cx);
+        }
         cx.notify();
     }
 
@@ -407,13 +500,66 @@ impl HistoryView {
         }
     }
 
+    /// A key of the list: it acts only when the list itself has the keyboard. With the File view
+    /// (or anything else inside the screen) focused the key is not the list's, and goes on to
+    /// whoever else binds it.
+    fn list_key(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, &mut Context<Self>),
+    ) {
+        if self.focus.is_focused(window) {
+            act(self, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    /// How many rows a page key moves: the rows in view, less one so that one stays in common.
+    fn page_rows(&self) -> isize {
+        let height = f32::from(self.scroll.0.borrow().base_handle.bounds().size.height);
+        ((height / ROW_H).floor() as isize - 1).max(1)
+    }
+
     fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
         if self.model.move_selection(by) {
             if let Some(ix) = self.model.selected_item() {
+                // The last item brings the footer into view with it.
+                let ix = if ix + 1 == self.model.item_count() {
+                    ix + self.footer_items()
+                } else {
+                    ix
+                };
                 self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             }
             self.selection_moved(cx);
         }
+    }
+
+    /// `HEAD` is known now (the refs arrived after the screen opened). The later commits are asked
+    /// for, once: a screen that was told `HEAD` when it opened, or that already used this, does
+    /// nothing.
+    pub fn head_known(&mut self, head: ObjectId) {
+        if !self.waiting_for_head {
+            return;
+        }
+        self.waiting_for_head = false;
+        if head != self.start {
+            self.source.start_later(
+                LaterCommitsRequest {
+                    start: self.start,
+                    head,
+                    path: self.path.clone(),
+                },
+                self.out.clone(),
+            );
+        }
+    }
+
+    /// True while the screen waits for `HEAD` to start the later commits.
+    pub fn is_waiting_for_head(&self) -> bool {
+        self.waiting_for_head
     }
 
     // ---- Seams and accessors ----------------------------------------------------------------
@@ -421,6 +567,45 @@ impl HistoryView {
     /// Stops every run the screen started. The screen does this itself when it is dropped.
     pub fn stop(&mut self) {
         self.source.stop();
+        for hook in std::mem::take(&mut self.stop_hooks) {
+            hook();
+        }
+    }
+
+    /// Registers `hook` to be called, once, when the screen is stopped: by [`HistoryView::stop`],
+    /// which every way of closing it uses, or when it is dropped. For whoever owns runs that go
+    /// with the screen (the File view's blame).
+    pub fn add_stop_hook(&mut self, hook: Box<dyn FnOnce()>) {
+        self.stop_hooks.push(hook);
+    }
+
+    /// Shows `document` in the diff view while the extra row is selected: the owner of the row
+    /// has its own diff. The controls of the diff view stay alive; their events come back as
+    /// [`HistoryEvent::ExtraDiff`]. False, and nothing changes, when the extra row is not selected.
+    pub fn show_extra_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) -> bool {
+        if self.model.selected() != Some(Selected::Extra) {
+            return false;
+        }
+        self.owner_document = true;
+        self.pane.show_document(document, cx);
+        true
+    }
+
+    /// Asks the screen's diff worker for `request` and shows it under `header` while the extra
+    /// row is selected. "Load anyway", "Ignore whitespace" and "Compute MD5" are answered by the
+    /// screen as for a commit. False, and nothing changes, when the extra row is not selected.
+    pub fn show_extra_request(
+        &mut self,
+        header: DiffHeader,
+        request: FileRequest,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.model.selected() != Some(Selected::Extra) {
+            return false;
+        }
+        self.owner_document = false;
+        self.pane.show_request(header, request, cx);
+        true
     }
 
     /// Sets (or takes away) the extra row above everything, "Uncommitted changes" for package 4.
@@ -432,8 +617,10 @@ impl HistoryView {
         cx: &mut Context<Self>,
     ) {
         self.extra_note = note;
+        let above = self.model.items_above_rows();
         let changed = self.model.set_extra(label.map(|label| Extra { label }));
         if changed {
+            self.keep_place(above);
             if self.model.selected() == Some(Selected::Extra) || self.model.selected().is_none() {
                 self.selection_moved(cx);
             }
@@ -548,6 +735,9 @@ impl HistoryView {
                             .unwrap_or_default();
                         list::extra_row(ix, label, is_selected, cx)
                     }
+                    None if ix == self.model.item_count() && self.footer_items() > 0 => {
+                        self.footer().into_any_element()
+                    }
                     None => list::gone(),
                 }
             })
@@ -614,6 +804,12 @@ impl HistoryView {
                     .min_w_0()
                     .items_center()
                     .gap(px(8.))
+                    .child(
+                        div()
+                            .debug_selector(|| "history-header-icon".into())
+                            .flex_none()
+                            .child(icon(Icon::Clock, 15., 1.9, theme::muted())),
+                    )
                     .child(
                         div()
                             .flex_none()
@@ -709,36 +905,43 @@ impl HistoryView {
         )
     }
 
-    fn footer(&self) -> Option<gpui::Div> {
-        let rule = || div().flex_1().h(px(1.)).bg(theme::border());
+    /// The footer is the last item of the scrolled list: "Loading older commits" while the run
+    /// goes, "End of history" when it ended. Nothing after a failure (the failure is shown).
+    fn footer_items(&self) -> usize {
         match self.model.status() {
-            Status::Loading => Some(
-                div()
-                    .debug_selector(|| "history-loading-more".into())
-                    .flex_none()
-                    .px(px(14.))
-                    .py(px(8.))
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .child("Loading older commits\u{2026}"),
-            ),
-            Status::Complete => Some(
-                div()
-                    .debug_selector(|| "history-end".into())
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(14.))
-                    .py(px(8.))
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .child(rule())
-                    .child("End of history")
-                    .child(rule()),
-            ),
-            Status::Failed(_) => None,
+            Status::Loading | Status::Complete => 1,
+            Status::Failed(_) => 0,
         }
+    }
+
+    /// The footer as an item of the list: one row high, the text centred in the part above the 16
+    /// pixels of room under the list (the mockup's bottom padding).
+    fn footer(&self) -> gpui::Div {
+        let rule = || div().flex_1().h(px(1.)).bg(theme::border());
+        let line = div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(12.))
+            .text_color(theme::muted());
+        let line = match self.model.status() {
+            Status::Complete => line
+                .debug_selector(|| "history-end".into())
+                .child(rule())
+                .child("End of history")
+                .child(rule()),
+            _ => line
+                .debug_selector(|| "history-loading-more".into())
+                .child("Loading older commits\u{2026}"),
+        };
+        div()
+            .flex()
+            .flex_none()
+            .h(px(ROW_H))
+            .px(px(14.))
+            .pb(px(16.))
+            .child(line)
     }
 
     fn list_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {
@@ -766,7 +969,7 @@ impl HistoryView {
         }
         let list = uniform_list(
             "history-rows",
-            self.model.item_count(),
+            self.model.item_count() + self.footer_items(),
             cx.processor(|this, range: Range<usize>, _window, cx| this.items(range, cx)),
         )
         .track_scroll(&self.scroll)
@@ -781,7 +984,6 @@ impl HistoryView {
                 .child(scrollbar(self.scroll.clone(), Rc::clone(&self.scrollbar))),
         )
         .children(self.failure_box())
-        .children(self.footer())
     }
 
     fn right_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {
@@ -834,10 +1036,30 @@ impl Render for HistoryView {
             .text_color(theme::text())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|this, _: &SelectPreviousCommit, _, cx| this.move_selection(-1, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SelectNextCommit, _, cx| this.move_selection(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPreviousCommit, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(-1, cx))
+            }))
+            .on_action(cx.listener(|this, _: &SelectNextCommit, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(1, cx))
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageUp, window, cx| {
+                this.list_key(window, cx, |this, cx| {
+                    let page = this.page_rows();
+                    this.move_selection(-page, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageDown, window, cx| {
+                this.list_key(window, cx, |this, cx| {
+                    let page = this.page_rows();
+                    this.move_selection(page, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &SelectFirstItem, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(-(1 << 30), cx))
+            }))
+            .on_action(cx.listener(|this, _: &SelectLastItem, window, cx| {
+                this.list_key(window, cx, |this, cx| this.move_selection(1 << 30, cx))
+            }))
             .on_action(cx.listener(|_, _: &CloseHistory, _, cx| cx.emit(HistoryEvent::Close)))
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(list).child(right))

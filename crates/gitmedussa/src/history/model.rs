@@ -217,6 +217,11 @@ impl Model {
         usize::from(self.later_offered().is_some())
     }
 
+    /// How many items come before the first commit row: the extra row and the later line.
+    pub fn items_above_rows(&self) -> usize {
+        self.extra_items() + self.line_items()
+    }
+
     /// The number of items in the list.
     pub fn item_count(&self) -> usize {
         self.extra_items() + self.line_items() + self.rows.len()
@@ -266,11 +271,17 @@ impl Model {
     }
 
     /// The count the line offers, once the later run ended with commits and they are not added.
+    /// The line waits until the earlier run has delivered a row or ended: before that the list
+    /// has nothing to put it above, and a click on it could not keep a place.
     pub fn later_offered(&self) -> Option<usize> {
         match &self.later {
-            Later::Offered(rows) => Some(rows.len()),
+            Later::Offered(rows) if self.line_may_show() => Some(rows.len()),
             _ => None,
         }
+    }
+
+    fn line_may_show(&self) -> bool {
+        !self.rows.is_empty() || !matches!(self.status, Status::Loading)
     }
 
     /// The bytes of heap memory the rows hold (the later ones too).
@@ -359,6 +370,7 @@ impl Model {
     /// The user clicked the line: the later commits are added above, the line goes. The selected
     /// commit stays selected. `None` when no line is offered.
     pub fn show_later(&mut self) -> Option<Shift> {
+        self.later_offered()?;
         let Later::Offered(rows) = std::mem::take(&mut self.later) else {
             return None;
         };
@@ -366,6 +378,10 @@ impl Model {
         self.rows.prepend(rows);
         if let Some(row) = &mut self.selected_row {
             *row += added;
+        }
+        if self.selected.is_none() {
+            // Nothing was selected (the earlier run ended with no row): the newest row is.
+            self.select_row(0);
         }
         self.revision += 1;
         Some(Shift {
@@ -401,6 +417,22 @@ impl Model {
             }
             Some(Item::LaterLine(_)) | None => false,
         }
+    }
+
+    /// Where commit `id` is among the rows.
+    pub fn position(&self, id: ObjectId) -> Option<usize> {
+        self.rows.position(id)
+    }
+
+    /// Selects the extra row. True when the selection changed; false too when there is none.
+    pub fn select_extra(&mut self) -> bool {
+        if self.extra.is_none() {
+            return false;
+        }
+        let changed = self.selected != Some(Selected::Extra);
+        self.selected = Some(Selected::Extra);
+        self.selected_row = None;
+        changed
     }
 
     /// Selects commit `id` when it is a row. True when the selection changed.
@@ -683,18 +715,29 @@ mod tests {
     }
 
     #[test]
-    fn ten_thousand_rows_take_about_one_and_a_half_megabytes() {
+    fn ten_thousand_realistic_rows_take_under_two_megabytes() {
+        // Batches of 500 as the worker makes them, with a 72 character subject and a long path,
+        // and no `shrink()` of the test's own: what the chunk builds is what is held.
         let mut model = Model::new(id(20_000));
         for from in (10_001..=20_000).rev().step_by(500) {
-            let mut chunk = chunk(from, 500);
-            chunk.shrink();
-            model.push(chunk);
+            let rows: Vec<_> = (0..500u32)
+                .map(|n| NewRow {
+                    id: id(from - n),
+                    parent: Some(id(from - n - 1)),
+                    time: 1_700_000_000 + i64::from(from - n),
+                    utc_offset_minutes: 0,
+                    author: b"Ada Lovelace-Byron",
+                    subject:
+                        b"Fix the way the socket is closed when the peer goes away quietly now",
+                    status: FileLogStatus::Modified,
+                    path: b"packages/application/src/synchronisation/socket-connection/reader.ts",
+                    old_path: b"",
+                })
+                .collect();
+            model.push(Chunk::from_rows(rows.into_iter()));
         }
         assert_eq!(model.row_count(), 10_000);
-        assert!(
-            model.retained_bytes() / 10_000 <= 160,
-            "{} bytes a row",
-            model.retained_bytes() / 10_000
-        );
+        let per_row = model.retained_bytes() / 10_000;
+        assert!(per_row <= 180, "{per_row} bytes a row");
     }
 }

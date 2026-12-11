@@ -17,6 +17,9 @@ struct Record {
     parent: ObjectId,
     time: i64,
     text_at: u32,
+    /// Where the path is in the text: after the name, the subject and the old path, or where
+    /// the row before it keeps the same path.
+    path_at: u32,
     path_len: u32,
     old_path_len: u32,
     utc_offset_minutes: i16,
@@ -67,13 +70,8 @@ impl Chunk {
     /// The rows of `batch`, copied. Text longer than the fields hold is cut (a name or a subject
     /// is never that long in practice, and the core caps them already).
     pub fn from_batch(batch: &FileLogBatch) -> Chunk {
-        let mut chunk = Chunk::with_capacity(batch.len());
-        for entry in batch.iter() {
-            let old_path = entry
-                .renamed_from()
-                .or(entry.copied_from())
-                .unwrap_or_default();
-            chunk.push(&NewRow {
+        Chunk::from_rows(batch.iter().map(|entry| {
+            NewRow {
                 id: entry.id(),
                 parent: entry.parents().first().copied(),
                 time: entry.time(),
@@ -82,9 +80,21 @@ impl Chunk {
                 subject: entry.subject(),
                 status: entry.status(),
                 path: entry.path(),
-                old_path,
-            });
+                old_path: entry
+                    .renamed_from()
+                    .or(entry.copied_from())
+                    .unwrap_or_default(),
+            }
+        }))
+    }
+
+    /// A chunk of `rows`, holding no more memory than they need.
+    pub fn from_rows<'a>(rows: impl ExactSizeIterator<Item = NewRow<'a>>) -> Chunk {
+        let mut chunk = Chunk::with_capacity(rows.len());
+        for row in rows {
+            chunk.push(&row);
         }
+        chunk.shrink();
         chunk
     }
 
@@ -100,11 +110,32 @@ impl Chunk {
     pub fn push(&mut self, row: &NewRow<'_>) {
         let name = &row.author[..row.author.len().min(usize::from(u16::MAX))];
         let subject = &row.subject[..row.subject.len().min(usize::from(u16::MAX))];
+        let text_at = self.text.len() as u32;
+        self.text.extend_from_slice(name);
+        self.text.extend_from_slice(subject);
+        self.text.extend_from_slice(row.old_path);
+        // Rows of one file mostly share the path: keep it once.
+        let path_at = match self.records.last() {
+            Some(last)
+                if self
+                    .text
+                    .get(last.path_at as usize..last.path_at as usize + last.path_len as usize)
+                    == Some(row.path) =>
+            {
+                last.path_at
+            }
+            _ => {
+                let at = self.text.len() as u32;
+                self.text.extend_from_slice(row.path);
+                at
+            }
+        };
         let record = Record {
             id: row.id,
             parent: row.parent.unwrap_or(row.id),
             time: row.time,
-            text_at: self.text.len() as u32,
+            text_at,
+            path_at,
             path_len: row.path.len() as u32,
             old_path_len: row.old_path.len() as u32,
             utc_offset_minutes: row.utc_offset_minutes,
@@ -113,10 +144,6 @@ impl Chunk {
             status: row.status,
             has_parent: row.parent.is_some(),
         };
-        self.text.extend_from_slice(name);
-        self.text.extend_from_slice(subject);
-        self.text.extend_from_slice(row.path);
-        self.text.extend_from_slice(row.old_path);
         self.records.push(record);
     }
 
@@ -137,6 +164,11 @@ impl Chunk {
             chunk: self,
             record,
         })
+    }
+
+    /// The bytes of text the chunk keeps.
+    pub fn text_len(&self) -> usize {
+        self.text.len()
     }
 
     /// The bytes of heap memory the chunk holds.
@@ -195,20 +227,20 @@ impl<'a> Row<'a> {
         self.record.status
     }
 
-    fn fixed(&self) -> usize {
-        usize::from(self.record.name_len) + usize::from(self.record.subject_len)
-    }
-
     /// The path the file has at the commit (for a deletion, the path it removed).
     pub fn path(&self) -> &'a [u8] {
-        self.text(self.fixed(), self.record.path_len as usize)
+        let start = self.record.path_at as usize;
+        self.chunk
+            .text
+            .get(start..start + self.record.path_len as usize)
+            .unwrap_or_default()
     }
 
     /// For a rename or a copy, the path the file came from; `None` otherwise.
     pub fn old_path(&self) -> Option<&'a [u8]> {
         (self.record.old_path_len > 0).then(|| {
             self.text(
-                self.fixed() + self.record.path_len as usize,
+                usize::from(self.record.name_len) + usize::from(self.record.subject_len),
                 self.record.old_path_len as usize,
             )
         })
@@ -278,6 +310,52 @@ mod tests {
             chunk.retained_bytes() / 100 <= 160,
             "{} bytes a row",
             chunk.retained_bytes() / 100
+        );
+    }
+
+    fn realistic(n: u8) -> NewRow<'static> {
+        NewRow {
+            id: id(n),
+            parent: Some(id(n.wrapping_add(1))),
+            time: 1_700_000_000,
+            utc_offset_minutes: 0,
+            author: b"Ada Lovelace-Byron",
+            subject: b"Fix the way the socket is closed when the peer goes away quietly now",
+            status: FileLogStatus::Modified,
+            path: b"packages/application/src/synchronisation/socket-connection/reader.ts",
+            old_path: b"",
+        }
+    }
+
+    #[test]
+    fn a_chunk_of_realistic_rows_holds_little_more_than_its_rows() {
+        // A 72 character subject, a 69 character path and a name: a batch of 500 rows and one of
+        // 40. (A batch of one row holds all of it, about 226 bytes: nothing is shared.)
+        for count in [500usize, 40] {
+            let chunk = Chunk::from_rows((0..count).map(|n| realistic(n as u8)));
+            let per_row = chunk.retained_bytes() / count;
+            assert!(
+                per_row <= 180,
+                "{per_row} bytes a row in a chunk of {count}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_that_repeats_is_kept_once_and_both_rows_read_it() {
+        let mut chunk = Chunk::default();
+        chunk.push(&row(3, b"src/a.rs", b"", FileLogStatus::Modified));
+        chunk.push(&row(2, b"src/a.rs", b"", FileLogStatus::Modified));
+        chunk.push(&row(1, b"src/b.rs", b"src/a.rs", FileLogStatus::Renamed));
+        assert_eq!(chunk.get(0).unwrap().path(), b"src/a.rs");
+        assert_eq!(chunk.get(1).unwrap().path(), b"src/a.rs");
+        assert_eq!(chunk.get(2).unwrap().path(), b"src/b.rs");
+        assert_eq!(chunk.get(2).unwrap().old_path(), Some(&b"src/a.rs"[..]));
+        assert_eq!(chunk.get(1).unwrap().subject(), b"Fix the thing");
+        assert_eq!(
+            chunk.text_len(),
+            3 * 25 + 8 + 8 + 8,
+            "the repeated path once"
         );
     }
 }
