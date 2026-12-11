@@ -213,6 +213,13 @@ mod tests {
     }
 
     #[test]
+    fn the_separator_sits_between_blame_and_copy() {
+        let target = FileMenuTarget::stash_file(b"a.txt");
+        let separated: Vec<bool> = target.items().iter().map(|item| item.separated).collect();
+        assert_eq!(separated, [false, false, true]);
+    }
+
+    #[test]
     fn a_file_of_a_commit_offers_the_three_items_from_that_commit() {
         let target = FileMenuTarget::commit_file(
             id(3),

@@ -11,6 +11,9 @@ pub struct MenuItem {
     pub label: SharedString,
     /// False: the line is drawn dim and cannot be chosen or highlighted.
     pub enabled: bool,
+    /// True: a separator line is drawn above this item. A separator is not an item: it has no
+    /// index, and the keys and the pointer never reach it.
+    pub separated: bool,
 }
 
 impl MenuItem {
@@ -19,7 +22,13 @@ impl MenuItem {
         MenuItem {
             label: label.into(),
             enabled: true,
+            separated: false,
         }
+    }
+
+    /// The same item, with a separator line above it.
+    pub fn separated(self) -> MenuItem {
+        self
     }
 
     /// The same item, with `enabled` as given.
@@ -137,6 +146,25 @@ mod tests {
                 .map(|(i, on)| MenuItem::new(format!("item {i}")).enabled(*on))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn a_separator_is_a_flag_of_the_item_below_it_and_the_keys_walk_over_it() {
+        let plain = MenuItem::new("a");
+        assert!(!plain.separated);
+        assert!(plain.clone().separated().separated);
+        let mut state = MenuState::new(vec![
+            MenuItem::new("a"),
+            MenuItem::new("b"),
+            MenuItem::new("c").separated(),
+        ]);
+        assert_eq!(state.items().len(), 3, "the separator is not an item");
+        state.next();
+        state.next();
+        state.next();
+        assert_eq!(state.highlighted(), Some(2));
+        state.previous();
+        assert_eq!(state.highlighted(), Some(1));
     }
 
     #[test]

@@ -301,3 +301,39 @@ fn the_menu_takes_the_keyboard_when_it_is_focused(cx: &mut TestAppContext) {
         assert!(focused.expect("a menu").is_focused(window));
     });
 }
+
+#[gpui::test]
+fn a_separator_is_drawn_between_the_items_it_divides_and_is_not_an_item(cx: &mut TestAppContext) {
+    let (host, cx) = window(cx);
+    let list = vec![
+        MenuItem::new("One"),
+        MenuItem::new("Two"),
+        MenuItem::new("Three").separated(),
+    ];
+    host.update_in(cx, |host, window, cx| {
+        host.open(list, point(px(100.), px(100.)), window, cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("context-menu-separator-0").is_none());
+    assert!(cx.debug_bounds("context-menu-separator-1").is_none());
+    let line = cx
+        .debug_bounds("context-menu-separator-2")
+        .expect("a separator above the third item");
+    let two = cx.debug_bounds("context-menu-item-1").unwrap();
+    let three = cx.debug_bounds("context-menu-item-2").unwrap();
+    assert!(line.top() >= two.bottom() && line.bottom() <= three.top());
+    assert_eq!(line.size.height, px(1.));
+    // The keys go from item 1 to item 2 and back: the line is not in the way.
+    cx.simulate_keystrokes("down down down");
+    assert_eq!(highlighted(&host, cx), Some(2));
+    cx.simulate_keystrokes("up");
+    assert_eq!(highlighted(&host, cx), Some(1));
+    // The pointer on the line chooses nothing.
+    let at = line.center();
+    cx.simulate_click(at, Modifiers::none());
+    assert!(
+        is_open(&host, cx),
+        "a click on the separator does not close the menu"
+    );
+    assert_eq!(events(&host, cx), []);
+}
