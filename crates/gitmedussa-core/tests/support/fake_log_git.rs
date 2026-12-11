@@ -19,6 +19,7 @@
 //!   `fatal: counts boom` on stderr and exits with the code.
 //! - `log-hang`: for `log`, beat `heartbeat` forever without writing anything.
 //! - `refs-hang`: for `for-each-ref`, beat `heartbeat` forever.
+//! - `merge-base-hang`: for `merge-base`, beat `heartbeat` forever.
 //! - `refs-fail`: for `for-each-ref`, print `fatal: refs boom` on stderr and exit 3.
 //! - `open-fail` + message: for `rev-parse`, print the message on stderr and exit 128.
 //! - `log-fail-no-head`: for `log` with `HEAD` among the arguments, behave like Git on an unborn
@@ -380,6 +381,7 @@ fn main() {
         }
         ("log", "log-hang") => beat_forever(&beside("heartbeat")),
         ("for-each-ref", "refs-hang") => beat_forever(&beside("heartbeat")),
+        ("merge-base", "merge-base-hang") => beat_forever(&beside("heartbeat")),
         ("for-each-ref", "refs-fail") => {
             eprintln!("fatal: refs boom");
             exit(3);

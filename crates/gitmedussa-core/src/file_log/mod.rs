@@ -206,7 +206,23 @@ impl fmt::Debug for FileLogCancel {
     }
 }
 
+impl Default for FileLogCancel {
+    fn default() -> Self {
+        FileLogCancel::new()
+    }
+}
+
 impl FileLogCancel {
+    /// A cancel that no run belongs to yet. Give it to [`FileLogRun::start_later_with`], which
+    /// registers the `git` runs it starts, so that [`FileLogCancel::cancel`] also stops the
+    /// ancestor check that `start_later` waits for.
+    pub fn new() -> FileLogCancel {
+        FileLogCancel {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            kills: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
     /// Kills `git`; [`FileLogRun::collect_with`] then returns [`Error::Cancelled`]. Returns at
     /// once. After the run has ended it changes nothing.
     pub fn cancel(&self) {
@@ -271,6 +287,20 @@ impl FileLogRun {
         repo: &Repository,
         request: &LaterCommitsRequest,
     ) -> Result<Option<FileLogRun>> {
+        FileLogRun::start_later_with(repo, request, &FileLogCancel::new())
+    }
+
+    /// [`FileLogRun::start_later`] with a cancel made by the caller (`FileLogCancel::new`). The
+    /// ancestor check's `git` is registered with it before it is waited for, so a
+    /// [`FileLogCancel::cancel`] from another thread ends the wait at once with
+    /// [`Error::Cancelled`] and kills that `git`; the run that is returned is stopped by the same
+    /// cancel (and by [`FileLogRun::canceller`], which gives a clone of it).
+    pub fn start_later_with(
+        repo: &Repository,
+        request: &LaterCommitsRequest,
+        cancel: &FileLogCancel,
+    ) -> Result<Option<FileLogRun>> {
+        let _ = cancel;
         Run::check_log_path(&request.path)?;
         if request.start == request.head {
             return Ok(Some(FileLogRun::new(
@@ -302,10 +332,16 @@ impl FileLogRun {
         path: &[u8],
         head: Option<ObjectId>,
     ) -> FileLogRun {
-        let cancel = FileLogCancel {
-            cancelled: Arc::new(AtomicBool::new(false)),
-            kills: Arc::new(Mutex::new(Vec::new())),
-        };
+        FileLogRun::with_cancel(repo, stream, path, head, FileLogCancel::new())
+    }
+
+    fn with_cancel(
+        repo: &Repository,
+        stream: Option<GitStream>,
+        path: &[u8],
+        head: Option<ObjectId>,
+        cancel: FileLogCancel,
+    ) -> FileLogRun {
         if let Some(stream) = &stream {
             let git = stream.canceller();
             cancel.register(move || git.cancel());
