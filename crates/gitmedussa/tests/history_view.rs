@@ -25,6 +25,7 @@ fn ready(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
         gitmedussa::bind_finder_keys(app);
+        gitmedussa::bind_filter_keys(app);
     });
     (rig, cx)
 }
