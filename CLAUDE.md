@@ -34,8 +34,8 @@ Subagents writing GPUI code are pointed to the project skills in `.claude/skills
 The product carries versions from now on. Iteration 4 is version 0.4.0 and its fix round is 0.4.1;
 iteration 5 is version 0.5.0 (decided 2026-12-11); milestone 1 will be version 1.0.0. Looking
 back, iteration 3 was 0.3.0 and its fix round 0.3.1; nothing in the past is changed or re-tagged
-for them. The examples give a pattern, `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its fix rounds, and `1.0.0`
-at milestone 1; the pattern is a reading of them, not a separate decision. Versions after 1.0.0 are
+for them. The examples give a pattern, `0.<iteration>.0` for an iteration and
+`0.<iteration>.<n>` for its fix rounds, and `1.0.0` at milestone 1; the pattern is a reading of them, not a separate decision. Versions after 1.0.0 are
 not decided.
 
 The version lives in one place: the workspace version in `Cargo.toml`. The installers' file names
