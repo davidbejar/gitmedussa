@@ -6,7 +6,7 @@
 //! `runs.txt`. Every command is handed to the real `git`, with the same arguments and the same
 //! pipes, except the one a mode replaces:
 //!
-//! - `hang-log`, `hang-cat-file`, `hang-merge-base`: that command beats a file `<command>.<pid>`
+//! - `hang-log`, `hang-cat-file`, `hang-merge-base`, `hang-blame`: that command beats a file `<command>.<pid>`
 //!   (a counter, replaced each 20 ms) for as long as the process lives, and prints nothing. A
 //!   process that is left alive keeps changing its file, so a test can tell it from one that was
 //!   stopped, and each process has a file of its own.
@@ -84,6 +84,7 @@ fn main() {
         "hang-log" => hang("log"),
         "hang-cat-file" => hang("cat-file"),
         "hang-merge-base" => hang("merge-base"),
+        "hang-blame" => hang("blame"),
         "slow-cat-file" if joined.contains(" cat-file ") => {
             append("spawns.txt", &pid.to_string());
             let stdin = std::io::stdin();

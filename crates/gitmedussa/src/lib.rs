@@ -178,6 +178,7 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
             bind_graph_keys(cx);
             bind_diff_keys(cx);
             bind_history_keys(cx);
+            bind_file_view_keys(cx);
             bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
