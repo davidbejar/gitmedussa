@@ -84,3 +84,31 @@ fn replacing_the_screen_kills_the_read_of_the_row(cx: &mut TestAppContext) {
     show(&rig.world, cx, rig.world.commits.main[1]);
     until(cx, "the old read to stop", |_| beating(&mine).is_empty());
 }
+
+#[gpui::test]
+fn a_stop_that_comes_while_the_read_is_starting_leaves_no_process(cx: &mut TestAppContext) {
+    // The row's read starts with two short `git` runs, and only then its object reader's
+    // request: a stop in that time has no request to cancel, and must still keep the request
+    // from starting a process that would wait for ever.
+    let (rig, cx) = edited(cx, "stop-early");
+    rig.wait_for_status(cx);
+    show(&rig.world, cx, rig.world.commits.main[0]);
+    let history = rig.history(cx).expect("open");
+    until(cx, "the row", |cx| {
+        history.read_with(cx, |h, _| h.model().extra().is_some())
+    });
+    let first = rig.world.commits.main[0];
+    for _ in 0..25 {
+        cx.update(|window, app| history.update(app, |h, cx| h.select_extra(window, cx)));
+        cx.run_until_parked();
+        // Right away, before the runs of the read can have ended.
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(first, window, cx)));
+        cx.run_until_parked();
+    }
+    cx.simulate_keystrokes("escape");
+    settle(cx, 500);
+    assert!(
+        wait_until_none_beats(cx, &rig.world, "cat-file"),
+        "a cat-file process of a stopped read is still waiting for Git"
+    );
+}
