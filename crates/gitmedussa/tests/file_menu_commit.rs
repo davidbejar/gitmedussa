@@ -501,3 +501,23 @@ fn the_finder_and_the_about_dialog_take_the_menus_place(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(menu(&rig, cx).is_none(), "the About dialog closed the menu");
 }
+
+#[gpui::test]
+fn the_menu_takes_the_keyboard_back_when_something_behind_takes_it(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-0");
+    let menu_focus = menu(&rig, cx)
+        .unwrap()
+        .read_with(cx, |m, app| m.focus_handle(app));
+    // A load that ends puts the keyboard on the graph.
+    let graph_focus = rig.graph.read_with(cx, |g, app| g.focus_handle(app));
+    cx.update(|window, app| window.focus(&graph_focus, app));
+    rig.main.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    cx.update(|window, _| assert!(menu_focus.is_focused(window)));
+    // And Escape still closes the menu and gives the keyboard to the graph.
+    cx.simulate_keystrokes("escape");
+    assert!(menu(&rig, cx).is_none());
+    cx.update(|window, _| assert!(graph_focus.is_focused(window)));
+}
