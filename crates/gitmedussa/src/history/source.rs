@@ -23,6 +23,7 @@
 use super::chunk::Chunk;
 use super::sides::{reader_objects, request_for, sides_of, Sides};
 use futures::channel::mpsc::UnboundedSender;
+use gitmedussa_core::details::STALLED_READ_AFTER;
 use gitmedussa_core::{
     Error, FileLogCancel, FileLogRequest, FileLogRun, FileLogStatus, Git, LaterCommitsRequest,
     ObjectCancel, ObjectId, ObjectReader, Repository, Result,
@@ -105,18 +106,18 @@ pub type StartHistory = Rc<dyn Fn(&Path) -> Box<dyn HistorySource>>;
 
 /// The source of the application: the installed `git`.
 pub fn real_source() -> StartHistory {
-    Rc::new(|folder| Box::new(RealSource::new(folder, None)))
+    Rc::new(|folder| Box::new(RealSource::new(folder, None, STALLED_READ_AFTER)))
 }
 
 /// The source with `git` given by path (tests use a stand-in).
 pub fn source_with_git(git: PathBuf) -> StartHistory {
-    Rc::new(move |folder| Box::new(RealSource::new(folder, Some(git.clone()))))
+    source_with_git_and_stall(git, STALLED_READ_AFTER)
 }
 
 /// Like [`source_with_git`], with the time after which a read of the sides counts as stalled
 /// (tests only: the application uses [`gitmedussa_core::details::STALLED_READ_AFTER`]).
-pub fn source_with_git_and_stall(git: PathBuf, _stalled_after: Duration) -> StartHistory {
-    source_with_git(git)
+pub fn source_with_git_and_stall(git: PathBuf, stalled_after: Duration) -> StartHistory {
+    Rc::new(move |folder| Box::new(RealSource::new(folder, Some(git.clone()), stalled_after)))
 }
 
 /// Ends worker threads and kills their processes.
@@ -177,15 +178,17 @@ struct RealSource {
     git: Option<PathBuf>,
     stop: Stop,
     sides: Option<SidesWorker>,
+    stalled_after: Duration,
 }
 
 impl RealSource {
-    fn new(folder: &Path, git: Option<PathBuf>) -> RealSource {
+    fn new(folder: &Path, git: Option<PathBuf>, stalled_after: Duration) -> RealSource {
         RealSource {
             folder: folder.to_path_buf(),
             git,
             stop: Stop::new(),
             sides: None,
+            stalled_after,
         }
     }
 }
@@ -248,7 +251,12 @@ impl HistorySource for RealSource {
 
     fn start_sides(&mut self, job: SidesJob, out: Sender) {
         let worker = self.sides.get_or_insert_with(|| {
-            SidesWorker::start(self.folder.clone(), self.git.clone(), out.clone())
+            SidesWorker::start(
+                self.folder.clone(),
+                self.git.clone(),
+                self.stalled_after,
+                out.clone(),
+            )
         });
         worker.ask(job);
     }
@@ -277,10 +285,17 @@ struct SidesWorker {
     latest: Arc<AtomicU64>,
     /// The reader's canceller, once the thread has made the reader.
     cancel: Arc<Mutex<Option<ObjectCancel>>>,
+    /// How long a read may take before the next selection cuts it short.
+    stalled_after: Duration,
 }
 
 impl SidesWorker {
-    fn start(folder: PathBuf, git: Option<PathBuf>, out: Sender) -> SidesWorker {
+    fn start(
+        folder: PathBuf,
+        git: Option<PathBuf>,
+        stalled_after: Duration,
+        out: Sender,
+    ) -> SidesWorker {
         let (jobs, inbox) = mpsc::channel::<SidesJob>();
         let latest = Arc::new(AtomicU64::new(0));
         let cancel: Arc<Mutex<Option<ObjectCancel>>> = Arc::default();
@@ -329,6 +344,7 @@ impl SidesWorker {
             jobs,
             latest,
             cancel,
+            stalled_after,
         }
     }
 
@@ -338,7 +354,7 @@ impl SidesWorker {
         // that is going well would start a new `cat-file` for every selection. The worker drops
         // the answer of a job that is no longer the latest, so a slow old read is never shown.
         if let Some(cancel) = &*self.cancel.lock().unwrap_or_else(PoisonError::into_inner) {
-            cancel.cancel_if_stalled(gitmedussa_core::details::STALLED_READ_AFTER);
+            cancel.cancel_if_stalled(self.stalled_after);
         }
         let _ = self.jobs.send(job);
     }
