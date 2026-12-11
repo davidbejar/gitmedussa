@@ -494,6 +494,35 @@ fn a_core_worktree_inside_another_repository_does_not_change_what_is_loaded() {
         .all(|refs| refs.iter().all(|r| r.name != "inside")));
 }
 
+/// `Opened` says whether the work tree holds the opened folder: it does at the top and in a
+/// subfolder, and it does not when `core.worktree` names a folder elsewhere (a git dir whose work
+/// tree has no `.git` of its own), which is still named as the work tree for the watcher.
+#[test]
+fn opened_says_whether_the_work_tree_holds_the_opened_folder() {
+    let dir = TempDir::new("openedinside");
+    let repo = make_repo(&dir.path().join("repo"), 2);
+    let sub = repo.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    for folder in [&repo, &sub] {
+        let l = load(folder, LoadOptions::default());
+        let info = l.opened().unwrap();
+        assert!(info.opened_inside_work_tree, "{folder:?}: {info:?}");
+        assert!(same_folder(info.work_tree.as_deref().unwrap(), &repo));
+    }
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let value = elsewhere.to_string_lossy().replace('\\', "/");
+    git(&repo, ["config", "core.worktree", &value]);
+    let l = load(&repo, LoadOptions::default());
+    assert_eq!(l.total(), Some(2), "{:?}", l.failure());
+    let info = l.opened().unwrap();
+    assert!(!info.opened_inside_work_tree, "{info:?}");
+    assert!(
+        same_folder(info.work_tree.as_deref().unwrap(), &elsewhere),
+        "still named, for the watcher: {info:?}"
+    );
+}
+
 /// `Opened` names the common dir beside the git dir: the same folder for an ordinary repository,
 /// the main checkout's `.git` for a linked worktree (whose refs live there).
 #[test]

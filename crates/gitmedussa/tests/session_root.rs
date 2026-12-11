@@ -199,6 +199,7 @@ fn a_repository_with_no_work_tree_is_saved_as_the_folder_that_was_opened(cx: &mu
             common_dir: sub(),
             is_bare: true,
             commit_graph: CommitGraph::Single,
+            opened_inside_work_tree: false,
         }),
         LoadEvent::Finished {
             total: 0,
@@ -316,4 +317,49 @@ fn a_retry_that_fails_keeps_the_repository_name_the_saved_top_and_its_folds(
     assert_eq!(kept.fold_repos().len(), 1);
     assert_eq!(kept.fold_repos()[0].repo, folder("one"));
     assert_eq!(kept.fold_repos()[0].folds, tags());
+}
+
+/// What a load reports for a git directory whose work tree (`core.worktree`) lies elsewhere and
+/// does not hold the folder that was opened.
+fn work_tree_elsewhere(top: &Path) -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    vec![
+        LoadEvent::Opened(RepositoryInfo {
+            work_tree: Some(top.to_path_buf()),
+            git_dir: sub(),
+            common_dir: sub(),
+            is_bare: false,
+            opened_inside_work_tree: false,
+            commit_graph: CommitGraph::Single,
+        }),
+        tabs_common::failed(),
+    ]
+}
+
+#[gpui::test]
+fn a_work_tree_elsewhere_changes_neither_the_name_nor_the_saved_tab_nor_retry(
+    cx: &mut TestAppContext,
+) {
+    let elsewhere = folder("elsewhere").join("work");
+    let mut rig = tabs_common::open(cx);
+    rig.open_folder(&sub());
+    rig.feed(&sub(), work_tree_elsewhere(&elsewhere));
+    let check = |rig: &mut Rig<'_>| {
+        assert_eq!(rig.titles(), [("deploy".to_string(), true)]);
+        let kept = snapshot(rig);
+        assert_eq!(kept.tabs.tabs(), [sub()]);
+        assert!(kept.tabs.recents().is_empty());
+        let live = rig
+            .main
+            .read_with(rig.cx, |m, _| m.recent_repositories().to_vec());
+        assert_eq!(live, [sub()]);
+    };
+    check(&mut rig);
+    retry(&mut rig);
+    assert_eq!(
+        rig.loads.borrow().last().unwrap().0,
+        sub(),
+        "retry opens the folder"
+    );
+    rig.feed(&sub(), work_tree_elsewhere(&elsewhere));
+    check(&mut rig);
 }

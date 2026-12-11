@@ -641,6 +641,7 @@ pub(crate) mod test_support {
                 common_dir: PathBuf::from("/work/repo/.git"),
                 is_bare: false,
                 commit_graph: CommitGraph::Single,
+                opened_inside_work_tree: true,
             }));
         }
         let mut first = 0;

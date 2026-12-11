@@ -123,6 +123,7 @@ pub fn history(work_tree: &Path, total: u32) -> Vec<LoadEvent<CommitBatch>> {
             common_dir: work_tree.join(".git"),
             is_bare: false,
             commit_graph: CommitGraph::Single,
+            opened_inside_work_tree: true,
         }),
         LoadEvent::Commits(chain_batch(&mut builder, 0, total, total)),
         LoadEvent::RefsKnown(vec![branch("main", 0, true)]),

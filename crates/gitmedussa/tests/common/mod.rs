@@ -71,6 +71,7 @@ pub fn info_of(name: &str, work_tree: bool, commit_graph: CommitGraph) -> Reposi
         common_dir: PathBuf::from("/work").join(name).join(".git"),
         is_bare: !work_tree,
         commit_graph,
+        opened_inside_work_tree: work_tree,
     }
 }
 

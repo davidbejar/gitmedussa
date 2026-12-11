@@ -273,4 +273,12 @@ mod tests {
         assert_eq!(found, Some(1));
         assert_eq!(looked, paths(&["/a/b/c/d", "/a/b/c"]));
     }
+
+    #[test]
+    fn with_no_saved_tab_above_the_folder_nothing_is_looked_up() {
+        let (found, looked) = holding(&["/x", "/a/foobar", "/a/b/c/d"], "/a/b/c", &[]);
+        assert_eq!(found, None);
+        assert!(looked.is_empty(), "{looked:?}");
+        assert_eq!(holding(&[], "/a/b", &[]), (None, Vec::new()));
+    }
 }
