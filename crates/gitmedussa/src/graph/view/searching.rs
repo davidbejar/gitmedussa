@@ -71,13 +71,19 @@ impl GraphView {
     /// What the toolbar says: "12 of 340" with a match selected, "340 matches", "No matches", or
     /// nothing (no query, or no match yet while rows may still come).
     pub fn search_count_text(&mut self) -> Option<SharedString> {
+        self.search_count_for(false)
+    }
+
+    /// [`GraphView::search_count_text`], in the short form ("12/340", "0/340") when `short`: what
+    /// the toolbar says in a narrow window.
+    pub fn search_count_for(&mut self, short: bool) -> Option<SharedString> {
         let session = self.session.as_ref()?;
         let selected = match self.selected {
             Some(Selection::Commit(row)) if self.frozen.is_none() => Some(row),
             _ => None,
         };
         self.search
-            .count(session.store(), selected, session.is_open())
+            .count(session.store(), selected, session.is_open(), short)
     }
 
     /// Goes to the next match after the selected commit, or the previous one when `back`,

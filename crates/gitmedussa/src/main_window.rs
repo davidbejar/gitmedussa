@@ -5,7 +5,7 @@ mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
-use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
+use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
 use crate::overlay::bind_overlay_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
@@ -18,7 +18,7 @@ use crate::shell::panels::Edge;
 use crate::shell::search_box::SearchBox;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
-use crate::shell::text_input::TextInput;
+use crate::shell::text_input::{StepperLook, TextInput};
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
     git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
@@ -655,6 +655,18 @@ impl MainView {
         self.search.input()
     }
 
+    /// How the two arrows in the search box looked in the last frame; `None` when the box showed
+    /// none (no match to step to).
+    pub fn search_steppers_look(&self, cx: &App) -> Option<StepperLook> {
+        self.search.input().read(cx).steppers_look()
+    }
+
+    /// The count the toolbar showed beside the search box in the last frame, as written (the
+    /// short form in a narrow window); `None` when it showed none.
+    pub fn search_count_shown(&self) -> Option<SharedString> {
+        self.search.count_shown()
+    }
+
     /// The panels of page `id`, if the window still has it.
     pub(crate) fn panels(&self, id: PageId) -> Option<PagePanels> {
         Some(self.page(id)?.panels.clone())
@@ -1234,11 +1246,13 @@ impl Render for MainView {
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
         let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
+        // The centre the open panel leaves: the graph chooses its layout from it, and so does the
+        // toolbar's count (the short form wherever the graph is in its compact layout).
+        let layout = panels::open_centre(self.left_width, self.right_width, total);
         if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
             // layout follows the centre the open panel leaves, so collapsing switches no layout.
-            let layout = panels::open_centre(self.left_width, self.right_width, total);
             graph.read(cx).expect_width(total - left - right, layout);
         }
         let (left, right) = (px(left), px(right));
@@ -1268,7 +1282,9 @@ impl Render for MainView {
             .shown()
             .filter(|page| page.error_page().is_none())
             .and_then(|page| page.graph.clone());
-        let search = self.search.frame(searched.as_ref(), window, cx);
+        let search = self
+            .search
+            .frame(searched.as_ref(), !is_wide(layout), window, cx);
         let current = self.shown();
         let page = current.and_then(RepositoryPage::error_page);
         let content = if let Some(error) = page {

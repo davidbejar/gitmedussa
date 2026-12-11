@@ -29,22 +29,27 @@ pub enum RowMark {
 /// `ordinal` is the place of the selected commit among the matches, when it is one. `loading` is
 /// true while the history is still loading. A search with no match yet says nothing while rows
 /// may still come in (the search is behind, or the load goes on): the number simply appears.
+/// `short` is the form for a narrow window: "k/n", and "0/n" when no match is selected.
 pub(crate) fn count_text(
     matches: u32,
     ordinal: Option<u32>,
     caught_up: bool,
     loading: bool,
+    short: bool,
 ) -> Option<String> {
     match (matches, ordinal) {
         (0, _) => (caught_up && !loading).then(|| "No matches".to_string()),
+        (n, Some(k)) if short => Some(format!("{k}/{n}")),
+        (n, None) if short => Some(format!("0/{n}")),
         (n, Some(k)) => Some(format!("{k} of {n}")),
         (1, None) => Some("1 match".to_string()),
         (n, None) => Some(format!("{n} matches")),
     }
 }
 
-/// What a count text was made from: the matches, the selected one's place, caught up, loading.
-type CountKey = (u32, Option<u32>, bool, bool);
+/// What a count text was made from: the matches, the selected one's place, caught up, loading,
+/// and whether it is the short form.
+type CountKey = (u32, Option<u32>, bool, bool, bool);
 
 /// The search of one graph view.
 #[derive(Debug, Default)]
@@ -144,6 +149,7 @@ impl GraphSearch {
         table: &CommitTable,
         selected: Option<RowIndex>,
         loading: bool,
+        short: bool,
     ) -> Option<SharedString> {
         if !self.engine.is_active() {
             return None;
@@ -154,9 +160,10 @@ impl GraphSearch {
             ordinal,
             self.engine.is_caught_up(table),
             loading,
+            short,
         );
         if self.shown.as_ref().map(|(made, _)| *made) != Some(key) {
-            let text = count_text(key.0, key.1, key.2, key.3)?;
+            let text = count_text(key.0, key.1, key.2, key.3, key.4)?;
             self.shown = Some((key, text.into()));
         }
         self.shown.as_ref().map(|(_, text)| text.clone())
@@ -192,7 +199,7 @@ mod tests {
     #[test]
     fn a_selected_match_says_its_place_among_them() {
         assert_eq!(
-            count_text(340, Some(12), true, false).as_deref(),
+            count_text(340, Some(12), true, false, false).as_deref(),
             Some("12 of 340")
         );
     }
@@ -200,20 +207,23 @@ mod tests {
     #[test]
     fn without_a_selected_match_the_count_is_all_it_says() {
         assert_eq!(
-            count_text(340, None, true, false).as_deref(),
+            count_text(340, None, true, false, false).as_deref(),
             Some("340 matches")
         );
-        assert_eq!(count_text(1, None, true, false).as_deref(), Some("1 match"));
+        assert_eq!(
+            count_text(1, None, true, false, false).as_deref(),
+            Some("1 match")
+        );
     }
 
     #[test]
     fn the_count_grows_while_the_search_or_the_load_is_still_going() {
         assert_eq!(
-            count_text(7, None, false, true).as_deref(),
+            count_text(7, None, false, true, false).as_deref(),
             Some("7 matches")
         );
         assert_eq!(
-            count_text(7, Some(3), false, false).as_deref(),
+            count_text(7, Some(3), false, false, false).as_deref(),
             Some("3 of 7")
         );
     }
@@ -221,11 +231,57 @@ mod tests {
     #[test]
     fn no_match_is_said_only_when_nothing_more_can_come() {
         assert_eq!(
-            count_text(0, None, true, false).as_deref(),
+            count_text(0, None, true, false, false).as_deref(),
             Some("No matches")
         );
-        assert_eq!(count_text(0, None, false, false), None, "still searching");
-        assert_eq!(count_text(0, None, true, true), None, "still loading");
+        assert_eq!(
+            count_text(0, None, false, false, false),
+            None,
+            "still searching"
+        );
+        assert_eq!(
+            count_text(0, None, true, true, false),
+            None,
+            "still loading"
+        );
+    }
+
+    #[test]
+    fn the_short_form_says_the_place_and_the_total_as_k_over_n() {
+        assert_eq!(
+            count_text(340, Some(12), true, false, true).as_deref(),
+            Some("12/340")
+        );
+        assert_eq!(
+            count_text(7, Some(3), false, false, true).as_deref(),
+            Some("3/7")
+        );
+    }
+
+    #[test]
+    fn the_short_form_without_a_selected_match_says_zero_over_the_total() {
+        assert_eq!(
+            count_text(340, None, true, false, true).as_deref(),
+            Some("0/340")
+        );
+        assert_eq!(
+            count_text(1, None, true, false, true).as_deref(),
+            Some("0/1")
+        );
+        assert_eq!(
+            count_text(7, None, false, true, true).as_deref(),
+            Some("0/7")
+        );
+    }
+
+    #[test]
+    fn no_matches_keeps_its_rules_in_the_short_form() {
+        assert_eq!(
+            count_text(0, None, true, false, true).as_deref(),
+            Some("No matches")
+        );
+        assert_eq!(count_text(0, None, false, false, true), None);
+        assert_eq!(count_text(0, None, true, true, true), None);
     }
 
     #[test]
