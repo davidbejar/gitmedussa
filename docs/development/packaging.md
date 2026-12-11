@@ -95,7 +95,7 @@ Every package job installs and starts the result, so a broken installer fails CI
   on a machine with a different GPU or display set-up than the runners.
 - The workflow's `gate` job lets pushes to work branches (`it<n>/**`) build installers only when
   `packaging/**` or the workflow file changed in that push. Pushes to `iteration/**`, pull requests
-  to `main` and manual runs always build.
+  to `main`, manual runs and calls from the release workflow always build.
 
 ## Icons
 
@@ -128,7 +128,82 @@ gh run download <run id> --dir installers
 ```
 
 The files are named with the version. Artifacts expire after the repository's retention period
-(90 days by default). Publishing to GitHub Releases is a later step.
+(90 days by default). Releases are published by the release workflow (next section).
+
+## Releases
+
+From 0.4.1 on, pushing a tag `v<version>` publishes a GitHub release. The workflow is
+`.github/workflows/release.yml`; its logic is in `packaging/release/release.sh`, tested by
+`packaging/release/test-release.sh` (run by the `bench-tools` job of CI).
+
+### Trigger
+
+Only a pushed tag of the form `v<major>.<minor>.<patch>`, digits only (for example `v0.4.1`).
+GitHub runs the workflow file of the tagged commit, so a tag on a commit without
+`release.yml` starts nothing: the tag `v0.4.0` is such a commit, and the script also refuses any
+version below 0.4.1.
+
+### What it checks, before building
+
+The `check` job (read-only):
+
+1. The tag has the exact form `v<digits>.<digits>.<digits>` (no leading zeros) and equals `v` plus
+   the `[workspace.package]` version of `Cargo.toml` at the tagged commit; the version is 0.4.1 or
+   later.
+2. The tag on GitHub names the commit that was checked out (an annotated tag is followed to its
+   commit).
+3. That commit is on `main` (an ancestor of `origin/main`, or its tip).
+
+### What it builds
+
+The `build` job calls the Package workflow (`package.yml`, through its `workflow_call` trigger)
+with the tagged commit: the same three installers and smoke tests as on every pull request. The
+cargo cache is not used for a release build, so a published installer never depends on a cache
+written by another run. `GITMEDUSSA_COMMIT` is the tagged commit.
+
+### What it publishes
+
+The `publish` job is the only one with a write token (`contents: write`). It:
+
+1. checks the downloaded files are exactly the three installers of the version, none empty, and
+   writes `SHA256SUMS` for them;
+2. refuses to go on if a **published** release for the tag already exists (it is never overwritten);
+   deletes any **draft** for the tag, which only a failed earlier run leaves;
+3. creates a draft release from the existing tag (`gh release create --draft --verify-tag`, so it
+   never creates a tag), titled `gitMedussa <version>`, marked pre-release below 1.0.0, with the
+   three installers and `SHA256SUMS`, and notes: the files, that they are unsigned and how to open
+   them, a link to the roadmap at the tag, then GitHub's generated change notes;
+4. reads the draft back (exactly the four files, all uploaded, none empty), checks the tag still
+   names the built commit, and only then publishes it.
+
+A failure at any step before the last leaves at most a draft, which only people with write access
+can see.
+
+### How to release
+
+After the version in `Cargo.toml` (and `Cargo.lock`) is bumped and merged to `main`:
+
+```sh
+git switch main && git pull --ff-only
+git tag -a v0.4.1 -m "gitMedussa 0.4.1" && git push origin v0.4.1
+```
+
+Then follow the run under Actions, Release (`gh run list --workflow release.yml`).
+
+### Recovery
+
+| Where it failed | What is left | What to do |
+|---|---|---|
+| `check`: tag form or version | nothing | Delete the tag (`git push origin :refs/tags/v<version>`, `git tag -d v<version>`), fix the version on main through a pull request, tag again. |
+| `check`: not on main | nothing | Delete the tag, merge to main first, tag a commit of main. |
+| `check`: the tag names another commit | nothing | The tag was moved while the run waited; the run of the newer tag push is the one that counts. |
+| `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again. |
+| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: the draft is deleted and made again. Or delete the draft by hand. |
+| `publish`, a published release already exists | the published release | Nothing is changed. Releasing the same version again is a decision for the maintainer: delete that release by hand first, or bump the version. |
+| `publish`, after the release was made public (the final read-back) | the published release | Check the release page by hand. A re-run stops at "already published" and changes nothing. |
+
+Do not delete the tag of a published release. A deleted tag should not be pushed again on a
+different commit if anyone may have fetched it; bumping the version is cleaner.
 
 ## Installing an unsigned build
 
