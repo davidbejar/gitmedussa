@@ -220,7 +220,7 @@ impl MainView {
             }
             // A choice of the diff view: the settings file keeps it.
             HistoryEvent::ChoicesChanged => self.request_save(cx),
-            HistoryEvent::SelectionChanged => {}
+            HistoryEvent::SelectionChanged(_) | HistoryEvent::ExtraDiff(_) => {}
         }
     }
 }

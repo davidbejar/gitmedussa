@@ -53,8 +53,8 @@ pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as H
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
 pub use history::{
     bind_history_keys, real_source, source_with_git, DiffWorker, HistoryEnv, HistoryEvent,
-    HistoryPoint, HistorySource, HistoryView, Message as HistoryMessage, PointSink,
-    Sender as HistorySender, SidesJob, StartHistory, Stop as HistoryStop, ViewKind,
+    HistoryPoint, HistorySelection, HistorySource, HistoryView, Message as HistoryMessage,
+    PointSink, Sender as HistorySender, SidesJob, StartHistory, Stop as HistoryStop, ViewKind,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,

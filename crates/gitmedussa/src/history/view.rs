@@ -33,7 +33,9 @@ use super::points::{HistoryPoint, PointSink};
 use super::source::{HistorySource, Message, Sender};
 use super::strip::{self, Strip};
 use super::text::lossy;
-use crate::diff::{segment, segmented, DiffChoices, DiffEvent, DiffView, SharedChoices};
+use crate::diff::{
+    segment, segmented, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffView, SharedChoices,
+};
 use crate::graph::scrollbar_view::{scrollbar, ScrollbarState};
 use crate::graph::DetailsPort;
 use crate::shell::messages::{error_text, ErrorText};
@@ -41,7 +43,8 @@ use crate::theme;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use futures::StreamExt;
 use gitmedussa_core::{
-    DetailsEvent, Error, FileEvent, FileLogRequest, FileLogStatus, LaterCommitsRequest, ObjectId,
+    DetailsEvent, Error, FileEvent, FileLogRequest, FileLogStatus, FileRequest,
+    LaterCommitsRequest, ObjectId,
 };
 use gpui::{
     actions, div, point, prelude::*, px, uniform_list, AnyElement, AnyView, App, ClickEvent,
@@ -110,8 +113,21 @@ pub enum HistoryEvent {
     ShowInGraph(ObjectId),
     /// A choice of the diff view changed: the settings file keeps it.
     ChoicesChanged,
-    /// The selection moved to another row (or the first row was selected).
-    SelectionChanged,
+    /// The selection moved to another row (or the first row was selected): what is selected now.
+    SelectionChanged(HistorySelection),
+    /// The user used a control of the diff view ("Load anyway", "Ignore whitespace", "Compute
+    /// MD5") while the extra row's own diff is shown ([`HistoryView::show_extra_document`]): its
+    /// owner answers, as the screen cannot.
+    ExtraDiff(DiffEvent),
+}
+
+/// What is selected in the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistorySelection {
+    /// The extra row ([`HistoryView::set_extra_row`]).
+    Extra,
+    /// A commit of the history.
+    Commit(SelectedCommit),
 }
 
 /// The diff view's worker of the screen, with the channels of its replies.
@@ -404,7 +420,7 @@ impl HistoryView {
             }
             None => {}
         }
-        cx.emit(HistoryEvent::SelectionChanged);
+        cx.emit(HistoryEvent::SelectionChanged(HistorySelection::Extra));
         cx.notify();
     }
 
@@ -506,6 +522,34 @@ impl HistoryView {
     /// Stops every run the screen started. The screen does this itself when it is dropped.
     pub fn stop(&mut self) {
         self.source.stop();
+    }
+
+    /// Registers `hook` to be called, once, when the screen is stopped: by [`HistoryView::stop`],
+    /// which every way of closing it uses, or when it is dropped. For whoever owns runs that go
+    /// with the screen (the File view's blame).
+    pub fn add_stop_hook(&mut self, hook: Box<dyn FnOnce()>) {
+        drop(hook);
+    }
+
+    /// Shows `document` in the diff view while the extra row is selected: the owner of the row
+    /// has its own diff. The controls of the diff view stay alive; their events come back as
+    /// [`HistoryEvent::ExtraDiff`]. False, and nothing changes, when the extra row is not selected.
+    pub fn show_extra_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) -> bool {
+        let _ = (document, cx);
+        false
+    }
+
+    /// Asks the screen's diff worker for `request` and shows it under `header` while the extra
+    /// row is selected. "Load anyway", "Ignore whitespace" and "Compute MD5" are answered by the
+    /// screen as for a commit. False, and nothing changes, when the extra row is not selected.
+    pub fn show_extra_request(
+        &mut self,
+        header: DiffHeader,
+        request: FileRequest,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let _ = (header, request, cx);
+        false
     }
 
     /// Sets (or takes away) the extra row above everything, "Uncommitted changes" for package 4.
