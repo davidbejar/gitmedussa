@@ -13,11 +13,14 @@ on:
       - "it[0-9]*/**"
   workflow_dispatch:
   # The release workflow (release.yml) builds the installers of a version tag through this one.
+  # It runs on the tag push, so the checkout below is the tagged commit (github.sha), the commit the
+  # release's check job verified. No input names a commit to check out: a run started by hand must
+  # never build code that an input names (CodeQL actions/cache-poisoning/poisonable-step).
   workflow_call:
     inputs:
-      commit:
-        description: "The full id of the tagged commit to build."
-        type: string
+      release:
+        description: "A release build: always builds (no gate) and uses no cargo cache."
+        type: boolean
         required: true
 
 # Runs on one ref queue instead of cancelling each other: a later push that changes no packaging
@@ -56,11 +59,11 @@ jobs:
           REF: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
-          # Set only when the release workflow calls this one: a release always builds.
-          INPUT_COMMIT: ${{ inputs.commit }}
+          # True only when the release workflow calls this one: a release always builds.
+          RELEASE: ${{ inputs.release }}
         run: |
           run=true
-          if [ -n "$INPUT_COMMIT" ]; then
+          if [ "$RELEASE" = true ]; then
             run=true
           elif [ "$EVENT" = push ] && [[ "$REF" == refs/heads/it[0-9]* ]]; then
             if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
@@ -106,9 +109,6 @@ jobs:
       MATRIX_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          # Empty on pull requests and pushes: the checkout's default (the event's commit).
-          ref: ${{ inputs.commit }}
       - name: Read the version
         id: version
         run: |
@@ -122,7 +122,7 @@ jobs:
       # Not for a release build: a published installer is built from a clean state, never from a
       # cache another run wrote.
       - name: Cache cargo
-        if: ${{ !inputs.commit }}
+        if: ${{ !inputs.release }}
         uses: Swatinem/rust-cache@v2
         with:
           key: package-${{ matrix.target }}
@@ -131,8 +131,9 @@ jobs:
         env:
           # The commit the application shows next to its version (read by crates/gitmedussa/build.rs).
           # A pull request runs on a merge commit that exists nowhere else, so it names the
-          # pull request's head instead.
-          GITMEDUSSA_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          # pull request's head instead. A release runs on the tag push: github.sha is the tagged
+          # commit.
+          GITMEDUSSA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo build --release --locked --target "$MATRIX_TARGET"
 
       - name: Package (macOS dmg)
