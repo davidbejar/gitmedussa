@@ -63,6 +63,11 @@
 //! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
 //! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
 //!   literal pathspecs.
+//! - `Blame`: [`BLAME`] (`-c blame.showRoot=false blame --incremental` and the pinned options),
+//!   `-M` and `-C` when asked, the commit's 40 hex digits for a commit target (none for the work
+//!   tree), `--`, then the one file path. The path must be one file name: not empty, no NUL, no
+//!   empty, `.` or `..` part. The work-tree target is built like the other work-tree runs
+//!   (literal pathspecs, filter drivers neutralised) and needs a work tree that may be read.
 //!
 //! `--` ends the options of `log`, `diff-tree`, `ls-files` and `for-each-ref` in every Git
 //! version; nothing else is needed, so no run uses `--end-of-options`. Every `--format` holds a

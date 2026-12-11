@@ -970,3 +970,79 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
   the maintainer has merged the pull request (for example when the maintainer says to release
   0.4.1). Never without that instruction.
+
+## Blame in the core (iteration 5, package 3)
+
+What was built and which options the runs use. Choices marked "working choice" were made by the
+package's subagent and are open to the maintainer's change. Nothing here is a decision of the
+maintainer unless it says so.
+
+**The runs.**
+
+```text
+git <global -c options> -c blame.showRoot=false blame --incremental --no-textconv \
+    --diff-algorithm=myers --indent-heuristic --ignore-revs-file= [-M] [-C] <commit> -- <path>
+git <global -c options> --literal-pathspecs ... the same without <commit>   (the file on disk)
+```
+
+- The commit is a validated full object id (40 hex digits), so it cannot be read as an option,
+  and the path comes after `--`. The path is bytes, never a lossy string, and must be one file
+  name (not empty, no NUL, no empty, `.` or `..` part).
+- `-M` and `-C` are two separate switches, both off by default. Git's `-C` includes `-M`, so the
+  switches are not independent inside Git. `-M` needs a moved block of 20 or more alphanumeric
+  characters, `-C` 40 or more, and the source file must be changed in the same commit.
+- The file on disk is blamed against `HEAD`. Lines changed on disk or staged are reported under
+  the all-zero id, which the model keeps as "not committed yet", not as a commit. The index is
+  not consulted, so staged changes are not told apart from other uncommitted ones. The run is a
+  work-tree run: it needs `work_tree()` and neutralises filter drivers.
+- The text of the file is looked up through the long-lived object reader (commit, tree, entries),
+  so no command line holds the path and no new run is needed. It uses the diff view's limits and
+  rules and no second ones.
+
+**Why each option (all working choices).** Checked on Git 2.54 (Apple Git-157) with a
+repository that sets each value.
+
+- `--no-textconv`: plain blame runs `diff.<driver>.textconv` programs. Pinned off.
+- `--diff-algorithm=myers`, `--indent-heuristic`: `diff.algorithm` and `diff.indentHeuristic`
+  change which lines are blamed. The command line wins over the config.
+- `--ignore-revs-file=`: `blame.ignoreRevsFile` changes the attribution, and `-c
+  blame.ignoreRevsFile=` does not reset it (the empty entry sorts first). The empty option on
+  the command line does.
+- `-c blame.showRoot=false`: with `true` the `boundary` line is not printed. The model keeps the
+  mark.
+- Not pinned, since they changed nothing in `--incremental` output: `blame.coloring`,
+  `blame.date`, `blame.markIgnoredLines`, `blame.markUnblamableLines`.
+- `--end-of-options` is not used. The commit cannot be an option and the path follows `--`.
+- A known difference: Git applies `.mailmap` to blame's names even with `log.mailmap=false` and
+  `mailmap.file=/dev/null`. It cannot be switched off. The gutter can show a mapped name where
+  the graph shows the recorded one. Working choice: leave it and document it.
+
+**Not verified.** Only Git 2.54 was available. On the minimum Git, 2.31.0, these were not
+checked: that `--no-textconv`, `--ignore-revs-file=` (empty value), `--diff-algorithm=myers`
+and `--indent-heuristic` are accepted by `blame`, and what `--end-of-options` does there. My
+reading is that blame passes unknown options on to the diff option parser, so the first and the
+last two are accepted, but that is only a reading. The CI runs on whatever Git the runners have.
+
+**The model.** `BlameModel` holds one `u32` per line (the slot of its entry), the entries (a run
+of consecutive lines: source line, count, origin), the origins (commit, file name, previous),
+the commits (author index, time, zone, summary offset) and the authors and file names once each.
+Output arrives in any order and is applied as it comes. For a file of 13,462 lines and 2,815
+commits (about 3,000 entries, 7 authors, 3 file names, summaries of about 10 bytes) the test
+measures 519,168 bytes, 38.6 bytes per line. Summaries of 60 bytes would add about 140 KB,
+about 0.66 MB in all. The test asserts under 1 MiB.
+
+**The parser.** `IncrementalParser` takes bytes in any chunking and keeps no more than one
+line and one entry. Unknown keys are skipped. Malformed input (a header-like line before
+`filename`, a count of zero, a number over 32 bits, a bad quote, a bad time or zone, an
+unfinished entry at the end, a line over 64 KiB) is an error and never a panic. Authors and
+summaries that are not UTF-8 are converted with replacement characters; file names stay bytes.
+
+**Working choices on the text.**
+
+- Binary means a NUL byte in the first 8,000 bytes (the diff view's rule, which is Git's), not
+  any NUL byte as a looser reading of "NUL bytes" would have it.
+- The line count of the text and of the model agree: both count a last line without an end, and
+  an empty file has no lines. CRLF does not change the count.
+- A file on disk that a clean or smudge filter converts, or that has a `working-tree-encoding`,
+  is refused (`UsesFilter`, `UsesEncoding`): blame would not be the blame of what Git stores.
+  The raw bytes on disk are shown otherwise.
