@@ -173,7 +173,19 @@ Decided by the maintainer on 2026-12-11.
 | Search arrows | Two arrow buttons inside the search box, at its right end: up for the previous match and down for the next. They show only when there are matches. They do what Shift+Enter and Enter do. The down arrow takes the accent colour while the keyboard is in the box, so it is evident that Enter goes to the next match. No tooltips. | 2026-12-11 |
 | Short count | In a narrow window the count reads "2/2" in place of "2 of 2", and "0/2" when no match is selected. | 2026-12-11 |
 | Saved root | Once a tab has loaded, the saved tab and the recent-repositories entry hold the repository's root folder, not the folder that was opened. The bug this fixes: a restored tab that was opened from a subfolder showed the subfolder's name until it loaded. | 2026-12-11 |
-| About dialog working choices, package 2 (not asked, not decisions) | The logo is the approved mark `docs/design/logo/gitmedussa-mark.svg` (the full mark, 84 px), painted as 35 paths from a constant table, in its own colours, with its eyes and crossing gaps in the card's colour. Drawing the SVG as an image was tried and rejected: it added 1.8 MB to the release binary; the paths add 16.7 KB. Nothing is decoded or held while the card is closed. The link text is `github.com/davidbejar/gitmedussa`; a click opens `https://github.com/davidbejar/gitmedussa` through `cx.open_url`, the pointer cursor shows, there is no tooltip. The card is centred in the window over the finder's dimmed scrim, with the finder card's radius, border, colours and shadow. While About is open, Cmd/Ctrl+P, Shift+P, O, W, F and the tab keys do nothing, as with the finder, and the wheel and hover behind it reach nothing. Opening About while the finder is open closes the finder and shows About; opening it twice does not stack two. The keyboard goes back to where it was. No key is bound to About and its finder command shows none; the command reads "About gitMedussa", "The version of the program and its web page". The version line is not selectable or copyable. | 2026-12-11 |
+
+### About dialog: working choices (not asked, not decisions)
+
+Taken by the author of package 2 of the 0.4.1 round; the maintainer has not decided them.
+
+| Topic | Working choice | Date |
+|---|---|---|
+| Logo | The approved full mark `docs/design/logo/gitmedussa-mark.svg`, 84 px, painted as 35 paths from a constant table, in its own colours. The parts the SVG fills with the dark ground colour (the eyes of the five snake heads, the almond eyes of the face, the gaps where two snakes cross and the centres of the three nodes) are painted in the card's own colour. Drawing the SVG as an image was tried and rejected: it added 1.8 MB to the release binary; the paths add 16.7 KB. Nothing is decoded or held while the card is closed. | 2026-12-11 |
+| Link | The text is `github.com/davidbejar/gitmedussa`; a click opens `https://github.com/davidbejar/gitmedussa` through `cx.open_url`. Pointer cursor, underline on hover, no tooltip. | 2026-12-11 |
+| Card | Centred in the window over the finder's dimmed scrim, 320 px wide, with the finder card's radius, border, colours and shadow. The version line is not selectable or copyable. | 2026-12-11 |
+| Behind the card | While About is open, Cmd/Ctrl+P, Shift+P, O, W, F and the tab keys do nothing, as with the finder, and the wheel and hover behind it reach nothing. Opening About while the finder is open closes the finder and shows About; opening it twice does not stack two. The keyboard goes back to where it was. | 2026-12-11 |
+| Command and key | No key is bound to About and its finder command shows none. The command reads "About gitMedussa", described as "The version of the program and its web page". | 2026-12-11 |
+| Menu | The separator between About and Quit in the Mac's application menu follows the Mac convention; the maintainer asked for About above Quit only. | 2026-12-11 |
 
 ## After iteration 5: code review and documentation
 
