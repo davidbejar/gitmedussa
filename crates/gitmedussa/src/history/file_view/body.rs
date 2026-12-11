@@ -11,20 +11,21 @@
 //! that is not tested; it follows docs/design/mockup/History.dc.html.
 
 use super::view::{
-    Content, FileView, LineDown, LineUp, PageDown, PageUp, PaintedGutter, PaintedLine, ScrollEnd,
-    ScrollHome, KEY_CONTEXT,
+    BlameStatus, Content, FileView, LineDown, LineUp, PageDown, PageUp, PaintedGutter, PaintedLine,
+    ScrollEnd, ScrollHome, KEY_CONTEXT,
 };
 use super::words::{self, gutter_text, NOT_COMMITTED};
 use crate::diff::{
-    action_button, display_line, panel, quiet, scrollbar, title, truncation_marker, Axis, LINE_H,
+    action_button, checkbox, display_line, group_digits, panel, quiet, scrollbar, title,
+    truncation_marker, Axis, LINE_H,
 };
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::theme;
 use gitmedussa_core::blame::{Attribution, BlameModel};
 use gitmedussa_core::ObjectId;
 use gpui::{
-    canvas, div, prelude::*, px, rgb, AnyElement, Context, FontWeight, MouseMoveEvent, Rgba,
-    ScrollEvent, SharedString, Window,
+    canvas, div, prelude::*, px, rgb, AnyElement, ClickEvent, Context, FontWeight, MouseMoveEvent,
+    Rgba, ScrollEvent, SharedString, Window,
 };
 use std::rc::Rc;
 
@@ -60,6 +61,8 @@ impl gpui::Render for FileView {
             .min_h_0()
             .bg(theme::centre())
             .text_color(theme::text());
+        let bar = (self.blame_on() && self.side_shown()).then(|| self.blame_bar(cx));
+        let root = root.children(bar);
         match self.content() {
             Content::Nothing => root,
             Content::Loading => {
@@ -86,6 +89,75 @@ impl gpui::Render for FileView {
 }
 
 impl FileView {
+    /// The strip above the lines while blame is on: the two switches, and the progress of the
+    /// run with a way to stop it.
+    fn blame_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (moved, copied) = (self.moved(), self.copied());
+        let sign = |selector: &'static str, text: SharedString| {
+            div()
+                .id(selector)
+                .debug_selector(move || selector.into())
+                .flex_none()
+                .whitespace_nowrap()
+                .text_color(theme::muted())
+                .child(text)
+        };
+        let status = match self.blame_status() {
+            BlameStatus::Waiting => Some(sign("file-blame-progress", "Blame starts soon".into())),
+            BlameStatus::Running { done, total } => Some(sign(
+                "file-blame-progress",
+                format!(
+                    "Blaming: {} of {} lines",
+                    group_digits(u64::from(done)),
+                    group_digits(u64::from(total))
+                )
+                .into(),
+            )),
+            BlameStatus::Stopped => Some(sign("file-blame-stopped", "Blame stopped".into())),
+            BlameStatus::Failed(why) => {
+                Some(sign("file-blame-failed", "Blame failed".into()).tooltip(text_tip(why)))
+            }
+            BlameStatus::Done | BlameStatus::Off => None,
+        };
+        let running = matches!(self.blame_status(), BlameStatus::Running { .. });
+        div()
+            .debug_selector(|| "file-blame-bar".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(16.))
+            .h(px(34.))
+            .px(px(14.))
+            .bg(theme::diff_header())
+            .border_b_1()
+            .border_color(theme::border())
+            .text_size(px(12.))
+            .child(checkbox(
+                "file-detect-moved",
+                "Detect moved lines",
+                moved || copied,
+                // With copied lines on, moved lines are included: the switch is checked and fixed.
+                (!copied).then(|| {
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.set_moved(!moved, cx))
+                }),
+            ))
+            .child(checkbox(
+                "file-detect-copied",
+                "Detect copied lines",
+                copied,
+                Some(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_copied(!copied, cx))),
+            ))
+            .children(status)
+            .when(running, |bar| {
+                bar.child(action_button(
+                    "file-blame-stop",
+                    "Stop",
+                    cx.listener(|this, _, _, cx| this.stop_blame(cx)),
+                ))
+            })
+            .into_any_element()
+    }
+
     fn text_body(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (data_lines, widest) = match self.text() {
             Some((_, indexed)) => (indexed.lines(), indexed.widest()),

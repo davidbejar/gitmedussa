@@ -1,12 +1,14 @@
-//! The blame switches in the header of the screen: "Show blame", "Detect moved lines", "Detect
-//! copied lines", and, while a run goes, its progress and a way to stop it.
+//! "Show blame" in the header of the screen. The two switches and the progress of a run do not
+//! fit beside the Diff / File switch in the centre column, so they are in a strip above the lines
+//! (see [`super::body`]).
 
 use super::view::FileView;
+use crate::diff::checkbox;
 use gpui::{div, prelude::*, Context, Entity, Render, Subscription, Window};
 
 /// The header's extra controls of the File view.
 pub struct BlameControls {
-    _view: Entity<FileView>,
+    view: Entity<FileView>,
     _subscription: Subscription,
 }
 
@@ -15,14 +17,29 @@ impl BlameControls {
     pub fn new(view: Entity<FileView>, cx: &mut Context<Self>) -> BlameControls {
         let subscription = cx.observe(&view, |_, _, cx| cx.notify());
         BlameControls {
-            _view: view,
+            view,
             _subscription: subscription,
         }
     }
 }
 
 impl Render for BlameControls {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (side, on) = {
+            let view = self.view.read(cx);
+            (view.side_shown(), view.blame_on())
+        };
+        let view = self.view.clone();
+        let toggle = side.then(move || {
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                view.update(cx, |v, cx| v.set_blame(!on, cx))
+            }
+        });
+        div().flex().flex_none().items_center().child(checkbox(
+            "file-blame-switch",
+            "Show blame",
+            on,
+            toggle,
+        ))
     }
 }
