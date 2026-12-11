@@ -74,6 +74,25 @@ pub(super) fn open_file(
         window,
         cx,
     );
+    // A commit's file can show its history, from this commit.
+    set_history_button(main, id, true, cx);
+}
+
+/// Turns the History button of the open commit file's diff view on or off.
+pub(super) fn set_history_button(
+    main: &mut MainView,
+    id: PageId,
+    on: bool,
+    cx: &mut Context<MainView>,
+) {
+    let view = main
+        .scope_mut(id)
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_ref())
+        .map(|open| open.view.clone());
+    if let Some(view) = view {
+        view.update(cx, |view, cx| view.set_history_button(on, cx));
+    }
 }
 
 /// A working file's diff gives way: one diff at a time.
@@ -400,7 +419,8 @@ pub(crate) fn answer_event(
         DiffEvent::ModeChanged(_)
         | DiffEvent::WordDiffChanged(_)
         | DiffEvent::WholeFileChanged(_)
-        | DiffEvent::CloseRequested => {}
+        | DiffEvent::CloseRequested
+        | DiffEvent::HistoryRequested => {}
     }
 }
 
@@ -483,6 +503,20 @@ pub(crate) fn empty_view_of(view: &Entity<DiffView>, header: &DiffHeader, cx: &m
     let loading = DiffDocument::loading(header.clone());
     view.update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
+}
+
+/// Where the history of the commit file shown starts: its path and the commit. `None` when no
+/// commit file is open; `Some(None)` when the open file is a stash's or waits for another
+/// commit's list (no history from there).
+pub(crate) fn commit_file_history_target(
+    main: &mut MainView,
+    id: PageId,
+) -> Option<Option<(Vec<u8>, ObjectId)>> {
+    let open = main
+        .scope_mut(id)
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_ref())?;
+    Some((!open.stash && !open.following).then(|| (open.request.path.to_vec(), open.commit)))
 }
 
 #[cfg(test)]

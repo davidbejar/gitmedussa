@@ -294,7 +294,8 @@ impl FileLogRun {
     /// ancestor check's `git` is registered with it before it is waited for, so a
     /// [`FileLogCancel::cancel`] from another thread ends the wait at once with
     /// [`Error::Cancelled`] and kills that `git`; the run that is returned is stopped by the same
-    /// cancel (and by [`FileLogRun::canceller`], which gives a clone of it).
+    /// cancel (and by [`FileLogRun::canceller`], which gives a clone of it). A cancel is one-shot
+    /// and belongs to one run: once cancelled it stays cancelled, so make a new one for the next.
     pub fn start_later_with(
         repo: &Repository,
         request: &LaterCommitsRequest,

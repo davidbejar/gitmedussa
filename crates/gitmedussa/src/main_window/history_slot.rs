@@ -22,6 +22,13 @@ fn head_of(graph: &GraphView) -> Option<ObjectId> {
         .map(|git_ref| git_ref.target)
 }
 
+impl MainView {
+    /// [`head_of`] for the graph of page `id`; `None` when the page has no graph.
+    pub(crate) fn head_of_page(&self, id: PageId, cx: &Context<Self>) -> Option<ObjectId> {
+        head_of(self.page(id)?.graph.as_ref()?.read(cx))
+    }
+}
+
 /// What the window keeps for the file history screens.
 pub(super) struct HistorySlot {
     source: StartHistory,

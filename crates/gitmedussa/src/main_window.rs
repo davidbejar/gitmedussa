@@ -2,6 +2,7 @@
 
 mod about_slot;
 mod finder_slot;
+mod history_entry;
 mod history_slot;
 mod history_uncommitted;
 mod session;
@@ -1103,6 +1104,7 @@ impl MainView {
             move |this, _, event: &DiffEvent, window, cx| {
                 match event {
                     DiffEvent::CloseRequested => this.clear_page_diff(id, window, cx),
+                    DiffEvent::HistoryRequested => this.open_history_from_diff(id, window, cx),
                     // A choice of the diff view: the settings file keeps it.
                     DiffEvent::ModeChanged(_)
                     | DiffEvent::WordDiffChanged(_)

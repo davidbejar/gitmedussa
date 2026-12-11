@@ -318,6 +318,8 @@ impl HistoryView {
                         this.pane.diff_event(event, cx);
                     }
                 }
+                // The history's own diff has no such button.
+                DiffEvent::HistoryRequested => {}
             },
         )];
         source.start_log(
