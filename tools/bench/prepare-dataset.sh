@@ -91,7 +91,7 @@ while [ $# -gt 0 ]; do
     --refs-fixtures) REFS=1 ;;
     --refs-tool) [ $# -ge 2 ] || { echo "--refs-tool needs a value" >&2; exit 2; }; REFS_TOOL=$2; shift ;;
     --print-default-dir) PRINT_DIR=1 ;;
-    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift

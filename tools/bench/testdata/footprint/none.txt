@@ -46,7 +46,7 @@ gitmedussa [41003]: 64-bit    Footprint: 61100000 B (16384 bytes per page)
         0 B           0 B           0 B          1    __CTF
         0 B           0 B           0 B       1194    __AUTH_CONST
         ---           ---           ---        ---    ---
-394855528 B    10108928 B       16384 B      11378    TOTAL
+   61100000 B    10108928 B       16384 B      11378    TOTAL
 
 Auxiliary data:
     phys_footprint: 61100000 B

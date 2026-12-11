@@ -144,6 +144,21 @@ class IoSurface(unittest.TestCase):
         for runner in (gone, missing, slow):
             self.assertEqual(bench_helpers.iosurface_sample(4242, runner=runner), {})
 
+    def test_a_category_that_only_starts_with_the_name_is_not_the_iosurface_row(self):
+        text = footprint_text("none.txt").replace(
+            "Malloc Small\n",
+            "Malloc Small\n      1000 B           0 B           0 B          3    IOSurface Other\n",
+            1,
+        )
+        self.assertIn("IOSurface Other", text)
+        self.assertEqual(bench_helpers.parse_iosurface(text)["iosurface_bytes"], 0)
+
+    def test_a_call_that_failed_gives_nothing_even_when_it_printed_a_table(self):
+        def failed(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 1, stdout=footprint_text("high.txt"), stderr="")
+
+        self.assertEqual(bench_helpers.iosurface_sample(4242, runner=failed), {})
+
     def test_the_command_prints_a_json_fragment_for_the_launch_line(self):
         out = subprocess.run(
             [sys.executable, HELPERS, "iosurface", "--from-file", os.path.join(FOOTPRINT_DIR, "low.txt")],
