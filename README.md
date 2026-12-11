@@ -182,12 +182,12 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 - **Next:** iteration 5 (file history and blame) starts when the maintainer gives the go. The
   details are in the [roadmap](docs/roadmap.md).
 - **Releases.** From version 0.4.1 on, releases will be published on the repository's Releases page
-  as pre-releases. Until then there is no download. CI builds
-  unsigned installers for macOS (a `.dmg`) and for Windows (a setup program for x64 and for ARM64). Because they are unsigned, both systems show a warning
-  when you open them. The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or
-  ARM64. The Windows builds are built and tested by CI. The maintainer opened a real repository on
-  Windows on 2026-12-10 and found nothing wrong; the iteration 4 features (tabs, search, finder,
-  saved tabs) have not been tried there.
+  as pre-releases. Until then there is no download. CI builds unsigned installers for macOS (a
+  `.dmg`) and for Windows (a setup program for x64 and for ARM64). Because they are unsigned, both
+  systems show a warning when you open them. The minimum system is macOS 27 on Apple Silicon, or
+  Windows on x64 or ARM64. The Windows builds are built and tested by CI. The maintainer opened a
+  real repository on Windows on 2026-12-10 and found nothing wrong; the iteration 4 features (tabs,
+  search, finder, saved tabs) have not been tried there.
 - **Want to try it now?** Build it yourself, with
   [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
   To run CI's macOS steps on your own Mac, see [local CI](docs/development/local-ci.md).

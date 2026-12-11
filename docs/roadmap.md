@@ -1917,11 +1917,12 @@ the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-res
 
 Written on 2026-12-11. The iteration is finished. Updated on 2026-12-11 after the merge: the
 maintainer merged it into `main` on 2026-12-11 (pull request #25; merged at 04:17 UTC), and it is
-version 0.4.0, tagged `v0.4.0` on that commit (`e7dfba7`) without a release. Iteration 5 has not been
-planned or started. The work ran on the branch `iteration/4-search-finder-tabs`; every package was built on its own branch,
-reviewed by a second subagent and merged into it by a Haiku subagent. The tip before the close-out
-was `e5b8c2b`. Commits name the model that made them. The pull request carries the full table of
-packages, subagents (model, effort, tokens, duration) and the list of working choices.
+version 0.4.0, tagged `v0.4.0` on that commit (`e7dfba7`) without a release. Iteration 5 has not
+been planned or started. The work ran on the branch `iteration/4-search-finder-tabs`; every package
+was built on its own branch, reviewed by a second subagent and merged into it by a Haiku subagent.
+The tip before the close-out was `e5b8c2b`. Commits name the model that made them. The pull request
+carries the full table of packages, subagents (model, effort, tokens, duration) and the list of
+working choices.
 
 **What was built.** Fourteen packages and one fix, all merged into the iteration branch.
 
