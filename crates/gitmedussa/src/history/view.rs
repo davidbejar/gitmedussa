@@ -201,6 +201,8 @@ pub struct HistoryView {
     file_view: Option<AnyView>,
     header_extra: Option<AnyView>,
     extra_note: Option<SharedString>,
+    /// What the extra row's strip says under its title, when its owner has more to say.
+    extra_detail: Option<SharedString>,
     /// True while the extra row's owner has its own document in the diff view: the controls of
     /// the diff view then go to the owner.
     owner_document: bool,
@@ -358,6 +360,7 @@ impl HistoryView {
             file_view: None,
             header_extra: None,
             extra_note: None,
+            extra_detail: None,
             owner_document: false,
             stop_hooks: Vec::new(),
             strip: None,
@@ -634,6 +637,13 @@ impl HistoryView {
             {
                 self.selection_moved(cx);
             }
+            if was_extra && self.model.selected().is_none() {
+                // No commit row to move to: the diff of the row that went away must not stay.
+                self.owner_document = false;
+                self.strip = None;
+                self.pane
+                    .show_nothing(SharedString::new_static(NO_DIFF_YET), cx);
+            }
             cx.notify();
         }
     }
@@ -641,12 +651,17 @@ impl HistoryView {
     /// What the extra row's strip says under its title: "The file on disk against HEAD" unless
     /// the owner of the row says something else ([`HistoryView::set_extra_detail`]).
     pub fn extra_detail(&self) -> SharedString {
-        SharedString::new_static(EXTRA_DETAIL)
+        self.extra_detail
+            .clone()
+            .unwrap_or_else(|| SharedString::new_static(EXTRA_DETAIL))
     }
 
     /// Sets (or, with `None`, clears) what the extra row's strip says under its title.
     pub fn set_extra_detail(&mut self, detail: Option<SharedString>, cx: &mut Context<Self>) {
-        let _ = (detail, cx);
+        if self.extra_detail != detail {
+            self.extra_detail = detail;
+            cx.notify();
+        }
     }
 
     /// Registers the view of the File side (package 6). The Diff / File switch shows from then
@@ -1018,7 +1033,7 @@ impl HistoryView {
                 .extra()
                 .map(|extra| SharedString::from(extra.label.clone()))
                 .unwrap_or_default();
-            pane = pane.child(strip::extra_strip(title, cx));
+            pane = pane.child(strip::extra_strip(title, self.extra_detail(), cx));
         } else if let Some(strip) = &self.strip {
             pane = pane.child(strip::strip(strip, cx));
             if let Some(banner) = &strip.banner {

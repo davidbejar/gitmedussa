@@ -137,7 +137,11 @@ fn show_in_graph_button(cx: &mut Context<HistoryView>) -> impl IntoElement {
 
 /// The strip of the extra row: its title, what it shows, and "Show in graph" (for the graph's
 /// uncommitted-changes row).
-pub fn extra_strip(title: SharedString, cx: &mut Context<HistoryView>) -> gpui::Div {
+pub fn extra_strip(
+    title: SharedString,
+    detail: SharedString,
+    cx: &mut Context<HistoryView>,
+) -> gpui::Div {
     div()
         .debug_selector(|| "history-extra-strip".into())
         .flex()
@@ -164,7 +168,7 @@ pub fn extra_strip(title: SharedString, cx: &mut Context<HistoryView>) -> gpui::
                 .truncate()
                 .text_size(px(12.))
                 .text_color(theme::muted())
-                .child("The file on disk against HEAD"),
+                .child(detail),
         )
         .child(show_in_graph_button(cx))
 }

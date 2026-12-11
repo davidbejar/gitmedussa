@@ -143,6 +143,11 @@ impl Owner {
             .snapshot()
             .and_then(|snapshot| file_of(snapshot, &self.path));
         let appears = file.is_some() != self.file.is_some();
+        let detail = file.as_ref().and_then(|file| {
+            file.renamed_to
+                .as_ref()
+                .map(|to| SharedString::from(format!("Renamed to {}", String::from_utf8_lossy(to))))
+        });
         self.file = file;
         let Some(history) = self.history.upgrade() else {
             return;
@@ -158,6 +163,7 @@ impl Owner {
                 history.set_extra_row(label, Some(SharedString::new_static(NOTE)), cx)
             });
         }
+        history.update(cx, |history, cx| history.set_extra_detail(detail, cx));
         if self.file.is_some() && self.selected {
             self.load(false, origin, cx);
         }
@@ -209,8 +215,10 @@ impl Owner {
     }
 
     fn header(&self, file: &UncommittedFile) -> DiffHeader {
+        // A file renamed in the index is read, and named, where it is on disk.
+        let name = file.renamed_to.as_deref().unwrap_or(&self.path);
         DiffHeader::new(
-            String::from_utf8_lossy(&self.path).into_owned(),
+            String::from_utf8_lossy(name).into_owned(),
             status_of(file.status),
         )
     }
