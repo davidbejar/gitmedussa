@@ -200,8 +200,10 @@ impl Rig {
         self.wait_for_status(cx);
         show(&self.world, cx, self.world.commits.main[n]);
         let history = self.history(cx).expect("the history is open");
+        // The start and the commits before it.
+        let rows = 4 - n;
         until(cx, "the rows", |cx| {
-            history.read_with(cx, |h, _| h.model().row_count()) == 4
+            history.read_with(cx, |h, _| h.model().row_count()) == rows
         });
         history
     }

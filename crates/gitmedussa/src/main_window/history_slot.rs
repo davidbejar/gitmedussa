@@ -225,9 +225,18 @@ impl MainView {
             }
             // A choice of the diff view: the settings file keeps it.
             HistoryEvent::ChoicesChanged => self.request_save(cx),
-            HistoryEvent::ShowUncommittedInGraph
-            | HistoryEvent::SelectionChanged(_)
-            | HistoryEvent::ExtraDiff(_) => {}
+            HistoryEvent::ShowUncommittedInGraph => {
+                self.close_page_history(id, window, cx);
+                self.clear_page_diff(id, window, cx);
+                // The row exists whenever the file has uncommitted changes (the same state feeds
+                // the graph's row); if the graph has none, the history is just closed.
+                if let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) {
+                    graph.update(cx, |graph, cx| {
+                        graph.select_wip(window, cx);
+                    });
+                }
+            }
+            HistoryEvent::SelectionChanged(_) | HistoryEvent::ExtraDiff(_) => {}
         }
     }
 }

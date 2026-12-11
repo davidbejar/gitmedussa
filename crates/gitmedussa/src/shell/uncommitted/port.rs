@@ -9,7 +9,7 @@
 use crate::history::Stop;
 use gitmedussa_core::{
     ignored_folders, read_refs, read_stash_record, read_status, stash_files, untracked_files,
-    work_tree_diff, DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result,
+    work_tree_diff, DiffOutcome, Error, Git, GitRef, ObjectId, ObjectReader, Repository, Result,
     RunOrigin, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeStatus,
 };
@@ -150,6 +150,30 @@ impl WorkTreePort for RealWorkTree {
             Err(error) => return WorkTreeDiff::Diff(DiffOutcome::Failed(error)),
         };
         let mut reader = ObjectReader::new(&repository);
+        work_tree_diff(&repository, &mut reader, request)
+    }
+
+    fn diff_stoppable(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: RunOrigin,
+        stop: &Stop,
+    ) -> WorkTreeDiff {
+        let repository = match self.repository() {
+            Ok(repository) => repository.with_origin(origin),
+            Err(error) => return WorkTreeDiff::Diff(DiffOutcome::Failed(error)),
+        };
+        if stop.is_stopped() {
+            return WorkTreeDiff::Diff(DiffOutcome::Failed(Error::cancelled(
+                "read a working file",
+            )));
+        }
+        let mut reader = ObjectReader::new(&repository);
+        // A stop kills the reader's process when a request is in flight. A stop that comes while
+        // the process is starting, or between the two reads of one diff, is not seen by the
+        // reader: that read ends by itself, in milliseconds, and its answer is dropped.
+        let canceller = reader.canceller();
+        stop.register(move || canceller.cancel());
         work_tree_diff(&repository, &mut reader, request)
     }
 

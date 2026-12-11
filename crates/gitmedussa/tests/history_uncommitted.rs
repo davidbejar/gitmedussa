@@ -330,11 +330,14 @@ fn the_row_disappears_and_a_selection_of_it_moves_to_the_first_commit(cx: &mut T
     let first = history
         .read_with(cx, |h, _| h.selected_commit())
         .map(|c| c.id);
+    let top = history.read_with(cx, |h, _| h.model().row(0).map(|row| row.id()));
+    assert_eq!(first, top, "the first commit row is selected");
     assert_eq!(
         first,
-        Some(rig.world.commits.main[0]),
-        "the newest commit of the file"
+        Some(rig.world.commits.main[2]),
+        "the start, the newest row here"
     );
+    assert!(drawn(cx, "history-strip"), "with its own strip");
 }
 
 #[gpui::test]
