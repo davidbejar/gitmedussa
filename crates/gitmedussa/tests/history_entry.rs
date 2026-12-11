@@ -123,7 +123,12 @@ fn escape_returns_to_the_graph_and_the_details_as_they_were(cx: &mut TestAppCont
         Some(oid(3)),
         "the details show the same commit"
     );
-    assert!(drawn(cx, "graph-row-3"));
+    assert!(rig.has_diff(cx), "the diff that was open is open again");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selected_commit_id()),
+        Some(oid(3)),
+        "the graph keeps its selection"
+    );
 }
 
 // ---- The icon of a changed-file row --------------------------------------------------------------

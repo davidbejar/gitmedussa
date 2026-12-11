@@ -115,6 +115,8 @@ pub(super) fn open(
         task: None,
         _events: events,
     });
+    // An uncommitted file shows its history from HEAD.
+    view.update(cx, |view, cx| view.set_history_button(true, cx));
     load(main, id, RunOrigin::User, cx);
     if new_view {
         main.show_page_diff(id, view, window, cx);
@@ -220,7 +222,8 @@ fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Co
         DiffEvent::ModeChanged(_)
         | DiffEvent::WordDiffChanged(_)
         | DiffEvent::WholeFileChanged(_)
-        | DiffEvent::CloseRequested => return,
+        | DiffEvent::CloseRequested
+        | DiffEvent::HistoryRequested => return,
     }
     // The view shows the file loading, keeping the reading position for when the lines come back.
     let loading = DiffDocument::loading(open.header.clone());
@@ -433,4 +436,13 @@ mod tests {
         now.old_path = Some(b"b.txt".to_vec().into());
         assert!(!can_keep(&was, &now), "old path");
     }
+}
+
+/// The path of the working file whose diff is shown, as bytes.
+pub(crate) fn working_file_path(main: &mut MainView, id: PageId) -> Option<Vec<u8>> {
+    let open = main
+        .scope_mut(id)
+        .and_then(|scope| scope.work_tree_mut())
+        .and_then(|work_tree| work_tree.file.as_ref())?;
+    Some(open.path.to_vec())
 }

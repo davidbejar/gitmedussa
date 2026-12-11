@@ -268,6 +268,8 @@ impl HistoryView {
                     cx.emit(HistoryEvent::ChoicesChanged);
                 }
                 DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => this.pane.diff_event(event, cx),
+                // The history's own diff has no such button.
+                DiffEvent::HistoryRequested => {}
             },
         )];
         source.start_log(
