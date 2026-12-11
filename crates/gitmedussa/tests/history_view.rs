@@ -904,3 +904,117 @@ fn a_screen_that_was_closed_ignores_the_refs_that_arrive_later(cx: &mut TestAppC
     checked_out(&rig, cx, 0);
     assert!(calls.borrow().laters.is_empty());
 }
+
+// ---- The diff controls of the product, through the history's pane ---------------------------
+
+fn body_kind(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> &'static str {
+    use gitmedussa::DiffBody;
+    let view = history.read_with(cx, |h, _| h.diff_view());
+    view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        None => "none",
+        Some(DiffBody::Loading) => "loading",
+        Some(DiffBody::Text(_)) => "text",
+        Some(DiffBody::Binary(_)) => "binary",
+        Some(DiffBody::TooLarge(_)) => "too large",
+        Some(DiffBody::Submodule(_)) => "submodule",
+        Some(DiffBody::Unchanged(_)) => "unchanged",
+        Some(DiffBody::Error(_)) => "error",
+        Some(DiffBody::Missing) => "missing",
+        Some(DiffBody::Unavailable(_)) => "unavailable",
+    })
+}
+
+fn modified_row_answered(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+    calls: &std::rc::Rc<std::cell::RefCell<Calls>>,
+) -> Entity<HistoryView> {
+    let history = open_history(rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(calls, cx, one_row(new_row(30, FileLogStatus::Modified)));
+    answer_sides(calls, cx, Some(side(1)), Some(side(2)));
+    history
+}
+
+#[gpui::test]
+fn a_file_over_the_size_limit_is_refused_and_load_anyway_asks_again_with_force(
+    cx: &mut TestAppContext,
+) {
+    use gitmedussa_core::DiffOutcome;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = modified_row_answered(&rig, cx, &calls);
+    rig.answer(
+        cx,
+        DiffOutcome::TooLarge {
+            old_size: Some(3_000_000),
+            new_size: Some(4_000_000),
+            lines: None,
+            forcible: true,
+        },
+    );
+    assert_eq!(body_kind(&history, cx), "too large");
+    assert!(drawn(cx, "diff-load-anyway"));
+    assert!(!rig.log().last_file().1.force);
+    click(cx, "diff-load-anyway");
+    let (_, request) = rig.log().last_file();
+    assert!(request.force);
+    assert_eq!(request.path.as_ref(), b"src/sync/socket.ts");
+    assert_eq!(request.commit, oid(30));
+    assert_eq!(rig.log().file_count(), 2);
+    assert_eq!(body_kind(&history, cx), "loading");
+    rig.answer(cx, text("a\n", "b\n"));
+    assert_eq!(body_kind(&history, cx), "text");
+}
+
+#[gpui::test]
+fn a_binary_file_is_refused_with_its_sizes_and_md5_asks_for_that_blob(cx: &mut TestAppContext) {
+    use gitmedussa_core::DiffOutcome;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = modified_row_answered(&rig, cx, &calls);
+    rig.answer(
+        cx,
+        DiffOutcome::Binary {
+            old_size: Some(10),
+            new_size: Some(12),
+        },
+    );
+    assert_eq!(body_kind(&history, cx), "binary");
+    click(cx, "diff-md5-old");
+    let md5 = rig.log().md5.borrow().last().cloned().unwrap();
+    assert_eq!(md5.1, ObjectId::from_bytes([1; 20]));
+}
+
+#[gpui::test]
+fn ignore_whitespace_asks_again_keeps_load_anyway_and_the_next_row_carries_the_choice(
+    cx: &mut TestAppContext,
+) {
+    use gitmedussa_core::DiffOutcome;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(30, 2)));
+    answer_sides(&calls, cx, Some(side(1)), Some(side(2)));
+    rig.answer(
+        cx,
+        DiffOutcome::TooLarge {
+            old_size: Some(3_000_000),
+            new_size: Some(4_000_000),
+            lines: None,
+            forcible: true,
+        },
+    );
+    click(cx, "diff-load-anyway");
+    rig.answer(cx, text("a b\nx\n", "a  b\ny\n"));
+    click(cx, "diff-ignore-whitespace");
+    let (_, request) = rig.log().last_file();
+    assert!(request.ignore_whitespace);
+    assert!(request.force, "a file loaded anyway stays loaded anyway");
+    // The choice is the window's: the next row asks with it from the start.
+    click(cx, leak(row_selector(29)));
+    answer_sides(&calls, cx, Some(side(3)), Some(side(4)));
+    let (_, next) = rig.log().last_file();
+    assert_eq!(next.commit, oid(29));
+    assert!(next.ignore_whitespace);
+    assert!(!next.force, "a new row starts without load anyway");
+}
