@@ -82,6 +82,21 @@ mod tests {
     }
 
     #[test]
+    fn a_line_past_the_cap_counts_its_marker_so_that_it_can_be_scrolled_into_view() {
+        let data = vec![b'z'; 10_000];
+        let indexed = Indexed::build(&data).unwrap();
+        let marker = crate::diff::truncation_marker(10_000 - MAX_LINE_BYTES);
+        let shown = MAX_LINE_BYTES + 1 + marker.chars().count();
+        assert_eq!(indexed.widest() as usize, shown);
+        // A line at the cap has no marker.
+        let at_cap = vec![b'z'; MAX_LINE_BYTES];
+        assert_eq!(
+            Indexed::build(&at_cap).unwrap().widest() as usize,
+            MAX_LINE_BYTES
+        );
+    }
+
+    #[test]
     fn the_lines_are_the_number_the_core_counts_for_the_blame() {
         for data in texts() {
             let indexed = Indexed::build(data).unwrap();

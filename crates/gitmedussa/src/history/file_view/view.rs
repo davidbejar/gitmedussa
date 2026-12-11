@@ -159,6 +159,8 @@ pub struct PaintedLine {
     pub of_selected: bool,
     /// Whether the line is in the run under the pointer.
     pub hot: bool,
+    /// Whether a line marks where a run starts (not above the first line of the file).
+    pub boundary: bool,
 }
 
 /// What the gutter says at the first line of a run.
@@ -290,6 +292,7 @@ pub struct FileView {
     pub(super) pointer: Option<Point<Pixels>>,
     pub(super) hover_line: Option<u32>,
     draws: Cell<u64>,
+    tips_built: Cell<u64>,
     record: bool,
     painted: RefCell<Vec<PaintedLine>>,
 }
@@ -376,6 +379,7 @@ impl FileView {
             pointer: None,
             hover_line: None,
             draws: Cell::new(0),
+            tips_built: Cell::new(0),
             record: false,
             painted: RefCell::default(),
         }
@@ -1072,6 +1076,7 @@ impl FileView {
     /// What the tooltip of the gutter at `line` says: the message, the author and the day, the
     /// short id, and the name the file had there when it is not the one shown.
     pub fn tip_for(&self, line: u32) -> Option<String> {
+        self.tips_built.set(self.tips_built.get() + 1);
         let gutter = self.gutter.as_ref()?;
         let blame = gutter.line(line)?;
         let Some(commit) = blame.commit else {
@@ -1083,6 +1088,15 @@ impl FileView {
     }
 
     // ---- For tests and the benchmark ---------------------------------------------------------
+
+    /// Takes a message as if the source had sent it (the inbox does this for each message; a
+    /// test does it to put what it likes between two frames).
+    pub fn receive(&mut self, _message: FileMessage, _cx: &mut Context<Self>) {}
+
+    /// How many tooltip texts were built so far: only a tooltip that is shown builds one.
+    pub fn tip_builds(&self) -> u64 {
+        self.tips_built.get()
+    }
 
     /// Starts or stops recording what each frame lays out (for tests).
     pub fn record_painted(&mut self, on: bool) {

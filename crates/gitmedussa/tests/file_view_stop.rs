@@ -195,3 +195,52 @@ fn closing_the_screen_kills_a_text_read_that_hangs(cx: &mut gpui::TestAppContext
         "a cat-file process still runs after closing"
     );
 }
+
+/// A window whose File view runs the stand-in (in `mode`) and whose history screen runs the
+/// real `git`, so that a hanging `cat-file` can only be the File view's.
+fn open_with_real_history<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    test: &str,
+    mode: &str,
+) -> (World, &'a mut VisualTestContext) {
+    let (world, cx) = open_files(cx, test, mode);
+    world.main.update(cx, |main, _| {
+        main.set_history_source(gitmedussa::source_with_git(real_git()))
+    });
+    (world, cx)
+}
+
+#[gpui::test]
+fn no_reader_of_the_file_view_lives_in_the_diff_view(cx: &mut gpui::TestAppContext) {
+    let (world, cx) = open_with_real_history(cx, "reader", "hang-cat-file");
+    let start = world.commits.main[0];
+    let opened = cx.update(|window, app| {
+        world.main.update(app, |main, cx| {
+            main.open_file_history(b"notes.txt", start, ViewKind::Diff, window, cx)
+        })
+    });
+    assert!(opened);
+    let history = world.main.read_with(cx, |m, _| m.history_view()).unwrap();
+    poll(cx, "the rows", |cx| {
+        history.read_with(cx, |h, _| h.model().row_count()) == 4
+    });
+    settle(cx, 300);
+    assert!(
+        beat_files(&world.dir, "cat-file").is_empty(),
+        "opened in the Diff view: no reader was made"
+    );
+    // The File side starts one (it hangs, which is the point)...
+    history.update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
+    wait_until_beating(cx, &world, "cat-file", 1);
+    // ...and leaving it kills it.
+    history.update(cx, |h, cx| h.set_view_kind(ViewKind::Diff, cx));
+    assert!(
+        wait_until_none_beats(cx, &world, "cat-file"),
+        "the reader of the File view lives on in the Diff view"
+    );
+    // Back in the File view a new one starts.
+    history.update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
+    wait_until_beating(cx, &world, "cat-file", 1);
+    cx.simulate_keystrokes("escape");
+    assert!(wait_until_none_beats(cx, &world, "cat-file"));
+}

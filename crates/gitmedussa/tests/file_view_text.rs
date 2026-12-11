@@ -374,9 +374,12 @@ fn the_keys_scroll_the_text_when_the_view_has_the_keyboard(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn the_list_keys_still_move_the_selection_when_the_list_has_the_keyboard(cx: &mut TestAppContext) {
+fn the_list_keys_move_the_selection_after_a_click_in_the_list_gives_it_the_keyboard_back(
+    cx: &mut TestAppContext,
+) {
     let (fv, cx) = open_file_side(cx);
     answer(&fv.files, cx, numbered_text(100));
+    click_row(cx, 30);
     cx.simulate_keystrokes("down");
     assert_eq!(
         fv.history
@@ -390,6 +393,73 @@ fn the_list_keys_still_move_the_selection_when_the_list_has_the_keyboard(cx: &mu
         fv.files.borrow().loads.last().unwrap().0.wanted,
         wanted_commit(29)
     );
+}
+
+fn click_row(cx: &mut VisualTestContext, n: u32) {
+    let at = bounds_of(cx, row_selector(n)).expect("the row").center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn opening_in_the_file_view_gives_the_keyboard_to_the_text(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(5_000));
+    cx.simulate_keystrokes("down down pagedown");
+    assert!(fv.view.read_with(cx, |v, _| v.top_line()) > 10);
+    assert_eq!(
+        fv.history
+            .read_with(cx, |h, _| h.selected_commit())
+            .unwrap()
+            .id,
+        oid(30),
+        "the list did not move"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(!fv.rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn showing_the_file_side_gives_the_keyboard_to_the_text_even_for_a_panel(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "history-view-file");
+    answer(&fv.files, cx, numbered_text(5_000));
+    cx.simulate_keystrokes("down down down");
+    assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 3);
+    // Back in the Diff view and again in the File view: the text has the keyboard again.
+    click(cx, "history-view-diff");
+    click(cx, "history-view-file");
+    answer(&fv.files, cx, numbered_text(5_000));
+    cx.simulate_keystrokes("pagedown");
+    assert!(fv.view.read_with(cx, |v, _| v.top_line()) > 10);
+    // A panel takes the keys too: Escape closes the screen from it.
+    select(&fv, cx, 29);
+    answer_other(&fv.files, cx, gitmedussa_core::blame::BlameFile::Absent);
+    cx.simulate_keystrokes("escape");
+    assert!(!fv.rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn leaving_the_file_side_lets_the_reader_of_the_text_go_and_opening_in_diff_never_made_one(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    assert_eq!(fv.files.borrow().releases, 0);
+    assert!(fv.files.borrow().loads.is_empty());
+    fv.history
+        .update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
+    cx.run_until_parked();
+    answer(&fv.files, cx, numbered_text(5));
+    assert_eq!(fv.files.borrow().releases, 0);
+    fv.history
+        .update(cx, |h, cx| h.set_view_kind(ViewKind::Diff, cx));
+    cx.run_until_parked();
+    assert_eq!(fv.files.borrow().releases, 1);
+    // Back: the text is asked for again.
+    fv.history
+        .update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
+    cx.run_until_parked();
+    assert_eq!(fv.files.borrow().loads.len(), 2);
 }
 
 #[gpui::test]

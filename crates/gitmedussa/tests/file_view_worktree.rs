@@ -199,3 +199,39 @@ fn a_refresh_while_a_read_is_in_flight_reads_once_more_after_it(cx: &mut TestApp
         "one more, not two"
     );
 }
+
+#[gpui::test]
+fn a_refresh_with_other_bytes_clears_the_gutter_until_the_new_results_arrive(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx) = open_file_side(cx);
+    select_extra(&fv, cx);
+    answer(&fv.files, cx, numbered_text(10));
+    fv.view.update(cx, |v, cx| {
+        v.record_painted(true);
+        v.set_blame(true, cx)
+    });
+    cx.run_until_parked();
+    let mut feed = Feed::default();
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 10)]));
+    end_blame(&fv.files, cx, Ok(()));
+    let painted = |fv: &Fv, cx: &mut VisualTestContext| {
+        fv.view.read_with(cx, |v, _| {
+            v.painted()
+                .iter()
+                .any(|l| l.band.is_some() || l.gutter.is_some())
+        })
+    };
+    assert!(painted(&fv, cx));
+    refresh(&fv, cx);
+    answer(&fv.files, cx, numbered_text(11));
+    assert!(
+        !painted(&fv, cx),
+        "the old attributions do not stand beside the new text"
+    );
+    assert!(fv.view.read_with(cx, |v, _| v.gutter().is_none()));
+    settle(cx, REFRESH_SETTLE);
+    let mut feed = Feed::default();
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(0, 11)]));
+    assert!(painted(&fv, cx));
+}

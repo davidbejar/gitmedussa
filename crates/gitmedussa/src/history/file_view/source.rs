@@ -121,6 +121,9 @@ pub trait FileSource {
     fn start_blame(&mut self, job: BlameJob, out: FileSender);
     /// Stops the blame run, if one runs: its `git` is killed.
     fn stop_blame(&mut self);
+    /// The File side is left: the reader of the text and its `git` are let go. The next
+    /// [`FileSource::load`] starts them again. A blame run is not touched.
+    fn release_text(&mut self);
     /// Stops everything started: every `git` child is killed.
     fn stop(&mut self);
 }
@@ -220,6 +223,8 @@ impl FileSource for RealFileSource {
             run.stop();
         }
     }
+
+    fn release_text(&mut self) {}
 
     fn stop(&mut self) {
         self.stopped = true;

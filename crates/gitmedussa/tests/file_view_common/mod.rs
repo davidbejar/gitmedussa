@@ -28,6 +28,7 @@ pub struct FileCalls {
     pub loads: Vec<(TextJob, FileSender)>,
     pub blames: Vec<(BlameJob, FileSender)>,
     pub blame_stops: usize,
+    pub releases: usize,
     pub stops: usize,
     pub made: usize,
 }
@@ -45,6 +46,10 @@ impl FileSource for FileHand {
 
     fn stop_blame(&mut self) {
         self.0.borrow_mut().blame_stops += 1;
+    }
+
+    fn release_text(&mut self) {
+        self.0.borrow_mut().releases += 1;
     }
 
     fn stop(&mut self) {

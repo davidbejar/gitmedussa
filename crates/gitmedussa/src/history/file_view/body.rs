@@ -290,6 +290,7 @@ impl FileView {
                 band: info.as_ref().map(|i| i.band),
                 of_selected: info.as_ref().is_some_and(|i| i.selected),
                 hot: info.as_ref().is_some_and(|i| i.hot),
+                boundary: false,
             });
         }
 

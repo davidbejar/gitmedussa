@@ -57,6 +57,7 @@ impl gitmedussa::FileSource for Inert {
     fn load(&mut self, _: gitmedussa::TextJob, _: gitmedussa::FileSender) {}
     fn start_blame(&mut self, _: gitmedussa::BlameJob, _: gitmedussa::FileSender) {}
     fn stop_blame(&mut self) {}
+    fn release_text(&mut self) {}
     fn stop(&mut self) {}
 }
 

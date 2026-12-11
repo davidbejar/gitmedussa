@@ -5,7 +5,8 @@ mod file_view_common;
 
 use file_view_common::*;
 use gitmedussa::{
-    BlameStatus, FilePoint, FileShown, HistoryEvent, ViewKind, REFRESH_SETTLE, SELECTION_SETTLE,
+    BlameStatus, FileMessage, FilePoint, FileShown, HistoryEvent, ViewKind, REFRESH_SETTLE,
+    SELECTION_SETTLE,
 };
 use gitmedussa_core::blame::{BlameOptions, BlameSource};
 use gitmedussa_core::ObjectId;
@@ -324,7 +325,7 @@ fn closing_the_screen_stops_the_source(cx: &mut TestAppContext) {
 // ---- The two switches -------------------------------------------------------------------------
 
 #[gpui::test]
-fn changing_a_switch_restarts_the_run_and_keeps_the_gutter_until_the_new_one_is_complete(
+fn changing_a_switch_clears_the_gutter_and_shows_the_new_results_as_they_arrive(
     cx: &mut TestAppContext,
 ) {
     let (fv, cx, mut feed) = blaming(cx, 10);
@@ -341,20 +342,50 @@ fn changing_a_switch_restarts_the_run_and_keeps_the_gutter_until_the_new_one_is_
             copied: false
         }
     );
-    // The result of the run before is still what is shown.
-    let author_at_0 = |fv: &Fv, cx: &mut VisualTestContext| drawn_lines(fv, cx)[0].1.clone();
-    assert_eq!(author_at_0(&fv, cx).as_deref(), Some("Ada"));
+    // The result of the run before is gone, and the gutter keeps its place.
+    assert_eq!(attributed(&fv, cx), 0);
+    let lines = drawn_lines(&fv, cx);
+    assert!(
+        lines.iter().all(|l| l.1.is_none() && l.2.is_none()),
+        "{lines:?}"
+    );
+    assert!(drawn(cx, "file-gutter-0"), "the gutter keeps its width");
+    // The new results show as they arrive, and the text does not move.
     let mut feed = Feed::default();
     send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(0, 4)]));
-    assert_eq!(
-        author_at_0(&fv, cx).as_deref(),
-        Some("Ada"),
-        "no mixing of two results while the new one fills"
-    );
+    assert_eq!(drawn_lines(&fv, cx)[0].1.as_deref(), Some("Bob"));
+    assert_eq!(status(&fv, cx), BlameStatus::Running { done: 4, total: 10 });
+    assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 0);
     send_blame(&fv.files, cx, feed.commit(7, "Cy", "a.rs", &[(4, 6)]));
     end_blame(&fv.files, cx, Ok(()));
-    assert_eq!(author_at_0(&fv, cx).as_deref(), Some("Bob"));
+    assert_eq!(drawn_lines(&fv, cx)[0].1.as_deref(), Some("Bob"));
     assert_eq!(status(&fv, cx), BlameStatus::Done);
+}
+
+#[gpui::test]
+fn a_run_stopped_or_failed_after_a_switch_change_leaves_only_its_own_results(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx, mut feed) = blaming(cx, 10);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 10)]));
+    end_blame(&fv.files, cx, Ok(()));
+    fv.view.update(cx, |v, cx| v.set_moved(true, cx));
+    cx.run_until_parked();
+    let mut feed = Feed::default();
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(0, 3)]));
+    fv.view.update(cx, |v, cx| v.stop_blame(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        attributed(&fv, cx),
+        3,
+        "what the new run sent, nothing of the old"
+    );
+    fv.view.update(cx, |v, cx| v.set_copied(true, cx));
+    cx.run_until_parked();
+    assert_eq!(attributed(&fv, cx), 0);
+    end_blame(&fv.files, cx, Err(failure()));
+    assert!(matches!(status(&fv, cx), BlameStatus::Failed(_)));
+    assert_eq!(attributed(&fv, cx), 0);
 }
 
 #[gpui::test]
@@ -612,3 +643,115 @@ fn the_state_of_a_file_of_13462_lines_is_small(cx: &mut TestAppContext) {
 
 #[allow(dead_code)]
 fn _unused(_: ObjectId, _: FileShown, _: Duration) {}
+
+// ---- Other things the gutter does ---------------------------------------------------------
+
+fn no_gutter_painted(fv: &Fv, cx: &mut VisualTestContext) -> bool {
+    drawn_lines(fv, cx)
+        .iter()
+        .all(|l| l.1.is_none() && l.2.is_none())
+}
+
+#[gpui::test]
+fn the_gutter_is_cleared_when_another_row_brings_another_text(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 20);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 20)]));
+    end_blame(&fv.files, cx, Ok(()));
+    assert!(!no_gutter_painted(&fv, cx));
+    select(&fv, cx, 29);
+    answer(&fv.files, cx, numbered_text(20));
+    assert!(
+        no_gutter_painted(&fv, cx),
+        "the old attributions do not stand beside the new text"
+    );
+    assert!(fv.view.read_with(cx, |v, _| v.gutter().is_none()));
+    // The new run's results show when they arrive.
+    settle(cx, SELECTION_SETTLE);
+    let mut feed = Feed::default();
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(0, 5)]));
+    assert_eq!(drawn_lines(&fv, cx)[0].1.as_deref(), Some("Bob"));
+}
+
+#[gpui::test]
+fn the_blame_does_not_start_before_the_frame_that_shows_the_text(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    fv.view.update(cx, |v, cx| v.set_blame(true, cx));
+    cx.run_until_parked();
+    let (job, _) = fv.files.borrow().loads[0].clone();
+    // The text arrives and "Show blame" is used again before any frame is drawn.
+    fv.view.update(cx, |v, cx| {
+        v.receive(
+            FileMessage::Text {
+                job: job.job,
+                result: Ok(numbered_text(10)),
+            },
+            cx,
+        );
+        v.set_moved(true, cx);
+    });
+    assert_eq!(blames(&fv), 0, "no frame has shown the text yet");
+    cx.run_until_parked();
+    assert_eq!(
+        blames(&fv),
+        0,
+        "the settle time of a selection has not passed"
+    );
+    settle(cx, SELECTION_SETTLE);
+    assert_eq!(blames(&fv), 1);
+    assert!(fv.files.borrow().blames[0].0.options.moved);
+}
+
+#[gpui::test]
+fn show_blame_between_the_text_and_its_frame_waits_for_the_frame_too(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    let (job, _) = fv.files.borrow().loads[0].clone();
+    fv.view.update(cx, |v, cx| {
+        v.receive(
+            FileMessage::Text {
+                job: job.job,
+                result: Ok(numbered_text(10)),
+            },
+            cx,
+        );
+        v.set_blame(true, cx);
+    });
+    assert_eq!(blames(&fv), 0);
+    settle(cx, SELECTION_SETTLE);
+    assert_eq!(blames(&fv), 1);
+}
+
+#[gpui::test]
+fn the_first_line_of_each_run_but_the_first_of_the_file_has_a_boundary(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 20);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 10)]));
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(10, 10)]));
+    let painted = fv.view.read_with(cx, |v, _| v.painted().clone());
+    let boundaries: Vec<u32> = painted
+        .iter()
+        .filter(|l| l.boundary)
+        .map(|l| l.line)
+        .collect();
+    assert_eq!(
+        boundaries,
+        vec![10],
+        "line 1 has none, lines inside a run have none"
+    );
+}
+
+#[gpui::test]
+fn the_tooltip_texts_are_built_only_when_a_tooltip_is_shown(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 30);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 30)]));
+    assert!(attributed(&fv, cx) == 30);
+    assert_eq!(
+        fv.view.read_with(cx, |v, _| v.tip_builds()),
+        0,
+        "30 lines were drawn and none built a tooltip"
+    );
+    let at = bounds_of(cx, "file-gutter-0".to_string()).unwrap().center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(fv.view.read_with(cx, |v, _| v.tip_builds()) >= 1);
+}
