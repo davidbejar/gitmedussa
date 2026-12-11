@@ -307,3 +307,273 @@ fn a_stash_diff_has_no_button(cx: &mut TestAppContext) {
     assert!(drawn(cx, "diff-header"));
     assert!(!drawn(cx, "diff-history"));
 }
+
+// ---- Uncommitted files: the icon on the rows, the button and where they start ------------------
+
+use gitmedussa_core::{GitRef, RefKind};
+
+/// A commit with `keep.txt`, `edit.txt`, `gone.txt` and `staged-gone.txt`; then `edit.txt` changed
+/// (unstaged), `keep.txt` renamed to `kept.txt` (staged), `new.txt` added (staged) and `loose.txt`
+/// untracked.
+fn wip_repo(label: &str) -> Repo {
+    let repo = base(label);
+    repo.write("edit.txt", "changed\n");
+    repo.git(&["mv", "keep.txt", "kept.txt"]);
+    repo.write("new.txt", "n\n");
+    repo.git(&["add", "new.txt"]);
+    repo.write("loose.txt", "l\n");
+    repo
+}
+
+fn detached(target: u32) -> GitRef {
+    GitRef {
+        kind: RefKind::Head,
+        name: "HEAD".to_string(),
+        target: oid(target),
+        is_checked_out: false,
+    }
+}
+
+/// The window on `repo` with the work tree read for real; `refs` tell the graph where HEAD is
+/// (none: HEAD is not known). The work-tree row of the graph is selected, so the panel of the
+/// uncommitted files is on screen.
+fn open_wip<'a>(
+    cx: &'a mut TestAppContext,
+    repo: &Repo,
+    refs: Option<Vec<GitRef>>,
+) -> (
+    Rig,
+    &'a mut VisualTestContext,
+    Rc<std::cell::RefCell<Calls>>,
+) {
+    let (rig, cx) = open_full(cx, events(), Some(start(repo)));
+    cx.update(|_, app| gitmedussa::bind_history_keys(app));
+    let calls = arm(&rig, cx);
+    if let Some(refs) = refs {
+        rig.loads
+            .unbounded_send(LoadEvent::RefsKnown(refs))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    click(cx, "wip-row");
+    (rig, cx, calls)
+}
+
+fn head_at_2() -> Vec<GitRef> {
+    // Another branch shares the tip (commit 0): HEAD is not the tip.
+    vec![branch("main", 2, true), branch("other", 0, false)]
+}
+
+#[gpui::test]
+fn the_icon_of_an_unstaged_row_opens_the_history_at_head(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-icon-unstaged");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(head_at_2()));
+    assert!(
+        !drawn(cx, "uncommitted-unstaged-history-0"),
+        "not before the pointer"
+    );
+    hover(cx, "uncommitted-unstaged-row-0");
+    assert!(drawn(cx, "uncommitted-unstaged-history-0"));
+    click(cx, "uncommitted-unstaged-history-0");
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+    assert!(
+        !rig.has_diff(cx),
+        "the row's own click did not open the diff"
+    );
+    assert_eq!(calls.borrow().logs[0].0.path, b"edit.txt");
+    assert_eq!(calls.borrow().logs[0].0.start, oid(2), "HEAD, not the tip");
+}
+
+#[gpui::test]
+fn the_icon_of_a_renamed_staged_row_asks_for_the_old_path(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-icon-renamed");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(head_at_2()));
+    hover(cx, "uncommitted-staged-row-0");
+    click(cx, "uncommitted-staged-history-0");
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+    assert_eq!(
+        calls.borrow().logs[0].0.path,
+        b"keep.txt",
+        "the name the file has at HEAD"
+    );
+}
+
+#[gpui::test]
+fn no_icon_on_untracked_or_newly_added_rows(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-icon-none");
+    let (_rig, cx, _calls) = open_wip(cx, &repo, Some(head_at_2()));
+    hover(cx, "uncommitted-staged-row-1");
+    assert!(
+        !drawn(cx, "uncommitted-staged-history-1"),
+        "a staged new file has no history"
+    );
+    hover(cx, "uncommitted-untracked-row-0");
+    assert!(!drawn(cx, "uncommitted-untracked-history-0"));
+}
+
+#[gpui::test]
+fn no_icon_while_head_is_not_known(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-icon-nohead");
+    let (_rig, cx, _calls) = open_wip(cx, &repo, None);
+    hover(cx, "uncommitted-unstaged-row-0");
+    assert!(!drawn(cx, "uncommitted-unstaged-history-0"));
+}
+
+fn choose(rig: &Rig, cx: &mut VisualTestContext, list: List, path: &[u8]) {
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
+    panel.update(cx, |p, cx| p.choose_file(list, path, cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_button_of_a_working_diff_starts_at_the_commit_head_is_on(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-button-head");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(head_at_2()));
+    choose(&rig, cx, List::Unstaged, b"edit.txt");
+    click(cx, "diff-history");
+    assert_eq!(calls.borrow().logs[0].0.start, oid(2));
+    assert_eq!(calls.borrow().logs[0].0.path, b"edit.txt");
+}
+
+#[gpui::test]
+fn the_button_of_a_working_diff_starts_at_a_detached_head(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-button-detached");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(vec![branch("main", 0, false), detached(1)]));
+    choose(&rig, cx, List::Unstaged, b"edit.txt");
+    click(cx, "diff-history");
+    assert_eq!(calls.borrow().logs[0].0.start, oid(1));
+}
+
+#[gpui::test]
+fn the_button_of_a_renamed_working_file_asks_for_the_old_path(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-button-renamed");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(head_at_2()));
+    choose(&rig, cx, List::Staged, b"kept.txt");
+    click(cx, "diff-history");
+    assert_eq!(calls.borrow().logs[0].0.path, b"keep.txt");
+}
+
+#[gpui::test]
+fn no_button_where_a_working_file_has_no_history(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-button-none");
+    let (rig, cx, _calls) = open_wip(cx, &repo, Some(head_at_2()));
+    choose(&rig, cx, List::Untracked, b"loose.txt");
+    assert!(drawn(cx, "diff-header"));
+    assert!(!drawn(cx, "diff-history"), "an untracked file");
+    choose(&rig, cx, List::Staged, b"new.txt");
+    assert!(drawn(cx, "diff-header"));
+    assert!(!drawn(cx, "diff-history"), "a staged new file");
+}
+
+#[gpui::test]
+fn no_button_while_head_is_not_known_and_it_comes_when_it_is(cx: &mut TestAppContext) {
+    let repo = wip_repo("entry-button-nohead");
+    let (rig, cx, _calls) = open_wip(cx, &repo, None);
+    choose(&rig, cx, List::Unstaged, b"edit.txt");
+    assert!(drawn(cx, "diff-header"));
+    assert!(!drawn(cx, "diff-history"));
+    rig.loads
+        .unbounded_send(LoadEvent::RefsKnown(head_at_2()))
+        .unwrap();
+    cx.run_until_parked();
+    assert!(drawn(cx, "diff-history"), "HEAD became known");
+}
+
+#[gpui::test]
+fn a_click_while_the_diff_waits_for_another_commit_opens_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let _calls = arm(&rig, cx);
+    select_with(&rig, cx, &raw_two());
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\n", "b\n"));
+    // Another commit is selected in the graph: the diff stays, loading, and waits for its list.
+    click(cx, "graph-row-4");
+    assert!(rig.has_diff(cx), "the diff waits");
+    if drawn(cx, "diff-history") {
+        click(cx, "diff-history");
+    }
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+// ---- Gaps of the first round -------------------------------------------------------------------
+
+#[gpui::test]
+fn the_icon_of_the_tree_layout_sends_the_right_file(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    select_with(&rig, cx, &raw_two());
+    click(cx, "details-layout-tree");
+    // Row 0 is the folder `src`, rows 1 and 2 are its files.
+    hover(cx, "details-row-2");
+    click(cx, "details-history-2");
+    assert_eq!(calls.borrow().logs[0].0.path, b"src/new.rs");
+}
+
+#[gpui::test]
+fn escape_after_the_icon_returns_to_where_the_user_was(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let _calls = arm(&rig, cx);
+    select_with(&rig, cx, &raw_two());
+    hover(cx, "details-row-1");
+    click(cx, "details-history-1");
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+    assert!(drawn(cx, "graph-row-3"), "the graph is back");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selected_commit_id()),
+        Some(oid(3))
+    );
+    assert_eq!(
+        rig.panel
+            .read_with(cx, |p, _| p.shown().map(|s| s.summary.id)),
+        Some(oid(3))
+    );
+}
+
+#[gpui::test]
+fn the_icon_of_a_committed_rename_asks_for_the_new_path_only(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let raw = format!(
+        ":100644 100644 {} {} R090\0old.rs\0new.rs\0",
+        "1".repeat(40),
+        "2".repeat(40)
+    );
+    select_with(&rig, cx, &raw);
+    hover(cx, "details-row-0");
+    click(cx, "details-history-0");
+    assert_eq!(calls.borrow().logs[0].0.path, b"new.rs");
+    assert_ne!(calls.borrow().logs[0].0.path, b"old.rs");
+}
+
+#[gpui::test]
+fn the_hovered_row_is_forgotten_when_the_list_is_replaced(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let _calls = arm(&rig, cx);
+    select_with(&rig, cx, &raw_two());
+    hover(cx, "details-row-0");
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), Some(0));
+    // A new commit is shown (the pointer did not move): its rows are other rows.
+    let (summary, generation) = rig.panel.read_with(cx, |p, _| {
+        let shown = p.shown().expect("a commit is shown");
+        (shown.summary.clone(), shown.generation)
+    });
+    rig.panel
+        .update(cx, |p, cx| p.show(summary, generation + 1, 0, cx));
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), None);
+    // And when the panel is cleared.
+    rig.panel.update(cx, |p, cx| p.clear(cx));
+    cx.run_until_parked();
+    hover(cx, "graph-row-3");
+    click(cx, "graph-row-3");
+    let generation = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.generation))
+        .unwrap();
+    rig.details_reply(cx, generation, DetailsReply::Files(listing(&raw_two())));
+    hover(cx, "details-row-1");
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), Some(1));
+    rig.panel.update(cx, |p, cx| p.clear(cx));
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), None);
+}
