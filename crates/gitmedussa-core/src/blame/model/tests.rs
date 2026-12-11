@@ -301,3 +301,42 @@ fn the_model_of_a_big_file_is_small() {
     );
     assert!(bytes < 1024 * 1024, "{bytes} bytes");
 }
+
+#[test]
+fn single_line_entries_of_one_commit_are_one_gutter_run_in_any_order() {
+    // Every other line of the old file was deleted: Git prints one entry for each line, as the
+    // source lines are not next to each other. 4,000 entries, one commit.
+    let n = 4_000u32;
+    let mut order: Vec<u32> = (0..n).collect();
+    // A fixed shuffle: odd lines first, then the even ones from the end.
+    order.sort_by_key(|&i| if i % 2 == 1 { i } else { 2 * n - i });
+    let mut p = Pair::new(n);
+    for (k, &i) in order.iter().enumerate() {
+        p.apply(&entry(7, 1 + 2 * i, 1 + i, 1, "f.txt", k == 0))
+            .unwrap();
+    }
+    assert!(p.model.is_complete());
+    assert_eq!(p.model.gutter_run_count(), 1);
+    for line in [0, 1, 1999, 3999] {
+        assert_eq!(p.model.gutter_run(line).unwrap().lines, 0..n);
+    }
+    // The source lines are still told apart: the run is only the gutter's.
+    assert_eq!(p.model.line(10).unwrap().source_line, 20);
+}
+
+#[test]
+fn gutter_runs_split_where_the_attribution_changes() {
+    let mut p = Pair::new(8);
+    p.apply(&entry(1, 1, 1, 2, "f", true)).unwrap();
+    p.apply(&entry(2, 1, 3, 1, "f", true)).unwrap();
+    p.apply(&entry(1, 9, 7, 2, "f", false)).unwrap();
+    p.apply(&entry(0, 1, 6, 1, "f", false)).unwrap();
+    p.apply(&entry(1, 5, 4, 2, "f", false)).unwrap();
+    // Lines 1-2: commit 1. Line 3: commit 2. Lines 4-5: commit 1. Line 6: not committed.
+    // Lines 7-8: commit 1.
+    let runs: Vec<_> = (0..8)
+        .map(|l| p.model.gutter_run(l).unwrap().lines)
+        .collect();
+    assert_eq!(runs, [0..2, 0..2, 2..3, 3..5, 3..5, 5..6, 6..8, 6..8]);
+    assert_eq!(p.model.gutter_run_count(), 5);
+}

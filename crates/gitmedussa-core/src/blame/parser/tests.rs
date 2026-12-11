@@ -399,3 +399,61 @@ fn garbage_never_panics() {
         let _ = parse(&bytes);
     }
 }
+
+#[test]
+fn an_over_long_subject_or_author_is_cut_and_the_blame_goes_on() {
+    // A commit message can hold a subject of any length; Git prints it whole.
+    for (key, long) in [
+        ("summary", "s".repeat(70_000)),
+        ("author", "A".repeat(70_000)),
+        ("author-mail", format!("<{}@x.org>", "m".repeat(70_000))),
+        ("committer", "C".repeat(70_000)),
+        ("committer-mail", format!("<{}@x.org>", "m".repeat(70_000))),
+    ] {
+        let meta = format!(
+            "author Ann\nauthor-mail <ann@x.org>\nauthor-time 1797000399\nauthor-tz +0700\n\
+             summary short\n"
+        )
+        .replace(&format!("{key} "), "#");
+        let text = format!("{C1} 1 1 1\n{key} {long}\n{meta}filename f\n{C2} 2 2 1\nfilename f\n");
+        let whole = parse(text.as_bytes()).unwrap_or_else(|e| panic!("{key}: {e}"));
+        assert_eq!(whole.entries.len(), 2, "{key}");
+        // And cut anywhere, in two chunks and in thousands of small ones.
+        for cut in [1, 100, 65_535, 65_536, 65_537, 70_000, text.len() - 3] {
+            let (a, b) = text.as_bytes().split_at(cut);
+            let two = parse_in_chunks(&[a, b]).unwrap_or_else(|e| panic!("{key} at {cut}: {e}"));
+            assert_eq!(two.entries, whole.entries, "{key} at {cut}");
+            assert_eq!(two.commits, whole.commits, "{key} at {cut}");
+        }
+        let small: Vec<&[u8]> = text.as_bytes().chunks(997).collect();
+        assert_eq!(
+            parse_in_chunks(&small).unwrap().entries,
+            whole.entries,
+            "{key}"
+        );
+    }
+    let long = format!(
+        "{C1} 1 1 1\nsummary {}\nauthor Ann\nfilename f\n",
+        "s".repeat(70_000)
+    );
+    let batch = parse(long.as_bytes()).unwrap();
+    assert!(batch.commits[0].summary.len() <= MAX_SUMMARY_BYTES);
+    assert!(batch.commits[0].summary.starts_with("sss"));
+}
+
+#[test]
+fn any_other_over_long_line_is_still_an_error() {
+    for key in [
+        "filename",
+        "previous",
+        "author-time",
+        "boundary",
+        "unknown-key",
+        "",
+    ] {
+        let text = format!("{C1} 1 1 1\n{key} {}\nfilename f\n", "x".repeat(70_000));
+        assert!(parse(text.as_bytes()).is_err(), "{key}");
+    }
+    let header = format!("{C1} 1 1 1 {}\n", "1".repeat(70_000));
+    assert!(parse(header.as_bytes()).is_err());
+}

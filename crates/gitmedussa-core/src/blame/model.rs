@@ -273,6 +273,11 @@ impl BlameModel {
         })
     }
 
+    /// How many gutter runs the model holds so far (see [`BlameModel::gutter_run`]).
+    pub fn gutter_run_count(&self) -> usize {
+        0
+    }
+
     /// A commit of the table, by the index [`Attribution::Commit`] holds.
     pub fn commit(&self, index: u32) -> Option<BlamedCommit<'_>> {
         let record = self.commits.get(index as usize)?;

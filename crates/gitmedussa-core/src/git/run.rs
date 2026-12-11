@@ -685,6 +685,22 @@ fn batch_names(names: &[RefName]) -> Result<impl Iterator<Item = &str>> {
 /// form (`/` between the parts). Refused: an empty path, a NUL (an argument cannot hold one), an
 /// empty part (`a//b`, a leading or trailing `/`), `.` and `..`. Anything else, a leading `-`
 /// included, is data: it follows `--`.
+/// The reason `path` is not the name of one file to blame, if it is not. `windows` says whether
+/// the rules of Windows apply (a `\` and a `:` are not part of a name there); the function takes
+/// it so that the rule is tested on every system.
+pub(crate) fn blame_path_refusal(path: &[u8], _windows: bool) -> Option<&'static str> {
+    if path.contains(&0) {
+        return Some("a path with a NUL byte");
+    }
+    if path
+        .split(|&b| b == b'/')
+        .any(|part| part.is_empty() || part == b"." || part == b"..")
+    {
+        return Some("a path that is not the name of one file");
+    }
+    None
+}
+
 fn file_path_arg(path: &[u8]) -> Result<OsString> {
     let refuse = |why: &str| {
         Err(Error::git_io(

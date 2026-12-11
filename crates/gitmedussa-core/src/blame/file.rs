@@ -31,6 +31,8 @@ pub struct FileText {
     pub data: Vec<u8>,
     /// How many lines the diff view counts in `data`, and Git blame covers.
     pub lines: u32,
+    /// True for a symbolic link: the text is the path it points to, not file content.
+    pub link: bool,
 }
 
 /// What a file turned out to be.
@@ -68,6 +70,9 @@ pub enum BlameFile {
     UsesEncoding,
     /// The file is not on disk (deleted since, or not a file).
     NotOnDisk,
+    /// The path is not a file of `HEAD` (untracked, or new in the index only, or there is no
+    /// commit yet): there is no history to blame.
+    NotInHead,
 }
 
 /// What a path is in a commit's tree.
@@ -223,6 +228,7 @@ fn text_within_limits(data: Vec<u8>, force: bool) -> BlameFile {
     BlameFile::Text(FileText {
         data,
         lines: lines as u32,
+        link: false,
     })
 }
 

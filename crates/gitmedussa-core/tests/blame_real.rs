@@ -755,6 +755,318 @@ fn a_missing_ignore_revs_file_in_the_config_does_not_fail_the_blame() {
     assert_eq!(owners(&on_disk(&repo, b"f.txt", NONE)), same(&[&c1, &c1]));
 }
 
+#[test]
+fn the_diff_algorithm_setting_does_not_change_the_answer() {
+    // A pair of versions of a file where `diff.algorithm=patience` and Git's default blame
+    // different lines (found by a random search, checked with `git blame --incremental`).
+    let (_d, mut r) = new_repo("patience");
+    r.write(
+        b"f.txt",
+        "\ny\na\nd\nc\nx\ny\nc\nb\nx\ne\na\nb\n".as_bytes(),
+    )
+    .unwrap();
+    r.commit(b"Ann", "first").unwrap();
+    r.write(
+        b"f.txt",
+        "c\ny\na\nd\nd\nc\nx\ny\n\nb\nx\ne\na\nb\n".as_bytes(),
+    )
+    .unwrap();
+    let c2 = r.commit(b"Bob", "second").unwrap();
+    let repo = open(r.dir());
+    let clean = dump(&blame_at(&repo, &c2, b"f.txt", NONE).unwrap());
+    let plain = || git_lenient(r.dir(), ["blame", "--incremental", &c2, "--", "f.txt"]).1;
+    let default = plain();
+    r.git(&["config", "diff.algorithm", "patience"]).unwrap();
+    assert_ne!(
+        plain(),
+        default,
+        "the setting did not change plain Git's answer"
+    );
+    assert_eq!(dump(&blame_at(&repo, &c2, b"f.txt", NONE).unwrap()), clean);
+}
+
+// ---- later review fixes ---------------------------------------------------------------------
+
+#[test]
+fn a_file_where_every_other_line_was_deleted_is_one_gutter_run() {
+    let (_d, mut r) = new_repo("every-other");
+    let n = 3_000;
+    let old: String = (0..2 * n).map(|i| format!("line {i}\n")).collect();
+    r.write(b"f.txt", old.as_bytes()).unwrap();
+    let c1 = r.commit(b"Ann", "all the lines").unwrap();
+    let kept: String = (0..2 * n)
+        .filter(|i| i % 2 == 0)
+        .map(|i| format!("line {i}\n"))
+        .collect();
+    r.write(b"f.txt", kept.as_bytes()).unwrap();
+    let c2 = r.commit(b"Bob", "delete every other line").unwrap();
+    let repo = open(r.dir());
+    let model = blame_at(&repo, &c2, b"f.txt", NONE).unwrap();
+    assert_eq!(owners(&model), vec![c1.clone(); n]);
+    // Git printed one entry for each line (the source lines are not next to each other), and the
+    // gutter still has one run, found without looking at the entries one by one.
+    assert_eq!(model.gutter_run_count(), 1);
+    assert_eq!(model.gutter_run(1_234).unwrap().lines, 0..n as u32);
+    let started = std::time::Instant::now();
+    for line in 0..n as u32 {
+        assert!(model.gutter_run(line).is_some());
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_commit_subject_of_70000_bytes_does_not_fail_the_blame() {
+    let (_d, mut r) = new_repo("long-subject");
+    r.write(b"f.txt", b"a\nb\n").unwrap();
+    let subject = "s".repeat(70_000);
+    let c1 = r.commit(b"Ann", &subject).unwrap();
+    let repo = open(r.dir());
+    let model = blame_at(&repo, &c1, b"f.txt", NONE).unwrap();
+    assert!(model.is_complete());
+    let summary = model.line(0).unwrap().commit.unwrap().summary;
+    assert!(
+        summary.starts_with("sss") && summary.len() <= 2048,
+        "{}",
+        summary.len()
+    );
+    let mut disk = BlameModel::new(2);
+    BlameRun::start(&repo, BlameSource::WorkTree, b"f.txt", NONE)
+        .unwrap()
+        .read_into(&mut disk)
+        .unwrap();
+    assert!(disk.is_complete());
+}
+
+#[test]
+fn a_work_tree_blame_does_not_start_for_a_path_the_disk_check_refuses() {
+    let (d, mut r) = new_repo("start-refused");
+    r.write(b".gitattributes", b"*.big filter=trap\n").unwrap();
+    r.write(b"a.big", b"one\n").unwrap();
+    r.write(b"enc.u16", b"x\0\n\0").unwrap();
+    r.write(b"dir/passwd", b"shared\nx\n").unwrap();
+    r.write(b"gone.txt", b"g\n").unwrap();
+    r.write(b"ok.txt", b"ok\n").unwrap();
+    r.commit(b"Ann", "first").unwrap();
+    let (program, marker) = marker_program(&d.path().join("trap"));
+    r.git(&["config", "filter.trap.clean", &program]).unwrap();
+    r.write(
+        b".gitattributes",
+        b"*.big filter=trap\n*.u16 working-tree-encoding=UTF-16LE\n",
+    )
+    .unwrap();
+    let repo = open(r.dir());
+    let start = |path: &[u8]| BlameRun::start(&repo, BlameSource::WorkTree, path, NONE);
+    assert!(start(b"ok.txt").is_ok());
+    assert!(start(b"a.big").is_err(), "a file a clean filter converts");
+    assert!(
+        start(b"enc.u16").is_err(),
+        "a file with a working-tree encoding"
+    );
+    r.remove(b"gone.txt").unwrap();
+    assert!(start(b"gone.txt").is_err(), "a file that is not on disk");
+    assert!(start(b"nope/x.txt").is_err(), "a path that is not on disk");
+    assert!(!marker.exists(), "a clean filter ran");
+    #[cfg(unix)]
+    {
+        // A folder replaced by a link to a folder outside the work tree.
+        let outside = d.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("passwd"), "secret1\nsecret2\nshared\n").unwrap();
+        std::fs::remove_dir_all(r.dir().join("dir")).unwrap();
+        std::os::unix::fs::symlink(&outside, r.dir().join("dir")).unwrap();
+        assert_eq!(
+            blame_file_on_disk(&repo, b"dir/passwd", false).unwrap(),
+            BlameFile::NotOnDisk
+        );
+        assert!(
+            start(b"dir/passwd").is_err(),
+            "a file reached through a link to another folder"
+        );
+    }
+    // A blame of a commit has no disk to check.
+    assert!(BlameRun::start(
+        &repo,
+        BlameSource::Commit(id(&"ab".repeat(20))),
+        b"a.big",
+        NONE
+    )
+    .is_ok());
+}
+
+#[test]
+fn a_path_that_is_not_in_head_is_told_before_any_run_starts() {
+    let (_d, mut r) = new_repo("not-in-head");
+    // No commit yet.
+    r.write(b"first.txt", b"x\n").unwrap();
+    let unborn = open(r.dir());
+    assert_eq!(
+        blame_file_on_disk(&unborn, b"first.txt", false).unwrap(),
+        BlameFile::NotInHead
+    );
+    r.commit(b"Ann", "first").unwrap();
+    let repo = open(r.dir());
+    assert!(matches!(
+        blame_file_on_disk(&repo, b"first.txt", false).unwrap(),
+        BlameFile::Text(_)
+    ));
+    // Untracked, and new in the index only.
+    r.write(b"untracked.txt", b"u\n").unwrap();
+    r.write(b"staged.txt", b"s\n").unwrap();
+    r.git(&["add", "staged.txt"]).unwrap();
+    assert_eq!(
+        blame_file_on_disk(&repo, b"untracked.txt", false).unwrap(),
+        BlameFile::NotInHead
+    );
+    assert_eq!(
+        blame_file_on_disk(&repo, b"staged.txt", false).unwrap(),
+        BlameFile::NotInHead
+    );
+    // A folder of HEAD where the file is on disk.
+    r.write(b"dir/x.txt", b"x\n").unwrap();
+    r.commit(b"Ann", "a folder").unwrap();
+    std::fs::remove_dir_all(r.dir().join("dir")).unwrap();
+    r.write(b"dir", b"now a file\n").unwrap();
+    assert_eq!(
+        blame_file_on_disk(&repo, b"dir", false).unwrap(),
+        BlameFile::NotInHead
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_marked_so_the_view_can_say_so() {
+    let (_d, mut r) = new_repo("link-flag");
+    r.write(b"f.txt", b"a\n").unwrap();
+    std::os::unix::fs::symlink("f.txt", r.dir().join("link")).unwrap();
+    let c1 = r.commit(b"Ann", "file and link").unwrap();
+    let repo = open(r.dir());
+    assert!(!text_at(&repo, &c1, b"f.txt").link);
+    let link = text_at(&repo, &c1, b"link");
+    assert!(link.link);
+    assert_eq!(link.data, b"f.txt");
+    let BlameFile::Text(on_disk_link) = blame_file_on_disk(&repo, b"link", false).unwrap() else {
+        panic!("not text");
+    };
+    assert!(on_disk_link.link);
+    let BlameFile::Text(on_disk_file) = blame_file_on_disk(&repo, b"f.txt", false).unwrap() else {
+        panic!("not text");
+    };
+    assert!(!on_disk_file.link);
+}
+
+/// During a merge Git adds `MERGE_HEAD` as a parent of the file on disk: lines that came from
+/// the merged branch are blamed on their commits, not "not committed yet". Pinned so the view's
+/// author knows; the behaviour is Git's.
+#[test]
+fn during_a_merge_the_work_tree_blame_credits_the_merged_branch() {
+    let (_d, mut r) = new_repo("merge");
+    r.write(b"f.txt", b"a\nb\nc\n").unwrap();
+    let c1 = r.commit(b"Ann", "base").unwrap();
+    let main = r
+        .git(&["rev-parse", "--abbrev-ref", "HEAD"])
+        .unwrap()
+        .trim()
+        .to_string();
+    r.git(&["checkout", "-qb", "side"]).unwrap();
+    r.write(b"f.txt", b"a\nb\nSIDE\n").unwrap();
+    let side = r.commit(b"Sid", "side").unwrap();
+    r.git(&["checkout", "-q", &main]).unwrap();
+    r.write(b"f.txt", b"MAIN\nb\nc\n").unwrap();
+    let on_main = r.commit(b"Mae", "main").unwrap();
+    // A merge that is clean, not yet committed.
+    r.git(&[
+        "-c",
+        "user.name=M",
+        "-c",
+        "user.email=m@example.com",
+        "merge",
+        "-q",
+        "--no-commit",
+        "--no-ff",
+        "side",
+    ])
+    .unwrap();
+    let repo = open(r.dir());
+    assert_eq!(
+        std::fs::read(r.dir().join("f.txt")).unwrap(),
+        b"MAIN\nb\nSIDE\n"
+    );
+    assert_eq!(
+        owners(&on_disk(&repo, b"f.txt", NONE)),
+        same(&[&on_main, &c1, &side])
+    );
+    r.git(&["merge", "--abort"]).unwrap();
+    // A merge that conflicts: the markers are not committed, the lines of each side are its own
+    // (the merged branch's too, as Git adds `MERGE_HEAD` as a parent of the file on disk).
+    r.write(b"f.txt", b"a\nb\nMAIN3\n").unwrap();
+    let on_main = r.commit(b"Mae", "main again").unwrap();
+    let _ = r.git(&[
+        "-c",
+        "user.name=M",
+        "-c",
+        "user.email=m@example.com",
+        "merge",
+        "-q",
+        "side",
+    ]);
+    let conflicted = std::fs::read_to_string(r.dir().join("f.txt")).unwrap();
+    assert!(
+        conflicted.contains("<<<<<<<") && conflicted.contains(">>>>>>>"),
+        "{conflicted}"
+    );
+    let owners = owners(&on_disk(&repo, b"f.txt", NONE));
+    assert_eq!(
+        owners,
+        vec![
+            on_main.clone(),
+            c1.clone(),
+            "-".into(),
+            on_main,
+            "-".into(),
+            side,
+            "-".into()
+        ]
+    );
+}
+
+/// One good entry, then a line that is not blame output, then Git goes on running silently: the
+/// read ends with the parse error at once and Git does not outlive it.
+#[test]
+fn a_parse_error_kills_git_and_the_read_ends() {
+    let (d, mut r) = new_repo("parse-error");
+    r.write(b"f.txt", b"a\nb\n").unwrap();
+    let c1 = r.commit(b"Ann", "first").unwrap();
+    let mut log = blame_output(r.dir(), &c1, "f.txt");
+    log.extend_from_slice(b"this is not blame output\n");
+    let (repo, fake) = fake_repo(d.path(), r.dir(), "replay-hang", &log);
+    let run = BlameRun::start(&repo, BlameSource::Commit(id(&c1)), b"f.txt", NONE).unwrap();
+    wait_for_file(&heartbeat(&fake));
+    let result = within(20, "the read ends with the error", move || run.read(|_| {}));
+    assert!(
+        matches!(result, Err(Error::MalformedOutput { .. })),
+        "{result:?}"
+    );
+    assert!(heartbeat_stops(&heartbeat(&fake)), "git is still running");
+}
+
+#[test]
+fn a_cancel_that_comes_with_a_parse_error_is_a_cancel() {
+    let (d, mut r) = new_repo("parse-error-cancel");
+    r.write(b"f.txt", b"a\nb\n").unwrap();
+    let c1 = r.commit(b"Ann", "first").unwrap();
+    let mut log = blame_output(r.dir(), &c1, "f.txt");
+    log.extend_from_slice(b"this is not blame output\n");
+    let (repo, _fake) = fake_repo(d.path(), r.dir(), "replay-hang", &log);
+    let run = BlameRun::start(&repo, BlameSource::Commit(id(&c1)), b"f.txt", NONE).unwrap();
+    run.canceller().cancel();
+    let result = within(20, "the read ends", move || run.read(|_| {}));
+    assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
+}
+
 // ---- reading in pieces, and stopping --------------------------------------------------------
 
 fn blame_output(root: &Path, commit: &str, path: &str) -> Vec<u8> {

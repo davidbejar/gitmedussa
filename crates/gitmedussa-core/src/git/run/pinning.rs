@@ -1124,8 +1124,6 @@ fn a_blame_path_that_is_not_one_file_name_is_refused() {
         b"line\nfeed",
         b"quote\"s",
         b"*",
-        b":(top)x",
-        b"a\\b",
         b"...",
         b".hidden",
     ] {
@@ -1133,6 +1131,15 @@ fn a_blame_path_that_is_not_one_file_name_is_refused() {
             blame(commit, ok).command(&repo).is_ok(),
             "{}",
             String::from_utf8_lossy(ok)
+        );
+    }
+    // Names Windows does not have (see the next test); data like any other elsewhere.
+    for name in [&b":(top)x"[..], b"a\\b"] {
+        assert_eq!(
+            blame(commit, name).command(&repo).is_ok(),
+            !cfg!(windows),
+            "{}",
+            String::from_utf8_lossy(name)
         );
     }
     for bad in [
@@ -1152,6 +1159,32 @@ fn a_blame_path_that_is_not_one_file_name_is_refused() {
             "{}",
             String::from_utf8_lossy(bad)
         );
+    }
+}
+
+#[test]
+fn a_backslash_and_a_colon_are_not_part_of_a_name_on_windows_only() {
+    use super::blame_path_refusal;
+    for name in [&b"a\\b"[..], b"C:x", b"a:b", b"dir/f:ads", b"dir\\f"] {
+        assert!(
+            blame_path_refusal(name, true).is_some(),
+            "{} on Windows",
+            String::from_utf8_lossy(name)
+        );
+        assert!(
+            blame_path_refusal(name, false).is_none(),
+            "{} elsewhere",
+            String::from_utf8_lossy(name)
+        );
+    }
+    for name in [&b"a/b.txt"[..], b"-x", b"with space", b"*", b".hidden"] {
+        assert!(blame_path_refusal(name, true).is_none());
+        assert!(blame_path_refusal(name, false).is_none());
+    }
+    // The other refusals are the same everywhere.
+    for name in [&b""[..], b"a\0b", b"..", b"a//b", b"/a"] {
+        assert!(blame_path_refusal(name, true).is_some());
+        assert!(blame_path_refusal(name, false).is_some());
     }
 }
 
