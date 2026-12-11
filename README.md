@@ -204,7 +204,9 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   pre-releases. The installers are unsigned, so both systems show a warning when you open them. The
   minimum system is macOS 27 on Apple Silicon, or Windows on x64 or ARM64. The Windows builds are
   built and tested by CI. The maintainer tried 0.4.1 on the Mac and on Windows on 2026-12-11 and
-  reported that search and the tab name work on both.
+  reported that search works on both and the tab name works. Still untried on Windows: close and
+  quit leaving no process, right-to-left and emoji text, display sleep and wake, and Stop killing
+  `git.exe`.
 - **Want to try it now?** Build it yourself, with
   [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
   To run CI's macOS steps on your own Mac, see [local CI](docs/development/local-ci.md).

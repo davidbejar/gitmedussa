@@ -191,7 +191,9 @@ Taken by the author of package 2 of the 0.4.1 round; the maintainer has not deci
 
 Decided on 2026-12-11 in the question dialog. The approved mockup is
 [History.dc.html](mockup/History.dc.html), built as drawn except where a row below says otherwise.
-Text in quotes is the maintainer's own wording. Nothing of this iteration is built yet.
+Only the sentence and the chosen option in the "Where a file's history starts" row are the
+maintainer's own words; other quoted text is the names of buttons, rows and menu items. Nothing of
+this iteration is built yet.
 
 | Topic | Decision | Date |
 |---|---|---|

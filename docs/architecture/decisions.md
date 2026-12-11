@@ -1007,7 +1007,9 @@ long file with a long history and a rename. Recorded: the time to the first hist
 full list, to the first blame result and to complete blame, and the idle memory with the history
 screen open. The three existing gates stay the only gates.
 
-**Third window buffer.** Postponed again; it is not in this iteration. The benchmark reports the
+**Third window buffer.** Postponed again; it is not in this iteration. The chosen option was
+"Postpone again, not in iteration 5": leave it out and look at the discussion again when the review
+iterations are planned (the clause is from the option's text). The benchmark reports the
 window-buffer (IOSurface) memory beside the footprint. The upstream discussion
 (zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
 [research note](../research/gpui-third-drawable.md).

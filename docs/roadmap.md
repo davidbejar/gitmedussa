@@ -1918,8 +1918,8 @@ the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-res
 Written on 2026-12-11. The iteration is finished. Updated on 2026-12-11 after the merge: the
 maintainer merged it into `main` on 2026-12-11 (pull request #25; merged at 04:17 UTC), and it is
 version 0.4.0, tagged `v0.4.0` on that commit (`e7dfba7`) without a release. Iteration 5 was
-started on 2026-12-11 (see "Iteration 5" below). The work ran on the branch `iteration/4-search-finder-tabs`; every package
-was built on its own branch, reviewed by a second subagent and merged into it by a Haiku subagent.
+started on 2026-12-11 (see "Iteration 5" below). The work ran on the branch
+`iteration/4-search-finder-tabs`; every package was built on its own branch, reviewed by a second subagent and merged into it by a Haiku subagent.
 The tip before the close-out was `e5b8c2b`. Commits name the model that made them. The pull request
 carries the full table of packages, subagents (model, effort, tokens, duration) and the list of
 working choices.
@@ -2037,8 +2037,8 @@ cut from main at `e7dfba7` (the merge of pull request #25, version 0.4.0). Work 
 
 ### Iteration 4 fix round outcome
 
-Written on 2026-12-11. Updated on 2026-12-11 after the merge and the release (see "After the merge"
-below). The maintainer gave the go on 2026-12-11. The round ran on the branch `iteration/4-fixes`, cut from `main` at
+Written on 2026-12-11. Updated on 2026-12-11 after the merge and the release (see "After the
+merge" below). The maintainer gave the go on 2026-12-11. The round ran on the branch `iteration/4-fixes`, cut from `main` at
 `e7dfba7`; every package was built on its own branch `it4f/<name>`, reviewed by a second subagent
 and merged into it by a Haiku subagent at low effort. The tip before this close-out is `4726873`.
 The tag `v0.4.0` (annotated, on `e7dfba7`) was created and pushed on the maintainer's word on
@@ -2194,7 +2194,8 @@ In short:
   reported beside the footprint. The three existing gates stay the only gates.
 - Not in this iteration: recents counting the open tabs, and the third window buffer.
 
-**Work packages** (author; reviewer). Merges are by Haiku at low effort.
+**Work packages** (author; reviewer). The models, efforts and the merges by Haiku at low effort are
+the main agent's plan as explained to the maintainer before the go, not separate decisions.
 
 | Package | Author | Reviewer |
 |---|---|---|
@@ -2216,7 +2217,9 @@ Package I (the third window drawing buffer) was moved here from iteration 4 on 2
 ("Postpone it to iteration 5, hopefully by then there's something in the discussion, otherwise we
 reconsider between options 1, 2 and 3, or others"). On 2026-12-11 the maintainer postponed it again:
 it is not in this iteration. The upstream discussion (zed-industries/zed, discussion 68093) had no
-reply on 2026-12-11. It is to be looked at again when the review iterations are planned.
+reply on 2026-12-11. The clause "look at the discussion again when the review iterations are
+planned" is from the text of the option the maintainer chose, "Postpone again, not in iteration
+5"; the same option adds that the benchmark reports the window-buffer memory beside the footprint.
 
 **Risks.** Blame on a long file with a long history is slow in Git itself; the view must show
 partial results while it waits.
@@ -2389,5 +2392,5 @@ the open questions of the iteration 3 outcome. None is a decision.
 | Three flaky test candidates with no owner | Investigated in iteration 4 (package 3): two fixed with a confirmed cause, one changed on a probable cause, the Windows ARM64 fault unexplained; see the flaky test list above | Iteration 3 outcome |
 | The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
 | Recents counting the open tabs | Open; not in iteration 5 (decided 2026-12-11) | Iteration 5 interview |
-| The third window buffer (package I) | Postponed again on 2026-12-11; the upstream discussion (zed-industries/zed, discussion 68093) had no reply that day. To be looked at again when the review iterations are planned. The benchmark reports the window-buffer memory in iteration 5 | [GPUI third drawable](research/gpui-third-drawable.md); iteration 5 |
-| Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Open; not done | Iteration 3 fix round outcome |
+| The third window buffer (package I) | Postponed again on 2026-12-11; the upstream discussion (zed-industries/zed, discussion 68093) had no reply that day. To be looked at again when the review iterations are planned (from the text of the chosen option, "Postpone again, not in iteration 5"). The benchmark reports the window-buffer memory in iteration 5 | [GPUI third drawable](research/gpui-third-drawable.md); iteration 5 |
+| Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Partly tried on 2026-12-11 (with 0.4.1): search, the tab name, and a look at two display scales from two screenshots. Still open: close and quit leaving no process, right-to-left and emoji text, display sleep and wake, and Stop killing `git.exe`; the rest of the list was not reported | Iteration 3 fix round outcome; Iteration 4 fix round outcome |
