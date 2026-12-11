@@ -29,6 +29,21 @@ full record is in [docs/architecture/decisions.md](docs/architecture/decisions.m
 Subagents writing GPUI code are pointed to the project skills in `.claude/skills/gpui-rules` and
 `.claude/skills/gpui-test`.
 
+## Versions
+
+The product carries versions from now on. Iteration 4 is version 0.4.0 and its fix round is 0.4.1;
+milestone 1 will be version 1.0.0. Looking back, iteration 3 was 0.3.0 and its fix round 0.3.1;
+nothing in the past is changed or re-tagged for them. The examples give a
+pattern, `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its fix rounds, and `1.0.0`
+at milestone 1; the pattern is a reading of them, not a separate decision. Versions after 1.0.0 are
+not decided.
+
+The version lives in one place: the workspace version in `Cargo.toml`. The installers' file names
+follow it, and the application shows it as "Version 0.4.1 (e7dfba7)": the version and the short
+commit of the build. How a release is made is in
+[docs/architecture/decisions.md](docs/architecture/decisions.md) and the
+[roadmap](docs/roadmap.md).
+
 ## Working method
 
 This repository is also a showcase of how its maintainer does agentic coding. These rules apply to
@@ -76,7 +91,10 @@ every Claude Code session here.
   iteration branch is the only merge Claude performs.
 - **The maintainer releases.** Never merge into main, tag, publish, or start the next iteration
   without an explicit instruction, including when the maintainer is away. The pull request that
-  ends an iteration is the only one opened without asking.
+  ends an iteration is the only one opened without asking. A release is made by pushing the
+  version tag (see Versions). A subagent pushes it only on the maintainer's explicit word for that
+  version, each time, after the maintainer has merged the pull request (for example
+  when the maintainer says to release 0.4.1). Never without that instruction.
 - **Published screenshots hide the start of the path.** In any screenshot of the application that is
   committed or published (the README, the documents), the beginning of the file path shown in the
   status bar is redacted with a black box or a blur, so that the path is readable only from the
