@@ -196,6 +196,11 @@ impl CommitDetailsPanel {
         }
     }
 
+    /// The file row the open right-click menu is about, if any.
+    pub fn menu_mark(&self) -> Option<usize> {
+        None
+    }
+
     /// The scroll position of the file list (for tests).
     pub fn files_scroll(&self) -> &UniformListScrollHandle {
         &self.files_scroll

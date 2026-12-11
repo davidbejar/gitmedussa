@@ -1,6 +1,7 @@
 //! The main window.
 
 mod about_slot;
+mod file_menu_slot;
 mod finder_slot;
 mod history_slot;
 mod session;
