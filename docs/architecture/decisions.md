@@ -999,7 +999,9 @@ git <global -c options> --literal-pathspecs ... the same without <commit>   (the
 - During a merge Git adds `MERGE_HEAD` as a parent of the file on disk: lines that came from the
   merged branch are blamed on their commits, and in a conflicted file both sides keep their
   commits and only the markers are not committed. This is Git's behaviour. It is not changed
-  here, and a test pins it so the view's author knows.
+  here, and a test pins it so the view's author knows. A file that is new on the merged branch
+  is not in `HEAD`, so `blame_file_on_disk` says `NotInHead` for it although Git would blame
+  it (working choice: the conservative answer).
 - A work-tree run does not start for a path that the disk check refuses (not a file or a link
   inside the work tree, a link to another folder on the way, a clean or process filter, a
   `working-tree-encoding`). Without this check Git, given the path, reads through a link to a
@@ -1065,7 +1067,8 @@ characters; file names stay bytes. A parse error kills `git` and ends the read a
 still a cancel.
 
 **Windows.** A path with a backslash or a colon is refused where the program runs on Windows,
-as the work-tree reads (`disk.rs`) already do. The rule is one function with a
+as the work-tree reads (`disk.rs`) already do. A tree entry whose name holds a colon or a
+backslash (made on another system) is therefore `Absent` on Windows. The rule is one function with a
 parameter for the platform, so that it is tested on every system.
 
 **Working choices on the text.**

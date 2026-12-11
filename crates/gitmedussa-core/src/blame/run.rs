@@ -11,6 +11,16 @@ use crate::oid::ObjectId;
 use super::file::{check_on_disk, refusal_text};
 use super::{BlameBatch, BlameFile, BlameModel, IncrementalParser};
 
+/// `error`, unless the run was cancelled: a cancel wins over any failure that comes with it
+/// (Git killed by the cancel, or the output cut short by it).
+fn or_cancelled(cancelled: bool, label: String, error: Error) -> Error {
+    if cancelled {
+        Error::cancelled(label)
+    } else {
+        error
+    }
+}
+
 fn refused(why: &BlameFile) -> Error {
     Error::git_io(
         "git blame",
@@ -149,11 +159,7 @@ impl BlameRun {
                         // Git, still running, is killed with the stream: waiting for it to
                         // finish could take as long as the file.
                         drop(stream);
-                        return Err(if cancelled() {
-                            Error::cancelled(label)
-                        } else {
-                            e
-                        });
+                        return Err(or_cancelled(cancelled(), label, e));
                     }
                     if !batch.is_empty() {
                         on_batch(batch);
@@ -161,11 +167,8 @@ impl BlameRun {
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
-                    return Err(if cancelled() {
-                        Error::cancelled(label)
-                    } else {
-                        Error::git_io(label, &e)
-                    });
+                    let error = Error::git_io(label.clone(), &e);
+                    return Err(or_cancelled(cancelled(), label, error));
                 }
             }
         }
@@ -207,5 +210,28 @@ impl BlameRun {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cancel_wins_over_every_failure_that_comes_with_it() {
+        let failures = || {
+            [
+                Error::malformed_output("git blame", "garbage"),
+                Error::git_io("git blame", &io::Error::other("broken pipe")),
+            ]
+        };
+        for error in failures() {
+            let kept = or_cancelled(false, "git blame".into(), error);
+            assert!(!matches!(kept, Error::Cancelled { .. }), "{kept:?}");
+        }
+        for error in failures() {
+            let kept = or_cancelled(true, "git blame".into(), error);
+            assert!(matches!(kept, Error::Cancelled { .. }), "{kept:?}");
+        }
     }
 }

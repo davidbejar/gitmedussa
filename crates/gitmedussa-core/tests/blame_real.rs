@@ -1390,7 +1390,7 @@ fn the_file_on_disk_follows_the_diff_views_limits_and_does_not_follow_links() {
         .unwrap();
     let mut nul = vec![b'a'; 100];
     nul[10] = 0;
-    r.write(b"nul.dat", &nul).unwrap();
+    r.write(b"zero.dat", &nul).unwrap();
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink("f.txt", r.dir().join("link")).unwrap();
@@ -1420,7 +1420,7 @@ fn the_file_on_disk_follows_the_diff_views_limits_and_does_not_follow_links() {
         BlameFile::Text(t) if t.lines == 20_001
     ));
     assert_eq!(
-        blame_file_on_disk(&repo, b"nul.dat", false).unwrap(),
+        blame_file_on_disk(&repo, b"zero.dat", false).unwrap(),
         BlameFile::Binary { size: 100 }
     );
     #[cfg(unix)]

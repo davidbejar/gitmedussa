@@ -41,7 +41,9 @@
 //! **During a merge** Git adds `MERGE_HEAD` as a parent of the file on disk. Lines that came
 //! from the merged branch are then blamed on their commits, not "not committed yet", and in a
 //! conflicted file the lines of both sides keep their commits while the conflict markers are
-//! not committed. It is Git's behaviour and is not changed here (a test pins it).
+//! not committed. It is Git's behaviour and is not changed here (a test pins it). A file that is
+//! new on the merged branch is not in `HEAD`, so [`blame_file_on_disk`] says
+//! [`BlameFile::NotInHead`] for it although Git would blame it: the conservative answer.
 //!
 //! **What is checked before a run starts.** [`BlameRun::start`] with `WorkTree` and
 //! [`blame_file_on_disk`] make the same checks, so a run cannot start for a path the disk check
@@ -60,7 +62,8 @@
 //!
 //! A path is the name of one file in Git's form (`/` between the parts, bytes as they are). It
 //! is refused when empty, with a NUL, with an empty, `.` or `..` part, and on Windows with a
-//! backslash or a colon.
+//! backslash or a colon. On Windows, so a tree entry whose name holds a colon or a backslash
+//! (possible in a repository made elsewhere) is answered `Absent` by [`path_at`].
 //!
 //! # Memory and cost
 //!

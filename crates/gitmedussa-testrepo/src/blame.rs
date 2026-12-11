@@ -116,8 +116,9 @@ impl BlameRepo {
             })
             .collect::<String>();
         mail.push_str("@example.com");
-        let args = ["commit", "-q", "--allow-empty", "-m", message];
-        let out = self
+        // The message goes through stdin: a very long one does not fit a command line on Windows.
+        let args = ["commit", "-q", "--allow-empty", "-F", "-"];
+        let mut child = self
             .git_handle()
             .command()
             .args(args)
@@ -127,8 +128,18 @@ impl BlameRepo {
             .env("GIT_COMMITTER_NAME", "Committer")
             .env("GIT_COMMITTER_EMAIL", "committer@example.com")
             .env("GIT_COMMITTER_DATE", &when)
-            .stdin(Stdio::null())
-            .output()?;
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stdin = child.stdin.take().expect("a piped stdin");
+        let text = message.to_string();
+        // Written on a thread, so that a full pipe cannot wait for output nobody reads yet.
+        let writer = std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut stdin, text.as_bytes());
+        });
+        let out = child.wait_with_output()?;
+        let _ = writer.join();
         if !out.status.success() {
             return Err(Error::Git {
                 command: args.join(" "),
