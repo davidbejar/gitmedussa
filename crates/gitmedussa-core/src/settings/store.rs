@@ -696,6 +696,98 @@ mod tests {
         assert_eq!(store.save().unwrap(), SaveOutcome::Written);
     }
 
+    /// The names in the settings folder that start like a backup of the file.
+    fn backups(dir: &TempDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("settings.txt.unreadable-"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_file_that_is_not_ours_is_kept_aside_before_the_defaults_are_saved() {
+        let cases: [(&str, Vec<u8>); 4] = [
+            ("not text", b"\x00\x01\x02\xff\xfe garbage \x80".to_vec()),
+            ("json", b"{\"json\": 1}".to_vec()),
+            ("no version", b"gitmedussa-settings".to_vec()),
+            (
+                "too big",
+                [
+                    b"gitmedussa-settings 1\n".to_vec(),
+                    vec![b'#'; super::super::text::MAX_FILE_BYTES],
+                ]
+                .concat(),
+            ),
+        ];
+        for (what, bytes) in cases {
+            let dir = TempDir::new("settings-keep-aside");
+            std::fs::write(file(&dir), &bytes).unwrap();
+            let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+            assert_eq!(store.settings(), &Settings::new(), "{what}");
+            let kept = backups(&dir);
+            assert_eq!(kept.len(), 1, "{what}: {kept:?}");
+            assert_eq!(
+                std::fs::read(dir.path().join(&kept[0])).unwrap(),
+                bytes,
+                "{what}: the backup is the file as it was"
+            );
+            assert!(
+                !file(&dir).exists(),
+                "{what}: the file was moved, not copied"
+            );
+            store.update(|s| {
+                s.tabs.open(p("a"), id);
+            });
+            assert_eq!(store.save().unwrap(), SaveOutcome::Written, "{what}");
+            assert_eq!(backups(&dir), kept, "{what}: the backup is not touched");
+        }
+    }
+
+    #[test]
+    fn a_file_that_can_be_read_is_never_moved() {
+        let healthy = "gitmedussa-settings 1\ntab = ~/code/a\n";
+        let cases = [
+            ("healthy", healthy.to_string()),
+            ("empty", String::new()),
+            (
+                "unknown keys of a newer program",
+                format!("{healthy}future.key = 1\n[future]\nx = 2\n"),
+            ),
+            (
+                "a newer version",
+                "gitmedussa-settings 9\ntab = ~/code/a\n".to_string(),
+            ),
+            ("some lines damaged", format!("{healthy}broken line\n")),
+        ];
+        for (what, text) in cases {
+            let dir = TempDir::new("settings-never-moved");
+            std::fs::write(file(&dir), &text).unwrap();
+            let _store = SettingsStore::open(Some(dir.path().to_path_buf()));
+            assert!(backups(&dir).is_empty(), "{what}");
+            assert_eq!(std::fs::read_to_string(file(&dir)).unwrap(), text, "{what}");
+        }
+    }
+
+    #[test]
+    fn the_next_start_after_a_backup_finds_a_good_file_and_makes_no_second_backup() {
+        let dir = TempDir::new("settings-second-start");
+        std::fs::write(file(&dir), b"\xff\xfe not settings").unwrap();
+        let mut first = SettingsStore::open(Some(dir.path().to_path_buf()));
+        first.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        first.save().unwrap();
+        let kept = backups(&dir);
+        assert_eq!(kept.len(), 1);
+        let mut second = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(second.settings().tabs.tabs(), [p("a")]);
+        assert!(second.take_notices().is_empty());
+        assert_eq!(backups(&dir), kept);
+    }
+
     #[test]
     fn two_programs_saving_in_turn_never_leave_a_torn_file() {
         let dir = TempDir::new("settings-two");
