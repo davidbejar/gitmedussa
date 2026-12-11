@@ -17,9 +17,8 @@
 
 use std::io::Read;
 
-use crate::changes::ChangeStatus;
 use crate::error::Error;
-use crate::file_log::batch::{FileLogBatch, NewEntry};
+use crate::file_log::batch::{FileLogBatch, FileLogStatus, NewEntry};
 use crate::load::fields::{Field, FieldReader};
 use crate::load::record::{parse_raw_date, EMAIL_CAP, NAME_CAP, PARENTS_CAP, SUBJECT_CAP};
 use crate::oid::ObjectId;
@@ -43,7 +42,7 @@ pub(crate) enum ParseError {
 
 /// What the diff part of a commit said.
 struct Change {
-    status: ChangeStatus,
+    status: FileLogStatus,
     path: Vec<u8>,
     old_path: Vec<u8>,
 }
@@ -122,7 +121,7 @@ impl<R: Read> Parser<R> {
             b'R' => {
                 let second = self.path()?;
                 Change {
-                    status: ChangeStatus::Renamed,
+                    status: FileLogStatus::Renamed,
                     path: second,
                     old_path: first,
                 }
@@ -131,15 +130,15 @@ impl<R: Read> Parser<R> {
             b'C' => {
                 let second = self.path()?;
                 Change {
-                    status: ChangeStatus::Added,
+                    status: FileLogStatus::Added,
                     path: second,
                     old_path: Vec::new(),
                 }
             }
-            b'A' => plain(ChangeStatus::Added, first),
-            b'D' => plain(ChangeStatus::Deleted, first),
-            b'T' => plain(ChangeStatus::TypeChanged, first),
-            _ => plain(ChangeStatus::Modified, first),
+            b'A' => plain(FileLogStatus::Added, first),
+            b'D' => plain(FileLogStatus::Deleted, first),
+            b'T' => plain(FileLogStatus::TypeChanged, first),
+            _ => plain(FileLogStatus::Modified, first),
         })
     }
 
@@ -192,7 +191,7 @@ impl<R: Read> Parser<R> {
         }
         let change = change.unwrap_or_else(|| Change {
             // A commit without a record about the file: Git said nothing, so say what is known.
-            status: ChangeStatus::Modified,
+            status: FileLogStatus::Modified,
             path: self.current.clone(),
             old_path: Vec::new(),
         });
@@ -208,7 +207,7 @@ impl<R: Read> Parser<R> {
             path: &change.path,
             old_path: &change.old_path,
         });
-        self.current = if change.status == ChangeStatus::Renamed {
+        self.current = if change.status == FileLogStatus::Renamed {
             change.old_path
         } else {
             change.path
@@ -251,7 +250,7 @@ impl<R: Read> Parser<R> {
     }
 }
 
-fn plain(status: ChangeStatus, path: Vec<u8>) -> Change {
+fn plain(status: FileLogStatus, path: Vec<u8>) -> Change {
     Change {
         status,
         path,
@@ -295,7 +294,7 @@ mod tests {
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const C: &str = "cccccccccccccccccccccccccccccccccccccccc";
 
-    type Row = (String, ChangeStatus, Vec<u8>, Vec<u8>);
+    type Row = (String, FileLogStatus, Vec<u8>, Vec<u8>);
 
     /// A reader that returns at most `n` bytes per call, like a slow pipe.
     struct Dribble<R>(R, usize);
@@ -348,13 +347,13 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(
             got[0],
-            (A.into(), ChangeStatus::Modified, b"g.txt".to_vec(), vec![])
+            (A.into(), FileLogStatus::Modified, b"g.txt".to_vec(), vec![])
         );
         assert_eq!(
             got[1],
             (
                 B.into(),
-                ChangeStatus::Renamed,
+                FileLogStatus::Renamed,
                 b"g.txt".to_vec(),
                 b"f.txt".to_vec()
             )
@@ -394,7 +393,7 @@ mod tests {
         d.extend_from_slice(b"\nA\0f/one\0");
         let got = rows(&d, b"f").unwrap();
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0].1, ChangeStatus::Added);
+        assert_eq!(got[0].1, FileLogStatus::Added);
         assert_eq!(got[0].2, b"f");
         assert_eq!(got[1].0, B);
         // The same, when the first record alone had been handed out before the others came.
@@ -407,7 +406,7 @@ mod tests {
         assert_eq!(got.len(), 2, "{got:?}");
         assert_eq!(
             (got[0].1, got[0].2.clone()),
-            (ChangeStatus::Added, b"f".to_vec())
+            (FileLogStatus::Added, b"f".to_vec())
         );
     }
 
@@ -422,9 +421,9 @@ mod tests {
         assert_eq!(got.len(), 3);
         assert_eq!(
             (got[0].1, got[0].2.as_slice()),
-            (ChangeStatus::Modified, &b"new"[..])
+            (FileLogStatus::Modified, &b"new"[..])
         );
-        assert_eq!(got[1].1, ChangeStatus::Renamed);
+        assert_eq!(got[1].1, FileLogStatus::Renamed);
         assert_eq!(got[2].2, b"old", "after a rename the walk has the old name");
     }
 
@@ -435,9 +434,9 @@ mod tests {
         d.extend(head(B, "", "link"));
         d.extend_from_slice(b"\nT\0dst\0");
         let got = rows(&d, b"dst").unwrap();
-        assert_eq!(got[0].1, ChangeStatus::Added);
+        assert_eq!(got[0].1, FileLogStatus::Added);
         assert!(got[0].3.is_empty());
-        assert_eq!(got[1].1, ChangeStatus::TypeChanged);
+        assert_eq!(got[1].1, FileLogStatus::TypeChanged);
     }
 
     #[test]

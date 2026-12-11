@@ -31,7 +31,7 @@
 //!
 //! # What an entry is
 //!
-//! Each commit comes with what it did to the file, against its first parent: a [`ChangeStatus`]
+//! Each commit comes with what it did to the file, against its first parent: a [`FileLogStatus`]
 //! of added, modified, deleted, renamed or type-changed; the path the file has at that commit
 //! (for a deletion, the path it removed); and for a rename, the path it had before
 //! ([`FileLogEntry::renamed_from`]). Older entries of a followed history carry the older name.
@@ -59,7 +59,7 @@
 //! changed the file under the name it had at `start`. If a later commit renamed the file, that
 //! commit is listed as a deletion of the old name, and the commits after it, which use the new
 //! name, are not found. This is a limit of the run, written down and tested; the consumer sees
-//! it as a last (oldest of the later) entry whose status is [`ChangeStatus::Deleted`].
+//! it as a last (oldest of the later) entry whose status is [`FileLogStatus::Deleted`].
 //!
 //! Whether `start` is part of the checked-out branch is asked of Git with one short
 //! `git merge-base --is-ancestor <start> <head>` (a typed run), before the log is started:
@@ -89,7 +89,7 @@
 mod batch;
 mod parse;
 
-pub use batch::{FileLogBatch, FileLogEntry};
+pub use batch::{FileLogBatch, FileLogEntry, FileLogStatus};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

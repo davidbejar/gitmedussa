@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use gitmedussa_core::{
-    ChangeStatus, Error, FileLogBatch, FileLogRequest, FileLogRun, Git, LaterCommitsRequest,
+    Error, FileLogBatch, FileLogRequest, FileLogRun, FileLogStatus, Git, LaterCommitsRequest,
     ObjectId, Repository,
 };
 use gitmedussa_testrepo::{Script, ScriptCommit, BASE_TIME};
@@ -61,7 +61,7 @@ struct Row {
     time: i64,
     offset: i16,
     subject: String,
-    status: ChangeStatus,
+    status: FileLogStatus,
     path: Vec<u8>,
     from: Option<Vec<u8>>,
 }
@@ -143,11 +143,11 @@ fn ids_of(d: &Delivered, f: &Fixture) -> Vec<usize> {
         .collect()
 }
 
-fn statuses(d: &Delivered) -> Vec<ChangeStatus> {
+fn statuses(d: &Delivered) -> Vec<FileLogStatus> {
     d.rows.iter().map(|r| r.status).collect()
 }
 
-use ChangeStatus::{Added, Deleted, Modified, Renamed};
+use FileLogStatus::{Added, Deleted, Modified, Renamed};
 
 // ---- the earlier history -------------------------------------------------------------------
 

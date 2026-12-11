@@ -1,11 +1,32 @@
 //! The entries of a file's history, in compact batches.
 //!
 //! A batch keeps all its text in one byte buffer and all its parents in one list; an entry is a
-//! fixed-size record that points into them. Nothing is allocated per entry or per field, and
-//! fields are bytes (a name or a path need not be UTF-8).
+//! fixed-size record that points into them, so a batch is three allocations whatever its size
+//! and an entry costs no allocation of its own. Fields are bytes (a name or a path need not be
+//! UTF-8).
 
-use crate::changes::ChangeStatus;
 use crate::oid::ObjectId;
+
+/// What a commit did to the file, against its first parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileLogStatus {
+    /// The file appeared.
+    Added,
+    /// The contents or the mode changed.
+    Modified,
+    /// The file is gone (see [`FileLogEntry::path`] for the name it had). In the earlier history
+    /// of a followed file, a row of this status that is not the newest is the file moved away on
+    /// another branch: Git keeps one name for the whole walk.
+    Deleted,
+    /// The file moved, with or without edits: the old name is [`FileLogEntry::renamed_from`].
+    Renamed,
+    /// The file was made as a copy of another that stays: the source is
+    /// [`FileLogEntry::copied_from`], and the rows after this one in the earlier history are the
+    /// source's, under its name.
+    Copied,
+    /// The kind of entry changed: a file became a symlink or a submodule, or the other way round.
+    TypeChanged,
+}
 
 /// One commit of a file's history, borrowed from its [`FileLogBatch`].
 #[derive(Clone, Copy, Debug)]
@@ -27,7 +48,7 @@ struct Record {
     name_len: u16,
     email_len: u16,
     subject_len: u16,
-    status: ChangeStatus,
+    status: FileLogStatus,
 }
 
 impl<'a> FileLogEntry<'a> {
@@ -81,9 +102,8 @@ impl<'a> FileLogEntry<'a> {
         )
     }
 
-    /// What the commit did to the file, against its first parent: added, modified, deleted,
-    /// renamed (see [`FileLogEntry::renamed_from`]) or type-changed.
-    pub fn status(&self) -> ChangeStatus {
+    /// What the commit did to the file, against its first parent.
+    pub fn status(&self) -> FileLogStatus {
         self.record.status
     }
 
@@ -95,12 +115,19 @@ impl<'a> FileLogEntry<'a> {
 
     /// When the commit renamed the file, the path it had before.
     pub fn renamed_from(&self) -> Option<&'a [u8]> {
-        (self.record.status == ChangeStatus::Renamed).then(|| {
-            self.text(
-                self.fixed_len() + self.record.path_len as usize,
-                self.record.old_path_len as usize,
-            )
-        })
+        (self.record.status == FileLogStatus::Renamed).then(|| self.source())
+    }
+
+    /// When the commit made the file as a copy of another, the path of that file.
+    pub fn copied_from(&self) -> Option<&'a [u8]> {
+        (self.record.status == FileLogStatus::Copied).then(|| self.source())
+    }
+
+    fn source(&self) -> &'a [u8] {
+        self.text(
+            self.fixed_len() + self.record.path_len as usize,
+            self.record.old_path_len as usize,
+        )
     }
 
     fn fixed_len(&self) -> usize {
@@ -127,7 +154,7 @@ pub(crate) struct NewEntry<'a> {
     pub(crate) name: &'a [u8],
     pub(crate) email: &'a [u8],
     pub(crate) subject: &'a [u8],
-    pub(crate) status: ChangeStatus,
+    pub(crate) status: FileLogStatus,
     pub(crate) path: &'a [u8],
     pub(crate) old_path: &'a [u8],
 }
@@ -165,6 +192,25 @@ impl FileLogBatch {
         self.records.capacity() * std::mem::size_of::<Record>()
             + self.parents.capacity() * std::mem::size_of::<ObjectId>()
             + self.text.capacity()
+    }
+
+    /// Adds a copy of `entry`.
+    pub(crate) fn push_entry(&mut self, entry: FileLogEntry<'_>) {
+        self.push(&NewEntry {
+            id: entry.id(),
+            parents: entry.parents(),
+            time: entry.time(),
+            utc_offset_minutes: entry.utc_offset_minutes(),
+            name: entry.author_name(),
+            email: entry.author_email(),
+            subject: entry.subject(),
+            status: entry.status(),
+            path: entry.path(),
+            old_path: entry
+                .renamed_from()
+                .or(entry.copied_from())
+                .unwrap_or_default(),
+        });
     }
 
     /// Adds an entry. The parser keeps every length within the sizes of the record fields.
