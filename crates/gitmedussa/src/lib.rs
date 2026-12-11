@@ -12,6 +12,7 @@ mod refresh;
 mod session;
 mod shell;
 mod theme;
+pub mod version;
 
 use cli::Command;
 use gitmedussa_core::settings::SettingsStore;
