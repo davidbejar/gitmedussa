@@ -78,6 +78,11 @@ fn a_tab_opened_from_a_subfolder_is_saved_as_the_top_once_it_has_loaded(cx: &mut
     assert_eq!(kept.tabs.tabs(), [folder("one")]);
     assert_eq!(kept.tabs.active(), Some(0));
     assert!(kept.tabs.recents().is_empty());
+    // The recents the window lists are by the top at once, one entry for the repository.
+    let live = rig
+        .main
+        .read_with(rig.cx, |m, _| m.recent_repositories().to_vec());
+    assert_eq!(live, [folder("one")]);
 }
 
 #[gpui::test]
