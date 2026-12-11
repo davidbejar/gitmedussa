@@ -200,7 +200,12 @@ fn mark_row(panels: &PagePanels, mark: &RowMark, on: bool, cx: &mut Context<Main
                 .uncommitted
                 .update(cx, |panel, cx| panel.set_menu_mark(mark, cx));
         }
-        RowMark::Stash(_) => {}
+        RowMark::Stash(entry) => {
+            let entry = on.then_some(*entry);
+            panels
+                .stash
+                .update(cx, |panel, cx| panel.set_menu_mark(entry, cx));
+        }
     }
 }
 
@@ -215,6 +220,13 @@ pub(crate) fn connect_file_menus(
 ) {
     subscriptions.push(cx.subscribe_in(
         &panels.uncommitted,
+        window,
+        move |main, _, request: &FileMenuRequested, window, cx| {
+            main.open_file_menu(id, request.clone(), window, cx)
+        },
+    ));
+    subscriptions.push(cx.subscribe_in(
+        &panels.stash,
         window,
         move |main, _, request: &FileMenuRequested, window, cx| {
             main.open_file_menu(id, request.clone(), window, cx)
