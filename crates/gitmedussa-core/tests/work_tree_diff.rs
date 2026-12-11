@@ -125,6 +125,69 @@ fn a_deleted_file_is_all_removed_and_an_untracked_file_all_added() {
     assert_eq!(counts(&outcome), (2, 0));
 }
 
+/// The request that the file history's "Uncommitted changes" row makes: `HEAD`'s blob and mode as
+/// the old side, and the file on disk as the new side (its mode, or 0 for a file gone). No core
+/// piece is needed for it: an unstaged request already reads its new side from disk, and the
+/// old side is whatever blob it names.
+fn head_to_disk(root: &Path, path: &str, disk_mode: u32) -> WorkTreeFileRequest {
+    WorkTreeFileRequest {
+        side: WorkTreeSide::Unstaged,
+        path: path.as_bytes().into(),
+        old_blob: Some(id(&git(root, ["rev-parse", &format!("HEAD:{path}")]))),
+        old_mode: 0o100644,
+        new_blob: None,
+        new_mode: disk_mode,
+        ignore_whitespace: false,
+        force: false,
+    }
+}
+
+#[test]
+fn a_request_with_the_head_blob_as_old_side_is_head_against_the_disk() {
+    let dir = TempDir::new("wtdiff-head-to-disk");
+    let root = base(&dir);
+    // A staged edit and another, unstaged, edit of the same file: both are in the answer.
+    std::fs::write(root.join("a.txt"), "one\nstaged\nthree\n").unwrap();
+    git(&root, ["add", "a.txt"]);
+    std::fs::write(root.join("a.txt"), "one\nstaged\nthree\nfour\n").unwrap();
+    let outcome = diff(&root, &head_to_disk(&root, "a.txt", 0o100644));
+    let WorkTreeDiff::Diff(DiffOutcome::Text(text)) = outcome else {
+        panic!("expected a text diff, got {outcome:?}");
+    };
+    assert_eq!(text.old, b"one\ntwo\nthree\n", "HEAD, not the index");
+    assert_eq!(
+        text.new, b"one\nstaged\nthree\nfour\n",
+        "the disk, not the index"
+    );
+    // A file deleted on disk is all removed (new mode 0); one staged for deletion too.
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    assert_eq!(
+        counts(&diff(&root, &head_to_disk(&root, "a.txt", 0))),
+        (0, 3)
+    );
+    // The limits and the refusals are the ones of every working-file diff.
+    let mut large = head_to_disk(&root, "a.txt", 0o100644);
+    std::fs::write(root.join("a.txt"), "x".repeat(6 * 1024 * 1024)).unwrap();
+    let outcome = diff(&root, &large);
+    assert!(
+        matches!(
+            outcome,
+            WorkTreeDiff::Diff(DiffOutcome::TooLarge { forcible: true, .. })
+        ),
+        "{outcome:?}"
+    );
+    large.force = true;
+    assert!(matches!(
+        diff(&root, &large),
+        WorkTreeDiff::Diff(DiffOutcome::Text(_))
+    ));
+    std::fs::write(root.join("a.txt"), b"bin\0ary").unwrap();
+    assert!(matches!(
+        diff(&root, &head_to_disk(&root, "a.txt", 0o100644)),
+        WorkTreeDiff::Diff(DiffOutcome::Binary { .. })
+    ));
+}
+
 #[test]
 fn a_file_gone_since_the_status_is_not_on_disk() {
     let dir = TempDir::new("wtdiff-gone");
