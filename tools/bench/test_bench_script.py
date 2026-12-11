@@ -172,6 +172,14 @@ class Script(unittest.TestCase):
             self.assertIn(key, body)
         self.assertIn('"long_file"', body)
 
+    def test_the_diff_dataset_has_its_own_default_folder_unless_a_dataset_folder_was_given(self):
+        body = text()
+        # The folder the plain dataset was found in (prepare_dataset sets DATASET_DIR from its answer) is
+        # not a reason to put the diff dataset beside it: its default folder carries its own head's key.
+        self.assertIn("DATASET_DIR_GIVEN", body)
+        self.assertIn('if [ $DATASET_DIR_GIVEN -eq 1 ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi', body)
+        self.assertIn("DATASET_DIR_GIVEN=1", body.split("while [ $# -gt 0 ]")[1].split("esac")[0])
+
     def test_every_launch_gets_a_fresh_settings_folder_that_is_removed_after_it(self):
         body = text()
         launch = body.split("run_launch() {")[1].split("\n}\n")[0]
