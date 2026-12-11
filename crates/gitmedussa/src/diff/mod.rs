@@ -21,6 +21,7 @@ pub use body::{
 pub use choices::{DiffChoices, DiffMode, SharedChoices};
 pub use demo::{demo_document, demo_name, DEMOS, DEMO_VARIABLE};
 pub use display::{MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH};
+pub(crate) use format::{group_digits, human_size, size_with_bytes};
 pub use model::{
     BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, DiffSource, Md5State,
     Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,

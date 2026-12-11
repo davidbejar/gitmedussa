@@ -20,8 +20,14 @@ pub struct Indexed {
 impl Indexed {
     /// Indexes `data`. `None` when it is longer than the core's line tables can address (1 GiB),
     /// which the text of a file never is: the size limits come first.
-    pub fn build(_data: &[u8]) -> Option<Indexed> {
-        todo!()
+    pub fn build(data: &[u8]) -> Option<Indexed> {
+        let index = LineIndex::new(data).ok()?;
+        let widest = (0..index.line_count())
+            .filter_map(|n| index.line(data, n))
+            .map(|line| columns(line.text))
+            .max()
+            .unwrap_or(0);
+        Some(Indexed { index, widest })
     }
 
     /// The number of lines.
@@ -36,14 +42,22 @@ impl Indexed {
     }
 
     /// Line `n` (from 0) of `data` without its end; empty past the last line.
-    pub fn line<'a>(&self, _data: &'a [u8], _n: u32) -> &'a [u8] {
-        todo!()
+    pub fn line<'a>(&self, data: &'a [u8], n: u32) -> &'a [u8] {
+        self.index.line(data, n).map_or(&[], |line| line.text)
     }
 
     /// The bytes the index holds on the heap: four for each line.
     pub fn heap_bytes(&self) -> usize {
         (self.index.line_count() as usize + 1) * std::mem::size_of::<u32>()
     }
+}
+
+/// The columns a line takes at most when shown: its bytes up to the cap, each tab as a full
+/// stop.
+fn columns(line: &[u8]) -> u32 {
+    let shown = &line[..line.len().min(MAX_LINE_BYTES)];
+    let tabs = shown.iter().filter(|&&b| b == b'\t').count();
+    (shown.len() + tabs * (TAB_WIDTH - 1)) as u32
 }
 
 #[cfg(test)]
