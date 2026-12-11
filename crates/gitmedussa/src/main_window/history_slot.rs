@@ -145,6 +145,11 @@ impl MainView {
             }
             None => subscription,
         };
+        // The "Uncommitted changes" row follows the page's work tree while the screen is open.
+        let subscription = match super::history_uncommitted::attach(self, id, &view, cx) {
+            Some(attached) => Subscription::join(subscription, attached),
+            None => subscription,
+        };
         let active = self.is_active(id);
         let Some(page) = self.page_mut(id) else {
             return false;

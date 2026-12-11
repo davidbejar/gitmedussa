@@ -197,6 +197,13 @@ impl RepositoryScope {
         self.work_tree.as_mut()
     }
 
+    /// The port the uncommitted state of the repository is read through, when the window has one.
+    pub(crate) fn work_tree_port(&self) -> Option<Arc<dyn WorkTreePort>> {
+        self.work_tree
+            .as_ref()
+            .map(|work_tree| work_tree.port.clone())
+    }
+
     /// The commit details part, when the window has a details worker.
     pub(super) fn details_mut(&mut self) -> Option<&mut DetailsScope> {
         self.details.as_mut()

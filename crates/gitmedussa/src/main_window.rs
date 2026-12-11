@@ -3,6 +3,7 @@
 mod about_slot;
 mod finder_slot;
 mod history_slot;
+mod history_uncommitted;
 mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
