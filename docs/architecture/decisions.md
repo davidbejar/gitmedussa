@@ -1459,14 +1459,18 @@ and a document equal to the one shown (`same_document` of the graph's working-fi
 applied.
 
 **Stopping.** `WorkTreePort::diff_stoppable(request, origin, &Stop)` is a new default method (it
-calls `diff`); `RealWorkTree` overrides it and registers the object reader's canceller with the
-`Stop`, so a stop kills the `cat-file` that a blocked read waits on. The screen's stop hook, a
-newer read and a selection of a commit call the `Stop`. The read has a thread of its own
-(`history-uncommitted-diff`), not the shared pool, because it can wait long on Git. The runs of
-`git config` and `git check-attr` inside the diff are not covered by the stop; they are short
-and the silence watchdog covers a stalled one. A stop that arrives while the object reader's
-process is starting, or between the reader's two requests of one diff, is lost to the reader: that
-read ends by itself and its answer is dropped.
+calls `diff`); `RealWorkTree` overrides it. It takes a ticket from the object reader's canceller
+and registers the canceller with the `Stop`: a stop that comes while the diff still runs `git
+config` and `git check-attr` makes the reader refuse the requests that follow, and one that comes
+later kills the `cat-file` that a blocked read waits on. For this the core's `on_disk` now keeps a
+ticket the caller gave the reader (it used to take its own, after those runs, which made an early
+stop lost; the core test `a_cancel_before_the_reads_start_refuses_them` and the window test
+`a_stop_that_comes_while_the_read_is_starting_leaves_no_process` pin it). The screen's stop hook,
+a newer read and a selection of a commit call the `Stop`. The read has a thread of its own
+(`history-uncommitted-diff`), not the shared pool, because it can wait long on Git. The two
+short runs (`git config`, `git check-attr`) are not killed by a stop: they end by themselves and
+the answer is dropped. A `git` that stays silent in those runs is left to the window's silence
+watchdog, which is the author's reading of the core's documentation and was not run for this row.
 
 **A fix in the screen.** `set_extra_row(None)` while the extra row was selected moved the
 selection in the model but did not update the strip, the diff or the event. It does now.

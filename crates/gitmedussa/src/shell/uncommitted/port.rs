@@ -169,10 +169,12 @@ impl WorkTreePort for RealWorkTree {
             )));
         }
         let mut reader = ObjectReader::new(&repository);
-        // A stop kills the reader's process when a request is in flight. A stop that comes while
-        // the process is starting, or between the two reads of one diff, is not seen by the
-        // reader: that read ends by itself, in milliseconds, and its answer is dropped.
+        // A stop kills the reader's process when a request is in flight. One that comes earlier,
+        // while the diff still runs `git config` and `git check-attr`, finds nothing to kill: the
+        // ticket taken here makes the reader refuse the requests that follow. A stop that comes
+        // after the request was written is a kill of its process.
         let canceller = reader.canceller();
+        reader.set_ticket(canceller.ticket());
         stop.register(move || canceller.cancel());
         work_tree_diff(&repository, &mut reader, request)
     }

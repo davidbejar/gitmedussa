@@ -10,7 +10,9 @@ mod history_uncommitted_window;
 use gitmedussa::{DiffBody, HistoryItem, HistoryView, Selection};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use history_uncommitted_window::*;
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
 
 const HEAD_TEXT: &str = "version 4\n";
 
@@ -359,14 +361,26 @@ fn a_refresh_that_changes_nothing_keeps_the_row_and_its_diff(cx: &mut TestAppCon
     until(cx, "the row", |cx| has_row(&history, cx));
     select_row(&history, cx);
     shown(&history, cx, "text");
-    let draws = history.read_with(cx, |h, _| h.draws());
+    // The diff view is told whenever its document is set: count that.
+    let view = history.read_with(cx, |h, _| h.diff_view());
+    let notified = Rc::new(Cell::new(0usize));
+    let count = Rc::clone(&notified);
+    let subscription =
+        cx.update(|_, app| app.observe(&view, move |_, _| count.set(count.get() + 1)));
+    let reads = rig.spy.diffs().len();
     rig.refresh(cx);
+    until(cx, "the diff to be read again", |_| {
+        rig.spy.diffs().len() > reads
+    });
+    settle(cx, 300);
     assert!(has_row(&history, cx));
     assert_eq!(body(&history, cx).2, "edited\n");
-    assert!(
-        history.read_with(cx, |h, _| h.draws()) <= draws + 1,
-        "an unchanged diff does not redraw the screen over and over"
+    assert_eq!(
+        notified.get(),
+        0,
+        "the same diff is not set again, so the reading position stays"
     );
+    drop(subscription);
 }
 
 // ---- What it costs --------------------------------------------------------------------------
