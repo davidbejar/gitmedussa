@@ -805,3 +805,26 @@ fn a_keyboard_selected_row_at_the_bottom_edge_stays_in_view_when_the_line_appear
     let row = bounds_of(cx, row_selector(n)).expect("the selected row is drawn");
     assert!(row.bottom() <= list.bottom(), "and fully in the list");
 }
+
+#[gpui::test]
+fn a_row_is_selected_by_its_commit_not_by_where_it_was_when_drawn(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 5)));
+    // Rows arrive above after the screen was drawn: the places of the rows moved.
+    send_later(&calls, cx, later_rows(103, 3));
+    send_later(&calls, cx, later_ended());
+    click(cx, "history-later");
+    let selected_now = cx.update(|window, app| {
+        history.update(app, |h, cx| h.select_commit(oid(98), window, cx))
+    });
+    assert!(selected_now);
+    assert_eq!(selected(&history, cx), Some(oid(98)));
+    let missing = cx.update(|window, app| {
+        history.update(app, |h, cx| h.select_commit(oid(500), window, cx))
+    });
+    assert!(!missing, "not a row");
+    assert_eq!(selected(&history, cx), Some(oid(98)));
+}

@@ -399,6 +399,16 @@ impl HistoryView {
         }
     }
 
+    /// Selects commit `id` as a click on its row does. False when it is not a row.
+    pub fn select_commit(
+        &mut self,
+        _id: ObjectId,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        false
+    }
+
     pub(super) fn show_later(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let before = self.model.selected();
