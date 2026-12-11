@@ -88,7 +88,13 @@ fn a_real_output_is_read_into_tables_and_entries() {
         .collect();
     assert_eq!(
         entries,
-        [(0, 0, 0, 1), (0, 2, 2, 1), (1, 3, 4, 1), (2, 0, 1, 1), (2, 2, 3, 1)]
+        [
+            (0, 0, 0, 1),
+            (0, 2, 2, 1),
+            (1, 3, 4, 1),
+            (2, 0, 1, 1),
+            (2, 2, 3, 1)
+        ]
     );
 }
 
@@ -101,7 +107,11 @@ fn the_result_is_the_same_cut_at_every_byte_offset() {
         assert_eq!(parse_in_chunks(&[a, b]).unwrap(), whole, "cut at {cut}");
     }
     let bytes: Vec<&[u8]> = text.chunks(1).collect();
-    assert_eq!(parse_in_chunks(&bytes).unwrap(), whole, "one byte at a time");
+    assert_eq!(
+        parse_in_chunks(&bytes).unwrap(),
+        whole,
+        "one byte at a time"
+    );
 }
 
 #[test]
@@ -117,7 +127,11 @@ fn a_batch_holds_only_what_is_new() {
     let mut second = BlameBatch::default();
     parser.feed(&text.as_bytes()[split..], &mut second).unwrap();
     assert_eq!(second.entries.len(), 4);
-    assert_eq!(second.commits.len(), 2, "the first commit is not sent again");
+    assert_eq!(
+        second.commits.len(),
+        2,
+        "the first commit is not sent again"
+    );
     assert!(second.authors.is_empty(), "nor its author");
     assert_eq!(second.files.len(), 1, "only a.txt is new");
     parser.finish().unwrap();
@@ -179,7 +193,10 @@ fn quoted_names_are_unquoted_to_bytes() {
 fn unquote_follows_gits_escapes() {
     assert_eq!(unquote(b"plain"), Some(b"plain".to_vec()));
     assert_eq!(unquote(b"\"\""), Some(Vec::new()));
-    assert_eq!(unquote(b"\"\\a\\b\\f\\n\\r\\t\\v\""), Some(b"\x07\x08\x0c\n\r\t\x0b".to_vec()));
+    assert_eq!(
+        unquote(b"\"\\a\\b\\f\\n\\r\\t\\v\""),
+        Some(b"\x07\x08\x0c\n\r\t\x0b".to_vec())
+    );
     assert_eq!(unquote(b"\"\\001\\177\\377\""), Some(vec![1, 0x7f, 0xff]));
     for bad in [
         b"\"abc".as_slice(),
@@ -211,9 +228,7 @@ fn names_that_are_not_utf8_stay_bytes_and_authors_are_replaced() {
 #[test]
 fn long_author_and_summary_are_cut_at_a_character() {
     let long = "\u{e9}".repeat(MAX_SUMMARY_BYTES);
-    let text = format!(
-        "{C1} 1 1 1\nauthor {long}\nsummary {long}\nfilename f\n"
-    );
+    let text = format!("{C1} 1 1 1\nauthor {long}\nsummary {long}\nfilename f\n");
     let batch = parse(text.as_bytes()).unwrap();
     assert!(batch.authors[0].name.len() <= MAX_AUTHOR_BYTES);
     assert!(batch.commits[0].summary.len() <= MAX_SUMMARY_BYTES);
@@ -256,9 +271,15 @@ fn malformed() -> Vec<(&'static str, Vec<u8>)> {
         ("too few fields", h("1 1")),
         ("too many fields", h("1 1 1 1")),
         ("a double space", h("1  1 1")),
-        ("an id that is not hex", format!("{} 1 1 1\n", "g".repeat(40)).into_bytes()),
+        (
+            "an id that is not hex",
+            format!("{} 1 1 1\n", "g".repeat(40)).into_bytes(),
+        ),
         ("a short id", b"abc 1 1 1\n".to_vec()),
-        ("a 64 digit id", format!("{} 1 1 1\n", "a".repeat(64)).into_bytes()),
+        (
+            "a 64 digit id",
+            format!("{} 1 1 1\n", "a".repeat(64)).into_bytes(),
+        ),
         ("a blank line", b"\n".to_vec()),
         ("text that is no header", b"hello\n".to_vec()),
         (
@@ -293,10 +314,7 @@ fn malformed() -> Vec<(&'static str, Vec<u8>)> {
             "an empty name",
             format!("{C1} 1 1 1\nfilename \n").into_bytes(),
         ),
-        (
-            "no name",
-            format!("{C1} 1 1 1\nfilename\n").into_bytes(),
-        ),
+        ("no name", format!("{C1} 1 1 1\nfilename\n").into_bytes()),
     ];
     // A line longer than any name, with no end.
     table.push(("a line that never ends", vec![b'a'; MAX_LINE_BYTES + 1]));
@@ -351,9 +369,24 @@ fn garbage_never_panics() {
         state
     };
     let alphabet: &[&[u8]] = &[
-        b"filename ", b"previous ", b"author ", b"author-time ", b"author-tz ", b"summary ",
-        b"boundary", b"\n", b" ", b"\"", b"\\", b"0", b"1", b"99999999999", b"+0700", b"\xff",
-        C1.as_bytes(), ZERO.as_bytes(),
+        b"filename ",
+        b"previous ",
+        b"author ",
+        b"author-time ",
+        b"author-tz ",
+        b"summary ",
+        b"boundary",
+        b"\n",
+        b" ",
+        b"\"",
+        b"\\",
+        b"0",
+        b"1",
+        b"99999999999",
+        b"+0700",
+        b"\xff",
+        C1.as_bytes(),
+        ZERO.as_bytes(),
     ];
     for _ in 0..3000 {
         let mut bytes = Vec::new();

@@ -170,28 +170,321 @@ impl IncrementalParser {
 
     /// Takes the next bytes of the output, cut anywhere, and adds what they complete to `out`.
     /// On an error the parser is not to be used again.
-    pub fn feed(&mut self, bytes: &[u8], out: &mut BlameBatch) -> Result<()> {
-        let _ = (bytes, out);
-        unimplemented!()
+    pub fn feed(&mut self, mut bytes: &[u8], out: &mut BlameBatch) -> Result<()> {
+        while !bytes.is_empty() {
+            let Some(end) = bytes.iter().position(|&b| b == b'\n') else {
+                if self.line.len() + bytes.len() > MAX_LINE_BYTES {
+                    return Err(malformed("a line is longer than any name Git prints"));
+                }
+                self.line.extend_from_slice(bytes);
+                return Ok(());
+            };
+            let (head, rest) = (&bytes[..end], &bytes[end + 1..]);
+            if self.line.is_empty() {
+                self.process(head, out)?;
+            } else {
+                if self.line.len() + head.len() > MAX_LINE_BYTES {
+                    return Err(malformed("a line is longer than any name Git prints"));
+                }
+                let mut line = std::mem::take(&mut self.line);
+                line.extend_from_slice(head);
+                let done = self.process(&line, out);
+                line.clear();
+                self.line = line;
+                done?;
+            }
+            bytes = rest;
+        }
+        Ok(())
     }
 
     /// Tells the parser the output has ended: an error when it ended inside a line or an entry.
     pub fn finish(&mut self) -> Result<()> {
-        unimplemented!()
+        if !self.line.is_empty() {
+            return Err(malformed("the output ends inside a line"));
+        }
+        if self.pending.is_some() {
+            return Err(malformed("the output ends inside an entry"));
+        }
+        Ok(())
     }
 
     /// How many commits, file names and origins the parser has made, for tests and sizes.
     pub fn table_sizes(&self) -> (usize, usize, usize) {
         (self.commits.len(), self.files.len(), self.origins.len())
     }
+
+    /// One complete line, without its line feed.
+    fn process(&mut self, line: &[u8], out: &mut BlameBatch) -> Result<()> {
+        let Some(pending) = self.pending.as_mut() else {
+            let (id, source, result, count) = parse_header(line)?;
+            self.pending = Some(Pending {
+                id,
+                source_start: source,
+                result_start: result,
+                count,
+                author: None,
+                mail: None,
+                time: None,
+                tz_minutes: None,
+                summary: None,
+                boundary: false,
+                previous: None,
+            });
+            return Ok(());
+        };
+        if is_header_like(line) {
+            return Err(malformed("a new entry starts before the filename line"));
+        }
+        let (key, value) = match line.iter().position(|&b| b == b' ') {
+            Some(space) => (&line[..space], &line[space + 1..]),
+            None => (line, &line[line.len()..]),
+        };
+        match key {
+            b"author" => pending.author = Some(value.to_vec()),
+            b"author-mail" => {
+                let mail = value.strip_prefix(b"<").unwrap_or(value);
+                let mail = mail.strip_suffix(b">").unwrap_or(mail);
+                pending.mail = Some(mail.to_vec());
+            }
+            b"author-time" => {
+                let text = std::str::from_utf8(value).ok();
+                pending.time = Some(
+                    text.and_then(|t| t.parse::<i64>().ok())
+                        .ok_or_else(|| malformed("an author time that is not a number"))?,
+                );
+            }
+            b"author-tz" => pending.tz_minutes = Some(parse_zone(value)?),
+            b"summary" => pending.summary = Some(value.to_vec()),
+            b"boundary" => pending.boundary = true,
+            b"previous" => {
+                let space = value
+                    .iter()
+                    .position(|&b| b == b' ')
+                    .ok_or_else(|| malformed("a previous line with no file name"))?;
+                let commit = ObjectId::from_hex_bytes(&value[..space])
+                    .map_err(|_| malformed("a previous line with a bad commit id"))?;
+                let name = unquote(&value[space + 1..])
+                    .filter(|n| !n.is_empty())
+                    .ok_or_else(|| malformed("a previous line with a bad file name"))?;
+                pending.previous = Some((commit, name));
+            }
+            b"filename" => {
+                let name = unquote(value)
+                    .filter(|n| !n.is_empty())
+                    .ok_or_else(|| malformed("a filename line with a bad or empty name"))?;
+                let pending = self.pending.take().expect("an entry is pending");
+                self.finish_entry(pending, name, out);
+            }
+            // Unknown keys are skipped, as the documentation of `git blame` asks.
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The entry ends: put its tables rows and the entry itself in `out`.
+    fn finish_entry(&mut self, pending: Pending, name: Vec<u8>, out: &mut BlameBatch) {
+        let file = self.file(name, out);
+        let previous = pending.previous.map(|(commit, name)| Previous {
+            commit,
+            file: self.file(name, out),
+        });
+        let attribution = if pending.id.as_bytes().iter().all(|&b| b == 0) {
+            Attribution::NotCommitted
+        } else if let Some(&index) = self.commits.get(&pending.id) {
+            Attribution::Commit(index)
+        } else {
+            let author = self.author(
+                text(
+                    pending.author.as_deref().unwrap_or_default(),
+                    MAX_AUTHOR_BYTES,
+                ),
+                text(
+                    pending.mail.as_deref().unwrap_or_default(),
+                    MAX_AUTHOR_BYTES,
+                ),
+                out,
+            );
+            let index = self.commits.len() as u32;
+            self.commits.insert(pending.id, index);
+            out.commits.push(CommitInfo {
+                id: pending.id,
+                author,
+                time: pending.time.unwrap_or(0),
+                tz_minutes: pending.tz_minutes.unwrap_or(0),
+                summary: text(
+                    pending.summary.as_deref().unwrap_or_default(),
+                    MAX_SUMMARY_BYTES,
+                ),
+                boundary: pending.boundary,
+            });
+            Attribution::Commit(index)
+        };
+        let origin = Origin {
+            attribution,
+            file,
+            previous,
+        };
+        let origin = match self.origins.get(&origin) {
+            Some(&index) => index,
+            None => {
+                let index = self.origins.len() as u32;
+                self.origins.insert(origin, index);
+                out.origins.push(origin);
+                index
+            }
+        };
+        out.entries.push(Entry {
+            origin,
+            source_start: pending.source_start,
+            result_start: pending.result_start,
+            count: pending.count,
+        });
+    }
+
+    fn file(&mut self, name: Vec<u8>, out: &mut BlameBatch) -> u32 {
+        if let Some(&index) = self.files.get(name.as_slice()) {
+            return index;
+        }
+        let index = self.files.len() as u32;
+        let name: Box<[u8]> = name.into();
+        self.files.insert(name.clone(), index);
+        out.files.push(name);
+        index
+    }
+
+    fn author(&mut self, name: Box<str>, mail: Box<str>, out: &mut BlameBatch) -> u32 {
+        let key = (name, mail);
+        if let Some(&index) = self.authors.get(&key) {
+            return index;
+        }
+        let index = self.authors.len() as u32;
+        out.authors.push(Author {
+            name: key.0.clone(),
+            mail: key.1.clone(),
+        });
+        self.authors.insert(key, index);
+        index
+    }
+}
+
+fn malformed(detail: &str) -> Error {
+    Error::malformed_output(COMMAND, detail)
+}
+
+/// `<40 hex digits> ` at the start of a line.
+fn is_header_like(line: &[u8]) -> bool {
+    line.len() > 40 && line[40] == b' ' && line[..40].iter().all(|b| b.is_ascii_hexdigit())
+}
+
+/// `<id> <source line> <result line> <lines>`, with lines counted from 1 in the text and from 0
+/// in the answer, and every range ending inside a `u32`.
+fn parse_header(line: &[u8]) -> Result<(ObjectId, u32, u32, u32)> {
+    let bad = || {
+        malformed(&format!(
+            "expected an entry line, got `{}`",
+            String::from_utf8_lossy(&line[..line.len().min(60)])
+        ))
+    };
+    let mut parts = line.split(|&b| b == b' ');
+    let (Some(id), Some(source), Some(result), Some(count), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return Err(bad());
+    };
+    let id = ObjectId::from_hex_bytes(id).map_err(|_| bad())?;
+    let number = |digits: &[u8]| -> Result<u32> {
+        if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+            return Err(bad());
+        }
+        std::str::from_utf8(digits)
+            .ok()
+            .and_then(|d| d.parse::<u32>().ok())
+            .ok_or_else(|| malformed("a line number or count that does not fit in 32 bits"))
+    };
+    let (source, result, count) = (number(source)?, number(result)?, number(count)?);
+    if source == 0 || result == 0 || count == 0 {
+        return Err(malformed("a line number or a line count of 0"));
+    }
+    let (source, result) = (source - 1, result - 1);
+    if source.checked_add(count).is_none() || result.checked_add(count).is_none() {
+        return Err(malformed("a range of lines that does not fit in 32 bits"));
+    }
+    Ok((id, source, result, count))
+}
+
+/// `+hhmm` or `-hhmm` as minutes east of UTC.
+fn parse_zone(value: &[u8]) -> Result<i16> {
+    let bad = || malformed("an author time zone that is not +hhmm or -hhmm");
+    let [sign @ (b'+' | b'-'), digits @ ..] = value else {
+        return Err(bad());
+    };
+    if digits.len() != 4 || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(bad());
+    }
+    let n = |a: u8, b: u8| i16::from(a - b'0') * 10 + i16::from(b - b'0');
+    let (hours, minutes) = (n(digits[0], digits[1]), n(digits[2], digits[3]));
+    if hours > 23 || minutes > 59 {
+        return Err(bad());
+    }
+    let total = hours * 60 + minutes;
+    Ok(if *sign == b'-' { -total } else { total })
+}
+
+/// Bytes as text: invalid UTF-8 replaced, cut at a character to at most `cap` bytes.
+fn text(bytes: &[u8], cap: usize) -> Box<str> {
+    let text = String::from_utf8_lossy(bytes);
+    if text.len() <= cap {
+        return text.into();
+    }
+    let mut end = cap;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].into()
 }
 
 /// Undoes Git's C-style quoting of a name (`"a\nb"`, `"\303\251"`), as `write_name_quoted` makes
 /// it. A text that does not start with a quote is the name itself. `None` when the quoting is
 /// not valid.
 pub fn unquote(text: &[u8]) -> Option<Vec<u8>> {
-    let _ = text;
-    unimplemented!()
+    let Some(inner) = text.strip_prefix(b"\"") else {
+        return Some(text.to_vec());
+    };
+    let inner = inner.strip_suffix(b"\"")?;
+    let mut out = Vec::with_capacity(inner.len());
+    let mut bytes = inner.iter().copied();
+    while let Some(b) = bytes.next() {
+        match b {
+            b'"' => return None,
+            b'\\' => match bytes.next()? {
+                b'a' => out.push(7),
+                b'b' => out.push(8),
+                b'f' => out.push(12),
+                b'n' => out.push(b'\n'),
+                b'r' => out.push(b'\r'),
+                b't' => out.push(b'\t'),
+                b'v' => out.push(11),
+                b'"' => out.push(b'"'),
+                b'\\' => out.push(b'\\'),
+                first @ b'0'..=b'3' => {
+                    // Git writes three octal digits.
+                    let (second, third) = (bytes.next()?, bytes.next()?);
+                    if !(b'0'..=b'7').contains(&second) || !(b'0'..=b'7').contains(&third) {
+                        return None;
+                    }
+                    out.push((first - b'0') << 6 | (second - b'0') << 3 | (third - b'0'));
+                }
+                _ => return None,
+            },
+            _ => out.push(b),
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
