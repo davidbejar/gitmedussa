@@ -6,7 +6,7 @@ use super::CommitDetailsPanel;
 use crate::shell::file_menu::{FileMenuRequested, FileMenuTarget, RowMark};
 use crate::theme;
 use gpui::{
-    div, px, Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Pixels,
+    div, Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Pixels,
     Point, Stateful, Styled, Window,
 };
 
