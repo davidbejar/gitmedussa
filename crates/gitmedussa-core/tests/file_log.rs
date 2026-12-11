@@ -1,0 +1,639 @@
+//! The history of one file against real `git`, on repositories written by the scripted builder of
+//! `gitmedussa-testrepo`: renames, edits, deletions, merges, a start that is not `HEAD`, the later
+//! commits, hostile paths, config that would change the output, stopping, and long histories.
+mod support;
+
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use gitmedussa_core::{
+    ChangeStatus, Error, FileLogBatch, FileLogRequest, FileLogRun, Git, LaterCommitsRequest,
+    ObjectId, Repository,
+};
+use gitmedussa_testrepo::{Script, ScriptCommit, BASE_TIME};
+use support::*;
+
+// ---- fixtures ------------------------------------------------------------------------------
+
+struct Fixture {
+    _dir: TempDir,
+    root: std::path::PathBuf,
+    repo: Repository,
+    ids: Vec<ObjectId>,
+}
+
+fn fixture(label: &str, script: &Script) -> Fixture {
+    let dir = TempDir::new(label);
+    let root = dir.path().join("repo");
+    let built = script.build(&system_git(), &root).expect("the script builds");
+    let ids = built
+        .ids
+        .iter()
+        .map(|id| ObjectId::from_hex(id).unwrap())
+        .collect();
+    let repo = Git::start(None)
+        .expect("tests need git on PATH")
+        .open(&root)
+        .unwrap();
+    Fixture {
+        _dir: dir,
+        root,
+        repo,
+        ids,
+    }
+}
+
+/// `n` lines that start with `prefix`.
+fn lines(prefix: &str, n: usize) -> String {
+    (0..n).map(|i| format!("{prefix} line {i}\n")).collect()
+}
+
+/// One commit of a file's history, copied out of a batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Row {
+    id: ObjectId,
+    parents: Vec<ObjectId>,
+    name: String,
+    email: String,
+    time: i64,
+    offset: i16,
+    subject: String,
+    status: ChangeStatus,
+    path: Vec<u8>,
+    from: Option<Vec<u8>>,
+}
+
+fn rows_of(batch: &FileLogBatch) -> Vec<Row> {
+    batch
+        .iter()
+        .map(|e| Row {
+            id: e.id(),
+            parents: e.parents().to_vec(),
+            name: String::from_utf8_lossy(e.author_name()).into_owned(),
+            email: String::from_utf8_lossy(e.author_email()).into_owned(),
+            time: e.time(),
+            offset: e.utc_offset_minutes(),
+            subject: String::from_utf8_lossy(e.subject()).into_owned(),
+            status: e.status(),
+            path: e.path().to_vec(),
+            from: e.renamed_from().map(<[u8]>::to_vec),
+        })
+        .collect()
+}
+
+/// Everything a run delivered: the rows in order and the size of each batch.
+#[derive(Debug)]
+struct Delivered {
+    rows: Vec<Row>,
+    batches: Vec<usize>,
+    count: usize,
+}
+
+fn deliver(run: FileLogRun) -> Result<Delivered, Error> {
+    let mut rows = Vec::new();
+    let mut batches = Vec::new();
+    let count = run.collect_with(|batch| {
+        assert!(!batch.is_empty(), "an empty batch is never sent");
+        batches.push(batch.len());
+        rows.extend(rows_of(&batch));
+        true
+    })?;
+    Ok(Delivered {
+        rows,
+        batches,
+        count,
+    })
+}
+
+fn earlier(f: &Fixture, start: usize, path: &[u8]) -> Result<Delivered, Error> {
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: f.ids[start],
+            path: path.to_vec(),
+        },
+    )?;
+    deliver(run)
+}
+
+fn later(f: &Fixture, start: usize, head: usize, path: &[u8]) -> Result<Option<Delivered>, Error> {
+    let run = FileLogRun::start_later(
+        &f.repo,
+        &LaterCommitsRequest {
+            start: f.ids[start],
+            head: f.ids[head],
+            path: path.to_vec(),
+        },
+    )?;
+    run.map(deliver).transpose()
+}
+
+fn ids_of(d: &Delivered, f: &Fixture) -> Vec<usize> {
+    d.rows
+        .iter()
+        .map(|r| f.ids.iter().position(|i| *i == r.id).expect("a known commit"))
+        .collect()
+}
+
+fn statuses(d: &Delivered) -> Vec<ChangeStatus> {
+    d.rows.iter().map(|r| r.status).collect()
+}
+
+use ChangeStatus::{Added, Deleted, Modified, Renamed};
+
+// ---- the earlier history -------------------------------------------------------------------
+
+#[test]
+fn a_linear_history_lists_the_commits_that_changed_the_file_newest_first() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add f").write("f.txt", &lines("a", 6)).write("other.txt", "o\n"));
+    s.add(ScriptCommit::new("touch other").write("other.txt", "o2\n"));
+    s.add(ScriptCommit::new("edit f").write("f.txt", &lines("b", 6)));
+    s.add(ScriptCommit::new("edit f again").write("f.txt", &lines("c", 6)));
+    let f = fixture("linear", &s);
+    let d = earlier(&f, 3, b"f.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [3, 2, 0], "the commit that left the file alone is not listed");
+    assert_eq!(statuses(&d), [Modified, Modified, Added]);
+    assert_eq!(d.count, 3);
+    let top = &d.rows[0];
+    assert_eq!(top.parents, [f.ids[2]]);
+    assert_eq!(top.name, "Ines Marquardt");
+    assert_eq!(top.email, "ines.marquardt@example.de");
+    assert_eq!(top.time, BASE_TIME + 60 * 3);
+    assert_eq!(top.offset, 60);
+    assert_eq!(top.subject, "edit f again");
+    assert_eq!(top.path, b"f.txt");
+    assert_eq!(top.from, None);
+    assert!(d.rows[2].parents.is_empty(), "the first commit has no parent");
+}
+
+#[test]
+fn a_rename_gives_the_path_at_each_commit_and_the_commit_that_renamed() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("old/f.txt", &lines("a", 8)));
+    s.add(ScriptCommit::new("edit").write("old/f.txt", &(lines("a", 8) + "more\n")));
+    s.add(ScriptCommit::new("move").rename("old/f.txt", "new/g.txt"));
+    s.add(ScriptCommit::new("edit after").write("new/g.txt", &(lines("a", 8) + "more\nmore\n")));
+    let f = fixture("rename", &s);
+    let d = earlier(&f, 3, b"new/g.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [3, 2, 1, 0]);
+    assert_eq!(statuses(&d), [Modified, Renamed, Modified, Added]);
+    assert_eq!(d.rows[0].path, b"new/g.txt");
+    assert_eq!(d.rows[1].path, b"new/g.txt", "the name the commit gave it");
+    assert_eq!(d.rows[1].from.as_deref(), Some(&b"old/f.txt"[..]));
+    assert_eq!(d.rows[2].path, b"old/f.txt", "before the move it had the old name");
+    assert_eq!(d.rows[2].from, None);
+    assert_eq!(d.rows[3].path, b"old/f.txt");
+}
+
+#[test]
+fn a_rename_with_an_edit_in_one_commit_is_still_a_rename() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 10)));
+    s.add(
+        ScriptCommit::new("move and edit")
+            .rename("f.txt", "g.txt")
+            .write("g.txt", &(lines("a", 9) + "changed\n")),
+    );
+    let f = fixture("rename-edit", &s);
+    let d = earlier(&f, 1, b"g.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [1, 0]);
+    assert_eq!(statuses(&d), [Renamed, Added]);
+    assert_eq!(d.rows[0].from.as_deref(), Some(&b"f.txt"[..]));
+    assert_eq!(d.rows[1].path, b"f.txt");
+}
+
+#[test]
+fn a_file_added_deleted_and_added_again_shows_each_step() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 6)));
+    s.add(ScriptCommit::new("edit").write("f.txt", &lines("b", 6)));
+    s.add(ScriptCommit::new("delete").delete("f.txt"));
+    s.add(ScriptCommit::new("other").write("other.txt", "o\n"));
+    s.add(ScriptCommit::new("add again").write("f.txt", &lines("z", 9)));
+    let f = fixture("readd", &s);
+    let d = earlier(&f, 4, b"f.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [4, 2, 1, 0]);
+    assert_eq!(statuses(&d), [Added, Deleted, Modified, Added]);
+    assert_eq!(d.rows[1].path, b"f.txt", "a deletion names the path it removed");
+    // Started at the deletion, the history is the same from there back.
+    let from_delete = earlier(&f, 2, b"f.txt").unwrap();
+    assert_eq!(ids_of(&from_delete, &f), [2, 1, 0]);
+}
+
+/// Merges are listed when they differ from their first parent in the file, as in the changed
+/// files of the commit (which compares a merge with its first parent only); a merge that leaves
+/// the file as its first parent had it is not.
+#[test]
+fn a_merge_that_changed_the_file_against_its_first_parent_is_listed_once() {
+    let mut s = Script::new();
+    let base = s.add(ScriptCommit::new("base").write("f.txt", "1\n2\n3\n"));
+    let side = s.add(
+        ScriptCommit::new("side")
+            .branch("side")
+            .parents(&[base])
+            .write("f.txt", "1\n2 side\n3\n"),
+    );
+    let main = s.add(ScriptCommit::new("main").parents(&[base]).write("f.txt", "1\n2 main\n3\n"));
+    let merge = s.add(
+        ScriptCommit::new("merge").parents(&[main, side]).write("f.txt", "1\nresolved\n3\n"),
+    );
+    let quiet = s.add(
+        ScriptCommit::new("quiet side")
+            .branch("quiet")
+            .parents(&[merge])
+            .write("other.txt", "x\n"),
+    );
+    let calm = s.add(ScriptCommit::new("calm merge").parents(&[merge, quiet]));
+    let f = fixture("merge", &s);
+    let d = earlier(&f, calm, b"f.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [merge, main, side, base]);
+    assert_eq!(d.rows[0].parents, [f.ids[main], f.ids[side]]);
+    assert_eq!(d.rows[0].status, Modified);
+}
+
+#[test]
+fn a_start_that_is_not_head_gives_only_the_history_before_it() {
+    let mut s = Script::new();
+    for i in 0..6 {
+        s.add(ScriptCommit::new(&format!("edit {i}")).write("f.txt", &lines(&format!("v{i}"), 5)));
+    }
+    let f = fixture("not-head", &s);
+    let d = earlier(&f, 2, b"f.txt").unwrap();
+    assert_eq!(ids_of(&d, &f), [2, 1, 0]);
+    // A start commit that left the file alone: the list begins at the last commit that changed it.
+    let mut t = Script::new();
+    t.add(ScriptCommit::new("add").write("f.txt", &lines("a", 5)));
+    t.add(ScriptCommit::new("elsewhere").write("g.txt", "g\n"));
+    let g = fixture("quiet-start", &t);
+    let d = earlier(&g, 1, b"f.txt").unwrap();
+    assert_eq!(ids_of(&d, &g), [0]);
+}
+
+#[test]
+fn an_unknown_path_is_an_empty_result_not_an_error() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 5)));
+    let f = fixture("unknown", &s);
+    let mut calls = 0;
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: f.ids[0],
+            path: b"no/such/file".to_vec(),
+        },
+    )
+    .unwrap();
+    let count = run
+        .collect_with(|_| {
+            calls += 1;
+            true
+        })
+        .unwrap();
+    assert_eq!((count, calls), (0, 0), "nothing is sent for nothing");
+}
+
+#[test]
+fn a_start_that_is_not_in_the_repository_is_a_git_failure() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 5)));
+    let f = fixture("missing-start", &s);
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: ObjectId::from_hex(&"1".repeat(40)).unwrap(),
+            path: b"f.txt".to_vec(),
+        },
+    )
+    .unwrap();
+    assert!(matches!(deliver(run), Err(Error::GitFailed { .. })));
+}
+
+// ---- the later commits ---------------------------------------------------------------------
+
+fn later_script() -> Script {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 5)));
+    s.add(ScriptCommit::new("edit 1").write("f.txt", &lines("b", 5)));
+    s.add(ScriptCommit::new("elsewhere").write("g.txt", "g\n"));
+    s.add(ScriptCommit::new("edit 2").write("f.txt", &lines("c", 5)));
+    s.add(ScriptCommit::new("edit 3").write("f.txt", &lines("d", 5)));
+    s
+}
+
+#[test]
+fn the_later_commits_are_those_after_the_start_up_to_head_newest_first() {
+    let f = fixture("later", &later_script());
+    let d = later(&f, 1, 4, b"f.txt").unwrap().expect("the start is on the branch");
+    assert_eq!(ids_of(&d, &f), [4, 3], "the start itself and the quiet commit are not in it");
+    assert_eq!(statuses(&d), [Modified, Modified]);
+    assert_eq!(d.rows[0].path, b"f.txt");
+    assert_eq!(d.rows[0].from, None);
+    assert_eq!(d.count, 2);
+}
+
+#[test]
+fn no_later_commits_is_an_empty_run_and_not_a_missing_one() {
+    let f = fixture("no-later", &later_script());
+    // The start is the head.
+    let d = later(&f, 4, 4, b"f.txt").unwrap().expect("a commit is part of itself");
+    assert_eq!(d.count, 0);
+    // Later commits that leave the file alone.
+    let d = later(&f, 1, 2, b"f.txt").unwrap().expect("on the branch");
+    assert_eq!(d.count, 0);
+}
+
+#[test]
+fn a_start_that_is_not_part_of_head_has_no_later_run() {
+    let mut s = later_script();
+    let side = s.add(
+        ScriptCommit::new("on a side branch")
+            .branch("side")
+            .parents(&[1])
+            .write("f.txt", &lines("s", 5)),
+    );
+    let f = fixture("not-ancestor", &s);
+    assert!(later(&f, side, 4, b"f.txt").unwrap().is_none());
+    // A head that is older than the start is no head of it either.
+    assert!(later(&f, 4, 1, b"f.txt").unwrap().is_none());
+}
+
+#[test]
+fn a_rename_after_the_start_ends_the_later_list_at_the_commit_that_moved_the_file() {
+    // The limit, written down: Git follows a name back in time, never forward. The later list
+    // is the commits that changed the name the file had at the start; the commit that moved it
+    // away shows as a deletion, and nothing after it is found under the new name.
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 8)));
+    s.add(ScriptCommit::new("edit").write("f.txt", &(lines("a", 8) + "x\n")));
+    s.add(ScriptCommit::new("edit 2").write("f.txt", &(lines("a", 8) + "x\ny\n")));
+    s.add(ScriptCommit::new("move").rename("f.txt", "g.txt"));
+    s.add(ScriptCommit::new("edit after move").write("g.txt", &(lines("a", 8) + "x\ny\nz\n")));
+    let f = fixture("later-rename", &s);
+    let d = later(&f, 1, 4, b"f.txt").unwrap().expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [3, 2]);
+    assert_eq!(statuses(&d), [Deleted, Modified]);
+    assert_eq!(d.rows[0].path, b"f.txt");
+    // Asked with the name it has at head, there is nothing before the move.
+    let d = later(&f, 3, 4, b"g.txt").unwrap().expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [4]);
+}
+
+// ---- stopping and batches ------------------------------------------------------------------
+
+fn long_script(commits: usize) -> Script {
+    let mut s = Script::new();
+    for i in 0..commits {
+        s.add(ScriptCommit::new(&format!("edit {i}")).write("long.txt", &format!("version {i}\n")));
+    }
+    s
+}
+
+#[test]
+fn a_long_history_arrives_in_more_than_one_batch() {
+    let f = fixture("long", &long_script(1500));
+    let d = earlier(&f, 1499, b"long.txt").unwrap();
+    assert_eq!(d.count, 1500);
+    assert_eq!(d.rows.len(), 1500);
+    assert!(d.batches.len() > 1, "{:?}", d.batches);
+    assert!(d.batches.iter().all(|&n| n <= 512), "no batch above the default size");
+    assert_eq!(d.batches.iter().sum::<usize>(), 1500);
+    let want: Vec<usize> = (0..1500).rev().collect();
+    assert_eq!(ids_of(&d, &f), want, "newest first, none missing, none twice");
+    // A smaller batch size cuts it finer.
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: f.ids[1499],
+            path: b"long.txt".to_vec(),
+        },
+    )
+    .unwrap()
+    .with_batch_size(100);
+    let d = deliver(run).unwrap();
+    assert!(d.batches.len() >= 15 && d.batches.iter().all(|&n| n <= 100), "{:?}", d.batches);
+}
+
+#[test]
+fn a_run_stopped_by_its_sink_ends_early_with_cancelled() {
+    let f = fixture("stop-sink", &long_script(1500));
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: f.ids[1499],
+            path: b"long.txt".to_vec(),
+        },
+    )
+    .unwrap()
+    .with_batch_size(50);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let result = within(30, "a run stopped by its sink", move || {
+        run.collect_with(|_| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            false
+        })
+    });
+    assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "no batch after the one that said stop");
+}
+
+#[test]
+fn a_run_cancelled_from_another_thread_ends_with_cancelled() {
+    let f = fixture("stop-cancel", &long_script(1500));
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: f.ids[1499],
+            path: b"long.txt".to_vec(),
+        },
+    )
+    .unwrap()
+    .with_batch_size(50);
+    let cancel = run.canceller();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let result = within(30, "a cancelled run", move || {
+        run.collect_with(|_| {
+            if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                cancel.cancel();
+            }
+            true
+        })
+    });
+    assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+// ---- hostile paths -------------------------------------------------------------------------
+
+/// A history of `name` (two commits) among files that a pattern or an option would also reach.
+fn hostile_script(name: &[u8]) -> Script {
+    let mut s = Script::new();
+    let mut decoys = ScriptCommit::new("decoys");
+    for decoy in [&b"a"[..], b"b", b"ab", b"x", b"xy", b"output", b"n1", b"0"] {
+        decoys = decoys.write(decoy, "decoy\n");
+    }
+    s.add(decoys);
+    s.add(ScriptCommit::new("add the file").write(name, &lines("a", 5)));
+    s.add(ScriptCommit::new("decoys change").write("a", "d2\n").write("x", "d2\n"));
+    s.add(ScriptCommit::new("edit the file").write(name, &lines("b", 5)));
+    s
+}
+
+fn assert_only_the_named_file(label: &str, name: &[u8]) {
+    let f = fixture(label, &hostile_script(name));
+    let d = earlier(&f, 3, name).unwrap_or_else(|e| panic!("{label}: {e}"));
+    assert_eq!(ids_of(&d, &f), [3, 1], "{label}");
+    assert!(d.rows.iter().all(|r| r.path == name), "{label}");
+    // Nothing was written into the work tree by an option read from the path.
+    for stray in ["x", "xy", "output", "n1", "0"] {
+        assert!(!f.root.join(stray).exists(), "{label}: {stray} was written");
+    }
+}
+
+#[test]
+fn a_path_that_looks_like_an_option_is_a_path() {
+    for (label, name) in [
+        ("dash", &b"-x"[..]),
+        ("output", b"--output=x"),
+        ("follow", b"--follow"),
+        ("count", b"-n1"),
+        ("end", b"--end-of-options"),
+        ("double dash", b"--"),
+    ] {
+        assert_only_the_named_file(label, name);
+    }
+}
+
+#[test]
+fn a_path_that_looks_like_a_pattern_or_pathspec_magic_is_literal() {
+    for (label, name) in [
+        ("star", &b"*"[..]),
+        ("question", b"?"),
+        ("bracket", b"[ab]"),
+        ("glob", b":(glob)*"),
+        ("top", b":(top)x"),
+        ("exclude", b":!x"),
+        ("slash", b":/"),
+        ("colon", b":"),
+        ("star in a folder", b"dir/*"),
+    ] {
+        assert_only_the_named_file(label, name);
+    }
+}
+
+#[test]
+fn a_path_with_spaces_quotes_or_a_line_feed_is_one_path() {
+    for (label, name) in [
+        ("space", &b"a b"[..]),
+        ("quote", b"say \"hi\""),
+        ("line feed", b"two\nlines"),
+        ("tab", b"a\tb"),
+        ("return", b"a\r"),
+        ("backslash in a folder", b"dir\\x"),
+    ] {
+        if cfg!(windows) && name.contains(&b'\\') {
+            continue; // refused on Windows, see `a_backslash_is_refused_on_windows`
+        }
+        assert_only_the_named_file(label, name);
+    }
+}
+
+#[test]
+fn a_path_that_is_not_utf8_is_passed_as_the_bytes_it_is() {
+    let name: &[u8] = b"caf\xe9/\xff\xfe.txt";
+    let f = fixture("not-utf8", &hostile_script(name));
+    let result = earlier(&f, 3, name);
+    if cfg!(windows) {
+        // A command line holds text there: the run is refused with a message, never lossy.
+        assert!(matches!(result, Err(Error::MalformedOutput { .. })), "{result:?}");
+    } else {
+        let d = result.unwrap();
+        assert_eq!(ids_of(&d, &f), [3, 1]);
+        assert_eq!(d.rows[0].path, name, "the path comes back as the bytes it went in as");
+    }
+}
+
+#[test]
+fn a_path_must_not_be_empty_or_hold_a_nul() {
+    let f = fixture("bad-path", &long_script(2));
+    for path in [&b""[..], b"a\0b", b"\0"] {
+        let request = FileLogRequest {
+            start: f.ids[1],
+            path: path.to_vec(),
+        };
+        assert!(FileLogRun::start(&f.repo, &request).is_err(), "{path:?}");
+        let request = LaterCommitsRequest {
+            start: f.ids[0],
+            head: f.ids[1],
+            path: path.to_vec(),
+        };
+        assert!(FileLogRun::start_later(&f.repo, &request).is_err(), "{path:?}");
+    }
+}
+
+// ---- what the repository's config must not change -----------------------------------------
+
+#[test]
+fn config_that_changes_git_logs_output_changes_nothing_here() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("d/f.txt", &lines("a", 10)));
+    s.add(ScriptCommit::new("move and edit").rename("d/f.txt", "d/g.txt").write("d/g.txt", &(lines("a", 9) + "x\n")));
+    s.add(ScriptCommit::new("edit").write("d/g.txt", &(lines("b", 4) + &lines("a", 6))));
+    let f = fixture("config", &s);
+    let before = earlier(&f, 2, b"d/g.txt").unwrap();
+    assert_eq!(statuses(&before), [Modified, Renamed, Added]);
+    for (key, value) in [
+        ("diff.renames", "false"),
+        ("diff.renameLimit", "1"),
+        ("diff.relative", "true"),
+        ("diff.ignoreSubmodules", "all"),
+        ("diff.noprefix", "true"),
+        ("diff.mnemonicPrefix", "true"),
+        ("log.showRoot", "false"),
+        ("log.follow", "false"),
+        ("log.date", "iso"),
+        ("log.decorate", "full"),
+        ("log.abbrevCommit", "true"),
+        ("log.mailmap", "true"),
+        ("log.showSignature", "true"),
+        ("format.pretty", "oneline"),
+        ("format.signoff", "true"),
+        ("color.ui", "always"),
+        ("core.quotePath", "true"),
+        ("i18n.logOutputEncoding", "latin1"),
+        ("core.abbrev", "4"),
+    ] {
+        git(&f.root, ["config", key, value]);
+    }
+    std::fs::write(f.root.join(".mailmap"), "Someone Else <x@example.org> <ines.marquardt@example.de>\n").unwrap();
+    let after = earlier(&f, 2, b"d/g.txt").unwrap();
+    assert_eq!(after.rows, before.rows);
+    let later_run = later(&f, 0, 2, b"d/f.txt").unwrap().expect("on the branch");
+    assert_eq!(statuses(&later_run), [Deleted]);
+}
+
+#[test]
+fn a_bare_repository_has_a_file_history_too() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 5)));
+    s.add(ScriptCommit::new("edit").write("f.txt", &lines("b", 5)));
+    let f = fixture("bare-source", &s);
+    let bare = f.root.parent().unwrap().join("bare.git");
+    git(f.root.parent().unwrap(), ["clone", "-q", "--bare", f.root.to_str().unwrap(), bare.to_str().unwrap()]);
+    let repo = Git::start(None).unwrap().open(&bare).unwrap();
+    assert!(repo.work_tree().is_none());
+    let run = FileLogRun::start(
+        &repo,
+        &FileLogRequest {
+            start: f.ids[1],
+            path: b"f.txt".to_vec(),
+        },
+    )
+    .unwrap();
+    let d = deliver(run).unwrap();
+    assert_eq!(d.count, 2);
+    let _: &Path = &bare;
+}
