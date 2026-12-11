@@ -52,7 +52,8 @@ pub use object_reader::{
 pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
 pub(crate) use run::{
-    Attribute, BlameTarget, LaterStarts, Run, TreeDiffOutput, BATCH_BYTES, BATCH_REFS,
+    blame_path_refusal, Attribute, BlameTarget, LaterStarts, Run, TreeDiffOutput, BATCH_BYTES,
+    BATCH_REFS,
 };
 #[cfg(test)]
 pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};

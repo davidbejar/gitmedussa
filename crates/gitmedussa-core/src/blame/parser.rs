@@ -15,7 +15,8 @@
 //!
 //! What it checks: the shape of every line, numbers that are not numbers or do not fit, a line
 //! count of 0, line numbers that overflow, a name that cannot be unquoted, an entry that
-//! never ends. What it does not know is the length of the file, so ranges past the end and
+//! never ends, a line longer than 64 KiB (except the free text of a subject, a name or a mail,
+//! which is cut and not refused). What it does not know is the length of the file, so ranges past the end and
 //! overlapping ranges are the model's to refuse. A key it does not know is skipped, as the
 //! documentation of `git blame` asks.
 
@@ -27,7 +28,8 @@ use crate::oid::ObjectId;
 const COMMAND: &str = "git blame";
 
 /// The longest line the parser waits to see the end of. A file name is at most a few thousand
-/// bytes even when quoted; a longer line is not blame output.
+/// bytes even when quoted; a longer line is not blame output, except the free text of a commit
+/// (its subject, and the names and mails of its author and committer), which is cut here.
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
 /// The longest author name and mail kept, in bytes (longer ones are cut at a character).
@@ -35,6 +37,21 @@ pub const MAX_AUTHOR_BYTES: usize = 1024;
 
 /// The longest summary kept, in bytes (cut at a character).
 pub const MAX_SUMMARY_BYTES: usize = 2048;
+
+/// Whether a line is one of the keys whose value is free text of any length: a commit's subject
+/// and the names and mails of its author and committer. A very long one is cut, not refused, as
+/// the blame of a file must not fail for what somebody wrote in a message.
+fn is_free_text(line: &[u8]) -> bool {
+    [
+        &b"summary "[..],
+        b"author ",
+        b"author-mail ",
+        b"committer ",
+        b"committer-mail ",
+    ]
+    .iter()
+    .any(|key| line.starts_with(key))
+}
 
 /// A commit's author, once for all the commits that have it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +172,9 @@ struct Pending {
 pub struct IncrementalParser {
     /// The start of a line whose end has not arrived.
     line: Vec<u8>,
+    /// The line being read is longer than [`MAX_LINE_BYTES`] and holds free text: `line` is its
+    /// start, and the rest up to the line feed is dropped.
+    cut: bool,
     pending: Option<Pending>,
     commits: HashMap<ObjectId, u32>,
     authors: HashMap<(Box<str>, Box<str>), u32>,
@@ -181,29 +201,45 @@ impl IncrementalParser {
     /// On an error the parser is not to be used again.
     pub fn feed(&mut self, mut bytes: &[u8], out: &mut BlameBatch) -> Result<()> {
         while !bytes.is_empty() {
-            let Some(end) = bytes.iter().position(|&b| b == b'\n') else {
-                if self.line.len() + bytes.len() > MAX_LINE_BYTES {
-                    return Err(malformed("a line is longer than any name Git prints"));
-                }
-                self.line.extend_from_slice(bytes);
-                return Ok(());
+            let (head, rest, ended) = match bytes.iter().position(|&b| b == b'\n') {
+                Some(end) => (&bytes[..end], &bytes[end + 1..], true),
+                None => (bytes, &bytes[bytes.len()..], false),
             };
-            let (head, rest) = (&bytes[..end], &bytes[end + 1..]);
-            if self.line.is_empty() {
+            bytes = rest;
+            if ended && self.line.is_empty() && !self.cut && head.len() <= MAX_LINE_BYTES {
                 self.process(head, out)?;
-            } else {
-                if self.line.len() + head.len() > MAX_LINE_BYTES {
-                    return Err(malformed("a line is longer than any name Git prints"));
-                }
+                continue;
+            }
+            self.append(head)?;
+            if ended {
                 let mut line = std::mem::take(&mut self.line);
-                line.extend_from_slice(head);
+                self.cut = false;
                 let done = self.process(&line, out);
                 line.clear();
                 self.line = line;
                 done?;
             }
-            bytes = rest;
         }
+        Ok(())
+    }
+
+    /// Adds the start of a line, or more of it. A line longer than [`MAX_LINE_BYTES`] is an
+    /// error, except one that holds free text (see [`is_free_text`]): its first
+    /// [`MAX_LINE_BYTES`] bytes are kept and the rest is dropped.
+    fn append(&mut self, more: &[u8]) -> Result<()> {
+        if self.cut {
+            return Ok(());
+        }
+        let room = MAX_LINE_BYTES - self.line.len();
+        if more.len() <= room {
+            self.line.extend_from_slice(more);
+            return Ok(());
+        }
+        self.line.extend_from_slice(&more[..room]);
+        if !is_free_text(&self.line) {
+            return Err(malformed("a line is longer than any name Git prints"));
+        }
+        self.cut = true;
         Ok(())
     }
 

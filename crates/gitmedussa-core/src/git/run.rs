@@ -200,8 +200,10 @@ pub(crate) enum Run<'a> {
 pub(crate) enum BlameTarget<'a> {
     /// The file as it is in a commit.
     Commit(ObjectId),
-    /// The file on disk, against `HEAD`: lines that are in no commit are reported under the
-    /// all-zero id. Reads the work tree, so with every filter switched off.
+    /// The file on disk, as a change on top of `HEAD`: lines that are in no commit are reported
+    /// under the all-zero id. During a merge Git adds `MERGE_HEAD` as a parent, so lines of the
+    /// merged branch are blamed on their commits. Reads the work tree, so with every filter
+    /// switched off. The caller checks the path first (`blame::check_on_disk`).
     WorkTree { config: &'a ConversionConfig },
 }
 
@@ -681,14 +683,10 @@ fn batch_names(names: &[RefName]) -> Result<impl Iterator<Item = &str>> {
     Ok(names.iter().map(RefName::as_str))
 }
 
-/// The path of a file to blame as an argument: one name of a file of the work tree, in Git's
-/// form (`/` between the parts). Refused: an empty path, a NUL (an argument cannot hold one), an
-/// empty part (`a//b`, a leading or trailing `/`), `.` and `..`. Anything else, a leading `-`
-/// included, is data: it follows `--`.
 /// The reason `path` is not the name of one file to blame, if it is not. `windows` says whether
-/// the rules of Windows apply (a `\` and a `:` are not part of a name there); the function takes
-/// it so that the rule is tested on every system.
-pub(crate) fn blame_path_refusal(path: &[u8], _windows: bool) -> Option<&'static str> {
+/// the rules of Windows apply (a backslash and a colon are not part of a name there); the function takes it so that the rule is tested on
+/// every system. The same rule decides the paths the tree lookup and the file on disk take.
+pub(crate) fn blame_path_refusal(path: &[u8], windows: bool) -> Option<&'static str> {
     if path.contains(&0) {
         return Some("a path with a NUL byte");
     }
@@ -698,24 +696,21 @@ pub(crate) fn blame_path_refusal(path: &[u8], _windows: bool) -> Option<&'static
     {
         return Some("a path that is not the name of one file");
     }
+    if windows && path.iter().any(|&b| b == b'\\' || b == b':') {
+        return Some("a path with a backslash or a colon, which Windows does not allow in a name");
+    }
     None
 }
 
+/// The path of a file to blame as an argument: one name of a file of the work tree, in Git's
+/// form (`/` between the parts). Refused: see [`blame_path_refusal`]. Anything else, a leading
+/// `-` included, is data: it follows `--`.
 fn file_path_arg(path: &[u8]) -> Result<OsString> {
-    let refuse = |why: &str| {
-        Err(Error::git_io(
+    if let Some(why) = blame_path_refusal(path, cfg!(windows)) {
+        return Err(Error::git_io(
             "git blame",
             &std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string()),
-        ))
-    };
-    if path.contains(&0) {
-        return refuse("a path with a NUL byte");
-    }
-    if path
-        .split(|&b| b == b'/')
-        .any(|part| part.is_empty() || part == b"." || part == b"..")
-    {
-        return refuse("a path that is not the name of one file");
+        ));
     }
     path_arg(path)
 }

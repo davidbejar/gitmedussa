@@ -15,16 +15,21 @@
 //! # Runs
 //!
 //! Git may print two entries of one commit side by side (it merges only what it finds in one
-//! pass), and the gutter shows one entry per run of consecutive lines of one commit.
+//! pass; for a file where every other line was deleted it prints one entry for each line), and
+//! the gutter shows one entry per run of consecutive lines of one commit.
 //! [`BlameModel::gutter_run`] gives that run: the lines of the same attribution that touch the
-//! line asked about, whatever entries they came in. A run is never stored; it is found by
-//! looking at the neighbours, which costs the number of entries in the run.
+//! line asked about, whatever entries they came in. The runs are kept in a map from the first
+//! line of a run to its end and attribution, joined as entries are applied, so the lookup is a
+//! search among the runs: logarithmic in their number, whatever the number of entries in one.
+//! A run costs about 40 bytes (counted in [`BlameModel::heap_bytes`]); there are never more
+//! runs than entries.
 //!
 //! # Not committed yet
 //!
 //! A line of the file on disk that is in no commit is [`Attribution::NotCommitted`], not a
 //! commit of the table.
 
+use std::collections::BTreeMap;
 use std::mem::size_of;
 
 use crate::error::{Error, Result};
@@ -33,6 +38,9 @@ use crate::oid::ObjectId;
 use super::parser::{Attribution, Author, BlameBatch, Entry, Origin};
 
 const COMMAND: &str = "git blame";
+
+/// What a gutter run costs in the map, as an estimate (a key, a value and the tree's overhead).
+const RUN_BYTES: usize = 40;
 
 /// One commit of the table. The summary lives in the model's text buffer.
 #[derive(Clone, Copy, Debug)]
@@ -113,6 +121,9 @@ pub struct BlameModel {
     files: Vec<Box<[u8]>>,
     /// The summaries of the commits, one after the other.
     text: String,
+    /// The gutter runs: from the first line of a run to (its end, what it is blamed on). Runs
+    /// that touch and have the same attribution are one, whatever entries they came in.
+    runs: BTreeMap<u32, (u32, Attribution)>,
 }
 
 impl BlameModel {
@@ -129,6 +140,7 @@ impl BlameModel {
             authors: Vec::new(),
             files: Vec::new(),
             text: String::new(),
+            runs: BTreeMap::new(),
         }
     }
 
@@ -199,9 +211,11 @@ impl BlameModel {
                     end
                 )));
             }
+            let attribution = self.origins[entry.origin as usize].attribution;
             self.entries.push(entry);
             lines.fill(self.entries.len() as u32);
             self.attributed += entry.count;
+            self.add_run(entry.result_start, end, attribution);
         }
         Ok(())
     }
@@ -255,19 +269,12 @@ impl BlameModel {
     }
 
     /// The gutter run that holds `line`; `None` when it is past the end or not attributed yet.
+    /// The cost is a search among the runs (logarithmic in their number), not a walk over the
+    /// entries: a file where Git printed an entry for each line still has one run if one commit
+    /// has them all.
     pub fn gutter_run(&self, line: u32) -> Option<GutterRun> {
-        let attribution = self.attribution(line)?;
-        let entry = self.entry_at(line)?;
-        let mut start = entry.result_start;
-        while start > 0 && self.attribution(start - 1) == Some(attribution) {
-            start = self.entry_at(start - 1)?.result_start;
-        }
-        let mut end = entry.result_start + entry.count;
-        while self.attribution(end) == Some(attribution) {
-            let next = self.entry_at(end)?;
-            end = next.result_start + next.count;
-        }
-        Some(GutterRun {
+        let (&start, &(end, attribution)) = self.runs.range(..=line).next_back()?;
+        (line < end).then_some(GutterRun {
             lines: start..end,
             attribution,
         })
@@ -275,7 +282,7 @@ impl BlameModel {
 
     /// How many gutter runs the model holds so far (see [`BlameModel::gutter_run`]).
     pub fn gutter_run_count(&self) -> usize {
-        0
+        self.runs.len()
     }
 
     /// A commit of the table, by the index [`Attribution::Commit`] holds.
@@ -309,7 +316,28 @@ impl BlameModel {
             + self.authors.capacity() * size_of::<Author>()
             + self.files.capacity() * size_of::<Box<[u8]>>()
             + self.text.capacity()
+            + self.runs.len() * RUN_BYTES
             + strings
+    }
+
+    /// Records that lines `start..end` are blamed on `attribution`, joined to the runs that touch
+    /// them when those have the same attribution.
+    fn add_run(&mut self, mut start: u32, mut end: u32, attribution: Attribution) {
+        if let Some((&before, &(before_end, before_attribution))) =
+            self.runs.range(..start).next_back()
+        {
+            if before_end == start && before_attribution == attribution {
+                self.runs.remove(&before);
+                start = before;
+            }
+        }
+        if let Some(&(after_end, after_attribution)) = self.runs.get(&end) {
+            if after_attribution == attribution {
+                self.runs.remove(&end);
+                end = after_end;
+            }
+        }
+        self.runs.insert(start, (end, attribution));
     }
 
     fn entry_at(&self, line: u32) -> Option<&Entry> {

@@ -13,13 +13,19 @@ use crate::diff::{
     count_lines, is_binary, SizeCheck, SizeLimit, DEFAULT_MAX_BYTES, MAX_SIDE_BYTES,
 };
 use crate::error::{Error, Result};
-use crate::git::{Attribute, ConversionConfig, ObjectKind, ObjectRead, ObjectReader, Repository};
+use crate::git::{
+    blame_path_refusal, Attribute, ConversionConfig, ObjectKind, ObjectRead, ObjectReader,
+    Repository, Run,
+};
 use crate::oid::{ObjectId, OBJECT_ID_LEN};
 use crate::work_tree::attrs::check_attrs;
 use crate::work_tree::disk::{link_target, look, open_regular, read_bounded, Bounded, OnDisk};
 use crate::work_tree::uses_encoding;
 
 const COMMAND: &str = "git cat-file --batch";
+
+/// The mode of a symbolic link in a tree.
+const MODE_LINK: u32 = 0o120000;
 
 /// The most bytes of one folder listing read while looking a path up.
 const TREE_CAP: u64 = 64 * 1024 * 1024;
@@ -93,17 +99,14 @@ pub enum PathAt {
     },
 }
 
-/// The parts of a path, or `None` when it is not the name of one file (empty, a NUL, an empty
-/// part, `.` or `..`): the rule of the run's command line.
+/// The parts of a path, or `None` when it is not the name of one file (see
+/// [`blame_path_refusal`]): the rule of the run's command line, with the Windows names of the
+/// system this is built for.
 fn parts(path: &[u8]) -> Option<Vec<&[u8]>> {
-    if path.contains(&0) {
+    if blame_path_refusal(path, cfg!(windows)).is_some() {
         return None;
     }
-    let parts: Vec<&[u8]> = path.split(|&b| b == b'/').collect();
-    parts
-        .iter()
-        .all(|p| !p.is_empty() && *p != b"." && *p != b"..")
-        .then_some(parts)
+    Some(path.split(|&b| b == b'/').collect())
 }
 
 fn malformed(detail: impl std::fmt::Display) -> Error {
@@ -208,7 +211,7 @@ fn too_large_by_size(size: u64, force: bool) -> Option<BlameFile> {
 }
 
 /// The verdict of the text itself: its lines against the limits.
-fn text_within_limits(data: Vec<u8>, force: bool) -> BlameFile {
+fn text_within_limits(data: Vec<u8>, force: bool, link: bool) -> BlameFile {
     let size = data.len() as u64;
     let lines = count_lines(&data);
     if lines > MAX_FORCED_LINES {
@@ -228,12 +231,17 @@ fn text_within_limits(data: Vec<u8>, force: bool) -> BlameFile {
     BlameFile::Text(FileText {
         data,
         lines: lines as u32,
-        link: false,
+        link,
     })
 }
 
 /// Reads a blob within the diff view's limits.
-fn read_blob(reader: &mut ObjectReader, blob: ObjectId, force: bool) -> Result<BlameFile> {
+fn read_blob(
+    reader: &mut ObjectReader,
+    blob: ObjectId,
+    force: bool,
+    link: bool,
+) -> Result<BlameFile> {
     let Some(info) = reader.info(blob)? else {
         return Ok(BlameFile::Missing);
     };
@@ -250,7 +258,7 @@ fn read_blob(reader: &mut ObjectReader, blob: ObjectId, force: bool) -> Result<B
     Ok(match read_side(reader, blob, info.size, true)? {
         Side::Missing => BlameFile::Missing,
         Side::Binary => BlameFile::Binary { size: info.size },
-        Side::Data(data) => text_within_limits(data, force),
+        Side::Data(data) => text_within_limits(data, force, link),
     })
 }
 
@@ -266,23 +274,27 @@ pub fn blame_file_at(
         PathAt::Absent => Ok(BlameFile::Absent),
         PathAt::Directory => Ok(BlameFile::Directory),
         PathAt::Submodule => Ok(BlameFile::Submodule),
-        PathAt::File { blob, .. } => read_blob(reader, blob, force),
+        PathAt::File { blob, mode } => read_blob(reader, blob, force, mode == MODE_LINK),
     }
 }
 
-/// The file `path` on disk, for [`BlameSource::WorkTree`](super::BlameSource): read from the
-/// work tree within the diff view's limits, never through a symbolic link on the way and never
-/// from anything but a regular file. A file that a filter driver converts, or whose
-/// `working-tree-encoding` is not UTF-8, is refused: blame without that conversion would not be
-/// the blame of what Git stores. `force` is "Load anyway".
-pub fn blame_file_on_disk(repo: &Repository, path: &[u8], force: bool) -> Result<BlameFile> {
+/// What stands in the way of blaming the file on disk, or the file: the checks both
+/// [`blame_file_on_disk`] and the start of a work-tree run make. A file that a filter driver
+/// converts on the way in (clean, or process), or whose `working-tree-encoding` Git converts,
+/// is refused: blame would not be the blame of what Git stores, and the conversion would run a
+/// program. So is a path that is not a file, or a link to a file, inside the work tree: the
+/// look at the disk never follows a link on the way.
+pub(crate) fn check_on_disk(
+    repo: &Repository,
+    config: &ConversionConfig,
+    path: &[u8],
+) -> Result<std::result::Result<OnDisk, BlameFile>> {
     let Some(top) = repo.readable_work_tree() else {
-        return Ok(BlameFile::NoWorkTree);
+        return Ok(Err(BlameFile::NoWorkTree));
     };
     if parts(path).is_none() {
-        return Ok(BlameFile::NotOnDisk);
+        return Ok(Err(BlameFile::NotOnDisk));
     }
-    let config = ConversionConfig::read(repo)?;
     let mut attrs = check_attrs(
         repo,
         &[Attribute::Filter, Attribute::WorkingTreeEncoding],
@@ -295,13 +307,65 @@ pub fn blame_file_on_disk(repo: &Repository, path: &[u8], force: bool) -> Result
         .and_then(|name| config.driver(name))
         .is_some_and(|driver| driver.converts_on_the_way_in())
     {
-        return Ok(BlameFile::UsesFilter);
+        return Ok(Err(BlameFile::UsesFilter));
     }
     if uses_encoding(&encoding) {
-        return Ok(BlameFile::UsesEncoding);
+        return Ok(Err(BlameFile::UsesEncoding));
     }
-    let io_error = |e: io::Error| Error::git_io("git blame", &e);
-    match look(top, path).map_err(io_error)? {
+    Ok(match look(top, path).map_err(io_error)? {
+        found @ (OnDisk::File(..) | OnDisk::Symlink(..)) => Ok(found),
+        OnDisk::Absent | OnDisk::Folder | OnDisk::Other => Err(BlameFile::NotOnDisk),
+    })
+}
+
+/// Why a work-tree blame cannot start, for the error of [`BlameRun::start`](super::BlameRun).
+pub(crate) fn refusal_text(refusal: &BlameFile) -> &'static str {
+    match refusal {
+        BlameFile::NoWorkTree => "there is no work tree that gitMedussa may read",
+        BlameFile::UsesFilter => "the file is converted by a filter driver",
+        BlameFile::UsesEncoding => "the file has a working-tree-encoding",
+        _ => "the path is not a file or a link on disk inside the work tree",
+    }
+}
+
+fn io_error(e: io::Error) -> Error {
+    Error::git_io("git blame", &e)
+}
+
+/// Whether `path` is a file of the commit `HEAD` points to. False when there is no commit yet.
+fn in_head(repo: &Repository, path: &[u8]) -> Result<bool> {
+    let head = match repo.run(Run::Head) {
+        Ok(output) => output,
+        // An unborn HEAD.
+        Err(Error::GitFailed { .. }) => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let text = String::from_utf8_lossy(&head);
+    let Ok(head) = ObjectId::from_hex(text.trim()) else {
+        return Err(malformed("HEAD is not a commit id"));
+    };
+    let mut reader = ObjectReader::new(repo);
+    Ok(matches!(
+        path_at(&mut reader, head, path)?,
+        PathAt::File { .. }
+    ))
+}
+
+/// The file `path` on disk, for [`BlameSource::WorkTree`](super::BlameSource): read from the
+/// work tree within the diff view's limits, never through a symbolic link on the way and never
+/// from anything but a regular file or a link. The refusals are those of the checks `BlameRun::start` makes too, and
+/// a path that is not a file of `HEAD` is [`BlameFile::NotInHead`]: Git has no history to
+/// blame it by, and says so before any run starts. `force` is "Load anyway".
+pub fn blame_file_on_disk(repo: &Repository, path: &[u8], force: bool) -> Result<BlameFile> {
+    let config = ConversionConfig::read(repo)?;
+    let found = match check_on_disk(repo, &config, path)? {
+        Ok(found) => found,
+        Err(refusal) => return Ok(refusal),
+    };
+    if !in_head(repo, path)? {
+        return Ok(BlameFile::NotInHead);
+    }
+    match found {
         OnDisk::File(file, meta) => {
             if let Some(verdict) = too_large_by_size(meta.len(), force) {
                 return Ok(verdict);
@@ -332,13 +396,13 @@ pub fn blame_file_on_disk(repo: &Repository, path: &[u8], force: bool) -> Result
                 Bounded::Data(data) if is_binary(&data) => Ok(BlameFile::Binary {
                     size: data.len() as u64,
                 }),
-                Bounded::Data(data) => Ok(text_within_limits(data, force)),
+                Bounded::Data(data) => Ok(text_within_limits(data, force, false)),
             }
         }
         // Git blames a link's target as its text.
         OnDisk::Symlink(link, _) => {
             let data = link_target(&link).map_err(io_error)?;
-            Ok(text_within_limits(data, force))
+            Ok(text_within_limits(data, force, true))
         }
         OnDisk::Absent | OnDisk::Folder | OnDisk::Other => Ok(BlameFile::NotOnDisk),
     }

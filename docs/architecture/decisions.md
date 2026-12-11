@@ -991,10 +991,21 @@ git <global -c options> --literal-pathspecs ... the same without <commit>   (the
 - `-M` and `-C` are two separate switches, both off by default. Git's `-C` includes `-M`, so the
   switches are not independent inside Git. `-M` needs a moved block of 20 or more alphanumeric
   characters, `-C` 40 or more, and the source file must be changed in the same commit.
-- The file on disk is blamed against `HEAD`. Lines changed on disk or staged are reported under
-  the all-zero id, which the model keeps as "not committed yet", not as a commit. The index is
-  not consulted, so staged changes are not told apart from other uncommitted ones. The run is a
-  work-tree run: it needs `work_tree()` and neutralises filter drivers.
+- The file on disk is blamed as a change on top of `HEAD`. Lines changed on disk or staged are
+  reported under the all-zero id, which the model keeps as "not committed yet", not as a commit.
+  Git does read the index, to find the path and its mode, but blames the file on disk, so staged
+  changes are not told apart from other uncommitted ones. The run is a work-tree run: it needs
+  `work_tree()` and neutralises filter drivers.
+- During a merge Git adds `MERGE_HEAD` as a parent of the file on disk: lines that came from the
+  merged branch are blamed on their commits, and in a conflicted file both sides keep their
+  commits and only the markers are not committed. This is Git's behaviour. It is not changed
+  here, and a test pins it so the view's author knows.
+- A work-tree run does not start for a path that the disk check refuses (not a file or a link
+  inside the work tree, a link to another folder on the way, a clean or process filter, a
+  `working-tree-encoding`). Without this check Git, given the path, reads through a link to a
+  folder outside the work tree and blames that file (the lines it counts and which of them match
+  the history leak; the content does not). The check is the same one `blame_file_on_disk` makes,
+  and it runs in `BlameRun::start`.
 - The text of the file is looked up through the long-lived object reader (commit, tree, entries),
   so no command line holds the path and no new run is needed. It uses the diff view's limits and
   rules and no second ones.
@@ -1029,17 +1040,33 @@ last two are accepted, but that is only a reading. The CI runs on whatever Git t
 
 **The model.** `BlameModel` holds one `u32` per line (the slot of its entry), the entries (a run
 of consecutive lines: source line, count, origin), the origins (commit, file name, previous),
-the commits (author index, time, zone, summary offset) and the authors and file names once each.
-Output arrives in any order and is applied as it comes. For a file of 13,462 lines and 2,815
-commits (about 3,000 entries, 7 authors, 3 file names, summaries of about 10 bytes) the test
-measures 519,168 bytes, 38.6 bytes per line. Summaries of 60 bytes would add about 140 KB,
-about 0.66 MB in all. The test asserts under 1 MiB.
+the commits (author index, time, zone, summary offset), the authors and file names once each, and
+the gutter runs (a map from the first line of a run to its end and attribution, joined as entries
+are applied, so `gutter_run` is a search among the runs and not a walk over entries; a file where
+Git prints one entry for each line has one run). Output arrives in any order and is applied as it
+comes. For a file of 13,462 lines and 2,815 commits (about 3,000 entries and as many runs, 7
+authors, 3 file names, summaries of about 10 bytes) the test measures 638,848 bytes, 47.5 bytes
+per line, of which about 120 KB is the runs (counted at 40 bytes each, an estimate). Summaries of
+60 bytes would add about 140 KB, about 0.78 MB in all. These figures are the model only. The
+parser keeps tables of the commits, authors, file names and origins it has seen until the run
+ends, which are extra while the run lasts (my estimate for this file is some 0.2 to 0.3 MB; not
+measured). The test asserts under 1 MiB for the model.
 
 **The parser.** `IncrementalParser` takes bytes in any chunking and keeps no more than one
-line and one entry. Unknown keys are skipped. Malformed input (a header-like line before
-`filename`, a count of zero, a number over 32 bits, a bad quote, a bad time or zone, an
-unfinished entry at the end, a line over 64 KiB) is an error and never a panic. Authors and
-summaries that are not UTF-8 are converted with replacement characters; file names stay bytes.
+line and one entry, besides those tables. Unknown keys are skipped. Malformed input (a
+header-like line before `filename`, a count of zero, a number over 32 bits, a bad quote, a bad
+time or zone, an unfinished entry at the end, a line over 64 KiB that is not free text) is an
+error and never a panic. A line over 64 KiB that is a commit's subject, or the name or mail of
+its author or committer, is cut to its first 64 KiB, and the summary and names are cut again
+to their own limits (working choice: the blame of a file does not fail for what somebody
+wrote in a message). Authors and summaries that are not UTF-8 are converted with replacement
+characters; file names stay bytes. A parse error kills `git` and ends the read at once
+(working choice; the read does not wait for Git to finish), and a cancel that comes with it is
+still a cancel.
+
+**Windows.** A path with a backslash or a colon is refused where the program runs on Windows,
+as the work-tree reads (`disk.rs`) already do. The rule is one function with a
+parameter for the platform, so that it is tested on every system.
 
 **Working choices on the text.**
 
@@ -1047,6 +1074,12 @@ summaries that are not UTF-8 are converted with replacement characters; file nam
   any NUL byte as a looser reading of "NUL bytes" would have it.
 - The line count of the text and of the model agree: both count a last line without an end, and
   an empty file has no lines. CRLF does not change the count.
-- A file on disk that a clean or smudge filter converts, or that has a `working-tree-encoding`,
-  is refused (`UsesFilter`, `UsesEncoding`): blame would not be the blame of what Git stores.
-  The raw bytes on disk are shown otherwise.
+- A file on disk that a driver converts on the way in (a clean or a process filter), or that
+  has a `working-tree-encoding`, is refused (`UsesFilter`, `UsesEncoding`): blame would not be
+  the blame of what Git stores. A driver with only a smudge command is not refused. The raw
+  bytes on disk are shown otherwise.
+- A path that is not a file of `HEAD` is `NotInHead` from `blame_file_on_disk`, before any run
+  (untracked, new in the index only, no commit yet). `FileText::link` marks the text of a
+  symbolic link (mode 120000 at a commit, a link on disk).
+- `diff.algorithm=patience` and `diff.indentHeuristic=false` each have a test with a real pair
+  of file versions where plain Git blames other lines, found by a random search.

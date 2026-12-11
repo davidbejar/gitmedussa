@@ -555,7 +555,11 @@ fn a_file_that_is_not_in_head_or_not_on_disk_fails_as_a_value() {
     r.commit(b"Ann", "first").unwrap();
     r.write(b"new.txt", b"x\n").unwrap();
     let repo = open(r.dir());
-    // Untracked: Git has no such path in HEAD.
+    // Untracked: Git has no such path in HEAD. The disk check says so first.
+    assert_eq!(
+        blame_file_on_disk(&repo, b"new.txt", false).unwrap(),
+        BlameFile::NotInHead
+    );
     assert!(matches!(
         BlameRun::start(&repo, BlameSource::WorkTree, b"new.txt", NONE)
             .unwrap()
@@ -569,10 +573,8 @@ fn a_file_that_is_not_in_head_or_not_on_disk_fails_as_a_value() {
         BlameFile::NotOnDisk
     );
     assert!(
-        BlameRun::start(&repo, BlameSource::WorkTree, b"f.txt", NONE)
-            .unwrap()
-            .read(|_| {})
-            .is_err()
+        BlameRun::start(&repo, BlameSource::WorkTree, b"f.txt", NONE).is_err(),
+        "the disk check refuses to start the run"
     );
 }
 
@@ -1348,10 +1350,8 @@ fn a_file_that_uses_a_filter_on_disk_is_refused_and_no_filter_runs() {
         BlameFile::UsesFilter
     );
     assert!(!marker.exists());
-    // The run itself never starts the filter either (blame of the work tree converts the file).
-    let _ = BlameRun::start(&repo, BlameSource::WorkTree, b"a.big", NONE)
-        .unwrap()
-        .read(|_| {});
+    // The run does not start for it either (blame of the work tree converts the file).
+    assert!(BlameRun::start(&repo, BlameSource::WorkTree, b"a.big", NONE).is_err());
     assert!(!marker.exists(), "a clean filter ran");
     // And a file that no filter touches is read as usual.
     assert!(matches!(
@@ -1384,8 +1384,6 @@ fn a_file_with_a_working_tree_encoding_is_refused_on_disk() {
 fn the_file_on_disk_follows_the_diff_views_limits_and_does_not_follow_links() {
     let (_d, mut r) = new_repo("disk-limits");
     r.write(b"f.txt", b"a\n").unwrap();
-    r.commit(b"Ann", "first").unwrap();
-    let repo = open(r.dir());
     r.write(b"big.txt", &vec![b'y'; 5 * 1024 * 1024 + 1])
         .unwrap();
     r.write(b"many.txt", "x\n".repeat(20_001).as_bytes())
@@ -1393,6 +1391,14 @@ fn the_file_on_disk_follows_the_diff_views_limits_and_does_not_follow_links() {
     let mut nul = vec![b'a'; 100];
     nul[10] = 0;
     r.write(b"nul.dat", &nul).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("f.txt", r.dir().join("link")).unwrap();
+        r.write(b"real/g.txt", b"g\n").unwrap();
+        std::os::unix::fs::symlink("real", r.dir().join("via")).unwrap();
+    }
+    r.commit(b"Ann", "first").unwrap();
+    let repo = open(r.dir());
     assert!(matches!(
         blame_file_on_disk(&repo, b"big.txt", false).unwrap(),
         BlameFile::TooLarge { forcible: true, .. }
@@ -1419,15 +1425,11 @@ fn the_file_on_disk_follows_the_diff_views_limits_and_does_not_follow_links() {
     );
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink("f.txt", r.dir().join("link")).unwrap();
         // Git blames a link's target path as its text; the link is not followed.
         match blame_file_on_disk(&repo, b"link", false).unwrap() {
             BlameFile::Text(t) => assert_eq!(t.data, b"f.txt"),
             other => panic!("{other:?}"),
         }
-        std::fs::create_dir(r.dir().join("real")).unwrap();
-        std::fs::write(r.dir().join("real").join("g.txt"), "g\n").unwrap();
-        std::os::unix::fs::symlink("real", r.dir().join("via")).unwrap();
         assert_eq!(
             blame_file_on_disk(&repo, b"via/g.txt", false).unwrap(),
             BlameFile::NotOnDisk

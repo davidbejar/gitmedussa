@@ -410,11 +410,10 @@ fn an_over_long_subject_or_author_is_cut_and_the_blame_goes_on() {
         ("committer", "C".repeat(70_000)),
         ("committer-mail", format!("<{}@x.org>", "m".repeat(70_000))),
     ] {
-        let meta = format!(
-            "author Ann\nauthor-mail <ann@x.org>\nauthor-time 1797000399\nauthor-tz +0700\n\
-             summary short\n"
-        )
-        .replace(&format!("{key} "), "#");
+        // The other metadata of the entry, without the key that is long.
+        let meta = "author Ann\nauthor-mail <ann@x.org>\nauthor-time 1797000399\n\
+                    author-tz +0700\nsummary short\n"
+            .replace(&format!("{key} "), "#");
         let text = format!("{C1} 1 1 1\n{key} {long}\n{meta}filename f\n{C2} 2 2 1\nfilename f\n");
         let whole = parse(text.as_bytes()).unwrap_or_else(|e| panic!("{key}: {e}"));
         assert_eq!(whole.entries.len(), 2, "{key}");

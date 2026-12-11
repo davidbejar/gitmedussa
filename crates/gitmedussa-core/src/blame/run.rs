@@ -8,7 +8,15 @@ use crate::error::{Error, Result};
 use crate::git::{BlameTarget, ConversionConfig, GitCancel, GitStream, Repository, Run};
 use crate::oid::ObjectId;
 
-use super::{BlameBatch, BlameModel, IncrementalParser};
+use super::file::{check_on_disk, refusal_text};
+use super::{BlameBatch, BlameFile, BlameModel, IncrementalParser};
+
+fn refused(why: &BlameFile) -> Error {
+    Error::git_io(
+        "git blame",
+        &io::Error::new(io::ErrorKind::InvalidInput, refusal_text(why)),
+    )
+}
 
 /// The size of one read from `git`.
 const READ_BLOCK: usize = 64 * 1024;
@@ -81,15 +89,14 @@ impl BlameRun {
             })?,
             BlameSource::WorkTree => {
                 if repo.readable_work_tree().is_none() {
-                    return Err(Error::git_io(
-                        "git blame",
-                        &io::Error::new(
-                            io::ErrorKind::InvalidInput,
-                            "there is no work tree that gitMedussa may read",
-                        ),
-                    ));
+                    return Err(refused(&BlameFile::NoWorkTree));
                 }
                 let config = ConversionConfig::read(repo)?;
+                // The same checks as `blame_file_on_disk`: Git, given a path, would read through
+                // a link to another folder, and would run a filter the checks refuse.
+                if let Err(refusal) = check_on_disk(repo, &config, path)? {
+                    return Err(refused(&refusal));
+                }
                 repo.stream(Run::Blame {
                     target: BlameTarget::WorkTree { config: &config },
                     path,
@@ -118,7 +125,9 @@ impl BlameRun {
     /// bytes that complete it have arrived (one per read of up to 64 KiB, and none that is
     /// empty). Errors: [`Error::Cancelled`](crate::Error) after [`BlameCancel::cancel`];
     /// `GitFailed` when Git fails (with its stderr excerpt); `MalformedOutput` when the output
-    /// cannot be read. A cancel wins over a failure, a failing Git over unreadable output.
+    /// cannot be read. A cancel wins over a failure. Output that ends in a way that cannot be
+    /// read is the error of a failing Git when Git failed; output that cannot be read while Git
+    /// still runs ends the run (Git is killed) with `MalformedOutput`.
     pub fn read(self, mut on_batch: impl FnMut(BlameBatch)) -> Result<()> {
         let BlameRun {
             mut stream,
@@ -137,13 +146,14 @@ impl BlameRun {
                 Ok(n) => {
                     let mut batch = BlameBatch::default();
                     if let Err(e) = parser.feed(&block[..n], &mut batch) {
-                        if cancelled() {
-                            return Err(Error::cancelled(label));
-                        }
-                        // Git failing says more than the output it left behind.
-                        drop(parser);
-                        stream.finish()?;
-                        return Err(e);
+                        // Git, still running, is killed with the stream: waiting for it to
+                        // finish could take as long as the file.
+                        drop(stream);
+                        return Err(if cancelled() {
+                            Error::cancelled(label)
+                        } else {
+                            e
+                        });
                     }
                     if !batch.is_empty() {
                         on_batch(batch);

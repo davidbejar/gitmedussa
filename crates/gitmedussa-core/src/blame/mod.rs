@@ -32,14 +32,42 @@
 //!
 //! # The file on disk
 //!
-//! [`BlameSource::WorkTree`] blames the file as it is on disk against `HEAD`: lines that are in
-//! no commit (changed in the work tree or staged, as the index is not read) are
-//! [`Attribution::NotCommitted`]. It needs a work tree that gitMedussa may read
-//! ([`Repository::readable_work_tree`](crate::Repository)) and runs with every filter driver
-//! switched off, so a file that a filter converts is refused by [`blame_file_on_disk`] as the
-//! diff refuses it. The file may change between reading its text and the blame; the model then
-//! refuses an entry that does not fit, or [`BlameRun::read_into`] reports lines left
+//! [`BlameSource::WorkTree`] blames the file as it is on disk, as a change on top of `HEAD`:
+//! lines that are in no commit (changed in the work tree, or staged: Git does read the index to
+//! find the path and its mode, but blames the file on disk, so staged and unstaged lines are
+//! both not committed) are [`Attribution::NotCommitted`]. It needs a work tree that gitMedussa
+//! may read ([`Repository::readable_work_tree`](crate::Repository)).
+//!
+//! **During a merge** Git adds `MERGE_HEAD` as a parent of the file on disk. Lines that came
+//! from the merged branch are then blamed on their commits, not "not committed yet", and in a
+//! conflicted file the lines of both sides keep their commits while the conflict markers are
+//! not committed. It is Git's behaviour and is not changed here (a test pins it).
+//!
+//! **What is checked before a run starts.** [`BlameRun::start`] with `WorkTree` and
+//! [`blame_file_on_disk`] make the same checks, so a run cannot start for a path the disk check
+//! refuses: the path must be a regular file, or a link, inside the work tree, with no link to
+//! another folder on the way (`NotOnDisk`); no filter driver that converts on the way in (a
+//! clean or a process filter: `UsesFilter`; a driver with only a smudge command does not count)
+//! and no `working-tree-encoding` (`UsesEncoding`). The run itself has every filter driver
+//! switched off. [`blame_file_on_disk`] also says [`BlameFile::NotInHead`] for a path that is
+//! not a file of `HEAD` (untracked, new in the index only, or no commit yet), so the view has
+//! one answer before any run starts. [`FileText::link`] is true for a symbolic link, whose text
+//! is the path it points to. The file may change between reading its text and the blame; the
+//! model then refuses an entry that does not fit, or [`BlameRun::read_into`] reports lines left
 //! unattributed.
+//!
+//! # Paths
+//!
+//! A path is the name of one file in Git's form (`/` between the parts, bytes as they are). It
+//! is refused when empty, with a NUL, with an empty, `.` or `..` part, and on Windows with a
+//! backslash or a colon.
+//!
+//! # Memory and cost
+//!
+//! The model is about 47 bytes per line for the 13,462-line file of the tests (see
+//! [`BlameModel`]); the parser holds tables of the commits, authors, names and origins it has
+//! seen until the run ends, which come on top while the run lasts. [`BlameModel::gutter_run`] is
+//! a search among the runs, logarithmic in their number.
 //!
 //! # What is not the same as the graph
 //!
