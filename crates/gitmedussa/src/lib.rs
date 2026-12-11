@@ -14,6 +14,7 @@ mod refresh;
 mod session;
 mod shell;
 mod theme;
+pub mod title_bar;
 pub mod version;
 
 use cli::Command;
