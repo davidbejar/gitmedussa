@@ -7,7 +7,7 @@
 //! without an end counts, an empty file has none. The blame model of the file is made with the
 //! same number, so a line of the blame is a line shown.
 
-use crate::diff::{MAX_LINE_BYTES, TAB_WIDTH};
+use crate::diff::{truncation_marker, MAX_LINE_BYTES, TAB_WIDTH};
 use gitmedussa_core::diff::LineIndex;
 
 /// The lines of one file text.
@@ -53,11 +53,19 @@ impl Indexed {
 }
 
 /// The columns a line takes at most when shown: its bytes up to the cap, each tab as a full
-/// stop.
+/// stop, and, for a line cut at the cap, the space and the marker that say how much was left out
+/// (so that the marker can be scrolled into view).
 fn columns(line: &[u8]) -> u32 {
     let shown = &line[..line.len().min(MAX_LINE_BYTES)];
     let tabs = shown.iter().filter(|&&b| b == b'\t').count();
-    (shown.len() + tabs * (TAB_WIDTH - 1)) as u32
+    let marker = if line.len() > MAX_LINE_BYTES {
+        1 + truncation_marker(line.len() - MAX_LINE_BYTES)
+            .chars()
+            .count()
+    } else {
+        0
+    };
+    (shown.len() + tabs * (TAB_WIDTH - 1) + marker) as u32
 }
 
 #[cfg(test)]
@@ -126,12 +134,16 @@ mod tests {
     }
 
     #[test]
-    fn the_widest_line_counts_tabs_as_stops_and_stops_at_the_cap() {
+    fn the_widest_line_counts_tabs_as_stops_and_stops_at_the_cap_and_its_marker() {
         let indexed = Indexed::build(b"abc\n\t\tx\nhi\n").unwrap();
         assert_eq!(indexed.widest(), 2 * TAB_WIDTH as u32 + 1);
         let long = vec![b'x'; 1_000_000];
         let indexed = Indexed::build(&long).unwrap();
-        assert_eq!(indexed.widest(), MAX_LINE_BYTES as u32);
+        let marker = crate::diff::truncation_marker(1_000_000 - MAX_LINE_BYTES);
+        assert_eq!(
+            indexed.widest() as usize,
+            MAX_LINE_BYTES + 1 + marker.chars().count()
+        );
         assert_eq!(Indexed::build(b"").unwrap().widest(), 0);
     }
 

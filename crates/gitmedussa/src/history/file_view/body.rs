@@ -53,8 +53,26 @@ const FIRST_VIEWPORT: f32 = 1000.;
 impl gpui::Render for FileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.count_draw();
+        if self.take_focus_request() {
+            window.focus(&self.focus_handle, cx);
+        }
         let root = div()
+            .id("file-view")
             .debug_selector(|| "file-view".into())
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &LineUp, _, cx| this.key_scroll(-LINE_H, cx)))
+            .on_action(cx.listener(|this, _: &LineDown, _, cx| this.key_scroll(LINE_H, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| {
+                let page = this.page();
+                this.key_scroll(-page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| {
+                let page = this.page();
+                this.key_scroll(page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ScrollHome, _, cx| this.key_to(0., cx)))
+            .on_action(cx.listener(|this, _: &ScrollEnd, _, cx| this.key_to(1e12, cx)))
             .flex()
             .flex_col()
             .size_full()
@@ -213,24 +231,10 @@ impl FileView {
         div()
             .id("file-body")
             .debug_selector(|| "file-body".into())
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus_handle)
             .relative()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .on_action(cx.listener(|this, _: &LineUp, _, cx| this.key_scroll(-LINE_H, cx)))
-            .on_action(cx.listener(|this, _: &LineDown, _, cx| this.key_scroll(LINE_H, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| {
-                let page = this.page();
-                this.key_scroll(-page, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| {
-                let page = this.page();
-                this.key_scroll(page, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ScrollHome, _, cx| this.key_to(0., cx)))
-            .on_action(cx.listener(|this, _: &ScrollEnd, _, cx| this.key_to(1e12, cx)))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.on_scroll(event, cx)))
             .on_mouse_move(
                 cx.listener(|this, event: &MouseMoveEvent, _, cx| {
@@ -281,6 +285,7 @@ impl FileView {
 
         let info = gutter_gutter(self, n);
         let bg: Rgba = info.as_ref().map_or_else(theme::centre, |i| i.bg);
+        let info_boundary = info.as_ref().is_some_and(|i| i.boundary);
         if let Some(painted) = painted {
             painted.push(PaintedLine {
                 line: n,
@@ -290,7 +295,7 @@ impl FileView {
                 band: info.as_ref().map(|i| i.band),
                 of_selected: info.as_ref().is_some_and(|i| i.selected),
                 hot: info.as_ref().is_some_and(|i| i.hot),
-                boundary: false,
+                boundary: info.as_ref().is_some_and(|i| i.boundary),
             });
         }
 
@@ -338,6 +343,19 @@ impl FileView {
                     .child(text),
             )
             .child(cluster)
+            .when(info_boundary, |row| {
+                // Where one run ends and the next starts: one line, so that two runs of nearly
+                // the same colours are told apart.
+                row.child(
+                    div()
+                        .absolute()
+                        .top(px(0.))
+                        .left(px(0.))
+                        .w_full()
+                        .h(px(1.))
+                        .bg(theme::border()),
+                )
+            })
             .into_any_element()
     }
 
@@ -354,7 +372,7 @@ impl FileView {
         let Some(info) = info else {
             return base.into_any_element();
         };
-        let tip = self.tip_for(n).map(SharedString::from);
+        let view = cx.weak_entity();
         let entry = info.entry.map(|entry| {
             div()
                 .flex()
@@ -401,26 +419,35 @@ impl FileView {
                 }))
         });
         let commit = info.commit;
-        base.when_some(tip, |d, tip| d.tooltip(text_tip(tip)))
-            .when_some(commit, |d, commit| {
-                d.cursor_pointer().on_click(
-                    cx.listener(move |this, _, window, cx| this.select_blamed(commit, window, cx)),
-                )
-            })
-            .child(entry.unwrap_or_else(|| div().flex_1().min_w_0()))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(3.))
-                    .h(px(LINE_H as f32))
-                    .bg(rgb(info.band)),
+        base.tooltip(move |window, cx| {
+            // The text is built now, when the tooltip is shown, not for every line of every frame.
+            let tip = view
+                .upgrade()
+                .and_then(|view| view.read(cx).tip_for(n))
+                .unwrap_or_default();
+            text_tip(tip.into())(window, cx)
+        })
+        .when_some(commit, |d, commit| {
+            d.cursor_pointer().on_click(
+                cx.listener(move |this, _, window, cx| this.select_blamed(commit, window, cx)),
             )
-            .into_any_element()
+        })
+        .child(entry.unwrap_or_else(|| div().flex_1().min_w_0()))
+        .child(
+            div()
+                .flex_none()
+                .w(px(3.))
+                .h(px(LINE_H as f32))
+                .bg(rgb(info.band)),
+        )
+        .into_any_element()
     }
 }
 
 /// What the gutter says about one line.
 struct GutterInfo {
+    /// The line starts a run and is not the first of the file.
+    boundary: bool,
     band: u32,
     bg: Rgba,
     selected: bool,
@@ -446,6 +473,7 @@ fn gutter_gutter(view: &FileView, n: u32) -> Option<GutterInfo> {
     let first = run.lines.start == n;
     match run.attribution {
         Attribution::NotCommitted => Some(GutterInfo {
+            boundary: first && n > 0,
             band: MUTED_BAND,
             bg: if hot {
                 theme::blame_hot()
@@ -483,6 +511,7 @@ fn gutter_gutter(view: &FileView, n: u32) -> Option<GutterInfo> {
             };
             let text = first.then(|| gutter_text(&commit, view.now()));
             Some(GutterInfo {
+                boundary: first && n > 0,
                 band: words::band_colour(&commit.id),
                 bg,
                 selected,

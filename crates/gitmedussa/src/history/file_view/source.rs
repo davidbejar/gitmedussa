@@ -224,7 +224,10 @@ impl FileSource for RealFileSource {
         }
     }
 
-    fn release_text(&mut self) {}
+    fn release_text(&mut self) {
+        // Dropping the worker ends its thread and its `cat-file`; a blame run is not touched.
+        self.texts = None;
+    }
 
     fn stop(&mut self) {
         self.stopped = true;

@@ -14,8 +14,9 @@
 //!   the list, or a burst of saves, starts one run.
 //! - A run is stopped when the selection moves, when the Diff side is shown, when blame is turned
 //!   off, when the user stops it, and (through the screen's stop hook) when the screen closes.
-//! - A change of a switch while a gutter is shown fills a second model; the gutter shown stays
-//!   until the new run has covered the file (working choice, listed in the report).
+//! - A change of a switch clears the gutter and the new run's results show as they arrive (the
+//!   maintainer's words, decision 7). One blame model is held at a time. The alternative, keeping
+//!   the old gutter until the new run is complete, is listed in docs/design/decisions.md.
 
 use super::index::Indexed;
 use super::points::{FilePoint, FileSink};
@@ -219,8 +220,6 @@ struct Run {
     key: RunKey,
     /// The run is over (it ended, failed, or was stopped).
     ended: bool,
-    /// It fills the gutter shown ([`FileView::gutter`]); otherwise a second model.
-    direct: bool,
 }
 
 /// What the status line says, apart from the progress of a running run.
@@ -271,6 +270,8 @@ pub struct FileView {
     force: bool,
     gen: u64,
     announced_text: u64,
+    /// The text of the view is to be given the keyboard when it is next drawn.
+    want_focus: bool,
     presented_gen: u64,
     next_delay: Duration,
     // The blame.
@@ -278,7 +279,6 @@ pub struct FileView {
     moved: bool,
     copied: bool,
     gutter: Option<BlameModel>,
-    pending: Option<BlameModel>,
     run: Option<Run>,
     run_counter: u64,
     state: State,
@@ -320,7 +320,7 @@ impl FileView {
                 let gone = this
                     .update(cx, |this, cx| {
                         for message in messages {
-                            this.apply(message, cx);
+                            this.receive(message, cx);
                         }
                         cx.notify();
                     })
@@ -361,13 +361,13 @@ impl FileView {
             force: false,
             gen: 0,
             announced_text: 0,
+            want_focus: false,
             presented_gen: 0,
             next_delay: SELECTION_SETTLE,
             blame_on: false,
             moved: false,
             copied: false,
             gutter: None,
-            pending: None,
             run: None,
             run_counter: 0,
             state: State::Off,
@@ -439,6 +439,7 @@ impl FileView {
         let side = kind == ViewKind::File;
         if side != self.side_shown {
             self.side_shown = side;
+            self.want_focus = side;
             cx.notify();
             if !side {
                 self.release(cx);
@@ -469,6 +470,8 @@ impl FileView {
     /// place in the file stays.
     fn release(&mut self, cx: &mut Context<Self>) {
         self.stop_run();
+        // The reader of the text (a thread and a `cat-file`) goes too; the next read makes it.
+        self.source.borrow_mut().release_text();
         self.settle = None;
         self.job += 1;
         self.reading = false;
@@ -476,7 +479,6 @@ impl FileView {
         self.refresh_job = None;
         self.content = Content::Nothing;
         self.gutter = None;
-        self.pending = None;
         self.run = None;
         self.target = None;
         self.hover_line = None;
@@ -528,7 +530,6 @@ impl FileView {
 
     fn clear_blame(&mut self) {
         self.gutter = None;
-        self.pending = None;
         self.run = None;
         self.state = State::Off;
     }
@@ -584,7 +585,9 @@ impl FileView {
 
     // ---- Messages from the source ------------------------------------------------------------
 
-    fn apply(&mut self, message: FileMessage, cx: &mut Context<Self>) {
+    /// Takes a message as if the source had sent it (the inbox does this for each message; a
+    /// test does it to put what it likes between two frames).
+    pub fn receive(&mut self, message: FileMessage, cx: &mut Context<Self>) {
         match message {
             FileMessage::Text { job, result } => {
                 if job != self.job {
@@ -605,13 +608,7 @@ impl FileView {
                 {
                     return;
                 }
-                let direct = self.run.as_ref().is_some_and(|r| r.direct);
-                let model = if direct {
-                    self.gutter.as_mut()
-                } else {
-                    self.pending.as_mut()
-                };
-                if let Some(Err(error)) = model.map(|model| model.apply(batch)) {
+                if let Some(Err(error)) = self.gutter.as_mut().map(|model| model.apply(batch)) {
                     self.stop_run();
                     self.state = State::Failed(error_text(&error).body.into());
                 }
@@ -667,7 +664,6 @@ impl FileView {
         self.stop_run();
         self.settle = None;
         self.gutter = None;
-        self.pending = None;
         self.run = None;
         self.hover_line = None;
         self.gen += 1;
@@ -685,23 +681,13 @@ impl FileView {
             return;
         };
         run.ended = true;
-        let direct = run.direct;
         match result {
             Ok(()) => {
-                let model = if direct {
-                    self.gutter.as_ref()
-                } else {
-                    self.pending.as_ref()
-                };
-                if model.is_some_and(|m| m.is_complete()) {
-                    if !direct {
-                        self.gutter = self.pending.take();
-                    }
+                if self.gutter.as_ref().is_some_and(|m| m.is_complete()) {
                     self.state = State::Done;
                 } else {
                     // Git ended without covering the file: it is not the file that was read. The
                     // file on disk is read again, in case it changed in between.
-                    self.pending = None;
                     self.state = State::Failed(
                         "The blame did not cover every line. The file may have changed.".into(),
                     );
@@ -715,11 +701,9 @@ impl FileView {
                 }
             }
             Err(Error::Cancelled { .. }) => {
-                self.pending = None;
                 self.state = State::Stopped;
             }
             Err(error) => {
-                self.pending = None;
                 self.state = State::Failed(error_text(&error).body.into());
             }
         }
@@ -797,11 +781,7 @@ impl FileView {
             State::Stopped => BlameStatus::Stopped,
             State::Failed(why) => BlameStatus::Failed(why.clone()),
             State::Running => {
-                let filling = if self.run.as_ref().is_some_and(|r| r.direct) {
-                    self.gutter.as_ref()
-                } else {
-                    self.pending.as_ref()
-                };
+                let filling = self.gutter.as_ref();
                 BlameStatus::Running {
                     done: filling.map_or(0, |m| m.attributed_lines()),
                     total: filling.map_or(0, |m| m.line_count()),
@@ -814,7 +794,6 @@ impl FileView {
     pub fn stop_blame(&mut self, cx: &mut Context<Self>) {
         if self.run.as_ref().is_some_and(|r| !r.ended) {
             self.stop_run();
-            self.pending = None;
             self.state = State::Stopped;
             cx.notify();
         }
@@ -878,19 +857,13 @@ impl FileView {
         let lines = loaded.text.lines;
         self.stop_run();
         self.run_counter += 1;
-        let direct = self.gutter.is_none();
-        let model = BlameModel::new(lines);
-        if direct {
-            self.gutter = Some(model);
-            self.pending = None;
-        } else {
-            self.pending = Some(model);
-        }
+        // A change of a switch clears the gutter: the results of the new run show as they
+        // arrive, and one model is held at a time.
+        self.gutter = Some(BlameModel::new(lines));
         self.run = Some(Run {
             number: self.run_counter,
             key,
             ended: false,
-            direct,
         });
         self.state = State::Running;
         let job = BlameJob {
@@ -1089,10 +1062,6 @@ impl FileView {
 
     // ---- For tests and the benchmark ---------------------------------------------------------
 
-    /// Takes a message as if the source had sent it (the inbox does this for each message; a
-    /// test does it to put what it likes between two frames).
-    pub fn receive(&mut self, _message: FileMessage, _cx: &mut Context<Self>) {}
-
     /// How many tooltip texts were built so far: only a tooltip that is shown builds one.
     pub fn tip_builds(&self) -> u64 {
         self.tips_built.get()
@@ -1123,12 +1092,17 @@ impl FileView {
             _ => 0,
         };
         text + self.gutter.as_ref().map_or(0, |g| g.heap_bytes())
-            + self.pending.as_ref().map_or(0, |g| g.heap_bytes())
     }
 
     /// How many times the view was drawn.
     pub fn draws(&self) -> u64 {
         self.draws.get()
+    }
+
+    /// True once after the File side was shown: the frame gives the keyboard to the view, so
+    /// that the arrow and page keys scroll at once.
+    pub(super) fn take_focus_request(&mut self) -> bool {
+        std::mem::take(&mut self.want_focus)
     }
 
     pub(super) fn count_draw(&self) {
