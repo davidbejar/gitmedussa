@@ -14,6 +14,7 @@ use std::rc::Rc;
 struct Host {
     open: bool,
     dim: bool,
+    centred: bool,
     clicks: Rc<Cell<u32>>,
     dismissed: Rc<Cell<u32>>,
     behind: FocusHandle,
@@ -50,7 +51,8 @@ impl Render for Host {
                 )
                 .top(px(64.))
                 .on_dismiss(move |_, _| dismissed.set(dismissed.get() + 1));
-                root.child(if self.dim { layer.dim() } else { layer })
+                let layer = if self.dim { layer.dim() } else { layer };
+                root.child(if self.centred { layer.centred() } else { layer })
             })
             .on_action(cx.listener(|_, _: &gitmedussa::Dismiss, _, _| {
                 panic!("the layer handles Escape itself")
@@ -70,6 +72,7 @@ fn open(cx: &mut TestAppContext, open: bool) -> (Entity<Host>, &mut VisualTestCo
         let host = Host {
             open,
             dim: true,
+            centred: false,
             clicks: Rc::default(),
             dismissed: Rc::default(),
             behind: cx.focus_handle(),
@@ -151,6 +154,20 @@ fn the_content_sits_below_the_top_edge_and_in_the_middle(cx: &mut TestAppContext
     let window = cx.update(|window, _| window.viewport_size());
     assert_eq!(content.top(), px(64.));
     assert!((content.center().x - window.width / 2.).abs() < px(1.));
+}
+
+#[gpui::test]
+fn a_centred_layer_puts_the_content_in_the_middle_of_the_window(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, true);
+    host.update(cx, |host, cx| {
+        host.centred = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let content = cx.debug_bounds("content").expect("the content is drawn");
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!((content.center().x - window.width / 2.).abs() < px(1.));
+    assert!((content.center().y - window.height / 2.).abs() < px(1.));
 }
 
 #[gpui::test]

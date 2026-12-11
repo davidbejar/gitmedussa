@@ -1,5 +1,6 @@
 //! The main window.
 
+mod about_slot;
 mod finder_slot;
 mod session;
 
@@ -60,6 +61,8 @@ actions!(
         /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
         /// repository shown nothing handles it, so the menu item is disabled.
         FocusSearch,
+        /// Gitmedussa > About: show the About dialog.
+        About,
         /// Quit the application.
         Quit
     ]
@@ -348,6 +351,8 @@ pub struct MainView {
     answer: SilenceAnswerFn,
     /// The finder: its source, and the finder itself while it is open.
     finder: finder_slot::FinderSlot,
+    /// The About dialog, while it is open.
+    about: about_slot::AboutSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
     search: SearchBox,
     /// The recent repositories (see [`MainView::recent_repositories`]); kept with or without a
@@ -403,6 +408,7 @@ impl MainView {
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
+            about: about_slot::AboutSlot::default(),
             search: SearchBox::new(cx),
             recents,
             link: None,

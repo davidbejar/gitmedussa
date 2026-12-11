@@ -79,6 +79,11 @@ impl Layer {
         self
     }
 
+    /// Puts the content in the middle of the window, both ways.
+    pub fn centred(self) -> Self {
+        self
+    }
+
     /// What to do when the user presses the layer outside its content or presses Escape.
     pub fn on_dismiss(mut self, dismiss: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.dismiss = Some(Rc::new(dismiss));

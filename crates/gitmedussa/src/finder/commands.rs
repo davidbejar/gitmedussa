@@ -31,6 +31,7 @@ pub(crate) enum Command {
     FilesAsPath,
     FilesAsTree,
     CopyHash,
+    About,
     Quit,
     Undo,
     Redo,
@@ -48,7 +49,7 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order the finder lists them when nothing is typed.
-    pub(crate) const ALL: [Command; 28] = [
+    pub(crate) const ALL: [Command; 29] = [
         Command::OpenRepository,
         Command::Refresh,
         Command::SearchCommits,
@@ -64,6 +65,7 @@ impl Command {
         Command::FilesAsPath,
         Command::FilesAsTree,
         Command::CopyHash,
+        Command::About,
         Command::Quit,
         Command::Undo,
         Command::Redo,
@@ -97,6 +99,7 @@ impl Command {
             Command::FilesAsPath => "files-path",
             Command::FilesAsTree => "files-tree",
             Command::CopyHash => "copy-hash",
+            Command::About => "about",
             Command::Quit => "quit",
             Command::Undo => "undo",
             Command::Redo => "redo",
@@ -154,6 +157,7 @@ impl Command {
             | Command::FilesAsPath
             | Command::FilesAsTree
             | Command::Quit => true,
+            Command::About => false,
             Command::Refresh => state.can_refresh,
             Command::SearchCommits => state.can_search,
             Command::CloseTab | Command::ToggleDetails => state.tabs > 0,
@@ -293,6 +297,7 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
                 None,
                 Vec::new(),
             ),
+            Command::About => (s("About"), "", None, Vec::new()),
             Command::Quit => (
                 SharedString::from(format!("Quit {PRODUCT_NAME}")),
                 "Close the window and stop the program",
@@ -544,9 +549,43 @@ mod tests {
                 Command::IgnoreWhitespace,
                 Command::FilesAsPath,
                 Command::FilesAsTree,
+                Command::About,
                 Command::Quit,
             ]
         );
+    }
+
+    #[test]
+    fn sixteen_commands_ran_before_and_about_makes_seventeen() {
+        let runnable = |state: &WindowState| enabled(state).len();
+        // With two tabs open and a commit selected, every command that is not a write can run.
+        assert_eq!(runnable(&repository(2)), 17);
+        assert_eq!(Command::ALL.len() - WRITES.len(), 17);
+    }
+
+    #[test]
+    fn about_is_a_command_for_every_state_with_no_key_to_show() {
+        for state in [welcome(), repository(1), repository(3)] {
+            let entries = command_entries(&state);
+            let about = entry(&entries, Command::About);
+            assert_eq!(about.label, "About gitMedussa");
+            assert_eq!(about.id.as_str(), "cmd:about");
+            assert!(about.enabled);
+            assert!(about.keys.is_empty(), "no key is bound to About");
+            assert!(about.description.is_some());
+        }
+    }
+
+    #[test]
+    fn about_is_listed_with_the_usable_commands_next_to_quit() {
+        let entries = command_entries(&welcome());
+        let position = |command: Command| {
+            entries
+                .iter()
+                .position(|e| e.id.as_str() == format!("cmd:{}", command.name()))
+                .unwrap()
+        };
+        assert_eq!(position(Command::About) + 1, position(Command::Quit));
     }
 
     #[test]

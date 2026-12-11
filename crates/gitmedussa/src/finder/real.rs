@@ -326,6 +326,7 @@ fn run_command(
         Command::NextTab => window.dispatch_action(Box::new(NextTab), cx),
         Command::PreviousTab => window.dispatch_action(Box::new(PreviousTab), cx),
         Command::Quit => window.dispatch_action(Box::new(Quit), cx),
+        Command::About => {}
         Command::ToggleDetails => {
             let open = main.right_panel_open();
             main.set_right_panel_open(!open, cx);
