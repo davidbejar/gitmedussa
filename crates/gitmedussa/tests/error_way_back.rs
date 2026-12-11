@@ -398,13 +398,15 @@ fn the_note_leads_back_to_the_page_and_the_button_to_the_rows_again(cx: &mut Tes
 }
 
 #[gpui::test]
-fn retry_loads_the_same_folder_again(cx: &mut TestAppContext) {
+fn retry_loads_the_same_repository_again_by_the_top_of_its_work_tree(cx: &mut TestAppContext) {
     let mut rig = open(cx, partial(40, Some(broke())));
     assert_eq!(rig.loads(), 1);
     rig.click("retry-load");
     assert_eq!(rig.loads(), 2);
     let (folder, _) = rig.loads.borrow()[1].clone();
-    assert_eq!(folder, std::env::temp_dir());
+    // The folder was opened inside the repository; the load named the top, which retry loads (a
+    // tab opened from a subfolder keeps the repository's name and is saved by it).
+    assert_eq!(folder, std::path::Path::new("/work/repo"));
     assert!(
         rig.loads.borrow()[0].1.is_closed(),
         "the old load is stopped"
