@@ -7,12 +7,26 @@ use std::borrow::Cow;
 /// "Nov 30, 2026": the author's day, in the author's own zone (the mockup's list shows the day
 /// and the author).
 pub fn short_date(time: i64, utc_offset_minutes: i16) -> String {
-    todo!("{time} {utc_offset_minutes}")
+    // "Monday, Nov 30, 2026 at 09:12": the part between the weekday and the time.
+    let long = crate::shell::commit_details::format::long_date(time, utc_offset_minutes);
+    let day = long
+        .split_once(", ")
+        .map_or(long.as_str(), |(_, rest)| rest);
+    day.split_once(" at ")
+        .map_or(day, |(day, _)| day)
+        .to_string()
 }
 
 /// The word for what the commit did to the file.
 pub fn status_word(status: FileLogStatus) -> &'static str {
-    todo!("{status:?}")
+    match status {
+        FileLogStatus::Added => "Added",
+        FileLogStatus::Modified => "Modified",
+        FileLogStatus::Deleted => "Deleted",
+        FileLogStatus::Renamed => "Renamed",
+        FileLogStatus::Copied => "Copied",
+        FileLogStatus::TypeChanged => "Type changed",
+    }
 }
 
 /// The path as text; bytes that are not UTF-8 are shown as the replacement character.
@@ -24,7 +38,30 @@ pub fn lossy(bytes: &[u8]) -> Cow<'_, str> {
 /// than a change (it renamed or copied the file, or the file has another name at this commit
 /// than `current`, the name at the commit the screen started from).
 pub fn row_meta(row: &Row<'_>, current: &[u8]) -> String {
-    todo!("{:?} {current:?}", row.id())
+    let mut meta = short_date(row.time(), row.utc_offset_minutes());
+    let author = lossy(row.author());
+    if !author.trim().is_empty() {
+        meta.push_str(" \u{b7} ");
+        meta.push_str(&author);
+    }
+    match (row.status(), row.old_path()) {
+        (FileLogStatus::Renamed | FileLogStatus::Copied, Some(old)) => {
+            meta.push_str(" \u{b7} ");
+            meta.push_str(status_word(row.status()));
+            meta.push_str(" from ");
+            meta.push_str(&lossy(old));
+        }
+        (FileLogStatus::Modified, _) if row.path() == current => {}
+        (FileLogStatus::Modified, _) => {
+            meta.push_str(" \u{b7} as ");
+            meta.push_str(&lossy(row.path()));
+        }
+        (status, _) => {
+            meta.push_str(" \u{b7} ");
+            meta.push_str(status_word(status));
+        }
+    }
+    meta
 }
 
 #[cfg(test)]
