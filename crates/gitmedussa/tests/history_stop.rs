@@ -95,3 +95,31 @@ fn closing_the_history_during_the_ancestor_check_kills_it(cx: &mut TestAppContex
         "the ancestor check was left running"
     );
 }
+
+#[gpui::test]
+fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppContext) {
+    // Each read takes 30 ms in this stand-in. A new selection every 10 ms must leave a read that
+    // is still healthy alone (as the details worker does): killing it would start a new
+    // `cat-file` for every selection. The old read's answer is still never shown.
+    let (world, cx) = open(cx, "quick", "slow-cat-file", Head::Unknown);
+    show(&world, cx, world.commits.main[0]);
+    let history = world.main.read_with(cx, |m, _| m.history_view()).unwrap();
+    let mut rows = 0;
+    while rows < 4 {
+        wait_for(cx, "a row", || true);
+        rows = history.read_with(cx, |h, _| h.model().row_count());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    wait_for(cx, "the first read to start", || spawns(&world) >= 1);
+    for n in 0..30usize {
+        let id = world.commits.main[n % 4];
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(id, window, cx)));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    assert!(
+        spawns(&world) <= 2,
+        "{} cat-file processes for 30 selections",
+        spawns(&world)
+    );
+}
