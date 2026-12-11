@@ -418,8 +418,8 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
 
     // The options of every blame, in order. `-c blame.showRoot=false` keeps the boundary mark of a
     // root commit whatever the config says. `--no-textconv` stops a textconv program and keeps
-    // Git's lines the raw blob's. `--ignore-revs-file=` (empty) clears the list a config names:
-    // `-c blame.ignoreRevsFile=` does not. The algorithm and the indent heuristic are Git's
+    // Git's lines the raw blob's. `--no-ignore-revs-file` clears the list a config names, a missing file
+    // included: `--ignore-revs-file=` and `-c blame.ignoreRevsFile=` do not. The algorithm and the indent heuristic are Git's
     // defaults, set against `diff.algorithm` and `diff.indentHeuristic`.
     let blame_options = [
         "-c",
@@ -429,7 +429,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         "--no-textconv",
         "--diff-algorithm=myers",
         "--indent-heuristic",
-        "--ignore-revs-file=",
+        "--no-ignore-revs-file",
     ];
     let blame_at =
         |more: &[&'static str], rev: &'static str, path: &'static str| -> Vec<&'static str> {

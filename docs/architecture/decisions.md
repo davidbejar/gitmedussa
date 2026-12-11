@@ -981,7 +981,7 @@ maintainer unless it says so.
 
 ```text
 git <global -c options> -c blame.showRoot=false blame --incremental --no-textconv \
-    --diff-algorithm=myers --indent-heuristic --ignore-revs-file= [-M] [-C] <commit> -- <path>
+    --diff-algorithm=myers --indent-heuristic --no-ignore-revs-file [-M] [-C] <commit> -- <path>
 git <global -c options> --literal-pathspecs ... the same without <commit>   (the file on disk)
 ```
 
@@ -1005,9 +1005,13 @@ repository that sets each value.
 - `--no-textconv`: plain blame runs `diff.<driver>.textconv` programs. Pinned off.
 - `--diff-algorithm=myers`, `--indent-heuristic`: `diff.algorithm` and `diff.indentHeuristic`
   change which lines are blamed. The command line wins over the config.
-- `--ignore-revs-file=`: `blame.ignoreRevsFile` changes the attribution, and `-c
-  blame.ignoreRevsFile=` does not reset it (the empty entry sorts first). The empty option on
-  the command line does.
+- `--no-ignore-revs-file`: `blame.ignoreRevsFile` changes the attribution, and when it names a
+  file the repository does not have (a common global setting) every blame fails. `-c
+  blame.ignoreRevsFile=` does not reset it (the empty entry sorts first), and
+  `--ignore-revs-file=` does not either (its empty entry comes after the config's in the same
+  list, and Git opens the missing file). `--no-ignore-revs-file` clears the list before any file
+  is read. Found in review; in Git's source at v2.31.0 it is a string-list option that is cleared
+  when negated.
 - `-c blame.showRoot=false`: with `true` the `boundary` line is not printed. The model keeps the
   mark.
 - Not pinned, since they changed nothing in `--incremental` output: `blame.coloring`,
@@ -1018,7 +1022,7 @@ repository that sets each value.
   the graph shows the recorded one. Working choice: leave it and document it.
 
 **Not verified.** Only Git 2.54 was available. On the minimum Git, 2.31.0, these were not
-checked: that `--no-textconv`, `--ignore-revs-file=` (empty value), `--diff-algorithm=myers`
+checked: that `--no-textconv`, `--no-ignore-revs-file`, `--diff-algorithm=myers`
 and `--indent-heuristic` are accepted by `blame`, and what `--end-of-options` does there. My
 reading is that blame passes unknown options on to the diff option parser, so the first and the
 last two are accepted, but that is only a reading. The CI runs on whatever Git the runners have.

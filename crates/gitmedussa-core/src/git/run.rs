@@ -321,10 +321,12 @@ const RENAME_SCORE: &str = "-M50%";
 ///   of the stored blob, which is the text the view shows.
 /// - `--diff-algorithm=myers` and `--indent-heuristic`: Git's defaults, set on the command line
 ///   because `diff.algorithm` and `diff.indentHeuristic` change which commit a line is blamed on.
-/// - `--ignore-revs-file=` (an empty name): clears the list of ignored revisions that
-///   `blame.ignoreRevsFile` names, which would blame lines on another commit. Setting
-///   `-c blame.ignoreRevsFile=` is not enough: Git sorts that empty entry before the others and
-///   reads the others after it.
+/// - `--no-ignore-revs-file`: clears the list of ignored revisions before any file is read, so
+///   a `blame.ignoreRevsFile` in the config neither blames lines on another commit nor, when it
+///   names a file the repository does not have, makes every blame fail. `--ignore-revs-file=`
+///   (an empty name) does not do this: the empty entry comes after the config's in the same
+///   list and Git then opens the missing file. `-c blame.ignoreRevsFile=` does not either: Git
+///   sorts that empty entry before the others and reads the others after it.
 ///
 /// `-M` and `-C` come next when asked, then the revision (a commit's blame only), then `--`
 /// and the path. `--end-of-options` is not used: the revision is 40 hex digits and cannot be an
@@ -337,7 +339,7 @@ const BLAME: &[&str] = &[
     "--no-textconv",
     "--diff-algorithm=myers",
     "--indent-heuristic",
-    "--ignore-revs-file=",
+    "--no-ignore-revs-file",
 ];
 
 const STASHES: &[&str] = &[

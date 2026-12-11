@@ -18,7 +18,7 @@
 //!
 //! ```text
 //! git -c blame.showRoot=false blame --incremental --no-textconv --diff-algorithm=myers
-//!     --indent-heuristic --ignore-revs-file= [-M] [-C] <commit> -- <path>
+//!     --indent-heuristic --no-ignore-revs-file [-M] [-C] <commit> -- <path>
 //! git --literal-pathspecs ... the same without <commit>        (the file on disk)
 //! ```
 //!
