@@ -9,11 +9,13 @@ use super::view::{
     unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
+use crate::history::ViewKind;
 use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
 use crate::shell::commit_details::{
-    CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
+    CommitDetailsPanel, FileHistoryRequested, FileSelected, FilesArrived, PanelPressed,
+    ParentSelected,
 };
 use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
@@ -823,6 +825,13 @@ fn connect_details(
         window,
         move |main, _, event: &FileSelected, window, cx| {
             file_diff::open_file(main, id, event, window, cx)
+        },
+    ));
+    subscriptions.push(cx.subscribe_in(
+        &panel,
+        window,
+        move |main, _, event: &FileHistoryRequested, window, cx| {
+            main.open_file_history(&event.path, event.commit, ViewKind::Diff, window, cx);
         },
     ));
     subscriptions.push(cx.subscribe_in(

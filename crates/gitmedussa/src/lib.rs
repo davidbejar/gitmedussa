@@ -71,7 +71,8 @@ pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
     text::{counts_text, files_heading, CountsText, HeaderText},
-    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
+    CommitDetailsPanel, DetailsChoices, FileHistoryRequested, FileLayout, FileSelected,
+    PanelPressed, ParentSelected,
 };
 pub use shell::git_prompt::{
     GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
