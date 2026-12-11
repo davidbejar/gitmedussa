@@ -15,7 +15,11 @@ mod model;
 mod port;
 mod view;
 
-pub use model::{build_rows, FolderState, Folders, List, Mark, Row, Snapshot, LIST_LIMIT};
+#[allow(unused_imports)] // TrackedEntry and UntrackedItem: used from the next commit on
+pub use model::{
+    build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, UntrackedItem,
+    LIST_LIMIT,
+};
 pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;

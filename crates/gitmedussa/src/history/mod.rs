@@ -10,6 +10,7 @@ pub mod sides;
 pub mod source;
 pub mod strip;
 pub mod text;
+pub mod uncommitted;
 pub mod view;
 
 pub use points::{HistoryPoint, PointSink};
