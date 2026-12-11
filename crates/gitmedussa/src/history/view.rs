@@ -38,6 +38,7 @@ use crate::diff::{
 };
 use crate::graph::scrollbar_view::{scrollbar, ScrollbarState};
 use crate::graph::DetailsPort;
+use crate::shell::left_panel::icons::{icon, Icon};
 use crate::shell::messages::{error_text, ErrorText};
 use crate::theme;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver};
@@ -522,6 +523,12 @@ impl HistoryView {
     fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
         if self.model.move_selection(by) {
             if let Some(ix) = self.model.selected_item() {
+                // The last item brings the footer into view with it.
+                let ix = if ix + 1 == self.model.item_count() {
+                    ix + self.footer_items()
+                } else {
+                    ix
+                };
                 self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             }
             self.selection_moved(cx);
@@ -726,6 +733,9 @@ impl HistoryView {
                             .unwrap_or_default();
                         list::extra_row(ix, label, is_selected, cx)
                     }
+                    None if ix == self.model.item_count() && self.footer_items() > 0 => {
+                        self.footer().into_any_element()
+                    }
                     None => list::gone(),
                 }
             })
@@ -792,6 +802,12 @@ impl HistoryView {
                     .min_w_0()
                     .items_center()
                     .gap(px(8.))
+                    .child(
+                        div()
+                            .debug_selector(|| "history-header-icon".into())
+                            .flex_none()
+                            .child(icon(Icon::Clock, 15., 1.9, theme::muted())),
+                    )
                     .child(
                         div()
                             .flex_none()
@@ -887,36 +903,43 @@ impl HistoryView {
         )
     }
 
-    fn footer(&self) -> Option<gpui::Div> {
-        let rule = || div().flex_1().h(px(1.)).bg(theme::border());
+    /// The footer is the last item of the scrolled list: "Loading older commits" while the run
+    /// goes, "End of history" when it ended. Nothing after a failure (the failure is shown).
+    fn footer_items(&self) -> usize {
         match self.model.status() {
-            Status::Loading => Some(
-                div()
-                    .debug_selector(|| "history-loading-more".into())
-                    .flex_none()
-                    .px(px(14.))
-                    .py(px(8.))
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .child("Loading older commits\u{2026}"),
-            ),
-            Status::Complete => Some(
-                div()
-                    .debug_selector(|| "history-end".into())
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(14.))
-                    .py(px(8.))
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .child(rule())
-                    .child("End of history")
-                    .child(rule()),
-            ),
-            Status::Failed(_) => None,
+            Status::Loading | Status::Complete => 1,
+            Status::Failed(_) => 0,
         }
+    }
+
+    /// The footer as an item of the list: one row high, the text centred in the part above the 16
+    /// pixels of room under the list (the mockup's bottom padding).
+    fn footer(&self) -> gpui::Div {
+        let rule = || div().flex_1().h(px(1.)).bg(theme::border());
+        let line = div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(12.))
+            .text_color(theme::muted());
+        let line = match self.model.status() {
+            Status::Complete => line
+                .debug_selector(|| "history-end".into())
+                .child(rule())
+                .child("End of history")
+                .child(rule()),
+            _ => line
+                .debug_selector(|| "history-loading-more".into())
+                .child("Loading older commits\u{2026}"),
+        };
+        div()
+            .flex()
+            .flex_none()
+            .h(px(ROW_H))
+            .px(px(14.))
+            .pb(px(16.))
+            .child(line)
     }
 
     fn list_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {
@@ -944,7 +967,7 @@ impl HistoryView {
         }
         let list = uniform_list(
             "history-rows",
-            self.model.item_count(),
+            self.model.item_count() + self.footer_items(),
             cx.processor(|this, range: Range<usize>, _window, cx| this.items(range, cx)),
         )
         .track_scroll(&self.scroll)
@@ -959,7 +982,6 @@ impl HistoryView {
                 .child(scrollbar(self.scroll.clone(), Rc::clone(&self.scrollbar))),
         )
         .children(self.failure_box())
-        .children(self.footer())
     }
 
     fn right_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {

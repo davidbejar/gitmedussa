@@ -265,6 +265,41 @@ const DIFF: &[Op] = &[
     M(15., 3.),
     L(9., 21.),
 ];
+/// The mockup's clock of the file history header: an open circle that ends in an arrow head, and
+/// the hands.
+const CLOCK: &[Op] = &[
+    M(3.5, 12.),
+    C(3.5, 16.69, 7.31, 20.5, 12., 20.5),
+    C(16.69, 20.5, 20.5, 16.69, 20.5, 12.),
+    C(20.5, 7.31, 16.69, 3.5, 12., 3.5),
+    Q(8.59, 3.54, 6.1, 5.9),
+    M(3.5, 4.5),
+    L(3.5, 8.5),
+    L(7.5, 8.5),
+    M(12., 7.5),
+    L(12., 12.),
+    L(15., 14.),
+];
+
+/// The mockup's rename mark (a 14 unit drawing, here on the 24 grid): a rounded square with an
+/// arrow in it.
+const RENAME: &[Op] = &[
+    M(6.8, 1.7),
+    L(17.2, 1.7),
+    Q(22.3, 1.7, 22.3, 6.8),
+    L(22.3, 17.2),
+    Q(22.3, 22.3, 17.2, 22.3),
+    L(6.8, 22.3),
+    Q(1.7, 22.3, 1.7, 17.2),
+    L(1.7, 6.8),
+    Q(1.7, 1.7, 6.8, 1.7),
+    M(7.7, 12.),
+    L(16.3, 12.),
+    M(12.9, 8.6),
+    L(16.3, 12.),
+    L(12.9, 15.4),
+];
+
 const HISTORY: &[Op] = &[
     M(14., 3.),
     L(6.5, 3.),
@@ -350,6 +385,10 @@ pub enum Icon {
     History,
     /// A repository (a book).
     Repo,
+    /// A clock with an arrow going back: the file history screen's header.
+    Clock,
+    /// A rounded square with an arrow: "this commit renamed the file".
+    Rename,
 }
 
 impl Icon {
@@ -381,6 +420,8 @@ impl Icon {
             Icon::Diff => DIFF,
             Icon::History => HISTORY,
             Icon::Repo => REPO,
+            Icon::Clock => CLOCK,
+            Icon::Rename => RENAME,
         }
     }
 }

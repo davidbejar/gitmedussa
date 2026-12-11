@@ -1133,6 +1133,10 @@ fn the_footers_are_the_end_of_the_scrolled_list_with_room_below(cx: &mut TestApp
     let end = bounds_of(cx, "history-end".into()).expect("the end");
     assert!((end.top() - last.bottom()).abs() < gpui::px(1.));
     // Room below the line, 16 px as in the mockup, inside the item.
-    let item_bottom = end.top() + gpui::px(54.);
-    assert!(end.bottom() + gpui::px(16.) <= item_bottom + gpui::px(1.));
+    let list = bounds_of(cx, "history-list".into()).expect("the list");
+    assert!(
+        (end.bottom() + gpui::px(16.) - (last.bottom() + gpui::px(54.))).abs() < gpui::px(1.),
+        "16 px under the line, inside an item one row high: {end:?}"
+    );
+    assert!(end.bottom() + gpui::px(16.) <= list.bottom());
 }
