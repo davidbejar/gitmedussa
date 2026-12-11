@@ -21,6 +21,7 @@
 //! the mouse and the keyboard is.
 
 pub mod menu;
+pub mod menu_view;
 
 use crate::theme;
 use gpui::prelude::FluentBuilder as _;
