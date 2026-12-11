@@ -2,6 +2,7 @@
 
 mod about_slot;
 mod finder_slot;
+mod history_slot;
 mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
@@ -355,6 +356,8 @@ pub struct MainView {
     answer: SilenceAnswerFn,
     /// The finder: its source, and the finder itself while it is open.
     finder: finder_slot::FinderSlot,
+    /// How the file history screen's runs are made, and the benchmark's sink for its points.
+    history: history_slot::HistorySlot,
     /// The About dialog, while it is open.
     about: about_slot::AboutSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
@@ -415,6 +418,7 @@ impl MainView {
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
+            history: history_slot::HistorySlot::new(),
             about: about_slot::AboutSlot::default(),
             search: SearchBox::new(cx),
             recents,
@@ -644,6 +648,11 @@ impl MainView {
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
         let diff = self.shown().and_then(|page| page.diff.as_ref());
         let graph = self.shown().and_then(|page| page.graph.as_ref());
+        if let Some((history, _)) = self.shown().and_then(|page| page.history.as_ref()) {
+            if drawn {
+                return history.focus_handle(cx);
+            }
+        }
         match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
             (None, Some(graph)) if drawn => graph.focus_handle(cx),
@@ -1085,6 +1094,8 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A diff that is asked for takes the centre from the history.
+        self.close_page_history(id, window, cx);
         let subscription = cx.subscribe_in(
             &view,
             window,
@@ -1316,6 +1327,9 @@ impl Render for MainView {
         } else if current.is_none() {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
+        } else if let Some((history, _)) = current.and_then(|page| page.history.as_ref()) {
+            // The file history takes the whole centre, over the graph and over a diff that is open.
+            history.clone().into_any_element()
         } else if let Some((diff, _)) = current.and_then(|page| page.diff.as_ref()) {
             match current.and_then(|page| page.centre.as_ref()) {
                 // The one-column graph beside the diff: a fixed strip, the diff takes the rest.

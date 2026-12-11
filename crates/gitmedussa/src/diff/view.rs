@@ -123,6 +123,9 @@ pub struct DiffView {
     /// The reading position of the file whose document was replaced by a state without rows
     /// (loading, for example): returned to when its lines come back.
     kept: Option<(SharedString, Position)>,
+    /// Whether the header has its close button. A screen that has its own (the file history)
+    /// takes it away.
+    closable: bool,
 }
 
 impl EventEmitter<DiffEvent> for DiffView {}
@@ -146,6 +149,15 @@ impl DiffView {
             convert: None,
             pointer: None,
             kept: None,
+            closable: true,
+        }
+    }
+
+    /// Shows the close button of the header or not (shown by default).
+    pub fn set_closable(&mut self, closable: bool, cx: &mut Context<Self>) {
+        if self.closable != closable {
+            self.closable = closable;
+            cx.notify();
         }
     }
 
@@ -509,7 +521,7 @@ fn button_shell(selector: &'static str) -> gpui::Div {
 }
 
 /// One button of a segmented control. `None` for the handler draws it disabled.
-fn segment(
+pub(crate) fn segment(
     selector: &'static str,
     label: &'static str,
     selected: bool,
@@ -546,7 +558,7 @@ fn segment(
     }
 }
 
-fn segmented(children: Vec<gpui::AnyElement>) -> gpui::Div {
+pub(crate) fn segmented(children: Vec<gpui::AnyElement>) -> gpui::Div {
     div()
         .flex()
         .flex_none()
@@ -607,7 +619,7 @@ fn checkbox(
     }
 }
 
-fn status_colour(status: ChangeStatus) -> gpui::Rgba {
+pub(crate) fn status_colour(status: ChangeStatus) -> gpui::Rgba {
     match status {
         ChangeStatus::Added => theme::diff_added_mark(),
         ChangeStatus::Modified => theme::diff_changed_mark(),
@@ -637,7 +649,7 @@ fn split_path(path: &str) -> (&str, &str) {
     }
 }
 
-fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
+fn file_header(header: &DiffHeader, closable: bool, cx: &mut Context<DiffView>) -> gpui::Div {
     let tone = status_colour(header.status);
     let (folders, name) = split_path(&header.path);
     // The identity takes what the buttons leave, never less than 240 px (the buttons wrap to the
@@ -759,21 +771,23 @@ fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
                 ))
                 .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).bg(theme::border()))
         })
-        .child(
-            div()
-                .id("diff-close")
-                .debug_selector(|| "diff-close".into())
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(30.))
-                .rounded(px(7.))
-                .text_size(px(15.))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme::chip()))
-                .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
-                .child("\u{2715}"),
-        );
+        .when(closable, |controls| {
+            controls.child(
+                div()
+                    .id("diff-close")
+                    .debug_selector(|| "diff-close".into())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(30.))
+                    .rounded(px(7.))
+                    .text_size(px(15.))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme::chip()))
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                    .child("\u{2715}"),
+            )
+        });
     div()
         .debug_selector(|| "diff-header".into())
         .flex()
@@ -1105,7 +1119,7 @@ impl Render for DiffView {
         let Some(document) = &self.document else {
             return root;
         };
-        let header = file_header(&document.header, cx);
+        let header = file_header(&document.header, self.closable, cx);
         let (show_options, content) = match &document.body {
             DiffBody::Text(text) => {
                 if !self.body.has_rows() && (self.convert.is_some() || self.body.is_building()) {

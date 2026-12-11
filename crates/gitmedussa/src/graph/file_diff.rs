@@ -288,15 +288,27 @@ pub(crate) fn apply_file_event(
         discard(event.reply, cx);
         return;
     };
-    match event.reply {
+    show_reply(&open.view, &open.header, &open.request, event.reply, cx);
+}
+
+/// Shows one reply of the worker's file slot in `view`: a diff becomes its document, the MD5 of a
+/// binary side becomes the state of the side that waits for it. Shared with the history screen,
+/// which has a diff view and a worker of its own.
+pub(crate) fn show_reply(
+    view: &Entity<DiffView>,
+    header: &DiffHeader,
+    request: &FileRequest,
+    reply: FileReply,
+    cx: &mut App,
+) {
+    match reply {
         FileReply::Diff(outcome) => {
-            let document = document_for(open.header.clone(), &open.request, outcome);
-            open.view
-                .update(cx, |view, cx| view.set_document(document, cx));
+            let document = document_for(header.clone(), request, outcome);
+            view.update(cx, |view, cx| view.set_document(document, cx));
         }
         FileReply::Md5 { blob, digest } => {
             let state = md5_state(digest);
-            open.view.update(cx, |view, cx| {
+            view.update(cx, |view, cx| {
                 let waiting = waiting_sides(view, blob);
                 for side in waiting.into_iter().flatten() {
                     view.set_md5(side, state.clone(), cx);
@@ -335,18 +347,40 @@ fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Co
     if open.following {
         return;
     }
+    answer_event(
+        &open.view,
+        &open.header,
+        &mut open.request,
+        &mut open.generation,
+        worker.as_ref(),
+        event,
+        cx,
+    );
+}
+
+/// Answers a control of the diff view `view` that shows the file of `request`: the request
+/// changes and the worker is asked again (`generation` is the new one), or the MD5 of a side is
+/// asked for. Shared with the history screen.
+pub(crate) fn answer_event(
+    view: &Entity<DiffView>,
+    header: &DiffHeader,
+    request: &mut FileRequest,
+    generation: &mut Generation,
+    worker: &dyn super::wiring::DetailsPort,
+    event: &DiffEvent,
+    cx: &mut App,
+) {
     match event {
         DiffEvent::LoadAnyway => {
-            open.request.force = true;
-            reload(open, worker.as_ref(), cx);
+            request.force = true;
+            *generation = reload(view, header, request, worker, cx);
         }
         DiffEvent::IgnoreWhitespaceChanged(on) => {
-            open.request.ignore_whitespace = *on;
-            reload(open, worker.as_ref(), cx);
+            request.ignore_whitespace = *on;
+            *generation = reload(view, header, request, worker, cx);
         }
         DiffEvent::ComputeMd5(side) => {
-            let blob = open
-                .view
+            let blob = view
                 .read(cx)
                 .document()
                 .and_then(|document| match &document.body {
@@ -360,8 +394,7 @@ fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Co
                 )),
             };
             if let Some(state) = refused {
-                open.view
-                    .update(cx, |view, cx| view.set_md5(*side, state, cx));
+                view.update(cx, |view, cx| view.set_md5(*side, state, cx));
             }
         }
         DiffEvent::ModeChanged(_)
@@ -371,15 +404,17 @@ fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Co
     }
 }
 
-/// Asks for the open file again, as its request now stands; the view shows it loading (and keeps
-/// the reading position for when the lines come back).
+/// Asks for `request` again; the view shows it loading (and keeps the reading position for when
+/// the lines come back). The new generation.
 fn reload(
-    open: &mut OpenFile,
+    view: &Entity<DiffView>,
+    header: &DiffHeader,
+    request: &FileRequest,
     worker: &dyn super::wiring::DetailsPort,
-    cx: &mut Context<MainView>,
-) {
-    empty_view(open, cx);
-    open.generation = worker.request_file(open.request.clone());
+    cx: &mut App,
+) -> Generation {
+    empty_view_of(view, header, cx);
+    worker.request_file(request.clone())
 }
 
 /// The content size (both sides) from which a text is freed off the UI thread.
@@ -411,7 +446,7 @@ fn is_large(bytes: usize, diff: &FileDiff) -> bool {
 
 /// Drops a reply the window does not take: a large text on a background thread, as when a text
 /// that was shown is replaced, anything else here.
-fn discard(reply: FileReply, cx: &App) {
+pub(crate) fn discard(reply: FileReply, cx: &App) {
     if let FileReply::Diff(DiffOutcome::Text(text)) = reply {
         if reply_drops_off_thread(&text) {
             cx.background_spawn(async move { drop(text) }).detach();
@@ -439,10 +474,14 @@ pub(super) fn free_in_background(held: Option<TextDiff>, cx: &App) {
 /// the UI thread: the view's own references go now, in this update, so the one held here is the
 /// last.
 pub(crate) fn empty_view(open: &OpenFile, cx: &mut App) {
-    let held = hold_large_text(&open.view, cx);
-    let loading = DiffDocument::loading(open.header.clone());
-    open.view
-        .update(cx, |view, cx| view.set_document(loading, cx));
+    empty_view_of(&open.view, &open.header, cx);
+}
+
+/// [`empty_view`] for a view and the header of its file.
+pub(crate) fn empty_view_of(view: &Entity<DiffView>, header: &DiffHeader, cx: &mut App) {
+    let held = hold_large_text(view, cx);
+    let loading = DiffDocument::loading(header.clone());
+    view.update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
 }
 

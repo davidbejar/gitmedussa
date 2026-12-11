@@ -134,9 +134,12 @@ impl SearchBox {
                         }
                     }
                     TextInputEvent::Released => {
-                        let handle = match &graph {
-                            Some(graph) => graph.focus_handle(cx),
-                            None => main.focus_handle(cx),
+                        // The keys go where the page keeps them: its history when one is open
+                        // (so Escape still closes it), else its diff or graph.
+                        let handle = match (main.history_view(), &graph) {
+                            (Some(history), _) => history.focus_handle(cx),
+                            (None, Some(graph)) => graph.focus_handle(cx),
+                            (None, None) => main.focus_handle(cx),
                         };
                         window.focus(&handle, cx);
                     }
