@@ -168,9 +168,18 @@ credentials). That works only while the repository is public.
 ### What it builds
 
 The `build` job calls the Package workflow (`package.yml`, through its `workflow_call` trigger)
-with the tagged commit: the same three installers and smoke tests as on every pull request. The
-cargo cache is not used for a release build, so a published installer never depends on a cache
-written by another run. `GITMEDUSSA_COMMIT` is the tagged commit.
+with `release: true`: the same three installers and smoke tests as on every pull request. The
+called workflow runs inside the tag-push run, so its checkout is `github.sha`, the tagged commit
+that the `check` job compared with the tag on GitHub; `GITMEDUSSA_COMMIT` is that commit. The
+release flag makes the gate let the build through and leaves out the cargo cache, so a published
+installer never depends on a cache written by another run.
+
+No input of `package.yml` names a commit to check out. `package.yml` can also be started by hand
+(`workflow_dispatch`), and the two triggers share the `inputs` context: a checkout taken from an
+input would let a manual run on `main` build code that the input names, in `main`'s cache scope
+(CodeQL rule `actions/cache-poisoning/poisonable-step`). `tools/test_workflows.py`, run by the
+`bench-tools` job, fails if any workflow that can be started by hand, or any workflow it calls,
+checks out a ref taken from an input.
 
 ### What it publishes
 
