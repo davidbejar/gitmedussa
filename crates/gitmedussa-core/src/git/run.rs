@@ -305,6 +305,36 @@ const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf|core\.ignorecase)$";
 
 const RENAME_SCORE: &str = "-M50%";
 
+/// The options of every blame, in order (working choices of iteration 5, see
+/// `docs/architecture/decisions.md`).
+///
+/// - `-c blame.showRoot=false`: a root commit keeps Git's `boundary` mark whatever the config
+///   says.
+/// - `--incremental`: the entries as Git finds them, newest commits first, with no file text.
+/// - `--no-textconv`: no `diff.<driver>.textconv` program runs (blame runs it by default, and
+///   with `diff.<driver>.cachetextconv` writes a cache note), and the lines Git counts are those
+///   of the stored blob, which is the text the view shows.
+/// - `--diff-algorithm=myers` and `--indent-heuristic`: Git's defaults, set on the command line
+///   because `diff.algorithm` and `diff.indentHeuristic` change which commit a line is blamed on.
+/// - `--ignore-revs-file=` (an empty name): clears the list of ignored revisions that
+///   `blame.ignoreRevsFile` names, which would blame lines on another commit. Setting
+///   `-c blame.ignoreRevsFile=` is not enough: Git sorts that empty entry before the others and
+///   reads the others after it.
+///
+/// `-M` and `-C` come next when asked, then the revision (a commit's blame only), then `--`
+/// and the path. `--end-of-options` is not used: the revision is 40 hex digits and cannot be an
+/// option, and the path follows `--`.
+const BLAME: &[&str] = &[
+    "-c",
+    "blame.showRoot=false",
+    "blame",
+    "--incremental",
+    "--no-textconv",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "--ignore-revs-file=",
+];
+
 const STASHES: &[&str] = &[
     "-g",
     "-z",
@@ -467,8 +497,22 @@ impl Run<'_> {
                 moved,
                 copied,
             } => {
-                let _ = (target, path, moved, copied);
-                todo!()
+                let cmd = match target {
+                    BlameTarget::Commit(_) => in_repository(repo),
+                    BlameTarget::WorkTree { config } => reading_work_tree(repo, config)?,
+                };
+                let path = file_path_arg(path)?;
+                let mut cmd = cmd.args(BLAME);
+                if moved {
+                    cmd = cmd.arg("-M");
+                }
+                if copied {
+                    cmd = cmd.arg("-C");
+                }
+                if let BlameTarget::Commit(commit) = target {
+                    cmd = cmd.arg(commit.to_hex().as_str());
+                }
+                cmd.arg("--").arg(path)
             }
         })
     }
@@ -628,6 +672,29 @@ fn batch_names(names: &[RefName]) -> Result<impl Iterator<Item = &str>> {
         return refuse("a name that is not a branch or a remote-tracking branch");
     }
     Ok(names.iter().map(RefName::as_str))
+}
+
+/// The path of a file to blame as an argument: one name of a file of the work tree, in Git's
+/// form (`/` between the parts). Refused: an empty path, a NUL (an argument cannot hold one), an
+/// empty part (`a//b`, a leading or trailing `/`), `.` and `..`. Anything else, a leading `-`
+/// included, is data: it follows `--`.
+fn file_path_arg(path: &[u8]) -> Result<OsString> {
+    let refuse = |why: &str| {
+        Err(Error::git_io(
+            "git blame",
+            &std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string()),
+        ))
+    };
+    if path.contains(&0) {
+        return refuse("a path with a NUL byte");
+    }
+    if path
+        .split(|&b| b == b'/')
+        .any(|part| part.is_empty() || part == b"." || part == b"..")
+    {
+        return refuse("a path that is not the name of one file");
+    }
+    path_arg(path)
 }
 
 /// A path as a command-line argument.
