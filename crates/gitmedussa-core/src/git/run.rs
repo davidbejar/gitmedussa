@@ -12,7 +12,7 @@
 //!
 //! Every run in a repository starts with the global options of `command.rs`, then
 //! `--git-dir=<git dir>` and, with a work tree, `--work-tree=<work tree>` (see
-//! [`in_repository`]); runs that read working files add `--literal-pathspecs`.
+//! [`in_repository`]); runs that read working files and the file-log runs add `--literal-pathspecs`.
 //!
 //! Each run, the constant or arguments that follow, and how its data stays out of the options
 //! (`pinning.rs` holds the exact command lines):
@@ -60,6 +60,17 @@
 //!   back, which is read as the files format.
 //! - `Status`: `status --ignore-submodules=dirty` and [`STATUS`]. No input.
 //! - `IgnoredFolders`: `status --ignore-submodules=dirty` and [`IGNORED_FOLDERS`]. No input.
+//! - `FileLog`, `LaterCommits`: `--literal-pathspecs log`, the diff-safe options, the file-log
+//!   options (see `FILE_LOG_COMMON`), `--follow -M50% -l1000` for the first and `--no-renames
+//!   --no-follow` for the second, the global `-c core.precomposeUnicode=false` (and
+//!   `-c diff.renameLimit=1000` for the first) before `log`, `--end-of-options`, the revision
+//!   (`<id>`, or `<id>..<id>`: hex by construction), `--` and one path. The path is bytes from
+//!   the repository's own data, treated as hostile: it follows `--`, `--literal-pathspecs` makes
+//!   it no pattern and no pathspec magic, and a path that is not one file name (the blame runs'
+//!   rule: empty, a NUL, an empty part, `.` or `..`, and on Windows a backslash or a colon, or not
+//!   UTF-8) is refused before any process starts. No `GIT_FLUSH=0`: Git flushes after each commit
+//!   on a pipe, so an entry arrives as it is found. No input.
+//! - `IsAncestor`: `merge-base --is-ancestor <id> <id>`. No input. Exit code 1 is an answer.
 //! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
 //! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
 //!   literal pathspecs.
@@ -70,7 +81,8 @@
 //!   (literal pathspecs, filter drivers neutralised) and needs a work tree that may be read.
 //!
 //! `--` ends the options of `log`, `diff-tree`, `ls-files` and `for-each-ref` in every Git
-//! version; nothing else is needed, so no run uses `--end-of-options`. Every `--format` holds a
+//! version; nothing else is needed, so only the file-log runs use `--end-of-options` (Git 2.24;
+//! the minimum is 2.31.0), in front of the revision, besides the `--` before the path. Every `--format` holds a
 //! `%`: Git's `pretty.c` then reads it as a format of its own and never looks up a
 //! `pretty.<name>` alias, and an explicit format means `format.pretty` is never read. No run
 //! asks for a signature (`%G`, `%(signature)`, `--show-signature`), a patch, `--output`, `-O`,
@@ -183,6 +195,23 @@ pub(crate) enum Run<'a> {
     Untracked {
         config: &'a ConversionConfig,
         folder: &'a [u8],
+    },
+    /// The commits that changed one file, from `start` back in time, following renames, each with
+    /// what it did to the file (the earlier history of a file). `path` is bytes, taken literally.
+    FileLog { start: ObjectId, path: &'a [u8] },
+    /// The commits that changed one file between `start` (left out) and `head`, newest first,
+    /// under the name the file had at `start` (the later history of a file). Only meaningful when
+    /// `start` is an ancestor of `head`: see [`Run::IsAncestor`].
+    LaterCommits {
+        start: ObjectId,
+        head: ObjectId,
+        path: &'a [u8],
+    },
+    /// Whether `ancestor` is `descendant` or one of its ancestors: exit code 0 when it is, 1 when
+    /// it is not; anything else is a failure.
+    IsAncestor {
+        ancestor: ObjectId,
+        descendant: ObjectId,
     },
     /// The blame of one file, streamed with `--incremental`: who last changed each line. `path`
     /// is the file as Git names it, relative to the top of the work tree; `moved` and `copied`
@@ -312,6 +341,39 @@ const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf|core\.ignorecase)$";
 
 const RENAME_SCORE: &str = "-M50%";
 
+/// The options both file-log runs share, after [`DIFF_SAFE`]. `--root` shows a first commit (a
+/// repository's `log.showRoot` would hide it); `--diff-merges=first-parent` compares a merge with
+/// its first parent, as the changed files of a commit do, so a merge that changed the file against
+/// it is listed once and `--follow` does not drop it (it prints nothing for a commit with no diff);
+/// `-z --name-status` print the status and the paths of each entry; `--no-relative` and
+/// `--ignore-submodules=none` keep the config's `diff.relative` and `diff.ignoreSubmodules` out.
+/// There is no `GIT_FLUSH=0`: entries are few and far between, and Git flushes after each commit
+/// by default on a pipe, so each arrives as it is found.
+const FILE_LOG_COMMON: &[&str] = &[
+    "--root",
+    "--diff-merges=first-parent",
+    "-z",
+    "--date=raw",
+    LOG_FORMAT,
+    "--name-status",
+    "--no-relative",
+    "--ignore-submodules=none",
+];
+/// `--follow` makes the walk track the file across renames; `-M50%` and `-l1000` fix the rename
+/// detection against `diff.renames` and `diff.renameLimit`, as for the changed files. `-l1000`
+/// does not reach the rename search of `--follow` (checked with Git 2.54), the config key does:
+/// see [`FILE_LOG_FOLLOW_CONFIG`].
+const FILE_LOG_FOLLOW: &[&str] = &["--follow", RENAME_SCORE, "-l1000"];
+/// The later commits do not follow: Git follows a name back in time, never forward. `--no-renames`
+/// fixes the output against `diff.renames`, and `--no-follow` (the negation of `--follow`, in Git
+/// since 2.31 at the latest) against `log.follow=true`, which `--no-renames` does not stop.
+const FILE_LOG_LATER: &[&str] = &["--no-renames", "--no-follow"];
+/// Global options of both file-log runs: a Mac's Git (which sets `core.precomposeUnicode`) would
+/// otherwise rewrite the path it is given to its composed form, and so name another file.
+const FILE_LOG_CONFIG: &[&str] = &["-c", "core.precomposeUnicode=false"];
+/// Global options of the following run only: `diff.renameLimit` is the limit `--follow` reads (a
+/// repository that sets it to a small number loses a rename among several others).
+const FILE_LOG_FOLLOW_CONFIG: &[&str] = &["-c", "diff.renameLimit=1000"];
 /// The options of every blame, in order (working choices of iteration 5, see
 /// `docs/architecture/decisions.md`).
 ///
@@ -391,6 +453,16 @@ const OPEN: &[&str] = &[
 ];
 
 impl Run<'_> {
+    /// Whether `path` may be asked for by a file-log run: see [`log_path_arg`].
+    pub(crate) fn check_log_path(path: &[u8]) -> Result<()> {
+        Run::check_log_path_for(path, cfg!(windows))
+    }
+
+    /// [`Run::check_log_path`] for the rules of another system (`windows`), for tests.
+    pub(crate) fn check_log_path_for(path: &[u8], windows: bool) -> Result<()> {
+        log_path_arg(path, windows).map(drop)
+    }
+
     /// The command for this run in `repo`. Fails only when a path cannot be passed to this
     /// system's command line (a path that is not UTF-8 on Windows) or the filter overrides do
     /// not fit in the environment.
@@ -500,6 +572,28 @@ impl Run<'_> {
                     .args(["--others", "--exclude-standard", "-z", "--"])
                     .arg(path_arg(&pathspec)?)
             }
+            Run::FileLog { start, path } => file_log(
+                repo,
+                FILE_LOG_FOLLOW_CONFIG,
+                FILE_LOG_FOLLOW,
+                start.to_hex().as_str().to_owned(),
+                path,
+            )?,
+            Run::LaterCommits { start, head, path } => file_log(
+                repo,
+                &[],
+                FILE_LOG_LATER,
+                format!("{}..{}", start.to_hex().as_str(), head.to_hex().as_str()),
+                path,
+            )?,
+            // Two ids of 40 hex digits cannot be read as options.
+            Run::IsAncestor {
+                ancestor,
+                descendant,
+            } => in_repository(repo)
+                .args(["merge-base", "--is-ancestor"])
+                .arg(ancestor.to_hex().as_str())
+                .arg(descendant.to_hex().as_str()),
             Run::Blame {
                 target,
                 path,
@@ -684,8 +778,8 @@ fn batch_names(names: &[RefName]) -> Result<impl Iterator<Item = &str>> {
 }
 
 /// The reason `path` is not the name of one file to blame, if it is not. `windows` says whether
-/// the rules of Windows apply (a backslash and a colon are not part of a name there); the function takes it so that the rule is tested on
-/// every system. The same rule decides the paths the tree lookup and the file on disk take.
+/// the rules of Windows apply (a backslash and a colon are not part of a name there); the function
+/// takes it so that the rule is tested on every system. The same rule decides the paths the tree lookup and the file on disk take.
 pub(crate) fn blame_path_refusal(path: &[u8], windows: bool) -> Option<&'static str> {
     if path.contains(&0) {
         return Some("a path with a NUL byte");
@@ -728,6 +822,53 @@ fn path_arg(path: &[u8]) -> Result<OsString> {
             .map(OsString::from)
             .map_err(|_| Error::malformed_output("git status", "a path that is not UTF-8"))
     }
+}
+
+/// A file-log run: `git --literal-pathspecs log`, the diff-safe options, `options`, then
+/// `--end-of-options`, the revision (an id, or two ids with `..`: hex only) and `--`, so that
+/// neither can be read as an option, and the path, which is taken literally (no pattern, no
+/// pathspec magic) and only ever after `--`. Nothing here reads a working file, so there is no
+/// filter to switch off.
+fn file_log(
+    repo: &Repository,
+    config: &[&str],
+    options: &[&str],
+    revision: String,
+    path: &[u8],
+) -> Result<GitCommand> {
+    let path = log_path_arg(path, cfg!(windows))?;
+    Ok(in_repository(repo)
+        .arg("--literal-pathspecs")
+        .args(FILE_LOG_CONFIG)
+        .args(config)
+        .arg("log")
+        .args(DIFF_SAFE)
+        .args(FILE_LOG_COMMON)
+        .args(options)
+        .arg("--end-of-options")
+        .arg(revision)
+        .arg("--")
+        .arg(path))
+}
+
+/// The path of a file-log run as a command-line argument, or why it is refused. The rule of what
+/// is the name of one file is the blame runs' ([`blame_path_refusal`]: no NUL, no empty part, `.`
+/// or `..`, and on Windows no backslash and no colon), so that both ask about the same paths. On
+/// Windows the path must also be text (a command line holds nothing else there).
+fn log_path_arg(path: &[u8], windows: bool) -> Result<OsString> {
+    let refuse = |why: &str| {
+        Err(Error::git_io(
+            "git log",
+            &std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string()),
+        ))
+    };
+    if let Some(why) = blame_path_refusal(path, windows) {
+        return refuse(why);
+    }
+    if windows && std::str::from_utf8(path).is_err() {
+        return refuse("a file path that is not UTF-8 cannot be asked for on Windows");
+    }
+    path_arg(path).or_else(|_| refuse("a file path that is not UTF-8"))
 }
 
 impl Repository {

@@ -62,6 +62,8 @@ const READS_WORK_TREE: &[&str] = &[
 ];
 /// Without a work tree.
 const BARE: &[&str] = &["--git-dir=/pin/bare.git"];
+/// Without a work tree, for a run that takes a path.
+const BARE_LITERAL: &[&str] = &["--git-dir=/pin/bare.git", "--literal-pathspecs"];
 
 /// The overrides of a config with the filter driver `lfs`.
 const LFS_OFF: &[&str] = &[
@@ -80,6 +82,9 @@ const LFS_OFF: &[&str] = &[
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const PARENT: &str = "2222222222222222222222222222222222222222";
+/// `PARENT..COMMIT`, which the later-commits run puts in one argument.
+const RANGE: &str =
+    "2222222222222222222222222222222222222222..1111111111111111111111111111111111111111";
 
 /// The values the samples borrow.
 struct Values<'a> {
@@ -131,7 +136,20 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
                 config: v.config,
                 folder: b"-dir",
             },
-            Run::Untracked { .. } => Run::Blame {
+            Run::Untracked { .. } => Run::FileLog {
+                start: v.commit,
+                path: b"-dir/\n*",
+            },
+            Run::FileLog { .. } => Run::LaterCommits {
+                start: ObjectId::from_hex(PARENT).unwrap(),
+                head: v.commit,
+                path: b"-dir/\n*",
+            },
+            Run::LaterCommits { .. } => Run::IsAncestor {
+                ancestor: ObjectId::from_hex(PARENT).unwrap(),
+                descendant: v.commit,
+            },
+            Run::IsAncestor { .. } => Run::Blame {
                 target: BlameTarget::Commit(v.commit),
                 path: v.paths[0],
                 moved: true,
@@ -254,6 +272,9 @@ fn kind(run: &Row) -> &'static str {
             Run::IgnoredFolders { .. } => "IgnoredFolders",
             Run::IndexSizes { .. } => "IndexSizes",
             Run::Untracked { .. } => "Untracked",
+            Run::FileLog { .. } => "FileLog",
+            Run::LaterCommits { .. } => "LaterCommits",
+            Run::IsAncestor { .. } => "IsAncestor",
             Run::Blame { .. } => "Blame",
         },
         Row::Outside(run) => match run {
@@ -290,6 +311,41 @@ fn expect(
         cwd,
         stdin,
     }
+}
+
+/// The command line of a file-log run after the global options and `--literal-pathspecs`: `first`
+/// tells the two runs apart (`--follow`, or `--no-renames`), `rest` follows it. Two global options
+/// come first: `core.precomposeUnicode=false` in both (a Mac would rewrite the path), and
+/// `diff.renameLimit=1000` for the following run (the limit `--follow` reads); then the end of the
+/// options, the revision, `--` and the path.
+fn file_log(
+    first: &'static str,
+    rest: &[&'static str],
+    revision: &'static str,
+    path: &'static str,
+) -> Vec<&'static str> {
+    let mut argv: Vec<&'static str> = vec!["-c", "core.precomposeUnicode=false"];
+    if first == "--follow" {
+        argv.extend(["-c", "diff.renameLimit=1000"]);
+    }
+    argv.extend([
+        "log",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--submodule=short",
+        "--root",
+        "--diff-merges=first-parent",
+        "-z",
+        "--date=raw",
+        "--format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s",
+        "--name-status",
+        "--no-relative",
+        "--ignore-submodules=none",
+        first,
+    ]);
+    argv.extend_from_slice(rest);
+    argv.extend(["--end-of-options", revision, "--", path]);
+    argv
 }
 
 fn text(s: &OsString) -> String {
@@ -856,6 +912,71 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         (
             Row::In(
                 &repo,
+                Run::FileLog {
+                    start: commit,
+                    path: b"-dir/\n*",
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &file_log("--follow", &["-M50%", "-l1000"], COMMIT, "-dir/\n*"),
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &bare,
+                Run::FileLog {
+                    start: commit,
+                    path: b"--output=x",
+                },
+            ),
+            expect(
+                BARE_LITERAL,
+                &file_log("--follow", &["-M50%", "-l1000"], COMMIT, "--output=x"),
+                &["GIT_IMPLICIT_WORK_TREE=0"],
+                bare_cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::LaterCommits {
+                    start: parent,
+                    head: commit,
+                    path: b"-dir/\n*",
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &file_log("--no-renames", &["--no-follow"], RANGE, "-dir/\n*"),
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::IsAncestor {
+                    ancestor: parent,
+                    descendant: commit,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &["merge-base", "--is-ancestor", PARENT, COMMIT],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
                 Run::Blame {
                     target: BlameTarget::Commit(commit),
                     path: b"-a",
@@ -1072,6 +1193,16 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         let name = kind(row);
         let (argv, stdin, cmd) = built(row, &git);
         assert!(cmd.is_watched(), "{name} is not watched for silence");
+        // The label is what the user reads in an error and in the silence question: `git` and the
+        // subcommand, never the value of an option that comes before it (`-c key=value`).
+        let label = cmd.label();
+        let word = label
+            .strip_prefix("git ")
+            .unwrap_or_else(|| panic!("the label of {name} is {label:?}"));
+        assert!(
+            word.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+            "the label of {name} is {label:?}, not `git <subcommand>`"
+        );
         assert_eq!(argv, expected_argv(want), "the command line of {name}");
         for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
             // `pretty.c` reads a format with a `%` as a format of its own and never looks it up
@@ -1341,4 +1472,142 @@ fn the_names_of_a_batch_follow_the_end_of_the_options_in_order() {
     let after: Vec<&str> = argv[end + 1..].iter().map(String::as_str).collect();
     let want: Vec<&str> = names.iter().map(RefName::as_str).collect();
     assert_eq!(after, want);
+}
+
+/// The path of a file-log run is checked before any process starts, and the run puts it last,
+/// after `--`, with the revision before `--` behind `--end-of-options`.
+#[test]
+fn the_path_of_a_file_log_run_is_checked_and_placed_after_the_end_of_the_options() {
+    let repo = pinned_repository();
+    let commit = ObjectId::from_hex(COMMIT).unwrap();
+    for path in [&b""[..], b"a\0b", b"\0"] {
+        assert!(Run::FileLog {
+            start: commit,
+            path
+        }
+        .command(&repo)
+        .is_err());
+        assert!(Run::LaterCommits {
+            start: commit,
+            head: commit,
+            path
+        }
+        .command(&repo)
+        .is_err());
+        assert!(Run::check_log_path(path).is_err());
+    }
+    for path in [
+        &b"-x"[..],
+        b"--output=x",
+        b"--",
+        b"a b\nc",
+        b":(top)x",
+        b"*",
+        b"\xff",
+    ] {
+        if !cfg!(unix) && std::str::from_utf8(path).is_err() {
+            continue;
+        }
+        if cfg!(windows) && path.contains(&b':') {
+            continue; // refused there, see `the_file_log_and_the_blame_runs_refuse_the_same_paths`
+        }
+        let cmd = Run::FileLog {
+            start: commit,
+            path,
+        }
+        .command(&repo)
+        .unwrap();
+        let argv: Vec<String> = cmd.argv().iter().map(text).collect();
+        let n = argv.len();
+        assert_eq!(argv[n - 4], "--end-of-options");
+        assert_eq!(argv[n - 3], COMMIT);
+        assert_eq!(argv[n - 2], "--");
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            assert_eq!(
+                cmd.argv()[n - 1].as_bytes(),
+                path,
+                "the path, as it is, is last"
+            );
+        }
+        assert_eq!(
+            argv.iter().filter(|a| a.as_str() == "--").count(),
+            1 + usize::from(path == b"--"),
+            "one `--` of the run, plus the path when it is `--`"
+        );
+    }
+}
+
+/// Windows reads a backslash as a separator and passes text only: both are refused there, not
+/// guessed at.
+#[test]
+fn on_windows_a_file_log_path_with_a_backslash_or_not_utf8_is_refused() {
+    assert!(super::log_path_arg(b"dir\\file", true).is_err());
+    assert!(super::log_path_arg(b"caf\xe9", true).is_err());
+    assert!(super::log_path_arg(b"dir/file", true).is_ok());
+    assert!(super::log_path_arg(b"dir\\file", false).is_ok());
+    assert!(super::log_path_arg(b"", true).is_err());
+}
+
+/// The blame runs and the file-log runs agree on what is not the path of one file: the rule is
+/// the same function. A colon and a backslash are not part of a name on Windows; a path with an
+/// empty part, `.` or `..` is no file's path anywhere.
+#[test]
+fn the_file_log_and_the_blame_runs_refuse_the_same_paths() {
+    for windows in [true, false] {
+        for name in [
+            &b"a\\b"[..],
+            b"C:x",
+            b"a:b",
+            b"dir/f:ads",
+            b"dir/ok.txt",
+            b"-x",
+            b"*",
+            b"",
+            b"a\0b",
+            b"..",
+            b"a//b",
+            b"/a",
+            b"a/",
+            b"a/./b",
+            b".hidden",
+        ] {
+            assert_eq!(
+                super::blame_path_refusal(name, windows).is_none(),
+                super::log_path_arg(name, windows).is_ok(),
+                "{} (windows: {windows})",
+                String::from_utf8_lossy(name)
+            );
+        }
+    }
+}
+
+/// The later-commits run asks for `start..head` in one argument of 40 hex digits, two dots and 40
+/// more: an id cannot start an option, and neither can the pair.
+#[test]
+fn the_later_commits_revision_is_two_ids_joined_by_two_dots() {
+    let repo = pinned_repository();
+    let start = ObjectId::from_hex(PARENT).unwrap();
+    let head = ObjectId::from_hex(COMMIT).unwrap();
+    let cmd = Run::LaterCommits {
+        start,
+        head,
+        path: b"f",
+    }
+    .command(&repo)
+    .unwrap();
+    let argv: Vec<String> = cmd.argv().iter().map(text).collect();
+    assert_eq!(argv[argv.len() - 3], RANGE);
+    assert_eq!(
+        cmd.label(),
+        "git log",
+        "the `-c` options come before the subcommand and are not it"
+    );
+    assert!(!argv.iter().any(|a| a == "--follow"), "it does not follow");
+    assert!(argv.iter().any(|a| a == "--no-renames"));
+    assert!(
+        argv.iter().any(|a| a == "--no-follow"),
+        "log.follow=true in a config does not make it follow"
+    );
 }
