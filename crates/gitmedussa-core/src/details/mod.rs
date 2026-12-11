@@ -139,7 +139,9 @@
 mod file;
 
 /// The steps of a file diff, shared with the working-tree diff (`crate::work_tree`).
-pub(crate) use file::{compute, decide_from_lines, decide_from_sizes, diff_blobs, ComputeJob};
+pub(crate) use file::{
+    compute, decide_from_lines, decide_from_sizes, diff_blobs, read_side, ComputeJob, Side,
+};
 pub use file::{
     DiffOutcome, FileEvent, FileReply, FileRequest, TextDiff, UnchangedReason, MAX_FORCED_LINES,
     MODE_SUBMODULE,
@@ -902,7 +904,7 @@ impl Worker {
 }
 
 /// Reads and parses a commit object, at most [`MAX_COMMIT_READ`] bytes of it.
-fn read_commit(reader: &mut ObjectReader, id: ObjectId) -> Result<CommitObject> {
+pub(crate) fn read_commit(reader: &mut ObjectReader, id: ObjectId) -> Result<CommitObject> {
     const COMMAND: &str = "git cat-file --batch";
     let Some(mut stream) = reader.open(id)? else {
         return Err(Error::malformed_output(

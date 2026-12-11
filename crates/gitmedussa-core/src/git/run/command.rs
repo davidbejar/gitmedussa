@@ -207,9 +207,15 @@ impl GitCommand {
     /// The command in words for error messages: `git` and its subcommand (the first argument
     /// that is not an option), for example `git log`; `git --version` for the version check.
     pub(super) fn label(&self) -> String {
-        match self
-            .args
-            .iter()
+        // The value of a `-c` (`-c name=value`) is not the subcommand.
+        let words = || {
+            self.args
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i == 0 || self.args[*i - 1] != "-c")
+                .map(|(_, a)| a)
+        };
+        match words()
             .find(|a| !a.to_string_lossy().starts_with('-'))
             .or(self.args.first())
         {

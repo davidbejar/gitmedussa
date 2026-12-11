@@ -38,6 +38,11 @@ fn the_label_is_the_subcommand() {
         "git status"
     );
     assert_eq!(cmd(&[]).label(), "git");
+    // The value of a `-c` is not the subcommand.
+    assert_eq!(
+        cmd(&["--git-dir=/r/.git", "-c", "blame.showRoot=false", "blame"]).label(),
+        "git blame"
+    );
 }
 
 #[test]

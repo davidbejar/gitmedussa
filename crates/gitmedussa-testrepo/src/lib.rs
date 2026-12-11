@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 pub use longfile::{LongFile, LongFileSummary};
 
+mod blame;
 mod data;
 mod fixtures;
 mod longfile;
@@ -46,6 +47,8 @@ pub struct Options {
     /// commit ids do.
     pub long_file: Option<LongFile>,
 }
+
+pub use blame::BlameRepo;
 
 /// Where the fixture files are, relative to the root of the repository.
 pub const FIXTURE_DIR: &str = "bench-diff";
