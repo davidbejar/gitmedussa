@@ -869,3 +869,40 @@ fn page_down_and_page_up_move_by_about_a_screen(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("pageup");
     assert_eq!(selected(&history, cx), Some(oid(100)));
 }
+
+// ---- HEAD that is not known when the screen opens -------------------------------------------
+
+#[gpui::test]
+fn the_later_run_starts_once_when_the_refs_arrive_after_the_screen_opened(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);
+    assert!(calls.borrow().laters.is_empty(), "no HEAD yet");
+    checked_out(&rig, cx, 0);
+    assert_eq!(calls.borrow().laters.len(), 1, "started when the refs came");
+    assert_eq!(calls.borrow().laters[0].0.start, oid(3));
+    assert_eq!(calls.borrow().laters[0].0.head, oid(0));
+    checked_out(&rig, cx, 1);
+    assert_eq!(calls.borrow().laters.len(), 1, "once: HEAD is read once");
+}
+
+#[gpui::test]
+fn refs_that_arrive_for_a_head_that_is_the_start_start_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);
+    checked_out(&rig, cx, 3);
+    assert!(calls.borrow().laters.is_empty());
+}
+
+#[gpui::test]
+fn a_screen_that_was_closed_ignores_the_refs_that_arrive_later(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 3, ViewKind::Diff);
+    cx.simulate_keystrokes("escape");
+    checked_out(&rig, cx, 0);
+    assert!(calls.borrow().laters.is_empty());
+}
