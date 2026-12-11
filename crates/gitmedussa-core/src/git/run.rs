@@ -64,15 +64,21 @@
 //!   options (see `FILE_LOG_COMMON`), `--follow -M50% -l1000` for the first and `--no-renames
 //!   --no-follow` for the second, the global `-c core.precomposeUnicode=false` (and
 //!   `-c diff.renameLimit=1000` for the first) before `log`, `--end-of-options`, the revision
-//!   (`<id>`, or `<id>..<id>`: hex by construction), `--` and one path. The path is bytes from the repository's own data, treated
-//!   as hostile: it follows `--`, `--literal-pathspecs` makes it no pattern and no pathspec magic,
-//!   and a path that is empty, holds a NUL, or (Windows) is not UTF-8 or holds a backslash is
-//!   refused before any process starts. No `GIT_FLUSH=0`: Git flushes after each commit on a
-//!   pipe, so an entry arrives as it is found. No input.
+//!   (`<id>`, or `<id>..<id>`: hex by construction), `--` and one path. The path is bytes from
+//!   the repository's own data, treated as hostile: it follows `--`, `--literal-pathspecs` makes
+//!   it no pattern and no pathspec magic, and a path that is not one file name (the blame runs'
+//!   rule: empty, a NUL, an empty part, `.` or `..`, and on Windows a backslash or a colon, or not
+//!   UTF-8) is refused before any process starts. No `GIT_FLUSH=0`: Git flushes after each commit
+//!   on a pipe, so an entry arrives as it is found. No input.
 //! - `IsAncestor`: `merge-base --is-ancestor <id> <id>`. No input. Exit code 1 is an answer.
 //! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
 //! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
 //!   literal pathspecs.
+//! - `Blame`: [`BLAME`] (`-c blame.showRoot=false blame --incremental` and the pinned options),
+//!   `-M` and `-C` when asked, the commit's 40 hex digits for a commit target (none for the work
+//!   tree), `--`, then the one file path. The path must be one file name: not empty, no NUL, no
+//!   empty, `.` or `..` part. The work-tree target is built like the other work-tree runs
+//!   (literal pathspecs, filter drivers neutralised) and needs a work tree that may be read.
 //!
 //! `--` ends the options of `log`, `diff-tree`, `ls-files` and `for-each-ref` in every Git
 //! version; nothing else is needed, so only the file-log runs use `--end-of-options` (Git 2.24;
@@ -207,6 +213,27 @@ pub(crate) enum Run<'a> {
         ancestor: ObjectId,
         descendant: ObjectId,
     },
+    /// The blame of one file, streamed with `--incremental`: who last changed each line. `path`
+    /// is the file as Git names it, relative to the top of the work tree; `moved` and `copied`
+    /// ask for `-M` and `-C`.
+    Blame {
+        target: BlameTarget<'a>,
+        path: &'a [u8],
+        moved: bool,
+        copied: bool,
+    },
+}
+
+/// What a [`Run::Blame`] blames.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BlameTarget<'a> {
+    /// The file as it is in a commit.
+    Commit(ObjectId),
+    /// The file on disk, as a change on top of `HEAD`: lines that are in no commit are reported
+    /// under the all-zero id. During a merge Git adds `MERGE_HEAD` as a parent, so lines of the
+    /// merged branch are blamed on their commits. Reads the work tree, so with every filter
+    /// switched off. The caller checks the path first (`blame::check_on_disk`).
+    WorkTree { config: &'a ConversionConfig },
 }
 
 /// A run outside any repository.
@@ -347,6 +374,37 @@ const FILE_LOG_CONFIG: &[&str] = &["-c", "core.precomposeUnicode=false"];
 /// Global options of the following run only: `diff.renameLimit` is the limit `--follow` reads (a
 /// repository that sets it to a small number loses a rename among several others).
 const FILE_LOG_FOLLOW_CONFIG: &[&str] = &["-c", "diff.renameLimit=1000"];
+/// The options of every blame, in order (working choices of iteration 5, see
+/// `docs/architecture/decisions.md`).
+///
+/// - `-c blame.showRoot=false`: a root commit keeps Git's `boundary` mark whatever the config
+///   says.
+/// - `--incremental`: the entries as Git finds them, newest commits first, with no file text.
+/// - `--no-textconv`: no `diff.<driver>.textconv` program runs (blame runs it by default, and
+///   with `diff.<driver>.cachetextconv` writes a cache note), and the lines Git counts are those
+///   of the stored blob, which is the text the view shows.
+/// - `--diff-algorithm=myers` and `--indent-heuristic`: Git's defaults, set on the command line
+///   because `diff.algorithm` and `diff.indentHeuristic` change which commit a line is blamed on.
+/// - `--no-ignore-revs-file`: clears the list of ignored revisions before any file is read, so
+///   a `blame.ignoreRevsFile` in the config neither blames lines on another commit nor, when it
+///   names a file the repository does not have, makes every blame fail. `--ignore-revs-file=`
+///   (an empty name) does not do this: the empty entry comes after the config's in the same
+///   list and Git then opens the missing file. `-c blame.ignoreRevsFile=` does not either: Git
+///   sorts that empty entry before the others and reads the others after it.
+///
+/// `-M` and `-C` come next when asked, then the revision (a commit's blame only), then `--`
+/// and the path. `--end-of-options` is not used: the revision is 40 hex digits and cannot be an
+/// option, and the path follows `--`.
+const BLAME: &[&str] = &[
+    "-c",
+    "blame.showRoot=false",
+    "blame",
+    "--incremental",
+    "--no-textconv",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "--no-ignore-revs-file",
+];
 
 const STASHES: &[&str] = &[
     "-g",
@@ -536,6 +594,29 @@ impl Run<'_> {
                 .args(["merge-base", "--is-ancestor"])
                 .arg(ancestor.to_hex().as_str())
                 .arg(descendant.to_hex().as_str()),
+            Run::Blame {
+                target,
+                path,
+                moved,
+                copied,
+            } => {
+                let cmd = match target {
+                    BlameTarget::Commit(_) => in_repository(repo),
+                    BlameTarget::WorkTree { config } => reading_work_tree(repo, config)?,
+                };
+                let path = file_path_arg(path)?;
+                let mut cmd = cmd.args(BLAME);
+                if moved {
+                    cmd = cmd.arg("-M");
+                }
+                if copied {
+                    cmd = cmd.arg("-C");
+                }
+                if let BlameTarget::Commit(commit) = target {
+                    cmd = cmd.arg(commit.to_hex().as_str());
+                }
+                cmd.arg("--").arg(path)
+            }
         })
     }
 
@@ -696,6 +777,38 @@ fn batch_names(names: &[RefName]) -> Result<impl Iterator<Item = &str>> {
     Ok(names.iter().map(RefName::as_str))
 }
 
+/// The reason `path` is not the name of one file to blame, if it is not. `windows` says whether
+/// the rules of Windows apply (a backslash and a colon are not part of a name there); the function
+/// takes it so that the rule is tested on every system. The same rule decides the paths the tree lookup and the file on disk take.
+pub(crate) fn blame_path_refusal(path: &[u8], windows: bool) -> Option<&'static str> {
+    if path.contains(&0) {
+        return Some("a path with a NUL byte");
+    }
+    if path
+        .split(|&b| b == b'/')
+        .any(|part| part.is_empty() || part == b"." || part == b"..")
+    {
+        return Some("a path that is not the name of one file");
+    }
+    if windows && path.iter().any(|&b| b == b'\\' || b == b':') {
+        return Some("a path with a backslash or a colon, which Windows does not allow in a name");
+    }
+    None
+}
+
+/// The path of a file to blame as an argument: one name of a file of the work tree, in Git's
+/// form (`/` between the parts). Refused: see [`blame_path_refusal`]. Anything else, a leading
+/// `-` included, is data: it follows `--`.
+fn file_path_arg(path: &[u8]) -> Result<OsString> {
+    if let Some(why) = blame_path_refusal(path, cfg!(windows)) {
+        return Err(Error::git_io(
+            "git blame",
+            &std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string()),
+        ));
+    }
+    path_arg(path)
+}
+
 /// A path as a command-line argument.
 fn path_arg(path: &[u8]) -> Result<OsString> {
     #[cfg(unix)]
@@ -738,9 +851,10 @@ fn file_log(
         .arg(path))
 }
 
-/// The path of a file-log run as a command-line argument, or why it is refused: it must name
-/// something (an empty pathspec would be every file), hold no NUL, and on Windows be text with no
-/// backslash (Git there reads it as a separator, so it would name another file).
+/// The path of a file-log run as a command-line argument, or why it is refused. The rule of what
+/// is the name of one file is the blame runs' ([`blame_path_refusal`]: no NUL, no empty part, `.`
+/// or `..`, and on Windows no backslash and no colon), so that both ask about the same paths. On
+/// Windows the path must also be text (a command line holds nothing else there).
 fn log_path_arg(path: &[u8], windows: bool) -> Result<OsString> {
     let refuse = |why: &str| {
         Err(Error::git_io(
@@ -748,14 +862,8 @@ fn log_path_arg(path: &[u8], windows: bool) -> Result<OsString> {
             &std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string()),
         ))
     };
-    if path.is_empty() {
-        return refuse("no file path");
-    }
-    if path.contains(&0) {
-        return refuse("a file path with a NUL byte");
-    }
-    if windows && path.contains(&b'\\') {
-        return refuse("a file path with a backslash cannot be asked for on Windows");
+    if let Some(why) = blame_path_refusal(path, windows) {
+        return refuse(why);
     }
     if windows && std::str::from_utf8(path).is_err() {
         return refuse("a file path that is not UTF-8 cannot be asked for on Windows");

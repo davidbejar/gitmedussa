@@ -8,7 +8,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::{Attribute, OutsideRun, Run, Stdin, TreeDiffOutput};
+use super::{Attribute, BlameTarget, OutsideRun, Run, Stdin, TreeDiffOutput};
 use crate::git::batch::Mode;
 use crate::git::{ConversionConfig, Git, RefName, Repository};
 use crate::oid::ObjectId;
@@ -149,7 +149,13 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
                 ancestor: ObjectId::from_hex(PARENT).unwrap(),
                 descendant: v.commit,
             },
-            Run::IsAncestor { .. } => return Some(Row::Outside(OutsideRun::Version)),
+            Run::IsAncestor { .. } => Run::Blame {
+                target: BlameTarget::Commit(v.commit),
+                path: v.paths[0],
+                moved: true,
+                copied: true,
+            },
+            Run::Blame { .. } => return Some(Row::Outside(OutsideRun::Version)),
         },
         Row::Outside(run) => match run {
             OutsideRun::Version => {
@@ -269,6 +275,7 @@ fn kind(run: &Row) -> &'static str {
             Run::FileLog { .. } => "FileLog",
             Run::LaterCommits { .. } => "LaterCommits",
             Run::IsAncestor { .. } => "IsAncestor",
+            Run::Blame { .. } => "Blame",
         },
         Row::Outside(run) => match run {
             OutsideRun::Version => "Version",
@@ -464,6 +471,39 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         "GIT_CONFIG_KEY_0=core.useBuiltinFSMonitor",
         "GIT_CONFIG_VALUE_0=false",
     ];
+
+    // The options of every blame, in order. `-c blame.showRoot=false` keeps the boundary mark of a
+    // root commit whatever the config says. `--no-textconv` stops a textconv program and keeps
+    // Git's lines the raw blob's. `--no-ignore-revs-file` clears the list a config names, a missing file
+    // included: `--ignore-revs-file=` and `-c blame.ignoreRevsFile=` do not. The algorithm and the indent heuristic are Git's
+    // defaults, set against `diff.algorithm` and `diff.indentHeuristic`.
+    let blame_options = [
+        "-c",
+        "blame.showRoot=false",
+        "blame",
+        "--incremental",
+        "--no-textconv",
+        "--diff-algorithm=myers",
+        "--indent-heuristic",
+        "--no-ignore-revs-file",
+    ];
+    let blame_at =
+        |more: &[&'static str], rev: &'static str, path: &'static str| -> Vec<&'static str> {
+            blame_options
+                .iter()
+                .copied()
+                .chain(more.iter().copied())
+                .chain([rev, "--", path])
+                .collect()
+        };
+    let blame_disk = |more: &[&'static str], path: &'static str| -> Vec<&'static str> {
+        blame_options
+            .iter()
+            .copied()
+            .chain(more.iter().copied())
+            .chain(["--", path])
+            .collect()
+    };
 
     let two_starts = [commit, parent];
     let one_start = [parent];
@@ -935,6 +975,134 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             ),
         ),
         (
+            Row::In(
+                &repo,
+                Run::Blame {
+                    target: BlameTarget::Commit(commit),
+                    path: b"-a",
+                    moved: false,
+                    copied: false,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &blame_at(&[], COMMIT, "-a"),
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Blame {
+                    target: BlameTarget::Commit(commit),
+                    path: b"b\nc",
+                    moved: true,
+                    copied: false,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &blame_at(&["-M"], COMMIT, "b\nc"),
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Blame {
+                    target: BlameTarget::Commit(commit),
+                    path: b"--output=x",
+                    moved: false,
+                    copied: true,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &blame_at(&["-C"], COMMIT, "--output=x"),
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Blame {
+                    target: BlameTarget::Commit(commit),
+                    path: b"-a",
+                    moved: true,
+                    copied: true,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &blame_at(&["-M", "-C"], COMMIT, "-a"),
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &bare,
+                Run::Blame {
+                    target: BlameTarget::Commit(commit),
+                    path: b"-a",
+                    moved: false,
+                    copied: false,
+                },
+            ),
+            expect(
+                BARE,
+                &blame_at(&[], COMMIT, "-a"),
+                &["GIT_IMPLICIT_WORK_TREE=0"],
+                bare_cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Blame {
+                    target: BlameTarget::WorkTree { config: &config },
+                    path: b"-a",
+                    moved: true,
+                    copied: false,
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &blame_disk(&["-M"], "-a"),
+                LFS_OFF,
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Blame {
+                    target: BlameTarget::WorkTree {
+                        config: &no_filters,
+                    },
+                    path: b"b\nc",
+                    moved: false,
+                    copied: false,
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &blame_disk(&[], "b\nc"),
+                &config_off,
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
             Row::Outside(OutsideRun::Version),
             expect(&[], &["--version"], &[], None, Stdin::Null),
         ),
@@ -1060,6 +1228,94 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             want.stdin != Stdin::Null,
             "the stdin pipe of {name}"
         );
+    }
+}
+
+/// A path Git could read as something else than one file of the work tree is refused before any
+/// command is built: nothing empty, no NUL (an argument cannot hold one), no `.` or `..` and no
+/// empty part (`a//b`, a leading or trailing `/`). A name that starts with `-` is fine: it
+/// comes after `--`.
+#[test]
+fn a_blame_path_that_is_not_one_file_name_is_refused() {
+    let repo = pinned_repository();
+    let commit = ObjectId::from_hex(COMMIT).unwrap();
+    fn blame<'a>(commit: ObjectId, path: &'a [u8]) -> Run<'a> {
+        Run::Blame {
+            target: BlameTarget::Commit(commit),
+            path,
+            moved: false,
+            copied: false,
+        }
+    }
+    for ok in [
+        b"a".as_slice(),
+        b"-x",
+        b"a/b/c.txt",
+        b"with space",
+        b"line\nfeed",
+        b"quote\"s",
+        b"*",
+        b"...",
+        b".hidden",
+    ] {
+        assert!(
+            blame(commit, ok).command(&repo).is_ok(),
+            "{}",
+            String::from_utf8_lossy(ok)
+        );
+    }
+    // Names Windows does not have (see the next test); data like any other elsewhere.
+    for name in [&b":(top)x"[..], b"a\\b"] {
+        assert_eq!(
+            blame(commit, name).command(&repo).is_ok(),
+            !cfg!(windows),
+            "{}",
+            String::from_utf8_lossy(name)
+        );
+    }
+    for bad in [
+        b"".as_slice(),
+        b"a\0b",
+        b".",
+        b"..",
+        b"a/../b",
+        b"./a",
+        b"a/./b",
+        b"/a",
+        b"a/",
+        b"a//b",
+    ] {
+        assert!(
+            blame(commit, bad).command(&repo).is_err(),
+            "{}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+}
+
+#[test]
+fn a_backslash_and_a_colon_are_not_part_of_a_name_on_windows_only() {
+    use super::blame_path_refusal;
+    for name in [&b"a\\b"[..], b"C:x", b"a:b", b"dir/f:ads", b"dir\\f"] {
+        assert!(
+            blame_path_refusal(name, true).is_some(),
+            "{} on Windows",
+            String::from_utf8_lossy(name)
+        );
+        assert!(
+            blame_path_refusal(name, false).is_none(),
+            "{} elsewhere",
+            String::from_utf8_lossy(name)
+        );
+    }
+    for name in [&b"a/b.txt"[..], b"-x", b"with space", b"*", b".hidden"] {
+        assert!(blame_path_refusal(name, true).is_none());
+        assert!(blame_path_refusal(name, false).is_none());
+    }
+    // The other refusals are the same everywhere.
+    for name in [&b""[..], b"a\0b", b"..", b"a//b", b"/a"] {
+        assert!(blame_path_refusal(name, true).is_some());
+        assert!(blame_path_refusal(name, false).is_some());
     }
 }
 
@@ -1252,6 +1508,9 @@ fn the_path_of_a_file_log_run_is_checked_and_placed_after_the_end_of_the_options
         if !cfg!(unix) && std::str::from_utf8(path).is_err() {
             continue;
         }
+        if cfg!(windows) && path.contains(&b':') {
+            continue; // refused there, see `the_file_log_and_the_blame_runs_refuse_the_same_paths`
+        }
         let cmd = Run::FileLog {
             start: commit,
             path,
@@ -1289,6 +1548,39 @@ fn on_windows_a_file_log_path_with_a_backslash_or_not_utf8_is_refused() {
     assert!(super::log_path_arg(b"dir/file", true).is_ok());
     assert!(super::log_path_arg(b"dir\\file", false).is_ok());
     assert!(super::log_path_arg(b"", true).is_err());
+}
+
+/// The blame runs and the file-log runs agree on what is not the path of one file: the rule is
+/// the same function. A colon and a backslash are not part of a name on Windows; a path with an
+/// empty part, `.` or `..` is no file's path anywhere.
+#[test]
+fn the_file_log_and_the_blame_runs_refuse_the_same_paths() {
+    for windows in [true, false] {
+        for name in [
+            &b"a\\b"[..],
+            b"C:x",
+            b"a:b",
+            b"dir/f:ads",
+            b"dir/ok.txt",
+            b"-x",
+            b"*",
+            b"",
+            b"a\0b",
+            b"..",
+            b"a//b",
+            b"/a",
+            b"a/",
+            b"a/./b",
+            b".hidden",
+        ] {
+            assert_eq!(
+                super::blame_path_refusal(name, windows).is_none(),
+                super::log_path_arg(name, windows).is_ok(),
+                "{} (windows: {windows})",
+                String::from_utf8_lossy(name)
+            );
+        }
+    }
 }
 
 /// The later-commits run asks for `start..head` in one argument of 40 hex digits, two dots and 40
