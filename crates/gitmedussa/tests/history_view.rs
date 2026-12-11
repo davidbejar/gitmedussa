@@ -624,3 +624,47 @@ fn the_history_is_per_tab_and_a_diff_that_is_asked_for_closes_it(cx: &mut TestAp
     let tabs = rig.main.read_with(cx, |m, _| m.tabs().len());
     assert_eq!(tabs, 1);
 }
+
+// ---- Timing points --------------------------------------------------------------------------
+
+#[gpui::test]
+fn the_timing_points_are_told_in_order_and_only_when_armed(cx: &mut TestAppContext) {
+    use gitmedussa::HistoryPoint;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let seen: Rc<RefCell<Vec<HistoryPoint>>> = Rc::default();
+    let sink = Rc::clone(&seen);
+    rig.main.update(cx, |main, _| {
+        main.set_history_points(Some(Rc::new(move |point, _| sink.borrow_mut().push(point))))
+    });
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    assert_eq!(*seen.borrow(), [HistoryPoint::Opened]);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(30, 3)));
+    assert_eq!(
+        *seen.borrow(),
+        [HistoryPoint::Opened, HistoryPoint::FirstEntryShown]
+    );
+    send_log(&calls, cx, HistoryMessage::Rows(rows(27, 3)));
+    assert_eq!(seen.borrow().len(), 2, "the first entry is told once");
+    send_log(&calls, cx, ended());
+    assert_eq!(
+        *seen.borrow(),
+        [
+            HistoryPoint::Opened,
+            HistoryPoint::FirstEntryShown,
+            HistoryPoint::ListComplete
+        ]
+    );
+}
+
+#[gpui::test]
+fn without_a_sink_nothing_is_told(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(30, 3)));
+    send_log(&calls, cx, ended());
+    assert!(drawn(cx, "history-end"), "the screen works as usual");
+}
