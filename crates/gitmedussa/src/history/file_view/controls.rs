@@ -30,11 +30,11 @@ impl Render for BlameControls {
             (view.side_shown(), view.blame_on())
         };
         let view = self.view.clone();
-        let toggle = side.then(move || {
+        let toggle = side.then_some(
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
                 view.update(cx, |v, cx| v.set_blame(!on, cx))
-            }
-        });
+            },
+        );
         div().flex().flex_none().items_center().child(checkbox(
             "file-blame-switch",
             "Show blame",
