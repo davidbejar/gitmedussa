@@ -1,0 +1,375 @@
+#!/usr/bin/env bash
+# Tests of `packaging/release/release.sh`, the logic of the release workflow
+# (.github/workflows/release.yml): the tag and version check, the tagged commit, the is-on-main
+# check, the release notes, the installer files and their checksums, what to do with a release that
+# already exists, and the whole publish sequence against a fake `gh` that keeps its releases in a
+# file. No network and no GitHub access: the remote is a local bare repository.
+#   usage: packaging/release/test-release.sh
+# Needs bash, git, jq and sha256sum or shasum (all on GitHub's ubuntu runners and on macOS).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/release.sh"
+work=$(mktemp -d "${TMPDIR:-/tmp}/release-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+failed=0
+
+# Throwaway repositories must not depend on the user's git set-up (signing, default branch).
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+
+ok() { echo "ok: $1"; }
+bad() { echo "FAIL: $1" >&2; failed=1; }
+
+# expect <name> <wanted exit status> <command...>: runs it, keeps its output in $out.
+expect() {
+    local name=$1 want=$2 got
+    shift 2
+    out=$("$@" 2>"$work/stderr")
+    got=$?
+    if [ "$got" -ne "$want" ]; then
+        bad "$name: wanted exit status $want, got $got ($(cat "$work/stderr"))"
+        return 1
+    fi
+    ok "$name"
+}
+
+# has <name> <text> <needle>: the text contains the needle.
+has() {
+    case "$2" in *"$3"*) ok "$1" ;; *) bad "$1: missing '$3' in: $2" ;; esac
+}
+hasnt() {
+    case "$2" in *"$3"*) bad "$1: unexpected '$3' in: $2" ;; *) ok "$1" ;; esac
+}
+same() {
+    if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: wanted '$3', got '$2'"; fi
+}
+
+cargo_toml() { # cargo_toml <file> <version>
+    cat >"$1" <<EOF
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "$2"
+edition = "2021"
+
+[workspace.dependencies]
+serde = { version = "9.9.9" }
+EOF
+}
+
+# ---------------------------------------------------------------- check-tag
+toml="$work/Cargo.toml"
+cargo_toml "$toml" 0.4.1
+expect "check-tag: v0.4.1 matches version 0.4.1" 0 "$script" check-tag v0.4.1 "$toml" &&
+    same "check-tag: outputs version and pre-release" "$out" "$(printf 'version=0.4.1\nprerelease=true')"
+
+cargo_toml "$toml" 1.0.0
+expect "check-tag: v1.0.0 matches" 0 "$script" check-tag v1.0.0 "$toml" &&
+    same "check-tag: 1.0.0 is not a pre-release" "$out" "$(printf 'version=1.0.0\nprerelease=false')"
+
+cargo_toml "$toml" 0.10.0
+expect "check-tag: 0.10.0 is above 0.4.1 (numbers, not text)" 0 "$script" check-tag v0.10.0 "$toml"
+cargo_toml "$toml" 0.5.0
+expect "check-tag: 0.5.0 is allowed" 0 "$script" check-tag v0.5.0 "$toml"
+cargo_toml "$toml" 2.3.4
+expect "check-tag: 2.3.4 is allowed" 0 "$script" check-tag v2.3.4 "$toml" &&
+    has "check-tag: 2.3.4 is a release" "$out" "prerelease=false"
+
+cargo_toml "$toml" 0.4.2
+expect "check-tag: tag v0.4.1 with version 0.4.2 fails" 1 "$script" check-tag v0.4.1 "$toml"
+has "check-tag: the failure names both" "$(cat "$work/stderr")" "0.4.2"
+
+# Nothing releases 0.4.0 or anything older.
+cargo_toml "$toml" 0.4.0
+expect "check-tag: 0.4.0 is refused" 1 "$script" check-tag v0.4.0 "$toml"
+cargo_toml "$toml" 0.3.9
+expect "check-tag: 0.3.9 is refused" 1 "$script" check-tag v0.3.9 "$toml"
+cargo_toml "$toml" 0.0.0
+expect "check-tag: 0.0.0 is refused" 1 "$script" check-tag v0.0.0 "$toml"
+
+cargo_toml "$toml" 0.4.1
+for t in 0.4.1 v0.4 v0.4.1.2 v0.4.1-rc1 V0.4.1 v01.4.1 v0.04.1 v0.4.01 "v0.4.1 " " v0.4.1" \
+    'v0.4.1;true' 'v0.4.1$(id)' "$(printf 'v0.4.1\nv0.4.1')" "" refs/tags/v0.4.1; do
+    expect "check-tag: '$t' is not a version tag" 1 "$script" check-tag "$t" "$toml"
+done
+
+printf '[package]\nname = "x"\nversion = "0.4.1"\n' >"$toml"
+expect "check-tag: no [workspace.package] version fails" 1 "$script" check-tag v0.4.1 "$toml"
+expect "check-tag: a missing Cargo.toml fails" 1 "$script" check-tag v0.4.1 "$work/none.toml"
+expect "check-tag: no arguments fails" 2 "$script" check-tag
+
+# ---------------------------------------------------------------- tag-commit, check-on-main
+repo="$work/repo"
+remote="$work/remote.git"
+git init -q -b main "$repo"
+git -C "$repo" commit -q --allow-empty -m A
+a=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" commit -q --allow-empty -m B
+b=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q -b side "$a"
+git -C "$repo" commit -q --allow-empty -m C
+c=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q main
+git -C "$repo" tag v0.4.1 "$a"                       # lightweight
+git -C "$repo" tag -a -m "release 0.4.2" v0.4.2 "$b" # annotated: the tag object is not the commit
+git -C "$repo" tag v0.4.3 "$c"
+git -C "$repo" tag x/v0.4.4 "$b"
+git clone -q --bare "$repo" "$remote"
+git -C "$repo" remote add origin "$remote"
+git -C "$repo" fetch -q origin
+
+expect "tag-commit: a lightweight tag" 0 "$script" tag-commit v0.4.1 "$remote" &&
+    same "tag-commit: the lightweight tag's commit" "$out" "$a"
+expect "tag-commit: an annotated tag" 0 "$script" tag-commit v0.4.2 "$remote" &&
+    same "tag-commit: the annotated tag is peeled to its commit" "$out" "$b"
+expect "tag-commit: a tag the remote does not have fails" 1 "$script" tag-commit v9.9.9 "$remote"
+expect "tag-commit: only the exact tag name counts" 1 "$script" tag-commit v0.4.4 "$remote"
+expect "tag-commit: the expected commit" 0 "$script" tag-commit v0.4.2 "$remote" "$b"
+expect "tag-commit: a tag moved away from the expected commit fails" 1 \
+    "$script" tag-commit v0.4.2 "$remote" "$a"
+expect "tag-commit: a bad tag name fails" 1 "$script" tag-commit 'v0.4.2;x' "$remote"
+
+expect "check-on-main: a commit of main" 0 "$script" check-on-main "$a" origin/main "$repo"
+expect "check-on-main: the tip of main" 0 "$script" check-on-main "$b" origin/main "$repo"
+expect "check-on-main: a commit of another branch fails" 1 "$script" check-on-main "$c" origin/main "$repo"
+expect "check-on-main: an unknown commit fails" 1 \
+    "$script" check-on-main 0123456789012345678901234567890123456789 origin/main "$repo"
+expect "check-on-main: a missing main fails" 1 "$script" check-on-main "$a" origin/nothing "$repo"
+
+# ---------------------------------------------------------------- notes
+expect "notes: pre-release" 0 "$script" notes 0.4.1 true owner/repo
+n=$out
+for needle in "gitMedussa 0.4.1" "pre-release" "unsigned" "Privacy & Security" "Open Anyway" \
+    "More info" "Run anyway" "gitmedussa-0.4.1-macos-arm64.dmg" \
+    "gitmedussa-0.4.1-windows-x64-setup.exe" "gitmedussa-0.4.1-windows-arm64-setup.exe" \
+    "SHA256SUMS" "https://github.com/owner/repo/blob/v0.4.1/docs/roadmap.md"; do
+    has "notes: says '$needle'" "$n" "$needle"
+done
+expect "notes: release" 0 "$script" notes 1.2.0 false owner/repo
+hasnt "notes: a 1.x release is not called a pre-release" "$out" "pre-release"
+expect "notes: a bad pre-release value fails" 2 "$script" notes 0.4.1 maybe owner/repo
+
+# ---------------------------------------------------------------- check-dist, sums
+dist() { # dist <dir> <version>: the three installers as the build makes them
+    rm -rf "$1"
+    mkdir -p "$1"
+    printf 'dmg %s' "$2" >"$1/gitmedussa-$2-macos-arm64.dmg"
+    printf 'x64 %s' "$2" >"$1/gitmedussa-$2-windows-x64-setup.exe"
+    printf 'arm %s' "$2" >"$1/gitmedussa-$2-windows-arm64-setup.exe"
+}
+d="$work/dist"
+dist "$d" 0.4.1
+expect "check-dist: the three installers" 0 "$script" check-dist 0.4.1 "$d"
+expect "check-dist: installers of another version fail" 1 "$script" check-dist 0.4.2 "$d"
+rm "$d/gitmedussa-0.4.1-windows-arm64-setup.exe"
+expect "check-dist: a missing installer fails" 1 "$script" check-dist 0.4.1 "$d"
+dist "$d" 0.4.1
+: >"$d/gitmedussa-0.4.1-windows-x64-setup.exe"
+expect "check-dist: an empty installer fails" 1 "$script" check-dist 0.4.1 "$d"
+dist "$d" 0.4.1
+echo x >"$d/setup.log"
+expect "check-dist: an unexpected file fails" 1 "$script" check-dist 0.4.1 "$d"
+expect "check-dist: a missing folder fails" 1 "$script" check-dist 0.4.1 "$work/nothing"
+
+dist "$d" 0.4.1
+expect "sums: writes SHA256SUMS" 0 "$script" sums "$d"
+if [ "$(wc -l <"$d/SHA256SUMS" | tr -d ' ')" = 3 ]; then ok "sums: one line per installer"; else
+    bad "sums: wanted 3 lines: $(cat "$d/SHA256SUMS")"; fi
+has "sums: bare file names" "$(cat "$d/SHA256SUMS")" "  gitmedussa-0.4.1-macos-arm64.dmg"
+if command -v sha256sum >/dev/null 2>&1; then check=(sha256sum -c); else check=(shasum -a 256 -c); fi
+if (cd "$d" && "${check[@]}" SHA256SUMS >/dev/null 2>&1); then ok "sums: the checksums verify"; else
+    bad "sums: the checksums do not verify"; fi
+echo changed >>"$d/gitmedussa-0.4.1-macos-arm64.dmg"
+if (cd "$d" && "${check[@]}" SHA256SUMS >/dev/null 2>&1); then bad "sums: a changed file still verifies"
+else ok "sums: a changed file does not verify"; fi
+
+# ---------------------------------------------------------------- existing
+rel() { # rel <id> <tag> <draft>
+    printf '{"id":%s,"tag_name":"%s","draft":%s,"prerelease":true,"assets":[]}' "$1" "$2" "$3"
+}
+expect "existing: no release" 0 "$script" existing v0.4.1 <<<"[]"
+same "existing: nothing to delete" "$out" ""
+expect "existing: releases of other tags only" 0 "$script" existing v0.4.1 \
+    <<<"[$(rel 1 v0.4.2 false),$(rel 2 v0.4.10 true)]"
+same "existing: other tags are left alone" "$out" ""
+expect "existing: one draft" 0 "$script" existing v0.4.1 <<<"[$(rel 7 v0.4.1 true),$(rel 1 v0.4.2 false)]"
+same "existing: the draft is to be deleted" "$out" "7"
+expect "existing: drafts over two pages" 0 "$script" existing v0.4.1 \
+    <<<"[$(rel 7 v0.4.1 true)][$(rel 9 v0.4.1 true)]"
+same "existing: every draft of the tag" "$out" "$(printf '7\n9')"
+expect "existing: a published release fails" 1 "$script" existing v0.4.1 <<<"[$(rel 3 v0.4.1 false)]"
+has "existing: the failure says why" "$(cat "$work/stderr")" "already published"
+expect "existing: a published release next to a draft fails" 1 "$script" existing v0.4.1 \
+    <<<"[$(rel 7 v0.4.1 true),$(rel 3 v0.4.1 false)]"
+same "existing: nothing to delete when it fails" "$out" ""
+expect "existing: not JSON fails" 1 "$script" existing v0.4.1 <<<"<html>"
+
+# ---------------------------------------------------------------- check-assets
+asset() { printf '{"name":"%s","state":"%s","size":%s}' "$1" "${2:-uploaded}" "${3:-10}"; }
+good_assets="$(asset gitmedussa-0.4.1-macos-arm64.dmg),$(asset gitmedussa-0.4.1-windows-x64-setup.exe),$(asset gitmedussa-0.4.1-windows-arm64-setup.exe),$(asset SHA256SUMS)"
+expect "check-assets: the four files" 0 "$script" check-assets 0.4.1 <<<"{\"assets\":[$good_assets]}"
+expect "check-assets: a missing SHA256SUMS fails" 1 "$script" check-assets 0.4.1 \
+    <<<"{\"assets\":[$(asset gitmedussa-0.4.1-macos-arm64.dmg),$(asset gitmedussa-0.4.1-windows-x64-setup.exe),$(asset gitmedussa-0.4.1-windows-arm64-setup.exe)]}"
+expect "check-assets: an extra file fails" 1 "$script" check-assets 0.4.1 \
+    <<<"{\"assets\":[$good_assets,$(asset other.zip)]}"
+expect "check-assets: an unfinished upload fails" 1 "$script" check-assets 0.4.1 \
+    <<<"{\"assets\":[$(asset gitmedussa-0.4.1-macos-arm64.dmg starter),$(asset gitmedussa-0.4.1-windows-x64-setup.exe),$(asset gitmedussa-0.4.1-windows-arm64-setup.exe),$(asset SHA256SUMS)]}"
+expect "check-assets: an empty file fails" 1 "$script" check-assets 0.4.1 \
+    <<<"{\"assets\":[$(asset gitmedussa-0.4.1-macos-arm64.dmg uploaded 0),$(asset gitmedussa-0.4.1-windows-x64-setup.exe),$(asset gitmedussa-0.4.1-windows-arm64-setup.exe),$(asset SHA256SUMS)]}"
+
+# ---------------------------------------------------------------- publish, with a fake gh
+# The fake keeps the repository's releases in $FAKE_STATE (a JSON array) and logs every call.
+bin="$work/bin"
+mkdir -p "$bin"
+cat >"$bin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >>"$FAKE_LOG"
+state=$FAKE_STATE
+save() { jq "$@" "$state" >"$state.new" && mv "$state.new" "$state"; }
+if [ "$1" = api ]; then
+    shift
+    method=GET
+    args=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -X | --method) method=$2; shift 2 ;;
+            --paginate) shift ;;
+            -F | -f) args+=("$2"); shift 2 ;;
+            *) path=$1; shift ;;
+        esac
+    done
+    case "$method $path" in
+        "GET repos/owner/repo/releases?per_page=100") cat "$state" ;;
+        "GET repos/owner/repo/releases/tags/"*)
+            t=${path#repos/owner/repo/releases/tags/}
+            r=$(jq -e --arg t "$t" '[.[] | select(.tag_name == $t and .draft == false)][0]' "$state") ||
+                { echo "HTTP 404: Not Found" >&2; exit 1; }
+            echo "$r" ;;
+        "GET repos/owner/repo/releases/"*)
+            id=${path##*/}
+            jq -e --argjson id "$id" '[.[] | select(.id == $id)][0]' "$state" ||
+                { echo "HTTP 404: Not Found" >&2; exit 1; } ;;
+        "DELETE repos/owner/repo/releases/"*)
+            id=${path##*/}
+            save --argjson id "$id" '[.[] | select(.id != $id)]' ;;
+        "PATCH repos/owner/repo/releases/"*)
+            id=${path##*/}
+            [ "${args[0]}" = draft=false ] || { echo "fake gh: unexpected PATCH ${args[*]}" >&2; exit 1; }
+            [ -n "${FAKE_PATCH_FAIL:-}" ] && { echo "HTTP 500" >&2; exit 1; }
+            save --argjson id "$id" 'map(if .id == $id then .draft = false else . end)'
+            jq --argjson id "$id" '[.[] | select(.id == $id)][0]' "$state" ;;
+        *) echo "fake gh: unexpected api call: $method $path" >&2; exit 1 ;;
+    esac
+    exit 0
+fi
+if [ "$1 $2" = "release create" ]; then
+    shift 2
+    tag="" files=() draft=false pre=false
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --repo | --title | --notes-file) shift 2 ;;
+            --draft) draft=true; shift ;;
+            --prerelease) pre=true; shift ;;
+            --verify-tag | --generate-notes) shift ;;
+            -*) echo "fake gh: unexpected flag $1" >&2; exit 1 ;;
+            *) if [ -z "$tag" ]; then tag=$1; else files+=("$1"); fi; shift ;;
+        esac
+    done
+    [ -n "${FAKE_CREATE_FAIL:-}" ] && { echo "HTTP 502: upload failed" >&2; exit 1; }
+    assets="[]"
+    for f in "${files[@]}"; do
+        name=$(basename "$f")
+        [ "$name" = "${FAKE_DROP_ASSET:-}" ] && continue
+        assets=$(jq --arg n "$name" '. + [{"name": $n, "state": "uploaded", "size": 10}]' <<<"$assets")
+    done
+    id=$(( $(jq '[.[].id] | max // 100' "$state") + 1 ))
+    save --argjson id "$id" --arg t "$tag" --argjson d "$draft" --argjson p "$pre" --argjson a "$assets" \
+        '. + [{"id": $id, "tag_name": $t, "draft": $d, "prerelease": $p, "assets": $a}]'
+    echo "https://github.com/owner/repo/releases/tag/untagged-$id"
+    exit 0
+fi
+echo "fake gh: unexpected call: $*" >&2
+exit 1
+EOF
+chmod +x "$bin/gh"
+export FAKE_LOG="$work/gh.log" FAKE_STATE="$work/releases.json"
+
+# The remote's v0.4.1 tag points at $a; the release is built from $a.
+dist "$d" 0.4.1
+start() { # start <releases JSON>: a fresh fake repository and a fresh set of installers
+    echo "$1" >"$FAKE_STATE"
+    : >"$FAKE_LOG"
+    dist "$d" 0.4.1
+}
+publish() { PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.1 "${PRE:-true}" "${COMMIT:-$a}" owner/repo "$d" "$remote"; }
+state() { jq -c "$@" "$FAKE_STATE"; }
+log() { cat "$FAKE_LOG"; }
+
+start "[]"
+expect "publish: a first release" 0 publish
+same "publish: one release, published" "$(state '[.[] | {tag_name, draft, prerelease}]')" \
+    '[{"tag_name":"v0.4.1","draft":false,"prerelease":true}]'
+same "publish: with the four files" "$(state '[.[0].assets[].name] | sort')" \
+    '["SHA256SUMS","gitmedussa-0.4.1-macos-arm64.dmg","gitmedussa-0.4.1-windows-arm64-setup.exe","gitmedussa-0.4.1-windows-x64-setup.exe"]'
+has "publish: created as a draft from the existing tag" "$(log)" "--draft"
+has "publish: never makes a tag" "$(log)" "--verify-tag"
+has "publish: generated change notes" "$(log)" "--generate-notes"
+has "publish: marked pre-release" "$(log)" "--prerelease"
+has "publish: titled with the version" "$(log)" "--title gitMedussa 0.4.1"
+if grep -n 'release create' "$FAKE_LOG" | cut -d: -f1 | head -n1 |
+    { read -r c; p=$(grep -n 'PATCH' "$FAKE_LOG" | cut -d: -f1 | head -n1); [ -n "$c" ] && [ -n "$p" ] && [ "$c" -lt "$p" ]; }; then
+    ok "publish: made public only after the files are attached"
+else bad "publish: order of create and publish: $(log)"; fi
+
+start "[]"
+PRE=false expect "publish: a release that is not a pre-release" 0 publish
+hasnt "publish: no pre-release flag" "$(log)" "--prerelease"
+
+start "[$(rel 7 v0.4.1 true),$(rel 8 v0.4.1 true),$(rel 1 v0.4.0x false)]"
+expect "publish: after a failed run left drafts" 0 publish
+has "publish: the old draft is deleted" "$(log)" "-X DELETE repos/owner/repo/releases/7"
+has "publish: every old draft is deleted" "$(log)" "-X DELETE repos/owner/repo/releases/8"
+same "publish: the other release is untouched, the new one is public" \
+    "$(state '[.[] | {id, draft}]')" '[{"id":1,"draft":false},{"id":9,"draft":false}]'
+
+start "[$(rel 3 v0.4.1 false)]"
+expect "publish: a published release is never touched" 1 publish
+hasnt "publish: no draft made over it" "$(log)" "release create"
+hasnt "publish: nothing deleted" "$(log)" "DELETE"
+hasnt "publish: nothing edited" "$(log)" "PATCH"
+
+start "[]"
+FAKE_CREATE_FAIL=1 expect "publish: a failed upload fails" 1 publish
+hasnt "publish: nothing made public after a failed upload" "$(log)" "PATCH"
+
+start "[]"
+FAKE_DROP_ASSET=SHA256SUMS expect "publish: a draft missing a file fails" 1 publish
+hasnt "publish: an incomplete draft is not made public" "$(log)" "PATCH"
+same "publish: the incomplete draft stays a draft" "$(state '[.[].draft]')" '[true]'
+
+start "[]"
+COMMIT=$b expect "publish: a tag that no longer points at the built commit fails" 1 publish
+same "publish: no gh call when the tag moved" "$(log)" ""
+
+start "[]"
+rm "$d/gitmedussa-0.4.1-macos-arm64.dmg"
+expect "publish: a missing installer fails" 1 publish
+same "publish: no gh call without the installers" "$(log)" ""
+
+start "[]"
+FAKE_PATCH_FAIL=1 expect "publish: a failed publish step fails" 1 publish
+same "publish: the release stays a draft" "$(state '[.[].draft]')" '[true]'
+
+start "[]"
+expect "publish: a tag that is not v + version fails" 1 \
+    env PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.2 true "$a" owner/repo "$d" "$remote"
+expect "publish: a bad repository name fails" 1 \
+    env PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.1 true "$a" 'owner/repo;x' "$d" "$remote"
+same "publish: no gh call on bad arguments" "$(log)" ""
+
+# ---------------------------------------------------------------- usage
+expect "an unknown command fails" 2 "$script" frobnicate
+
+exit "$failed"
