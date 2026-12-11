@@ -12,14 +12,18 @@
 use super::menu::{MenuItem, MenuState};
 use crate::theme;
 use gpui::{
-    actions, anchored, deferred, div, prelude::FluentBuilder as _, px, App, Context, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled,
-    Subscription, Window,
+    actions, anchored, deferred, div, prelude::FluentBuilder as _, px, AnyElement, App, Context,
+    Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Window,
 };
 
 /// The mockup's menu: at least this wide.
 const MIN_WIDTH: f32 = 200.;
+
+/// The line between groups of items (the mockup's `.msep`): 1 px high, 4 px above and below, 6 px
+/// in from the sides.
+const SEPARATOR_HEIGHT: f32 = 1.;
 
 /// The height of an item.
 const ITEM_HEIGHT: f32 = 28.;
@@ -121,7 +125,7 @@ impl ContextMenu {
     }
 
     /// One item: its label, the highlight, and (when enabled) the pointer and the click.
-    fn item(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    fn item(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let item = &self.state.items()[index];
         let highlighted = self.state.highlighted() == Some(index);
         let line = div()
@@ -136,10 +140,41 @@ impl ContextMenu {
             .whitespace_nowrap()
             .text_size(px(13.))
             .child(item.label.clone());
-        if !item.enabled {
+        let separated = item.separated;
+        let line = if !item.enabled {
             // Dim, no pointer, no click: the panel behind it still takes the press.
-            return line.text_color(theme::muted()).into_any_element();
+            line.text_color(theme::muted()).into_any_element()
+        } else {
+            self.enabled_item(line, index, highlighted, cx)
+        };
+        if !separated {
+            return line;
         }
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .child(
+                div()
+                    .debug_selector(move || format!("context-menu-separator-{index}"))
+                    .flex_none()
+                    .h(px(SEPARATOR_HEIGHT))
+                    .my(px(4.))
+                    .mx(px(6.))
+                    .bg(theme::input_border()),
+            )
+            .child(line)
+            .into_any_element()
+    }
+
+    /// `line` as an item that can be chosen: the pointer, the highlight and the click.
+    fn enabled_item(
+        &self,
+        line: Stateful<Div>,
+        index: usize,
+        highlighted: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         line.text_color(theme::text())
             .cursor_pointer()
             .when(highlighted, |line| {

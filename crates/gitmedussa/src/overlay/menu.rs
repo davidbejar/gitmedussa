@@ -27,7 +27,8 @@ impl MenuItem {
     }
 
     /// The same item, with a separator line above it.
-    pub fn separated(self) -> MenuItem {
+    pub fn separated(mut self) -> MenuItem {
+        self.separated = true;
         self
     }
 

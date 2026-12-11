@@ -597,3 +597,14 @@ fn showing_nothing_takes_the_target_mark_off(cx: &mut TestAppContext) {
     rig.panel.update(cx, |panel, cx| panel.clear(cx));
     assert_eq!(mark(&rig, cx), None);
 }
+
+#[gpui::test]
+fn the_file_menu_has_a_separator_between_blame_and_copy(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-0");
+    assert!(!drawn(cx, "context-menu-separator-0"));
+    assert!(!drawn(cx, "context-menu-separator-1"));
+    assert!(drawn(cx, "context-menu-separator-2"));
+    assert_eq!(labels(&rig, cx).len(), 3, "the separator is not an item");
+}

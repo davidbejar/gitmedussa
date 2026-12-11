@@ -141,7 +141,9 @@ impl FileMenuTarget {
         vec![
             MenuItem::new(HISTORY_LABEL).enabled(self.history.is_some()),
             MenuItem::new(BLAME_LABEL).enabled(self.blame.is_some()),
-            MenuItem::new(COPY_LABEL).enabled(self.copy.is_some()),
+            MenuItem::new(COPY_LABEL)
+                .enabled(self.copy.is_some())
+                .separated(),
         ]
     }
 
