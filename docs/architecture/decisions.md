@@ -970,3 +970,49 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
   the maintainer has merged the pull request (for example when the maintainer says to release
   0.4.1). Never without that instruction.
+
+## Decisions of 2026-12-11 (interview for iteration 5): file history and blame
+
+Answered by the maintainer in the question dialog on 2026-12-11. The user-facing decisions are in
+the [design decisions](../design/decisions.md). Nothing of this iteration is built yet.
+
+**Reading the history of a file.**
+
+- The history of one path is a streamed `git log --follow`, which works for a single path only.
+  A second run, in the background, looks for later commits of the file between the commit the user
+  came from and the checked-out commit (HEAD); the screen offers them as "Show N later commits".
+- Measured on the maintainer's Mac (M1 Pro) with git 2.54, on Zed's repository (41,203 commits, no
+  commit-graph file): the log of one file with `--follow` gives its first byte after about 20 ms
+  and ends after about 0.8 s. It walks the whole history even for a file with one commit.
+
+**Blame.**
+
+- Blame is a streamed `git blame --incremental`. `--porcelain` prints nothing until it ends, so it
+  cannot show partial results. `--incremental` reports lines out of order, newest commits first,
+  and does not include the file's text; the text is read separately.
+- Measured on the same machine and repository, for a 13,462-line file with 2,815 commits: the first
+  bytes after about 25 ms and the end after 3.1 s; with the moved-lines switch (`-M`) 5.6 s; with
+  the copied-lines switch (`-C`) 13.7 s and about 600 MB in the git process.
+- The two switches are off at every start. Closing the screen or selecting another commit stops the
+  git run.
+
+**Settings file.** A settings file that cannot be read at start is kept aside as a backup and a
+notice is shown. It is not silently replaced by defaults.
+
+**Windows title bar.** The native bar is forced dark with a Windows call and its colour set to
+match the app, not drawn by the application.
+
+**Benchmark.** History and blame figures are recorded, not gated. The synthetic dataset gains one
+long file with a long history and a rename. Recorded: the time to the first history entry, to the
+full list, to the first blame result and to complete blame, and the idle memory with the history
+screen open. The three existing gates stay the only gates.
+
+**Third window buffer.** Postponed again; it is not in this iteration. The chosen option was
+"Postpone again, not in iteration 5": leave it out and look at the discussion again when the review
+iterations are planned (the clause is from the option's text). The benchmark reports the
+window-buffer (IOSurface) memory beside the footprint. The upstream discussion
+(zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
+[research note](../research/gpui-third-drawable.md).
+
+**Version.** 0.5.0, in the workspace `Cargo.toml` only. It is released later, on the maintainer's
+word; no subagent tags or releases anything in this iteration.

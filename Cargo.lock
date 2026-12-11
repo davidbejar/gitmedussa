@@ -1687,7 +1687,7 @@ checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
 
 [[package]]
 name = "gitmedussa"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "embed-resource",
  "futures",
@@ -1699,7 +1699,7 @@ dependencies = [
 
 [[package]]
 name = "gitmedussa-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "gitmedussa-testrepo",
  "gix-imara-diff",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "gitmedussa-testrepo"
-version = "0.4.1"
+version = "0.5.0"
 
 [[package]]
 name = "gix-imara-diff"
