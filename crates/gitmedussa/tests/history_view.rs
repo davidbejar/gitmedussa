@@ -126,6 +126,8 @@ fn rows_arrive_in_odd_batch_shapes_and_the_start_commit_is_selected(cx: &mut Tes
         Some(oid(700)),
         "later batches leave the selection where it is"
     );
+    // The footer is the last thing of the list: End shows it.
+    cx.simulate_keystrokes("end");
     assert!(drawn(cx, "history-loading-more"));
     send_log(&calls, cx, ended());
     assert!(drawn(cx, "history-end"));
@@ -1094,4 +1096,43 @@ fn after_the_left_panels_filter_is_left_the_history_has_the_keyboard(cx: &mut Te
     cx.simulate_keystrokes("escape");
     assert!(rig.main.read_with(cx, |m, _| m.has_history()));
     assert!(focused(&history, cx));
+}
+
+// ---- Drawn as in the mockup -----------------------------------------------------------------
+
+#[gpui::test]
+fn the_header_and_the_banner_carry_their_icons(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    let mut chunk = gitmedussa::HistoryChunk::default();
+    let mut row = new_row(30, FileLogStatus::Renamed);
+    row.old_path = b"src/net/socket.ts";
+    chunk.push(&row);
+    send_log(&calls, cx, HistoryMessage::Rows(chunk));
+    assert!(drawn(cx, "history-header-icon"), "the clock of the header");
+    assert!(
+        drawn(cx, "history-banner-icon"),
+        "the rename icon of the banner"
+    );
+}
+
+#[gpui::test]
+fn the_footers_are_the_end_of_the_scrolled_list_with_room_below(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(30, 3)));
+    let last = bounds_of(cx, row_selector(28)).expect("the last row");
+    let loading = bounds_of(cx, "history-loading-more".into()).expect("loading");
+    assert!(
+        (loading.top() - last.bottom()).abs() < gpui::px(1.),
+        "the footer follows the last row at once: {loading:?} after {last:?}"
+    );
+    send_log(&calls, cx, ended());
+    let end = bounds_of(cx, "history-end".into()).expect("the end");
+    assert!((end.top() - last.bottom()).abs() < gpui::px(1.));
+    // Room below the line, 16 px as in the mockup, inside the item.
+    let item_bottom = end.top() + gpui::px(54.);
+    assert!(end.bottom() + gpui::px(16.) <= item_bottom + gpui::px(1.));
 }
