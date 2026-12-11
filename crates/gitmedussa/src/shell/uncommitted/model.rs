@@ -91,7 +91,8 @@ pub struct TrackedEntry {
 /// - an untracked file, and a file new to the index (`Added`), also when it was edited on disk
 ///   after ("AM": its unstaged row is `Modified`, but its staged twin is `Added`);
 /// - a conflicted path whose status kind says `HEAD` (ours) lacks it: deleted by us, added by
-///   them, both added, both deleted.
+///   them, both deleted. (In "both added" and "added by us" our side added the file, so `HEAD`
+///   has it.)
 ///
 /// Otherwise it is the name the file has at `HEAD`: the old path of a rename or copy, which the
 /// staged entry has and the unstaged entry of the same file ("RM") has not, so that one takes it
@@ -115,12 +116,7 @@ pub(crate) fn history_path(
     }
     if matches!(
         entry.conflict,
-        Some(
-            Conflict::DeletedByUs
-                | Conflict::AddedByThem
-                | Conflict::BothAdded
-                | Conflict::BothDeleted
-        )
+        Some(Conflict::DeletedByUs | Conflict::AddedByThem | Conflict::BothDeleted)
     ) {
         return None;
     }
