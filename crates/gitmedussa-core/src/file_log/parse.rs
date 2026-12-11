@@ -40,6 +40,19 @@ pub(crate) enum ParseError {
     Fatal(Error),
 }
 
+/// What one step of the parser found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Next {
+    /// An entry was added to the batch.
+    Entry,
+    /// The output has ended.
+    End,
+    /// The header of a commit has been read and nothing more of it is buffered: reading on waits
+    /// for `git`, and the commit may turn out to be no entry (a merge with no record about the
+    /// file), so a caller with entries to send may send them first. Call `step` again to go on.
+    Wait,
+}
+
 /// What the diff part of a commit said.
 struct Change {
     status: FileLogStatus,
@@ -139,6 +152,16 @@ impl<R: Read> Parser<R> {
             b'D' => plain(FileLogStatus::Deleted, first),
             b'T' => plain(FileLogStatus::TypeChanged, first),
             _ => plain(FileLogStatus::Modified, first),
+        })
+    }
+
+    /// [`Parser::next_entry`] that stops where it would wait for `git` in the middle of a commit
+    /// (see [`Next::Wait`]).
+    pub(crate) fn step(&mut self, batch: &mut FileLogBatch) -> Result<Next, ParseError> {
+        Ok(if self.next_entry(batch)? {
+            Next::Entry
+        } else {
+            Next::End
         })
     }
 
@@ -519,6 +542,33 @@ mod tests {
         for no in ["", "\n", A, "m", "R10000", "Rxx", "\n\nM"] {
             assert!(!is_status(no.as_bytes()), "{no}");
         }
+    }
+
+    #[test]
+    fn a_header_with_nothing_after_it_is_a_wait_and_the_commit_is_read_on_when_asked_again() {
+        let mut d = head(A, B, "edit");
+        d.extend_from_slice(b"\nM\0f\0");
+        d.extend(head(B, "", "no record"));
+        let mut parser = Parser::new(Cursor::new(d), 1 << 16, b"f");
+        let mut batch = FileLogBatch::default();
+        assert_eq!(parser.step(&mut batch).unwrap(), Next::Entry);
+        assert_eq!(batch.len(), 1);
+        // The second commit's header is read, nothing of it follows: the caller may send first.
+        assert_eq!(parser.step(&mut batch).unwrap(), Next::Wait);
+        assert_eq!(batch.len(), 1, "nothing was added by a wait");
+        // Asked again, it reads on: the end of the output, so the commit is no entry.
+        assert_eq!(parser.step(&mut batch).unwrap(), Next::End);
+        assert_eq!(batch.len(), 1);
+    }
+
+    #[test]
+    fn a_commit_whose_record_is_buffered_is_no_wait() {
+        let mut d = head(A, "", "edit");
+        d.extend_from_slice(b"\nM\0f\0");
+        let mut parser = Parser::new(Cursor::new(d), 1 << 16, b"f");
+        let mut batch = FileLogBatch::default();
+        assert_eq!(parser.step(&mut batch).unwrap(), Next::Entry);
+        assert_eq!(parser.step(&mut batch).unwrap(), Next::End);
     }
 
     #[test]

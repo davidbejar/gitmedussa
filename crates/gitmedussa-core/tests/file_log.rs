@@ -622,6 +622,208 @@ fn a_start_that_is_the_head_needs_no_git_run_at_all() {
     assert_eq!(d.count, 0);
 }
 
+/// The same move made on two branches that were then merged: the commit of the other branch is
+/// not listed twice (once as what the new name's history found, once as the old name's deletion).
+#[test]
+fn the_same_move_made_on_two_branches_lists_each_commit_once() {
+    let mut s = Script::new();
+    let st = s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 10)));
+    let w = s.add(
+        ScriptCommit::new("side: same move")
+            .branch("side")
+            .parents(&[st])
+            .rename("f.txt", "g.txt"),
+    );
+    let x = s.add(
+        ScriptCommit::new("main: move")
+            .parents(&[st])
+            .rename("f.txt", "g.txt"),
+    );
+    let merge = s.add(ScriptCommit::new("merge").parents(&[x, w]));
+    let f = fixture("later-two-moves", &s);
+    let d = later(&f, st, merge, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    let ids = ids_of(&d, &f);
+    assert_eq!(ids, [w, x], "{:?}", d.rows);
+    assert_eq!(d.count, d.rows.len());
+    assert_eq!(d.rows[1].status, Renamed, "the commit that was followed");
+}
+
+/// A move made by a merge commit (against its first parent) is followed; the side branch's own
+/// commit of the same move stays a row of the old name, as a deletion.
+#[test]
+fn a_move_made_by_a_merge_is_followed_and_the_side_commit_stays_a_deletion() {
+    let mut s = Script::new();
+    let st = s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 10)));
+    let x = s.add(
+        ScriptCommit::new("side: move")
+            .branch("side")
+            .parents(&[st])
+            .rename("f.txt", "g.txt"),
+    );
+    let y = s.add(
+        ScriptCommit::new("side: edit g")
+            .branch("side")
+            .parents(&[x])
+            .write("g.txt", &(lines("a", 10) + "side\n")),
+    );
+    let m = s.add(
+        ScriptCommit::new("main: edit f")
+            .parents(&[st])
+            .write("f.txt", &("main\n".to_owned() + &lines("a", 10))),
+    );
+    let merge = s.add(
+        ScriptCommit::new("merge side")
+            .parents(&[m, y])
+            .rename("f.txt", "g.txt")
+            .write("g.txt", &("main\n".to_owned() + &lines("a", 10) + "side\n")),
+    );
+    let head = s.add(ScriptCommit::new("edit g on main").write(
+        "g.txt",
+        &("main\n".to_owned() + &lines("a", 10) + "side\nmore\n"),
+    ));
+    let f = fixture("later-merge-move", &s);
+    let d = later(&f, st, head, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    assert_eq!(ids_of(&d, &f), [head, merge, m, x], "{:?}", d.rows);
+    assert_eq!(
+        statuses(&d),
+        [Modified, Renamed, Modified, Deleted],
+        "the merge is the move; the side branch's commit of it stays a deletion"
+    );
+    assert_eq!(d.rows[1].path, b"g.txt");
+    assert_eq!(d.rows[1].from.as_deref(), Some(&b"f.txt"[..]));
+}
+
+/// On Windows a name with a backslash cannot be asked for: the move into it is left as a deletion
+/// and the run goes on, instead of failing as a whole. (Elsewhere the name is an ordinary one.)
+#[test]
+fn a_move_into_a_name_the_system_cannot_ask_for_stays_a_deletion_and_does_not_fail_the_run() {
+    let mut s = Script::new();
+    let st = s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 10)));
+    s.add(ScriptCommit::new("edit f").write("f.txt", &lines("b", 10)));
+    s.add(ScriptCommit::new("move").rename("f.txt", "dir\\g.txt"));
+    let head =
+        s.add(ScriptCommit::new("edit moved").write("dir\\g.txt", &(lines("b", 10) + "x\n")));
+    let f = fixture("later-backslash", &s);
+    let d = later(&f, st, head, b"f.txt")
+        .unwrap()
+        .expect("on the branch");
+    if cfg!(windows) {
+        assert_eq!(statuses(&d), [Deleted, Modified], "{:?}", d.rows);
+    } else {
+        assert_eq!(statuses(&d), [Modified, Renamed, Modified], "{:?}", d.rows);
+    }
+}
+
+/// A file with many quick edits at the newest end and a long quiet walk behind them: every row
+/// arrives while Git is still walking, not when it ends.
+#[test]
+fn a_burst_of_entries_before_a_long_quiet_walk_is_delivered_before_the_walk_ends() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", "0\n"));
+    for i in 0..40_000 {
+        s.add(ScriptCommit::new("filler").write("o.txt", &format!("{i}\n")));
+    }
+    let mut head = 0;
+    for i in 0..40 {
+        head = s.add(ScriptCommit::new("edit").write("f.txt", &format!("{}\n", i + 1)));
+    }
+    let f = fixture("burst", &s);
+    let run = FileLogRun::start(
+        &f.repo,
+        &FileLogRequest {
+            start: f.ids[head],
+            path: b"f.txt".to_vec(),
+        },
+    )
+    .unwrap();
+    let begun = std::time::Instant::now();
+    let mut seen = 0;
+    let mut when_all = None;
+    let count = run
+        .collect_with(|b| {
+            seen += b.len();
+            if seen >= 40 && when_all.is_none() {
+                when_all = Some(begun.elapsed());
+            }
+            true
+        })
+        .unwrap();
+    let end = begun.elapsed();
+    assert_eq!(count, 41);
+    let when_all = when_all.expect("the 40 edits were delivered");
+    // The walk behind the edits takes Git a while; without a long walk the test shows nothing.
+    if end < std::time::Duration::from_millis(150) {
+        eprintln!("the walk took only {end:?}: nothing to show");
+        return;
+    }
+    assert!(
+        when_all + std::time::Duration::from_millis(60) < end,
+        "the 40 edits came at {when_all:?}, the run ended at {end:?}"
+    );
+}
+
+/// A cancel during the second run (the one for the new name) stops it at once: its `git` is
+/// registered with the run, so nothing is left to wait for.
+#[test]
+fn a_cancel_during_the_run_for_the_new_name_is_prompt() {
+    let mut s = Script::new();
+    s.add(ScriptCommit::new("add").write("f.txt", &lines("a", 10)));
+    let start = s.add(ScriptCommit::new("edit").write("f.txt", &lines("b", 10)));
+    // The move is on a side branch with the newest date, so Git finds it first; the commits after
+    // it are the long quiet walk of the second run.
+    let x = s.add(
+        ScriptCommit::new("move")
+            .branch("side")
+            .parents(&[start])
+            .at(BASE_TIME + 10_000_000)
+            .rename("f.txt", "g.txt"),
+    );
+    let mut tip = start;
+    for i in 0..60_000 {
+        tip = s.add(
+            ScriptCommit::new("filler")
+                .branch("main")
+                .parents(&[tip])
+                .write("o.txt", &format!("{i}\n")),
+        );
+    }
+    let head = s.add(ScriptCommit::new("merge").branch("main").parents(&[x, tip]));
+    let f = fixture("cancel-inner", &s);
+    let request = LaterCommitsRequest {
+        start: f.ids[start],
+        head: f.ids[head],
+        path: b"f.txt".to_vec(),
+    };
+    let began = std::time::Instant::now();
+    let full = FileLogRun::start_later(&f.repo, &request)
+        .unwrap()
+        .expect("on the branch");
+    let all = deliver(full).unwrap();
+    let whole = began.elapsed();
+    assert_eq!(statuses(&all), [Renamed], "{:?}", all.rows);
+    let run = FileLogRun::start_later(&f.repo, &request)
+        .unwrap()
+        .expect("on the branch");
+    let cancel = run.canceller();
+    let thread = std::thread::spawn(move || run.collect_with(|_| true));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let at = std::time::Instant::now();
+    cancel.cancel();
+    let result = thread.join().unwrap();
+    let took = at.elapsed();
+    assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
+    if whole > std::time::Duration::from_millis(600) {
+        assert!(
+            took < std::time::Duration::from_millis(200),
+            "the cancel took {took:?} of a run of {whole:?}"
+        );
+    }
+}
+
 // ---- config and platform quirks that would change which file is meant ----------------------
 
 /// macOS Git rewrites a path on the command line to its composed form when

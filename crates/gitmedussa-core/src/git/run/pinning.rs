@@ -1025,6 +1025,16 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         let name = kind(row);
         let (argv, stdin, cmd) = built(row, &git);
         assert!(cmd.is_watched(), "{name} is not watched for silence");
+        // The label is what the user reads in an error and in the silence question: `git` and the
+        // subcommand, never the value of an option that comes before it (`-c key=value`).
+        let label = cmd.label();
+        let word = label
+            .strip_prefix("git ")
+            .unwrap_or_else(|| panic!("the label of {name} is {label:?}"));
+        assert!(
+            word.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+            "the label of {name} is {label:?}, not `git <subcommand>`"
+        );
         assert_eq!(argv, expected_argv(want), "the command line of {name}");
         for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
             // `pretty.c` reads a format with a `%` as a format of its own and never looks it up

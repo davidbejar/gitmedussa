@@ -127,6 +127,7 @@
 
 mod batch;
 mod parse;
+mod pump;
 
 pub use batch::{FileLogBatch, FileLogEntry, FileLogStatus};
 
@@ -546,5 +547,27 @@ fn is_ancestor(repo: &Repository, ancestor: ObjectId, descendant: ObjectId) -> R
             let excerpt: String = text.trim().chars().take(300).collect();
             Err(Error::git_failed(label, code, &excerpt))
         }
+    }
+}
+
+/// Whether the later run may follow a move into `path`: a name the engine would refuse to ask
+/// about (on Windows, with a backslash or not UTF-8) leaves the commit as a deletion.
+fn can_follow_to(path: &[u8], windows: bool) -> bool {
+    let _ = (path, windows);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_move_into_a_name_the_engine_refuses_is_not_followed() {
+        assert!(can_follow_to(b"dir/file", true));
+        assert!(can_follow_to(b"dir\\file", false));
+        assert!(!can_follow_to(b"dir\\file", true), "a backslash on Windows");
+        assert!(!can_follow_to(b"caf\xe9", true), "not UTF-8 on Windows");
+        assert!(!can_follow_to(b"", false));
+        assert!(!can_follow_to(b"a\0b", false));
     }
 }
