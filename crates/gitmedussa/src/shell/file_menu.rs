@@ -71,15 +71,20 @@ impl FileMenuTarget {
     /// A file a commit changed. `path` is the path after the commit (before it for a deleted
     /// file); `modes` are the modes before and after.
     pub fn commit_file(
-        _commit: ObjectId,
-        _status: ChangeStatus,
-        _path: &[u8],
-        _modes: (u32, u32),
+        commit: ObjectId,
+        status: ChangeStatus,
+        path: &[u8],
+        modes: (u32, u32),
     ) -> FileMenuTarget {
+        let place = Place {
+            path: path.into(),
+            start: commit,
+        };
+        let submodule = modes.0 == SUBMODULE_MODE || modes.1 == SUBMODULE_MODE;
         FileMenuTarget {
-            copy: None,
-            history: None,
-            blame: None,
+            copy: text_of(path),
+            blame: (status != ChangeStatus::Deleted && !submodule).then(|| place.clone()),
+            history: Some(place),
         }
     }
 
@@ -87,23 +92,31 @@ impl FileMenuTarget {
     /// commit); `list` and `mark` say where the row stands and what it shows; `path` is the path
     /// on disk (the new one for a rename or copy).
     pub fn working_file(
-        _head: Option<ObjectId>,
-        _list: List,
-        _mark: Mark,
-        _submodule: bool,
-        _path: &[u8],
+        head: Option<ObjectId>,
+        list: List,
+        mark: Mark,
+        submodule: bool,
+        path: &[u8],
     ) -> FileMenuTarget {
+        // `HEAD` knows the path only when the file is tracked there: not an untracked file, not
+        // one that is new to the index, not a rename or copy (it knows the old path).
+        let known = list != List::Untracked
+            && !matches!(mark, Mark::Untracked | Mark::Added | Mark::Renamed);
+        let place = head.filter(|_| known).map(|start| Place {
+            path: path.into(),
+            start,
+        });
         FileMenuTarget {
-            copy: None,
-            history: None,
-            blame: None,
+            copy: text_of(path),
+            blame: place.clone().filter(|_| !submodule),
+            history: place,
         }
     }
 
     /// A file of a stash.
-    pub fn stash_file(_path: &[u8]) -> FileMenuTarget {
+    pub fn stash_file(path: &[u8]) -> FileMenuTarget {
         FileMenuTarget {
-            copy: None,
+            copy: text_of(path),
             history: None,
             blame: None,
         }
@@ -111,18 +124,32 @@ impl FileMenuTarget {
 
     /// The three items, in order, with the ones that cannot work disabled.
     pub fn items(&self) -> Vec<MenuItem> {
-        Vec::new()
+        vec![
+            MenuItem::new(HISTORY_LABEL).enabled(self.history.is_some()),
+            MenuItem::new(BLAME_LABEL).enabled(self.blame.is_some()),
+            MenuItem::new(COPY_LABEL).enabled(self.copy.is_some()),
+        ]
     }
 
     /// Where `action` starts; `None` for the copy and for an action that does not work here.
-    pub fn place(&self, _action: FileMenuAction) -> Option<&Place> {
-        None
+    pub fn place(&self, action: FileMenuAction) -> Option<&Place> {
+        match action {
+            FileMenuAction::History => self.history.as_ref(),
+            FileMenuAction::Blame => self.blame.as_ref(),
+            FileMenuAction::CopyPath => None,
+        }
     }
 
     /// The text of the path to copy, when it can be copied.
     pub fn copy_text(&self) -> Option<&str> {
         self.copy.as_deref()
     }
+}
+
+/// The path as text, when it is valid UTF-8 (a lossy copy would put a path on the clipboard that
+/// names no file).
+fn text_of(path: &[u8]) -> Option<String> {
+    std::str::from_utf8(path).ok().map(str::to_owned)
 }
 
 /// Which row the menu is about, so that the panel can show it as the menu's target.
@@ -173,8 +200,12 @@ mod tests {
 
     #[test]
     fn a_file_of_a_commit_offers_the_three_items_from_that_commit() {
-        let target =
-            FileMenuTarget::commit_file(id(3), ChangeStatus::Modified, b"src/a.rs", (0o100644, 0o100644));
+        let target = FileMenuTarget::commit_file(
+            id(3),
+            ChangeStatus::Modified,
+            b"src/a.rs",
+            (0o100644, 0o100644),
+        );
         assert_eq!(enabled(&target), all([true, true, true]));
         let place = Place {
             path: b"src/a.rs"[..].into(),
@@ -243,7 +274,11 @@ mod tests {
             (List::Unstaged, Mark::Conflict),
         ] {
             let target = FileMenuTarget::working_file(Some(id(7)), list, mark, false, b"a.txt");
-            assert_eq!(enabled(&target), all([true, true, true]), "{list:?} {mark:?}");
+            assert_eq!(
+                enabled(&target),
+                all([true, true, true]),
+                "{list:?} {mark:?}"
+            );
             let place = target.place(FileMenuAction::History).unwrap();
             assert_eq!((&*place.path, place.start), (&b"a.txt"[..], id(7)));
             assert_eq!(target.place(FileMenuAction::Blame), Some(place));
@@ -252,8 +287,13 @@ mod tests {
 
     #[test]
     fn an_untracked_file_has_no_history_and_no_blame_but_can_be_copied() {
-        let target =
-            FileMenuTarget::working_file(Some(id(7)), List::Untracked, Mark::Untracked, false, b"new.txt");
+        let target = FileMenuTarget::working_file(
+            Some(id(7)),
+            List::Untracked,
+            Mark::Untracked,
+            false,
+            b"new.txt",
+        );
         assert_eq!(enabled(&target), all([false, false, true]));
         assert_eq!(target.copy_text(), Some("new.txt"));
     }
@@ -261,21 +301,28 @@ mod tests {
     #[test]
     fn a_file_new_to_the_index_or_renamed_has_no_path_at_head() {
         for mark in [Mark::Added, Mark::Renamed] {
-            let target = FileMenuTarget::working_file(Some(id(7)), List::Staged, mark, false, b"b.txt");
+            let target =
+                FileMenuTarget::working_file(Some(id(7)), List::Staged, mark, false, b"b.txt");
             assert_eq!(enabled(&target), all([false, false, true]), "{mark:?}");
         }
     }
 
     #[test]
     fn with_no_commit_yet_the_work_tree_has_no_history() {
-        let target = FileMenuTarget::working_file(None, List::Unstaged, Mark::Modified, false, b"a.txt");
+        let target =
+            FileMenuTarget::working_file(None, List::Unstaged, Mark::Modified, false, b"a.txt");
         assert_eq!(enabled(&target), all([false, false, true]));
     }
 
     #[test]
     fn a_submodule_of_the_work_tree_has_history_but_no_blame() {
-        let target =
-            FileMenuTarget::working_file(Some(id(7)), List::Unstaged, Mark::Modified, true, b"vendor/lib");
+        let target = FileMenuTarget::working_file(
+            Some(id(7)),
+            List::Unstaged,
+            Mark::Modified,
+            true,
+            b"vendor/lib",
+        );
         assert_eq!(enabled(&target), all([true, false, true]));
     }
 

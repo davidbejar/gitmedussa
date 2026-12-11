@@ -56,31 +56,72 @@ impl MenuState {
     }
 
     /// Highlights `index` when that item exists and is enabled. True when the highlight changed.
-    pub fn highlight(&mut self, _index: usize) -> bool {
-        false
+    pub fn highlight(&mut self, index: usize) -> bool {
+        if !self.items.get(index).is_some_and(|item| item.enabled)
+            || self.highlighted == Some(index)
+        {
+            return false;
+        }
+        self.highlighted = Some(index);
+        true
     }
 
     /// Takes the highlight off `index` when it is the highlighted item. True when it changed.
-    pub fn unhighlight(&mut self, _index: usize) -> bool {
-        false
+    pub fn unhighlight(&mut self, index: usize) -> bool {
+        if self.highlighted != Some(index) {
+            return false;
+        }
+        self.highlighted = None;
+        true
     }
 
     /// Moves the highlight to the next enabled item, past the last to the first. With nothing
     /// highlighted it goes to the first enabled item.
-    pub fn next(&mut self) {}
+    pub fn next(&mut self) {
+        self.step(true);
+    }
 
     /// Moves the highlight to the previous enabled item, past the first to the last. With nothing
     /// highlighted it goes to the last enabled item.
-    pub fn previous(&mut self) {}
+    pub fn previous(&mut self) {
+        self.step(false);
+    }
+
+    /// Walks the ring of items one place at a time, forward or backward, to the first enabled
+    /// one. With nothing highlighted, forward starts before the first item and backward after the
+    /// last, so the walk ends on the first or the last enabled item.
+    fn step(&mut self, forward: bool) {
+        let len = self.items.len();
+        let mut at = match (self.highlighted, forward) {
+            (Some(at), _) => at,
+            (None, true) => len.saturating_sub(1),
+            (None, false) => 0,
+        };
+        for _ in 0..len {
+            at = if forward {
+                (at + 1) % len
+            } else {
+                (at + len - 1) % len
+            };
+            if self.items[at].enabled {
+                self.highlighted = Some(at);
+                return;
+            }
+        }
+    }
 
     /// The item Enter would choose: the highlighted one.
     pub fn chosen(&self) -> Option<usize> {
-        None
+        self.highlighted
+            .filter(|&index| self.items.get(index).is_some_and(|item| item.enabled))
     }
 
     /// `index` when that item exists and is enabled: the item a click on it chooses.
-    pub fn choose(&self, _index: usize) -> Option<usize> {
-        None
+    pub fn choose(&self, index: usize) -> Option<usize> {
+        self.items
+            .get(index)
+            .is_some_and(|item| item.enabled)
+            .then_some(index)
     }
 }
 
@@ -127,6 +168,16 @@ mod tests {
         assert_eq!(state.highlighted(), Some(2), "before the first, the last");
         state.previous();
         assert_eq!(state.highlighted(), Some(0), "item 1 is skipped going up");
+    }
+
+    #[test]
+    fn up_from_nothing_goes_to_the_last_item_of_a_two_item_menu() {
+        let mut state = menu(&[true, true]);
+        state.previous();
+        assert_eq!(state.highlighted(), Some(1));
+        let mut state = menu(&[true, true]);
+        state.next();
+        assert_eq!(state.highlighted(), Some(0));
     }
 
     #[test]
