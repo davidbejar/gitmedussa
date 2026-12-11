@@ -668,3 +668,33 @@ fn without_a_sink_nothing_is_told(cx: &mut TestAppContext) {
     send_log(&calls, cx, ended());
     assert!(drawn(cx, "history-end"), "the screen works as usual");
 }
+
+#[gpui::test]
+fn the_later_line_waits_for_the_first_row(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_later(&calls, cx, later_rows(120, 5));
+    send_later(&calls, cx, later_ended());
+    assert!(!drawn(cx, "history-later"), "no earlier row yet");
+    send_log(&calls, cx, HistoryMessage::Rows(rows(100, 5)));
+    assert!(drawn(cx, "history-later"));
+    assert_eq!(selected(&history, cx), Some(oid(100)));
+}
+
+#[gpui::test]
+fn a_click_on_the_line_of_an_empty_earlier_history_selects_the_first_row(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    checked_out(&rig, cx, 0);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 100, ViewKind::Diff);
+    send_later(&calls, cx, later_rows(120, 5));
+    send_later(&calls, cx, later_ended());
+    send_log(&calls, cx, ended());
+    assert!(drawn(cx, "history-later"));
+    click(cx, "history-later");
+    assert_eq!(selected(&history, cx), Some(oid(120)));
+    assert_eq!(calls.borrow().sides.len(), 1, "its diff is asked for");
+    assert_eq!(calls.borrow().sides[0].0.commit, oid(120));
+}
