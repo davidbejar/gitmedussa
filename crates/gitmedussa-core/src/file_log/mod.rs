@@ -30,8 +30,9 @@
 //! `--follow` reads: `-l1000` does not reach it, and a repository that sets it low loses a rename
 //! among several others). The path is bytes from the repository's own data and is treated as
 //! hostile: it comes after `--`, it is taken literally (`--literal-pathspecs`: no pattern, no
-//! pathspec magic), and an empty path, one with a NUL, and on Windows one that is not UTF-8 or
-//! holds a backslash are refused before a process starts. The revision is an [`ObjectId`] (40 hex
+//! pathspec magic), and a path that is not one file name is refused before a process starts: the
+//! blame runs' rule (empty, a NUL, an empty part, `.` or `..`, and on Windows a backslash or a
+//! colon), and on Windows one that is not UTF-8. The revision is an [`ObjectId`] (40 hex
 //! digits by construction) behind `--end-of-options`. There is no `GIT_FLUSH=0`: entries are few
 //! and far between, so Git flushes after each commit and each arrives as it is found.
 //!
@@ -84,7 +85,7 @@
 //! times; a move beyond that stays a deletion. If the commit has no rename of the file, it is a
 //! real deletion and stays one. A commit that two of these runs both found (the same move made on
 //! two branches that were then merged) is listed once. A name the system cannot ask about (on
-//! Windows, with a backslash or not UTF-8) is not followed: the commit stays a deletion and the
+//! Windows, with a backslash or a colon, or not UTF-8) is not followed: the commit stays a deletion and the
 //! run goes on. The limits: only the newest entry is looked at, so a file that was
 //! moved and then given its old name again by a later commit is not followed; a rename that the
 //! commit's changed files do not show (more than their list holds, or made on a side branch the
@@ -252,7 +253,7 @@ pub struct FileLogRun {
 impl FileLogRun {
     /// Starts the earlier history of `request`. Returns at once; the run is read by
     /// [`FileLogRun::collect_with`]. Fails for a path the engine refuses (empty, with a NUL, on
-    /// Windows not UTF-8 or with a backslash) and when `git` cannot be started.
+    /// Windows not UTF-8, or with a backslash or a colon) and when `git` cannot be started.
     pub fn start(repo: &Repository, request: &FileLogRequest) -> Result<FileLogRun> {
         let stream = repo.stream(Run::FileLog {
             start: request.start,

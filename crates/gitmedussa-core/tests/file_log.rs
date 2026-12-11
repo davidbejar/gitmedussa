@@ -1132,6 +1132,9 @@ fn a_path_that_looks_like_a_pattern_or_pathspec_magic_is_literal() {
         ("colon", b":"),
         ("star in a folder", b"dir/*"),
     ] {
+        if cfg!(windows) && name.contains(&b':') {
+            continue; // a colon is no part of a name on Windows: refused there
+        }
         assert_only_the_named_file(label, name);
     }
 }

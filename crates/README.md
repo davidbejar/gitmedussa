@@ -10,7 +10,7 @@ frozen reference code outside the workspace.
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
   graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
-  refresh planning (`refresh`), and the finder's fuzzy matching (see "Fuzzy matching" below); see
+  refresh planning (`refresh`), the finder's fuzzy matching (see "Fuzzy matching" below) and blame (see "Blame" below); see
   the [architecture decisions](../docs/architecture/decisions.md).
   Its `settings` module is what the program remembers between launches (open tabs, recent
   repositories, view choices, panel folds): plain data, a text file in the per-user application
@@ -97,7 +97,7 @@ iteration 2.
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
 | `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the file history (earlier and later commits, and the ancestor check), the stashes, `status`, the ignored folders, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
+| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the file history (earlier and later commits, and the ancestor check), the stashes, `status`, the ignored folders, the index sizes, the untracked folder, the blame of a file (`blame --incremental`, at a commit or on disk), `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
@@ -430,8 +430,9 @@ the old path or the source.
 | `FileLogRun::collect_with(sink)` | Reads the run to its end on the calling thread; the sink gets each batch (at most `FILE_LOG_BATCH`, never empty) and returns `false` to stop. Returns the number of entries, or `Cancelled`, `GitFailed`, `MalformedOutput`. |
 | `FileLogRun::canceller()` | A `FileLogCancel`, `Send` and `Sync`, that kills the `git` processes of the run. Dropping the run does too. |
 
-The path is hostile data: it follows `--`, is read literally, and an empty one, one with a NUL, and
-on Windows one that is not UTF-8 or has a backslash are refused before a process starts. Merges are
+The path is hostile data: it follows `--`, is read literally, and one that is not the name of one
+file (the blame runs' rule: empty, a NUL, an empty part, `.` or `..`, and on Windows a backslash or
+a colon, or not UTF-8) is refused before a process starts. Merges are
 compared with their first parent. The tests use real Git on repositories written by the scripted
 builder of `gitmedussa-testrepo` (`Script`, `ScriptCommit`: commits, renames, deletions, merges
 and any path bytes through `git fast-import`, no work tree). The benchmark
@@ -470,6 +471,18 @@ and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll cos
 jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
 commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
+
+## Blame
+
+`gitmedussa-core::blame` is the data side of blame, with no UI. `blame_file_at` and
+`blame_file_on_disk` give the text of the file, with the diff view's size and binary rules.
+`BlameRun::start` runs `git blame --incremental` (a typed run, see "Git engine") for a file at a
+commit or on disk, and `BlameRun::read` hands over `BlameBatch`es as the output arrives, on the
+calling thread. A `BlameModel` takes the batches in any order: runs of consecutive lines, a
+table of commits, and indices instead of strings. `BlameCancel::cancel` kills `git`; dropping
+the run does too. Lines that are in no commit yet are `Attribution::NotCommitted`. The full
+account is in the module documentation (`blame/mod.rs`) and in the
+[architecture decisions](../docs/architecture/decisions.md).
 
 ## Fuzzy matching (the finder)
 
