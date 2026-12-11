@@ -2,7 +2,7 @@
 //! given on the command line.
 
 use gitmedussa_core::settings::{lexical_id, RepoFolds, Settings, TabSet, ViewSettings};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a start of the application restores. Plain data: [`StartState::Restored`](crate::StartState)
 /// carries it into the window, which makes the tabs (only the active one loads), the view
@@ -20,13 +20,25 @@ pub struct Remembered {
 impl Remembered {
     /// What `settings` restores, with the folder given on the command line (made absolute
     /// already) opened as the active tab in addition: the tab that has it when there is one, else
-    /// a new tab after the last. The same spelling of a folder counts as the same tab (a
-    /// subfolder of an open repository is found to be the same repository when its load has
-    /// opened it, and the newer tab closes then).
+    /// a new tab after the last. A tab has the folder when it is the same spelling, or when the
+    /// folder is inside it and no `.git` entry (a folder, or a file as a submodule or a linked
+    /// work tree has) lies on the way up from the folder to the tab's: that is the repository
+    /// the tab stands for, so it does not load twice. The tabs are saved by their repository's
+    /// top, so this is the usual case for a folder inside a repository. That check is a few file
+    /// system lookups for this one folder, none for the saved tabs, and no Git run.
     pub fn new(settings: &Settings, command_line: Option<&Path>) -> Remembered {
         let mut tabs = settings.tabs.clone();
         if let Some(path) = command_line {
-            tabs.open(path.to_path_buf(), lexical_id);
+            let key = lexical_id(path);
+            let exact = tabs.tabs().iter().any(|tab| lexical_id(tab) == key);
+            match tab_holding(tabs.tabs(), path).filter(|_| !exact) {
+                Some(at) => {
+                    tabs.set_active(at);
+                }
+                None => {
+                    tabs.open(path.to_path_buf(), lexical_id);
+                }
+            }
         }
         Remembered {
             tabs,
@@ -39,6 +51,33 @@ impl Remembered {
     pub fn first_path(&self) -> Option<&Path> {
         self.tabs.active_path()
     }
+}
+
+/// Whether a `.git` entry (a folder, or a file as a submodule or a linked work tree has) lies on
+/// the way from `folder` up to `top`, `folder` included and `top` left out: `folder` is another
+/// repository than the one at `top`. A few file system checks, no Git run.
+pub(crate) fn git_entry_between(folder: &Path, top: &Path) -> bool {
+    folder
+        .ancestors()
+        .take_while(|dir| *dir != top)
+        .any(|dir| dir.join(".git").symlink_metadata().is_ok())
+}
+
+/// The saved tab whose repository holds `folder`: the deepest tab `folder` is inside, unless
+/// `folder` is another repository (see [`git_entry_between`]). A folder with a `..` in it is in
+/// none: nothing is read from the disk to find where it leads.
+fn tab_holding(tabs: &[PathBuf], folder: &Path) -> Option<usize> {
+    if folder
+        .components()
+        .any(|part| part == std::path::Component::ParentDir)
+    {
+        return None;
+    }
+    tabs.iter()
+        .enumerate()
+        .filter(|(_, top)| folder.starts_with(top) && !git_entry_between(folder, top))
+        .max_by_key(|(_, top)| top.components().count())
+        .map(|(at, _)| at)
 }
 
 #[cfg(test)]

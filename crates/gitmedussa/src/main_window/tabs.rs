@@ -218,10 +218,7 @@ impl MainView {
             .iter()
             .filter_map(|page| {
                 let top = page.top_holding(folder)?;
-                let nested = folder
-                    .ancestors()
-                    .take_while(|dir| *dir != top)
-                    .any(|dir| dir.join(".git").symlink_metadata().is_ok());
+                let nested = crate::session::git_entry_between(folder, top);
                 (!nested).then_some((top.components().count(), page.id()))
             })
             .max_by_key(|(depth, _)| *depth)

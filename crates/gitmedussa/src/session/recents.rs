@@ -12,7 +12,7 @@ pub(crate) struct TabRow {
     pub id: PageId,
     /// The folder that was opened.
     pub path: PathBuf,
-    /// The repository the tab stands for (the top of its work tree once loaded).
+    /// The repository the tab stands for (the top of its work tree once loaded); what is saved.
     pub identity: PathBuf,
     pub active: bool,
 }
@@ -82,16 +82,18 @@ impl Recents {
     }
 
     /// The tab list the settings file keeps for `rows`: the tabs in order with the active one,
-    /// and the recents that are not open tabs.
+    /// and the recents that are not open tabs. A tab is saved by its repository: the top of its
+    /// work tree once the load has found it (so a restored tab has the repository's name before
+    /// it loads), the folder that was opened until then and for a repository with no work tree.
     pub fn tab_set(&self, rows: &[TabRow]) -> TabSet {
-        let tabs = rows.iter().map(|row| row.path.clone()).collect();
+        let tabs = rows.iter().map(|row| row.identity.clone()).collect();
         let active = rows.iter().position(|row| row.active);
-        // Two spellings are one repository when their identities are: a tab is compared by its
-        // repository, a recent by its own path (which is a repository already).
+        // Two spellings are one repository when their identities are: a recent that was listed
+        // by the folder a tab was opened as is the tab's repository.
         let id = |path: &Path| {
             let identity = rows
                 .iter()
-                .find(|row| row.path == path)
+                .find(|row| row.path == path || row.identity == path)
                 .map_or(path, |row| row.identity.as_path());
             lexical_id(identity)
         };

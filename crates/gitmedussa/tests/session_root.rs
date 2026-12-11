@@ -72,7 +72,8 @@ fn saved(dir: &TempDir) -> Settings {
 #[gpui::test]
 fn a_tab_opened_from_a_subfolder_is_saved_as_the_top_once_it_has_loaded(cx: &mut TestAppContext) {
     let mut rig = tabs_common::open(cx);
-    rig.open_and_load(&sub(), 5);
+    rig.open_folder(&sub());
+    rig.feed(&sub(), history(&folder("one"), 5));
     let kept = snapshot(&mut rig);
     assert_eq!(kept.tabs.tabs(), [folder("one")]);
     assert_eq!(kept.tabs.active(), Some(0));
@@ -83,7 +84,8 @@ fn a_tab_opened_from_a_subfolder_is_saved_as_the_top_once_it_has_loaded(cx: &mut
 fn the_saved_top_comes_back_with_its_name_before_it_loads(cx: &mut TestAppContext) {
     let first = {
         let mut rig = tabs_common::open(cx);
-        rig.open_and_load(&sub(), 5);
+        rig.open_folder(&sub());
+        rig.feed(&sub(), history(&folder("one"), 5));
         snapshot(&mut rig)
     };
     // Restart with two tabs saved; the one that is not active is not started.

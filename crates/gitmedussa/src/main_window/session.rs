@@ -21,6 +21,7 @@
 //! action and from the window being closed, while the view is still alive.
 
 use super::{MainView, TabEvent};
+use crate::page::PageId;
 use crate::session::{fill, view, Folds, Remembered, Saver, Step, TabRow};
 use gitmedussa_core::panel::FoldState;
 use gitmedussa_core::settings::{PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore};
@@ -153,7 +154,8 @@ impl MainView {
             .map(|(folder, state)| (folder.clone(), state.clone()))
             .collect();
         for page in &self.pages {
-            let folder = page.path().to_path_buf();
+            // Named by the repository: its top once the load found it (see `work_tree_found`).
+            let folder = page.identity().to_path_buf();
             let state = page
                 .panels
                 .left
@@ -201,6 +203,20 @@ impl MainView {
     pub(super) fn seed_recents(&mut self) {
         let rows = self.tab_rows();
         self.recents.seed(&rows);
+    }
+
+    /// Page `id` has learned the top of its work tree, which is what is saved for it from now
+    /// on: its folds are kept under the top, and a save is asked for (nothing else says that the
+    /// tab's saved name changed). Nothing is read from the disk and no Git run is made: the
+    /// load had the top already.
+    pub(crate) fn work_tree_found(&mut self, id: PageId, cx: &mut Context<Self>) {
+        if let Some(page) = self.page(id) {
+            let top = page.identity().to_path_buf();
+            page.panels
+                .left
+                .update(cx, |panel, cx| panel.set_fold_key(&top, cx));
+        }
+        self.request_save(cx);
     }
 
     /// A tab event: the recents follow it, and the tabs are saved.

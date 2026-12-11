@@ -525,8 +525,17 @@ impl MainView {
     /// run) instead of the folder that was opened, which may be a subfolder. Cheap to call after
     /// every drain: it redraws only when the name changes.
     pub fn set_work_tree(&mut self, work_tree: Option<&Path>, cx: &mut Context<Self>) {
-        if let (Some(top), Some(page)) = (work_tree, self.shown_mut()) {
-            page.set_work_tree(top, cx);
+        let Some(top) = work_tree else {
+            return;
+        };
+        let Some(id) = self.active else {
+            return;
+        };
+        if self
+            .page_mut(id)
+            .is_some_and(|page| page.set_work_tree(top, cx))
+        {
+            self.work_tree_found(id, cx);
         }
     }
 
