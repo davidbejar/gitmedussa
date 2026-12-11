@@ -15,7 +15,6 @@ mod model;
 mod port;
 mod view;
 
-#[allow(unused_imports)] // TrackedEntry and UntrackedItem: used from the next commit on
 pub use model::{
     build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, UntrackedItem,
     LIST_LIMIT,

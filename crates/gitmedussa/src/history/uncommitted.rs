@@ -1,5 +1,3 @@
-#![allow(unused)] // stub of the Red commit: removed with the implementation
-
 //! The "Uncommitted changes" row of a file's history: whether the file has any, and the request
 //! that reads them. Plain data and pure functions, no GPUI; the window's side is
 //! `main_window/history_uncommitted.rs`.
@@ -31,8 +29,78 @@ pub struct UncommittedFile {
 /// [`crate::shell::uncommitted::LIST_LIMIT`] entries of each list, so a file past the cut of its
 /// list is not found.
 pub fn file_of(snapshot: &Snapshot, path: &[u8]) -> Option<UncommittedFile> {
-    let _ = (snapshot, path);
-    None
+    let staged = snapshot.tracked_at(List::Staged, path);
+    let unstaged = snapshot.tracked_at(List::Unstaged, path);
+    let untracked = || {
+        snapshot
+            .untracked
+            .iter()
+            .any(|item| !item.is_folder && &*item.path == path)
+    };
+    // What `HEAD` has under this name, and what the disk has (its mode; 0 for no file).
+    let (head, disk_mode) = if let Some(staged) = staged {
+        let head = match staged.change {
+            // New in the index under this name (a rename's or a copy's new name too).
+            StatusChange::Added | StatusChange::Renamed | StatusChange::Copied => None,
+            _ => head_side(staged),
+        };
+        let disk_mode = match unstaged {
+            // Edited or deleted on disk since it was staged.
+            Some(unstaged) => unstaged.request.new_mode,
+            // The disk is the index; a deletion staged and the file back as untracked is a file.
+            None if staged.request.new_mode == 0 && untracked() => MODE_FILE,
+            None => staged.request.new_mode,
+        };
+        (head, disk_mode)
+    } else if let Some(renamed) = snapshot.staged.iter().find(|entry| {
+        entry.change == StatusChange::Renamed && entry.old_path.as_deref() == Some(path)
+    }) {
+        // Renamed in the index: `HEAD` has this name, the index no longer does.
+        let disk_mode = if untracked() { MODE_FILE } else { 0 };
+        (head_side(renamed), disk_mode)
+    } else if let Some(unstaged) = unstaged {
+        // Nothing staged under this name: the index is `HEAD` (a conflict's old side is "ours",
+        // which is `HEAD` in a merge, a cherry-pick and a rebase step; `git add -N` has no
+        // blob at `HEAD`).
+        let head = match unstaged.change {
+            StatusChange::Added => None,
+            _ => head_side(unstaged),
+        };
+        (head, unstaged.request.new_mode)
+    } else {
+        return None;
+    };
+    if head.is_none() && disk_mode == 0 {
+        return None;
+    }
+    let (old_blob, old_mode) = match head {
+        Some((blob, mode)) => (Some(blob), mode),
+        None => (None, 0),
+    };
+    let status = match (old_mode, disk_mode) {
+        (0, _) => ChangeStatus::Added,
+        (_, 0) => ChangeStatus::Deleted,
+        _ => ChangeStatus::Modified,
+    };
+    Some(UncommittedFile {
+        request: WorkTreeFileRequest {
+            side: WorkTreeSide::Unstaged,
+            path: path.into(),
+            old_blob,
+            old_mode,
+            new_blob: None,
+            new_mode: disk_mode,
+            ignore_whitespace: false,
+            force: false,
+        },
+        status,
+    })
+}
+
+/// The old side of an entry: the blob and the mode it compares against.
+fn head_side(entry: &TrackedEntry) -> Option<(ObjectId, u32)> {
+    let blob = entry.request.old_blob?;
+    (entry.request.old_mode != 0).then_some((blob, entry.request.old_mode))
 }
 
 #[cfg(test)]
