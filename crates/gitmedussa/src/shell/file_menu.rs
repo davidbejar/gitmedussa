@@ -215,6 +215,20 @@ mod tests {
     }
 
     #[test]
+    fn a_path_with_quotes_and_letters_outside_ascii_is_copied_as_it_is() {
+        // Git would show these quoted and in octal escapes; the menu copies the real name.
+        for name in [
+            "say \"hi\".txt",
+            "it's.txt",
+            "caf\u{e9}/\u{65e5}\u{672c}.txt",
+            "a b\\c.txt",
+        ] {
+            let target = FileMenuTarget::stash_file(name.as_bytes());
+            assert_eq!(target.copy_text(), Some(name));
+        }
+    }
+
+    #[test]
     fn the_separator_sits_between_blame_and_copy() {
         let target = FileMenuTarget::stash_file(b"a.txt");
         let separated: Vec<bool> = target.items().iter().map(|item| item.separated).collect();

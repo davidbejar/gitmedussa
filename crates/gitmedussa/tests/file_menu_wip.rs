@@ -7,8 +7,8 @@ mod history_common;
 mod uncommitted_common;
 
 use gitmedussa::{
-    ContextMenu, RealWorkTree, StartWorkTree, UncommittedList as List, UncommittedPanel,
-    WorkTreePort,
+    ContextMenu, FileLayout, RealWorkTree, StartWorkTree, UncommittedList as List,
+    UncommittedPanel, UncommittedRow as Row, WorkTreePort,
 };
 use gitmedussa_core::ObjectId;
 use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
@@ -225,4 +225,89 @@ fn escape_gives_the_keyboard_back_to_what_had_it(cx: &mut TestAppContext) {
     assert!(menu(&rig, cx).is_none());
     let after = cx.update(|window, app| window.focused(app));
     assert_eq!(after, before);
+}
+
+/// The place of the row of `list` that `matching` picks, as the selector of that row.
+fn row_where(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+    list: List,
+    matching: impl Fn(&Row) -> bool,
+) -> &'static str {
+    let panel = panel(rig, cx);
+    let n = panel
+        .read_with(cx, |panel, _| panel.rows(list).iter().position(matching))
+        .expect("the row is listed");
+    Box::leak(format!("uncommitted-{}-row-{n}", list.key()).into_boxed_str())
+}
+
+#[gpui::test]
+fn a_file_inside_an_opened_untracked_folder_can_only_be_copied(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-child");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    panel(&rig, cx).update(cx, |panel, cx| panel.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    let row = row_where(&rig, cx, List::Untracked, |row| {
+        matches!(row, Row::Child { .. })
+    });
+    right_click(cx, row);
+    assert_eq!(enabled(&rig, cx), [false, false, true]);
+    choose(cx, 0);
+    assert!(menu(&rig, cx).is_some(), "history cannot be chosen");
+    choose(cx, 2);
+    let copied = clipboard(cx).expect("a path was copied");
+    assert!(
+        copied.starts_with("folder/") && copied.ends_with(".txt"),
+        "the path from the top of the work tree: {copied}"
+    );
+    assert!(menu(&rig, cx).is_none());
+}
+
+#[gpui::test]
+fn in_the_tree_layout_a_file_keeps_its_whole_path(cx: &mut TestAppContext) {
+    let repo = uncommitted_common::base("menu-wip-tree");
+    repo.write("src/deep/m.rs", "one\n");
+    repo.commit_all("nested");
+    repo.write("src/deep/m.rs", "two\n");
+    let (rig, calls, cx) = ready(cx, &repo);
+    panel(&rig, cx).update(cx, |panel, cx| panel.set_layout(FileLayout::Tree, cx));
+    cx.run_until_parked();
+    let (flat, folder) = {
+        let snapshot_len = panel(&rig, cx).read_with(cx, |p, _| p.rows(List::Unstaged).len());
+        assert!(snapshot_len >= 2, "a directory row and the file");
+        (
+            row_where(&rig, cx, List::Unstaged, |row| matches!(row, Row::Entry(_))),
+            row_where(&rig, cx, List::Unstaged, |row| {
+                matches!(row, Row::Folder { .. })
+            }),
+        )
+    };
+    right_click(cx, folder);
+    assert!(menu(&rig, cx).is_none(), "a directory row has no menu");
+    right_click(cx, flat);
+    assert_eq!(enabled(&rig, cx), [true, true, true]);
+    choose(cx, 2);
+    assert_eq!(clipboard(cx).as_deref(), Some("src/deep/m.rs"));
+    right_click(cx, flat);
+    choose(cx, 0);
+    assert_eq!(calls.borrow().logs[0].0.path, b"src/deep/m.rs");
+}
+
+#[gpui::test]
+fn a_name_git_would_quote_is_copied_as_the_file_is_called(cx: &mut TestAppContext) {
+    // Git shows this name as "caf\303\251/it's \346\227\245.txt" unless told not to; the clipboard
+    // gets the real name. (A double quote cannot be in a name on Windows: the unit tests have it.)
+    let name = "caf\u{e9}/it's \u{65e5}.txt";
+    let repo = uncommitted_common::base("menu-wip-quoted");
+    repo.write(name, "one\n");
+    repo.commit_all("odd name");
+    repo.write(name, "two\n");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Unstaged, name);
+    right_click(cx, row);
+    choose(cx, 2);
+    assert_eq!(clipboard(cx).as_deref(), Some(name));
+    right_click(cx, row);
+    choose(cx, 0);
+    assert_eq!(calls.borrow().logs[0].0.path, name.as_bytes());
 }
