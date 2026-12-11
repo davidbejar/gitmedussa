@@ -284,6 +284,38 @@ history is open filters the graph underneath, which is hidden, so nothing shows 
 focusing the search close the history, so that the graph and its matches are seen? Until it is
 answered, the search box works as before and Escape in it gives the keyboard back to the history.
 
+### The "Uncommitted changes" row as built (iteration 5, package 4)
+
+What was built against the decision "Uncommitted changes row" above. The working choices were made
+by the package's author; none was asked of the maintainer.
+
+- **The row.** One first row, "Uncommitted changes", above the "Show N later commits" line and the
+  commits (it is the newest state of the file, so it is first). It is there when the file under
+  the name the history was opened with differs from `HEAD`: a staged edit, an unstaged edit, both
+  (one row, one diff of both together), a deletion on disk, a file staged for deletion, a conflict
+  (against `HEAD`). It is not there for a clean file, for an untracked name with nothing at
+  `HEAD`, or for a file that was renamed after the start commit (names are not followed
+  forward). A staged rename that is not committed yet has a row under the old name (it is a
+  deletion on disk against `HEAD`).
+- **Whatever the start commit.** The row does not depend on where the history started or on
+  whether the start is on the checked-out branch: it is about the file at `HEAD` and on disk. This
+  differs from "Show N later commits", which appears only on the checked-out branch.
+- **Its diff.** The product's diff view with its option bar: "Ignore whitespace", the size limit
+  with "Load anyway", and the refusal of binary files work as for a working file in the graph. The
+  old side is `HEAD`'s file, the new side is the file on disk. A file that uses a filter driver or
+  a `working-tree-encoding` shows the same quiet line as in the graph.
+- **The strip.** The row has its own strip: "Uncommitted changes", the words "The file on disk
+  against HEAD", and "Show in graph". That button closes the history and selects the graph's
+  uncommitted-changes row, scrolled into view. The button is always drawn on this strip: the graph
+  has its row whenever this row exists, because both come from the same state.
+- **The automatic refresh.** When the work tree changes while the history is open, the row appears
+  or goes, or its diff is read again, without moving the list, the selection or the scroll
+  position. If the row goes while it is selected, the first commit row is selected. A refresh
+  that finds nothing new leaves the diff view as it is.
+- **Known limits.** A file that is staged and then edited back to `HEAD`'s content still has a
+  row, and its diff says that nothing differs. A file past the first 1,000 entries of the staged
+  or the unstaged list (the panel keeps no more) has no row.
+
 ## After iteration 5: code review and documentation
 
 | Topic | Decision | Date |

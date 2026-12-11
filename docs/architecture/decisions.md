@@ -1424,3 +1424,55 @@ rows are about 15.8 MB.
 - One `cat-file` per screen; a very deep path is a few reads per side.
 - Stopping on Windows is tested through the stand-in `git`; it has run on CI only.
 - Typing in the toolbar search while the history is open filters the hidden graph with no feedback.
+
+## Iteration 5 (package 4): the "Uncommitted changes" row of the file history
+
+What the user sees is in the
+[design decisions](../design/decisions.md#the-uncommitted-changes-row-as-built-iteration-5-package-4).
+The choices below are the package author's working choices.
+
+**Modules.**
+
+- `history/uncommitted.rs`: pure. `file_of(snapshot, path)` says whether the file has uncommitted
+  changes and builds the request. No GPUI, no Git.
+- `main_window/history_uncommitted.rs`: the owner of the row, an entity kept alive by the page's
+  history subscription (`attach`, called once from `open_file_history`).
+- `HistoryView` gets only small additions: the strip of the extra row, the event
+  `ShowUncommittedInGraph`, and a fix in `set_extra_row` (see below).
+
+**No core piece.** The diff is a `WorkTreeFileRequest` of the side `Unstaged` whose old side is
+`HEAD`'s blob and mode, and whose new mode is the file on disk's (0 for a file gone). The core
+already reads the new side of such a request from disk, with the size limit, the binary check, no
+symlink followed and no filter run; a core test
+(`a_request_with_the_head_blob_as_old_side_is_head_against_the_disk`) pins this.
+
+**The state comes from the panel.** `file_of` reads the snapshot of the uncommitted-changes panel,
+which the automatic refresh keeps current, so the row asks for no status run. `HEAD`'s side is the
+staged entry's old side, else the unstaged entry's (the index is `HEAD`), and for a conflict the
+"ours" side, which is `HEAD`. A staged rename gives `HEAD`'s side under the old name only. The
+panel keeps 1,000 entries of each list, so a file past that has no row.
+
+**What follows the refresh.** The owner subscribes to the panel's `StatusApplied` (sent on every
+read, changed or not) and to the screen's `HistoryEvent`. The row is set with `set_extra_row`;
+while the row is selected the diff is read again on every `StatusApplied`, with no loading state,
+and a document equal to the one shown (`same_document` of the graph's working-file diff) is not
+applied.
+
+**Stopping.** `WorkTreePort::diff_stoppable(request, origin, &Stop)` is a new default method (it
+calls `diff`); `RealWorkTree` overrides it and registers the object reader's canceller with the
+`Stop`, so a stop kills the `cat-file` that a blocked read waits on. The screen's stop hook, a
+newer read and a selection of a commit call the `Stop`. The read has a thread of its own
+(`history-uncommitted-diff`), not the shared pool, because it can wait long on Git. The runs of
+`git config` and `git check-attr` inside the diff are not covered by the stop; they are short
+and the silence watchdog covers a stalled one. A stop that arrives while the object reader's
+process is starting, or between the reader's two requests of one diff, is lost to the reader: that
+read ends by itself and its answer is dropped.
+
+**A fix in the screen.** `set_extra_row(None)` while the extra row was selected moved the
+selection in the model but did not update the strip, the diff or the event. It does now.
+
+**Tests.** `tests/history_uncommitted.rs` (real repositories, real `git` through the stand-in),
+`tests/history_uncommitted_stop.rs` (the stand-in hangs `cat-file`; the process of the row is
+found by its beat file), `tests/history_extra_row.rs` (the screen's part, with a hand for Git).
+`RealWorkTree::with_program` lets a test put the stand-in in place of `git` for the work tree.
+
