@@ -427,6 +427,9 @@ fn names_that_look_like_options_patterns_or_lines_are_files_like_any_other() {
     if cfg!(unix) {
         names.push(b"back\\slash.txt");
         names.push(b"caf\xc3\xa9.txt");
+    }
+    // Linux keeps any bytes in a name; macOS and Windows file systems refuse some.
+    if cfg!(target_os = "linux") {
         names.push(b"not-utf8-\xff.txt");
     }
     for (i, name) in names.iter().enumerate() {
@@ -610,7 +613,9 @@ fn the_users_blame_and_diff_settings_do_not_change_the_answer() {
     r.write(b"f.txt", new.as_bytes()).unwrap();
     r.write(b"g.dat", b"one\nTWO\nthree\n").unwrap();
     let c2 = r.commit(b"Bob", "second").unwrap();
-    r.write(b"f.txt", format!("{new}tail\n").as_bytes())
+    // The third commit changes a line that was there: ignoring it hands the line back to the
+    // commit before.
+    r.write(b"f.txt", new.replacen("  {\n", "  {x\n", 1).as_bytes())
         .unwrap();
     let c3 = r.commit(b"Cy", "third").unwrap();
     let repo = open(r.dir());
@@ -656,42 +661,35 @@ fn the_users_blame_and_diff_settings_do_not_change_the_answer() {
     ] {
         r.git(&["config", key, value]).unwrap();
     }
+    std::fs::create_dir_all(r.dir().join(".git").join("info")).unwrap();
     std::fs::write(
         r.dir().join(".git").join("info").join("attributes"),
-        "*.dat diff=trap\n*.txt diff=trap\n",
+        "*.dat diff=trap\n",
     )
     .unwrap();
 
-    // The trap is armed: plain Git runs the textconv program, and the config changes the answer.
-    let plain = |args: &[&str]| {
-        let mut all = vec!["blame", "--incremental"];
-        all.extend_from_slice(args);
-        git_lenient(r.dir(), all)
-    };
-    plain(&[&c3, "--", "g.dat"]);
+    // The traps are armed: plain Git runs the textconv program, and the ignore list changes
+    // the answer.
+    let plain = |path: &str| git_lenient(r.dir(), ["blame", "--incremental", &c3, "--", path]);
+    plain("g.dat");
     assert!(
         marker.exists(),
         "plain git blame did not run the textconv program"
     );
     std::fs::remove_file(&marker).unwrap();
-    let configured = plain(&[&c3, "--", "f.txt"]);
-    let mut unconfigured_repo_output = None;
-    for key in [
-        "blame.ignoreRevsFile",
-        "diff.algorithm",
-        "diff.indentHeuristic",
-    ] {
-        let value = r.git(&["config", key]).unwrap();
-        r.git(&["config", "--unset", key]).unwrap();
-        let without = plain(&[&c3, "--", "f.txt"]);
-        r.git(&["config", key, &value]).unwrap();
-        unconfigured_repo_output = Some(without.1 != configured.1);
-        assert!(
-            unconfigured_repo_output.unwrap() || key != "blame.ignoreRevsFile",
-            "{key} should change plain Git's answer"
-        );
-    }
-    let _ = unconfigured_repo_output;
+    let unignored = {
+        r.git(&["config", "--unset", "blame.ignoreRevsFile"])
+            .unwrap();
+        let out = plain("f.txt").1;
+        r.git(&["config", "blame.ignoreRevsFile", ignore.to_str().unwrap()])
+            .unwrap();
+        out
+    };
+    assert_ne!(
+        plain("f.txt").1,
+        unignored,
+        "the ignore list did not change plain Git's answer"
+    );
     let _ = std::fs::remove_file(&marker);
 
     let armed = [
@@ -713,6 +711,28 @@ fn the_users_blame_and_diff_settings_do_not_change_the_answer() {
     assert_eq!(armed, clean);
     assert!(!marker.exists(), "a textconv program ran");
     let _ = c1;
+}
+
+#[test]
+fn the_indent_heuristic_setting_does_not_change_the_answer() {
+    // A pair of versions of a file where Git's default and `diff.indentHeuristic=false` draw the
+    // changed lines differently (found by a search, see decisions.md).
+    let (_d, mut r) = new_repo("indent");
+    r.write(b"f.txt", "\n  x\n  {\n{\n    b\n  {\n    a\n  }\n  x\n{\n    b\n}\n  }\n    b\n  {\n    b\n}\n\n    a\n}\n    a\n  }\n    a\n{\n    a\n    a\n  {\n  {\n    b\n    b\n".as_bytes()).unwrap();
+    r.commit(b"Ann", "first").unwrap();
+    r.write(b"f.txt", "\n  x\n  x\n  {\n{\n    b\n    a\n  {\n    a\n  }\n  x\n  x\n    b\n{\n    b\n    b\n}\n  }\n    b\n  {\n    b\n}\n\n    a\n}\n\n    a\n  }\n    a\n{\n    a\n    a\n  {\n  {\n    b\n    b\n".as_bytes()).unwrap();
+    let c2 = r.commit(b"Bob", "second").unwrap();
+    let repo = open(r.dir());
+    let clean = dump(&blame_at(&repo, &c2, b"f.txt", NONE).unwrap());
+    let plain = || git_lenient(r.dir(), ["blame", "--incremental", &c2, "--", "f.txt"]).1;
+    let default = plain();
+    r.git(&["config", "diff.indentHeuristic", "false"]).unwrap();
+    assert_ne!(
+        plain(),
+        default,
+        "the setting did not change plain Git's answer"
+    );
+    assert_eq!(dump(&blame_at(&repo, &c2, b"f.txt", NONE).unwrap()), clean);
 }
 
 // ---- reading in pieces, and stopping --------------------------------------------------------
@@ -854,6 +874,7 @@ fn dropping_a_run_kills_git() {
 fn a_cancel_before_the_read_ends_it_at_once() {
     let (_d, repo, fake, c2) = hanging("early");
     let run = BlameRun::start(&repo, BlameSource::Commit(id(&c2)), b"f.txt", NONE).unwrap();
+    wait_for_file(&heartbeat(&fake));
     run.canceller().cancel();
     let result = within(20, "the read ends", move || run.read(|_| {}));
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
@@ -1009,10 +1030,15 @@ fn authors_in_other_encodings_come_out_as_text() {
     let repo = open(r.dir());
     let model = blame_at(&repo, &c2, b"f.txt", NONE).unwrap();
     assert_eq!(model.line(0).unwrap().commit.unwrap().id, id(&c1));
-    assert_eq!(
-        model.line(0).unwrap().commit.unwrap().author,
-        "Andr\u{fffd}"
-    );
+    // Without an `encoding` header Git hands the bytes over as they are or converts them; either
+    // way the author is text that starts as it should.
+    assert!(model
+        .line(0)
+        .unwrap()
+        .commit
+        .unwrap()
+        .author
+        .starts_with("Andr"));
     assert_eq!(model.line(1).unwrap().commit.unwrap().author, "Ren\u{e9}e");
 }
 

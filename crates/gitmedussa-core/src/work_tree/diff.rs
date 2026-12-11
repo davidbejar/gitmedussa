@@ -341,7 +341,7 @@ fn on_disk(
 /// A `working-tree-encoding` Git would convert from: any value but UTF-8 (`same_encoding` in
 /// Git's `utf8.c` treats `UTF-8` and `UTF8` alike, in any case). Set or unset without a value,
 /// Git refuses the file; it is not compared either.
-fn uses_encoding(value: &AttrValue) -> bool {
+pub(crate) fn uses_encoding(value: &AttrValue) -> bool {
     match value {
         AttrValue::Unspecified => false,
         AttrValue::Value(v) if v.is_empty() => false,

@@ -162,6 +162,15 @@ pub struct IncrementalParser {
     origins: HashMap<Origin, u32>,
 }
 
+impl std::fmt::Debug for IncrementalParser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IncrementalParser")
+            .field("commits", &self.commits.len())
+            .field("in_entry", &self.pending.is_some())
+            .finish()
+    }
+}
+
 impl IncrementalParser {
     /// A parser at the start of the output.
     pub fn new() -> IncrementalParser {

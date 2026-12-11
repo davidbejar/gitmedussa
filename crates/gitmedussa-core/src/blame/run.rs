@@ -1,13 +1,17 @@
 //! The started blame run: reading it, and stopping it.
 
-use std::sync::atomic::AtomicBool;
+use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::error::Result;
-use crate::git::{GitCancel, GitStream, Repository};
+use crate::error::{Error, Result};
+use crate::git::{BlameTarget, ConversionConfig, GitCancel, GitStream, Repository, Run};
 use crate::oid::ObjectId;
 
 use super::{BlameBatch, BlameModel, IncrementalParser};
+
+/// The size of one read from `git`.
+const READ_BLOCK: usize = 64 * 1024;
 
 /// What to blame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +43,8 @@ impl BlameCancel {
     /// [`Error::Cancelled`](crate::Error). Returns at once; after the run has ended it changes
     /// nothing.
     pub fn cancel(&self) {
-        unimplemented!()
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.git.cancel();
     }
 }
 
@@ -49,12 +54,6 @@ pub struct BlameRun {
     stream: GitStream,
     parser: IncrementalParser,
     cancel: BlameCancel,
-}
-
-impl std::fmt::Debug for IncrementalParser {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("IncrementalParser")
-    }
 }
 
 impl BlameRun {
@@ -72,8 +71,42 @@ impl BlameRun {
         path: &[u8],
         options: BlameOptions,
     ) -> Result<BlameRun> {
-        let _ = (repo, source, path, options);
-        unimplemented!()
+        let (moved, copied) = (options.moved, options.copied);
+        let stream = match source {
+            BlameSource::Commit(commit) => repo.stream(Run::Blame {
+                target: BlameTarget::Commit(commit),
+                path,
+                moved,
+                copied,
+            })?,
+            BlameSource::WorkTree => {
+                if repo.readable_work_tree().is_none() {
+                    return Err(Error::git_io(
+                        "git blame",
+                        &io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "there is no work tree that gitMedussa may read",
+                        ),
+                    ));
+                }
+                let config = ConversionConfig::read(repo)?;
+                repo.stream(Run::Blame {
+                    target: BlameTarget::WorkTree { config: &config },
+                    path,
+                    moved,
+                    copied,
+                })?
+            }
+        };
+        let cancel = BlameCancel {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            git: stream.canceller(),
+        };
+        Ok(BlameRun {
+            stream,
+            parser: IncrementalParser::new(),
+            cancel,
+        })
     }
 
     /// A handle that stops this run from another thread.
@@ -86,16 +119,81 @@ impl BlameRun {
     /// empty). Errors: [`Error::Cancelled`](crate::Error) after [`BlameCancel::cancel`];
     /// `GitFailed` when Git fails (with its stderr excerpt); `MalformedOutput` when the output
     /// cannot be read. A cancel wins over a failure, a failing Git over unreadable output.
-    pub fn read(self, on_batch: impl FnMut(BlameBatch)) -> Result<()> {
-        let _ = on_batch;
-        unimplemented!()
+    pub fn read(self, mut on_batch: impl FnMut(BlameBatch)) -> Result<()> {
+        let BlameRun {
+            mut stream,
+            mut parser,
+            cancel,
+        } = self;
+        let label = stream.label().to_string();
+        let cancelled = || cancel.cancelled.load(Ordering::SeqCst);
+        let mut block = vec![0u8; READ_BLOCK];
+        loop {
+            if cancelled() {
+                return Err(Error::cancelled(label));
+            }
+            match stream.read(&mut block) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let mut batch = BlameBatch::default();
+                    if let Err(e) = parser.feed(&block[..n], &mut batch) {
+                        return Err(if cancelled() {
+                            Error::cancelled(label)
+                        } else {
+                            e
+                        });
+                    }
+                    if !batch.is_empty() {
+                        on_batch(batch);
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => {
+                    return Err(if cancelled() {
+                        Error::cancelled(label)
+                    } else {
+                        Error::git_io(label, &e)
+                    });
+                }
+            }
+        }
+        let finished = stream.finish();
+        if cancelled() {
+            return Err(Error::cancelled(label));
+        }
+        finished?;
+        parser.finish()
     }
 
     /// [`BlameRun::read`] into `model`, which the batches are applied to as they arrive. After a
     /// run that ended well the model must be complete: lines left unattributed mean the file is
-    /// not the one that was blamed (it changed on disk), reported as `MalformedOutput`.
+    /// not the one that was blamed (it changed on disk), reported as `MalformedOutput`. A batch
+    /// that does not fit the model stops the run and is the error.
     pub fn read_into(self, model: &mut BlameModel) -> Result<()> {
-        let _ = model;
-        unimplemented!()
+        let cancel = self.canceller();
+        let mut refused = None;
+        let result = self.read(|batch| {
+            if refused.is_none() {
+                if let Err(e) = model.apply(batch) {
+                    refused = Some(e);
+                    cancel.cancel();
+                }
+            }
+        });
+        if let Some(e) = refused {
+            return Err(e);
+        }
+        result?;
+        if !model.is_complete() {
+            return Err(Error::malformed_output(
+                "git blame",
+                format!(
+                    "blame covers {} of the {} lines of the file: it is not the file that was read",
+                    model.attributed_lines(),
+                    model.line_count()
+                ),
+            ));
+        }
+        Ok(())
     }
 }
