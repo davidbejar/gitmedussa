@@ -185,8 +185,7 @@ fn the_controls_of_the_owners_document_go_to_the_owner_not_to_the_worker(cx: &mu
     click(cx, "diff-load-anyway");
     assert!(seen
         .borrow()
-        .iter()
-        .any(|event| *event == HistoryEvent::ExtraDiff(DiffEvent::LoadAnyway)));
+        .contains(&HistoryEvent::ExtraDiff(DiffEvent::LoadAnyway)));
     assert_eq!(
         rig.log().file_count(),
         files_before,
@@ -198,10 +197,9 @@ fn the_controls_of_the_owners_document_go_to_the_owner_not_to_the_worker(cx: &mu
         cx.emit(DiffEvent::IgnoreWhitespaceChanged(true))
     });
     cx.run_until_parked();
-    assert!(seen
-        .borrow()
-        .iter()
-        .any(|event| *event == HistoryEvent::ExtraDiff(DiffEvent::IgnoreWhitespaceChanged(true))));
+    assert!(seen.borrow().contains(&HistoryEvent::ExtraDiff(
+        DiffEvent::IgnoreWhitespaceChanged(true)
+    )));
     assert_eq!(rig.log().file_count(), files_before, "still not asked");
 }
 

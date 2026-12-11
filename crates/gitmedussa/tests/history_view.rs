@@ -866,7 +866,7 @@ fn page_down_and_page_up_move_by_about_a_screen(cx: &mut TestAppContext) {
         .find(|n| oid(*n) == after)
         .map(|n| 100 - n)
         .unwrap();
-    assert!(moved >= 3 && moved < 59, "moved {moved} rows");
+    assert!((3..59).contains(&moved), "moved {moved} rows");
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(
