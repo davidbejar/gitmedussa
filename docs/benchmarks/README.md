@@ -64,9 +64,53 @@ about 16.6 MB (2560 x 1600 x 4 bytes, window 1280 x 800 at scale 2.0), the effec
 [the third window drawable](../research/gpui-third-drawable.md). So two official runs can differ
 by about 16 MB without any change in the program. The fix round's run (94.5 MB) was on the high
 level; the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
-research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work
-planned for iteration 5. Not built: reporting the IOSurface total beside the footprint, or running
-enough idle repetitions to show both levels.
+research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work,
+postponed again (the maintainer's decision of 2026-12-11, iteration 5). From iteration 5 the IOSurface total is
+reported beside the footprint, so a reader sees at once which level a run was on: see "The window buffers
+(recorded, not gated)" below. Not built: running enough idle repetitions to show both levels.
+
+## The window buffers (recorded, not gated)
+
+Added in iteration 5 (the maintainer's decision 12 of 2026-12-11). Every idle sample (the idle run of the empty
+window, the idle run on the dataset that the memory gate reads, and the idle run with three tabs) gets a
+second reading beside the footprint: `/usr/bin/footprint -f bytes <pid>` with its categories, the `IOSurface`
+row, as the research note
+[the third window drawable](../research/gpui-third-drawable.md) read it. It is taken just after the gate's
+own reading and the resident size, which are the calls they always were. It is recorded in the launch line
+(`iosurface_bytes`, the dirty bytes of the category, and `iosurface_regions`) and never gated; when `footprint`
+gives nothing usable the sample is what it was before, and the run is still valid.
+
+`summary.md` gets one added section, "Window buffers (IOSurface)", with a row for each idle run: the footprint,
+the IOSurface total, the regions, the number of drawables and the level (`low` for two drawables, `high` for
+three). The number of drawables is the IOSurface total divided by the size of one drawable, which the
+analysis takes from the window the result reports (`window_width`, `window_height`, `scale_factor`: pixels
+times 4 bytes plus 262,144 bytes, 16,646,144 bytes at 1280 x 800 and scale 2.0). A total that is not a whole
+number of drawables (within 0.2) is listed as `unclear`, and a result with no window size as `unknown`. The
+section appears only when a run has the figure, so older summaries read as they did, and no other line of the
+summary changes. Gates, verdict and every other figure are the same with and without it.
+
+## The long file of the dataset
+
+Added in iteration 5 (decision 13), for the blame and history measurements that come later. Until then the
+dataset had only nine one-line files, so it could not exercise blame. The generator now also writes one long text
+file, `src/graph/layout.rs`: about 5,000 lines (4,985 at the head), created in the root commit and changed by
+2,040 of the 100,000 commits, spread over the whole history and over all 34 authors. Each change replaces,
+inserts or deletes lines in one to three places. At the first change at or after three tenths of the history
+(commit 6,162 of the 20,509 on the first-parent line of `main`, with 570 of the file's commits before it) the file
+is moved from `src/core/graph_layout.rs`, with a small edit in the same commit, so `git log --follow` finds the
+rename (similarity 99%). The changes ride on commits the history already makes, with a random stream of
+their own: the commit count, the graph, the refs and every author, date and message are the same as before, and
+only the trees, so the commit ids, differ. The head of `synthetic-100k` is now
+`55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba` (it was `8542cb6c07617ff2992d57d6dcbdb2ea58f98612`). Only trunk
+commits carry the file, because a merge keeps the tree of its first parent.
+
+`prepare-dataset.sh` describes the file from the dataset itself, also when it reuses one (`dataset_long_file`,
+`dataset_long_file_old`, `dataset_long_file_lines`, `dataset_long_file_commits`), `bench-mac.sh` writes it into
+`machine.json` under `dataset.long_file` (`path`, `old_path`, `lines`, `commits`), and `summary.md` has one added
+line in its run conditions, "Long file for blame", so a later result can name the file it measured. On the
+maintainer's Mac, with other builds running (so only a rough guide), `git log --follow` of the path took 0.7 to 1.0 s
+and `git blame --incremental` 1.1 to 1.7 s (1.3 to 2.3 s with `-M` or `-C`; the dataset has no copied lines, so `-C`
+costs little here).
 
 ## The diff measurements (recorded, not gated)
 
@@ -80,9 +124,10 @@ figure are the same with and without diff launches, valid or not.
 
 **Data.** The diff dataset, `synthetic-100k-diff`: the same 100,000 commits as `synthetic-100k` (the
 same generator and seed) and two commits of large files on top of `main` (so 100,002 commits; head
-`ce40372fb268ab1410f8afe2cd4542285325c1af`), made by `gitmedussa-testrepo --diff-fixtures` and cached
-beside the plain dataset (`~/Library/Caches/gitmedussa/bench/synthetic-100k-diff`, about 59 MB, about 15 s
-to make, once). The fixtures are opt-in in the generator, so the plain dataset, its head and every other
+`3d20570baf984c2e7767fbf71ed72fad22734273` since iteration 5, when the long file below was added;
+`ce40372fb268ab1410f8afe2cd4542285325c1af` before), made by `gitmedussa-testrepo --diff-fixtures` and cached
+beside the plain dataset (`~/Library/Caches/gitmedussa/bench/synthetic-100k-diff-3d20570b`, about 150 MB, about
+40 s to make, once). The fixtures are opt-in in the generator, so the plain dataset, its head and every other
 repository the generator makes are unchanged (a test pins that). The two commits are dated in the far
 future, so they are the first rows. The first adds three files in `bench-diff/`; the second changes about
 one line in fifty of each (this commit, "the fixture commit", has three changed files):
@@ -261,7 +306,8 @@ show the status `RECORDED` with their figures and the reason "recorded, not gate
 and are compared only with other results on the same dataset.
 
 **What it holds.** The same 100,000 commits and the same head as `synthetic-100k`
-(`8542cb6c07617ff2992d57d6dcbdb2ea58f98612`: `main` does not move, no commit is added to any branch),
+(`55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba` since iteration 5, `8542cb6c07617ff2992d57d6dcbdb2ea58f98612`
+before: `main` does not move, no commit is added to any branch),
 plus, added by `tools/bench/add-refs.py` after the generator has run:
 
 - 500 local branches (the generator's 400 plus 100), most in folders, some two deep
@@ -289,7 +335,7 @@ keeps the dataset and whenever it reuses one.
 **How to prepare it, and run on it.**
 
 ```sh
-tools/bench/prepare-dataset.sh --refs-fixtures                         # folder: .../bench/synthetic-100k-refs
+tools/bench/prepare-dataset.sh --refs-fixtures                         # folder: .../bench/synthetic-100k-refs-55829ba2
 tools/bench/bench-mac.sh --label iteration-3-refs --attempt 1 --dataset synthetic-100k-refs
 ```
 
@@ -428,15 +474,21 @@ that failed) is discarded, recorded with its reason and tried again, up to three
 names and their counts are in `machine.json` (`plan`), which the analysis checks the valid launches
 against. The whole pass runs unattended under `caffeinate`.
 
-**The dataset** is the synthetic 100,000-commit repository (about 11 s to make, about 45 MB), made by
+**The dataset** is the synthetic 100,000-commit repository (about 40 s to make, about 140 MB, with the long
+file below; it was about 11 s and 45 MB before iteration 5), made by
 `cargo build --release --locked -p gitmedussa-testrepo` and the generator it builds. The script builds
 the generator after the product, before it checks the run conditions the second time, so the
 generation does not overlap a measurement. It generates into a fresh folder next to the cache folder
-and moves it into place only when the head is `8542cb6c07617ff2992d57d6dcbdb2ea58f98612` and
+and moves it into place only when the head is `55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba` and
 the commit-graph file (`.git/objects/info/commit-graph`) exists, so an interrupted run leaves nothing
 half made. A cached dataset with that head and a commit-graph is reused. A folder that is there but
 wrong (another head, no commit-graph, not a repository) is never deleted: the script stops and says
-what to remove. The machine file records the dataset's name, commit count, head and whether it has a
+what to remove. The cache folder is named by the dataset and the first eight characters of its known head
+(`synthetic-100k-55829ba2`, `synthetic-100k-diff-3d20570b`, `synthetic-100k-refs-55829ba2`), so a generator
+that changes the history gets a new folder and the dataset is made once more beside the old one. A folder of an
+older generator (`synthetic-100k` without a key, or with another key) is not used and not deleted: the script
+says that it is there, and it can be removed by hand. The name written to the results stays `synthetic-100k`,
+because the gates read it. The machine file records the dataset's name, commit count, head and whether it has a
 commit-graph, never its folder.
 
 No user name, host name or home folder is written to any file (a home path would be `~`). At the
@@ -521,7 +573,8 @@ feeds the idle gate.
 
 `file`, `scenario`, `index`, `warmup`, `slot_attempt`, `exit_code`, `wall_s`, `locked_before`,
 `locked_after`, `discarded` (reason or `null`) and `mem`: a list of `{t_s, label, footprint_bytes,
-rss_bytes}`.
+rss_bytes}`. A sample labelled `idle` also has `iosurface_bytes` and `iosurface_regions` (the window buffers,
+see "The window buffers") when `footprint` gave them.
 
 ## Adding a scenario
 

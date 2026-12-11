@@ -99,6 +99,15 @@ NOT_APPLICABLE = "NOT APPLICABLE"
 # each end for the script's whole-second clock.
 CPU_MARGIN_MS = 1000.0
 
+# The window-buffer memory (decision 12 of iteration 5): the `IOSurface` category of `footprint`,
+# read beside the idle footprint and recorded, never gated. A window drawable is the window's pixels
+# times four bytes plus this much (docs/research/gpui-third-drawable.md: 2560 x 1600 x 4 + 262,144 =
+# 16,646,144 bytes); the window holds two (the low level) or three (the high level).
+DRAWABLE_PADDING_BYTES = 262144
+# How far from a whole number of drawables the total may be and still count as that number.
+DRAWABLE_TOLERANCE = 0.2
+WINDOW_BUFFERS_TITLE = "Window buffers (IOSurface)"
+
 PASS = "PASS"
 FAIL = "FAIL"
 NOT_YET = "NOT MEASURED"  # the input of a gate or figure is absent: never a pass
@@ -893,6 +902,75 @@ def first_rows_restored_section(launches, machine):
     return section
 
 
+def drawable_bytes_of(result):
+    """The bytes of one window drawable for the window the result reports, or None."""
+    w, h, k = (number(result.get(key)) for key in ("window_width", "window_height", "scale_factor"))
+    if not (w and h and k):
+        return None
+    return int(round(w * k)) * int(round(h * k)) * 4 + DRAWABLE_PADDING_BYTES
+
+
+def level_of(drawables, drawable_bytes):
+    if drawable_bytes is None:
+        return "unknown"
+    if drawables is None:
+        return "unclear"
+    return {2: "low", 3: "high"}.get(drawables, "%d drawables" % drawables)
+
+
+def window_buffer_run(launch, mem_sample):
+    """The IOSurface figure of one launch beside its footprint, or None when the sample has none (an
+    older result, or a call of `footprint` that failed). Malformed fields never void the launch: they
+    are left out."""
+    total = number(mem_sample.get("iosurface_bytes")) if mem_sample else None
+    if total is None:
+        return None
+    result = launch.get("result") or {}
+    per = drawable_bytes_of(result)
+    drawables = None
+    if per:
+        ratio = total / per
+        if round(ratio) >= 1 and abs(ratio - round(ratio)) <= DRAWABLE_TOLERANCE:
+            drawables = int(round(ratio))
+    regions = number(mem_sample.get("iosurface_regions"))
+    return {
+        "name": os.path.splitext(os.path.basename(launch.get("file") or launch.get("scenario") or "?"))[0],
+        "scenario": launch.get("scenario"),
+        "dataset": result.get("dataset"),
+        "footprint_bytes": number(mem_sample.get("footprint_bytes")),
+        "iosurface_bytes": int(total),
+        "iosurface_regions": None if regions is None else int(regions),
+        "drawable_bytes": per,
+        "drawables": drawables,
+        "level": level_of(drawables, per),
+    }
+
+
+def window_buffers_section(idle_launches, tab_launches):
+    """The window-buffer figure of every idle run that has one: the idle runs of the empty window and
+    of the dataset (valid launches) and the idle run with three tabs (a counted recorded launch)."""
+    runs = []
+    for launch in list(idle_launches) + list(tab_launches):
+        run = window_buffer_run(launch, sample(launch, "idle"))
+        if run is not None:
+            runs.append(run)
+    if not runs:
+        return {
+            "id": "window_buffers",
+            "title": WINDOW_BUFFERS_TITLE,
+            "status": NOT_YET,
+            "reason": "no idle run has an IOSurface figure (older results, or `footprint` gave none)",
+            "runs": [],
+        }
+    return {
+        "id": "window_buffers",
+        "title": WINDOW_BUFFERS_TITLE,
+        "status": RECORDED,
+        "reason": "recorded beside the idle footprint, never gated.",
+        "runs": runs,
+    }
+
+
 def recorded_sections(launches, machine):
     """The three speed measurements of iteration 3, recorded and never gated: from the launches of
     their own plan names. A launch that failed or does not count leaves its section NOT MEASURED with
@@ -1070,6 +1148,10 @@ def summarise(folder):
         "figures": figures,
         "diff": diff_section(diff_launches, machine),
         "recorded": recorded_sections(speed_launches, machine),
+        "window_buffers": window_buffers_section(
+            [l for l in valid if kind_of(l) == "idle"],
+            recorded_launches(speed_launches, TABS_PLAN_NAME, machine)[0],
+        ),
         "discarded": discarded,
         "comparison": None,
     }
@@ -1334,6 +1416,27 @@ def render_recorded_only(s):
     return "\n".join(lines)
 
 
+def render_window_buffers(section):
+    """The window-buffer figure: one row per idle run, with the level it was on."""
+    lines = ["### %s, recorded, not gated" % section["title"], ""]
+    add = lines.append
+    add("The part of the memory that is window drawables, read with `/usr/bin/footprint` (category `IOSurface`,")
+    add("dirty bytes) just after the idle footprint of the same run. A window holds two drawables (the low level) or")
+    add("three (the high level); one is the window's pixels times 4 bytes plus 262,144 bytes")
+    add("(`docs/research/gpui-third-drawable.md`). So two runs can differ by one drawable")
+    add("with no change in the program. The memory gate reads the footprint at either level. Megabytes (1 MB = 1,000,000 bytes).")
+    add("")
+    add("| Run | Footprint (MB) | IOSurface (MB) | Regions | Drawables | Level |")
+    add("|---|---|---|---|---|---|")
+    for run in section["runs"]:
+        add("| %s | %s | %s | %s | %s | %s |" % (
+            run["name"], mb(run["footprint_bytes"]), mb(run["iosurface_bytes"]),
+            "-" if run["iosurface_regions"] is None else run["iosurface_regions"],
+            "-" if run["drawables"] is None else run["drawables"], run["level"]))
+    add("")
+    return lines
+
+
 def render_markdown(s):
     lines = []
     add = lines.append
@@ -1409,6 +1512,9 @@ def render_markdown(s):
                 ms((fig.get("first_frame_ms") or {}).get("median")),
                 mb((fig.get("footprint_bytes") or {}).get("median"))))
         add("")
+    buffers = s.get("window_buffers") or {}
+    if buffers.get("status") == RECORDED:
+        lines.extend(render_window_buffers(buffers))
     add("## Frame timing")
     add("")
     if s["frame_timing"]["status"] == NOT_YET:
@@ -1499,6 +1605,12 @@ def render_markdown(s):
     if d:
         add("- Dataset prepared: %s, %s commits, head `%s`, commit-graph %s." % (
             d.get("name"), d.get("commits"), (d.get("head") or "?")[:10], "present" if d.get("commit_graph") else "MISSING"))
+        long_file = d.get("long_file")
+        if isinstance(long_file, dict) and long_file.get("path"):
+            add("- Long file for blame: `%s` (moved from `%s`), %s lines, %s commits." % (
+                long_file.get("path"), long_file.get("old_path"),
+                thousands(long_file["lines"]) if type(long_file.get("lines")) is int else "?",
+                thousands(long_file["commits"]) if type(long_file.get("commits")) is int else "?"))
     else:
         add("- Dataset prepared: none (empty-window runs only).")
     add("- Power: %s." % c.get("power"))
