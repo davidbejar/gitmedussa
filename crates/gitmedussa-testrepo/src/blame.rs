@@ -3,7 +3,6 @@
 //! gets the commit ids. Times are fixed: the first commit is at 2030-01-01 00:00:00 UTC and each
 //! next one a minute after, so the same calls give the same ids on every system.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -23,7 +22,7 @@ fn os(bytes: &[u8]) -> std::ffi::OsString {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        OsStr::from_bytes(bytes).to_os_string()
+        std::ffi::OsStr::from_bytes(bytes).to_os_string()
     }
     #[cfg(not(unix))]
     {
