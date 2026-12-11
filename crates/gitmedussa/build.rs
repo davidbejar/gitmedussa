@@ -78,12 +78,14 @@ END
 /// With neither, nothing is set and the build still succeeds.
 ///
 /// Rebuild triggers: a change of `GITMEDUSSA_COMMIT`, and the git files that move when a commit
-/// is made: `HEAD` (branch switch, detached checkout) and the file of the branch it points to.
-/// In a worktree `.git` is a file and `HEAD` lives in the per-worktree git dir, while branch refs
-/// live in the common git dir, so both are asked from git. Limits: a ref that exists only inside
-/// `packed-refs` is not watched (after a `git gc` the branch file is gone until the next commit
-/// rewrites it), and a plain `cargo build` after `git commit --amend` on a packed ref can be stale
-/// until `HEAD` or the branch file changes. A stale hash only affects the About text.
+/// is made: `HEAD` (branch switch, detached checkout), the file of the branch it points to, and
+/// `packed-refs` (where a branch lives after `git pack-refs`, `git gc`, a clone or a fetch). A
+/// path is watched only when it exists: cargo reruns the script on every build when a watched path
+/// is missing. In a worktree `.git` is a file and `HEAD` lives in the per-worktree git dir, while
+/// branch refs and `packed-refs` live in the common git dir, so each path is asked from git.
+/// A watched path that does not exist yet is replaced by its nearest existing parent folder, so a
+/// packed branch getting its first loose ref file is noticed. Limit: a folder is scanned for
+/// changes recursively, so a large `.git/refs/heads` costs a little time on each build.
 fn bake_commit() {
     println!("cargo:rerun-if-env-changed=GITMEDUSSA_COMMIT");
     let from_env = env::var("GITMEDUSSA_COMMIT")
@@ -98,10 +100,11 @@ fn bake_commit() {
     }
 }
 
-/// The first 7 characters of `value` when it starts with 7 hex characters.
+/// The first 7 characters, lowercased, of `value` when it is 7 to 40 hex characters.
 fn short_hex(value: &str) -> Option<String> {
-    let head: String = value.trim().chars().take(7).collect();
-    (head.len() == 7 && head.bytes().all(|b| b.is_ascii_hexdigit())).then_some(head)
+    let value = value.trim();
+    let valid = (7..=40).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_hexdigit());
+    valid.then(|| value[..7].to_ascii_lowercase())
 }
 
 /// Runs git in the crate's folder; `None` when git is missing or fails (a source archive).
@@ -120,10 +123,21 @@ fn watch_git_files() {
     // `--git-path` prints a path relative to the current directory, so make it absolute.
     let watch = |what: &str| {
         if let Some(path) = git(&["rev-parse", "--path-format=absolute", "--git-path", what]) {
+            // Cargo reruns on every build when a watched path is missing: watch the nearest
+            // existing folder instead. A new file in it (a packed branch getting its first
+            // commit) changes the folder, and an unchanged folder costs no rebuild.
+            let mut path = std::path::PathBuf::from(path);
+            while !path.exists() {
+                if !path.pop() {
+                    return;
+                }
+            }
+            let path = path.display();
             println!("cargo:rerun-if-changed={path}");
         }
     };
     watch("HEAD");
+    watch("packed-refs");
     if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch(&branch);
     }

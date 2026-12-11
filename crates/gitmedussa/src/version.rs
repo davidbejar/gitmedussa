@@ -52,6 +52,7 @@ mod tests {
         assert_eq!(format_version("0.4.1", Some("")), "Version 0.4.1");
     }
 
+    // The hard-coded number is a deliberate guard: update it with each version.
     #[test]
     fn version_is_the_workspace_version() {
         assert_eq!(VERSION, "0.4.1");
