@@ -88,12 +88,12 @@ pub fn stash_bottom(scale: f32) -> f32 {
 
 /// The closed outline as a polyline: `STEPS` points per curve, starting at the top centre and
 /// ending on it again.
-fn flatten(curves: &[Quad; 7]) -> Vec<P> {
+fn flatten(curves: &[Quad; 7], steps: usize) -> Vec<P> {
     let mut points = vec![(0., 0.)];
     let mut from = (0., 0.);
     for q in curves {
-        for i in 1..=STEPS {
-            let t = i as f32 / STEPS as f32;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
             let u = 1. - t;
             points.push((
                 u * u * from.0 + 2. * u * t * q.ctrl.0 + t * t * q.to.0,
@@ -150,7 +150,7 @@ pub fn build_shape(scale: f32) -> StashShape {
     // 12 pt of the head: half of it inside, half outside.
     let k = (HEAD_H - stroke_w) / HEAD_H;
     let line_top = top + stroke_w / 2.;
-    let path = flatten(&shield_curves(k));
+    let path = flatten(&shield_curves(k), STEPS);
     let cum = cumulative(&path);
     let length = cum[cum.len() - 1];
     // The right cheek: where the centre line first reaches CHEEK_Y of the head.
@@ -551,5 +551,53 @@ mod tests {
         assert!(Rc::ptr_eq(&a, &b));
         assert_eq!(*a, build_shape(1.5));
         assert_ne!(shape_for(2.).bottom, 0.);
+    }
+
+    /// The largest distance, in points, between the true curves of the centre line at `scale`
+    /// and the polyline of `steps` pieces per curve: each piece's true points (a hundred per
+    /// piece) against its chord.
+    fn deviation(steps: usize, scale: f32) -> f32 {
+        let k = (HEAD_H - snapped(STROKE, scale)) / HEAD_H;
+        let curves = shield_curves(k);
+        let mut worst = 0_f32;
+        let mut from = (0_f32, 0_f32);
+        for q in curves {
+            let at = |t: f32| {
+                let u = 1. - t;
+                (
+                    u * u * from.0 + 2. * u * t * q.ctrl.0 + t * t * q.to.0,
+                    u * u * from.1 + 2. * u * t * q.ctrl.1 + t * t * q.to.1,
+                )
+            };
+            for i in 0..steps {
+                let a = at(i as f32 / steps as f32);
+                let b = at((i + 1) as f32 / steps as f32);
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let chord = (dx * dx + dy * dy).sqrt().max(1e-6);
+                for j in 0..=100 {
+                    let t = (i as f32 + j as f32 / 100.) / steps as f32;
+                    let p = at(t);
+                    let d = ((p.0 - a.0) * dy - (p.1 - a.1) * dx).abs() / chord;
+                    worst = worst.max(d);
+                }
+            }
+            from = q.to;
+        }
+        worst
+    }
+
+    #[test]
+    fn the_outline_is_flattened_within_a_quarter_of_a_device_pixel_with_the_fewest_pieces() {
+        // A quarter of a device pixel at scale 2, in points: the finest scale tested.
+        let bound = 0.25 / 2.;
+        for scale in SCALES {
+            let worst = deviation(STEPS, scale);
+            assert!(worst <= bound, "{scale}: {STEPS} pieces are {worst} off");
+        }
+        assert!(
+            deviation(STEPS - 1, 2.) > bound,
+            "one piece fewer would be too coarse: {} pieces are enough",
+            STEPS - 1
+        );
     }
 }
