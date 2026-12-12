@@ -4,16 +4,170 @@
 mod file_view_common;
 
 use file_view_common::*;
+use gitmedussa::HistoryChunk;
 use gitmedussa::{BlameStatus, ViewKind, SELECTION_SETTLE};
+use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::blame::BlameOptions;
-use gpui::TestAppContext;
+use gitmedussa_core::FileLogStatus;
+use gpui::{Focusable as _, TestAppContext, VisualTestContext};
+
+/// Clicks the label end of the control: the right edge of its one hit area, away from the box.
+fn click_label(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is drawn"));
+    let at = gpui::point(bounds.right() - gpui::px(3.), bounds.center().y);
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn kind_of(fv: &Fv, cx: &mut VisualTestContext) -> ViewKind {
+    fv.history.read_with(cx, |h, _| h.view_kind())
+}
+
+fn blame_state(fv: &Fv, cx: &mut VisualTestContext) -> (bool, bool, bool) {
+    fv.view
+        .read_with(cx, |v, _| (v.blame_on(), v.moved(), v.copied()))
+}
+
+fn view_is_focused(fv: &Fv, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, app| fv.view.focus_handle(app).is_focused(window))
+}
 
 #[gpui::test]
-fn show_blame_is_drawn_and_dimmed_in_diff_view_where_it_does_nothing(cx: &mut TestAppContext) {
+fn show_blame_in_diff_view_reads_nothing_until_the_click(cx: &mut TestAppContext) {
     let (fv, cx) = open_fv(cx, ViewKind::Diff);
     assert!(drawn(cx, "file-blame-switch"));
+    assert!(fv.files.borrow().loads.is_empty());
+    assert!(fv.files.borrow().blames.is_empty());
+    assert_eq!(blame_state(&fv, cx), (false, false, false));
+}
+
+#[gpui::test]
+fn a_click_on_the_box_in_diff_view_shows_the_file_side_with_blame_on(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
     click(cx, "file-blame-switch");
+    assert_eq!(kind_of(&fv, cx), ViewKind::File);
+    assert_eq!(blame_state(&fv, cx), (true, false, false));
+    assert_eq!(fv.files.borrow().loads.len(), 1, "the text is read");
+    assert!(
+        fv.files.borrow().blames.is_empty(),
+        "blame waits for the text"
+    );
+    answer(&fv.files, cx, numbered_text(10));
+    assert_eq!(fv.files.borrow().blames.len(), 1);
+}
+
+#[gpui::test]
+fn a_click_on_the_label_in_diff_view_does_the_same(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click_label(cx, "file-blame-switch");
+    assert_eq!(kind_of(&fv, cx), ViewKind::File);
+    assert_eq!(blame_state(&fv, cx), (true, false, false));
+    answer(&fv.files, cx, numbered_text(10));
+    assert_eq!(fv.files.borrow().blames.len(), 1);
+}
+
+#[gpui::test]
+fn the_label_on_the_file_side_toggles_blame_on_and_off(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(10));
+    click_label(cx, "file-blame-switch");
+    assert!(fv.view.read_with(cx, |v, _| v.blame_on()));
+    assert_eq!(fv.files.borrow().blames.len(), 1);
+    click_label(cx, "file-blame-switch");
     assert!(!fv.view.read_with(cx, |v, _| v.blame_on()));
+    assert_eq!(kind_of(&fv, cx), ViewKind::File);
+}
+
+#[gpui::test]
+fn blame_turned_on_before_a_trip_to_diff_view_is_started_again_by_a_click(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(10));
+    click(cx, "file-blame-switch");
+    fv.history
+        .update(cx, |h, cx| h.set_view_kind(ViewKind::Diff, cx));
+    cx.run_until_parked();
+    assert_eq!(kind_of(&fv, cx), ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    assert_eq!(
+        kind_of(&fv, cx),
+        ViewKind::File,
+        "a click means: show blame"
+    );
+    assert!(fv.view.read_with(cx, |v, _| v.blame_on()));
+}
+
+#[gpui::test]
+fn the_click_gives_the_keyboard_to_the_file_view_as_every_switch_to_that_side(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    answer(&fv.files, cx, numbered_text(10));
+    assert!(view_is_focused(&fv, cx));
+}
+
+#[gpui::test]
+fn a_click_on_a_deleted_row_shows_the_notice_and_starts_no_blame(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    cx.update(|_, app| gitmedussa::bind_history_keys(app));
+    let history_calls = arm(&rig, cx);
+    let files = arm_files(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 29, ViewKind::Diff);
+    let mut chunk = HistoryChunk::default();
+    chunk.push(&new_row(30, FileLogStatus::Modified));
+    chunk.push(&new_row(29, FileLogStatus::Deleted));
+    send_log(&history_calls, cx, gitmedussa::HistoryMessage::Rows(chunk));
+    cx.update(|window, app| history.update(app, |h, cx| h.select_commit(oid(29), window, cx)));
+    cx.run_until_parked();
+    click(cx, "file-blame-switch");
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
+    assert!(drawn(cx, "file-state-deleted"));
+    assert!(files.borrow().loads.is_empty(), "nothing to read");
+    assert!(files.borrow().blames.is_empty());
+}
+
+#[gpui::test]
+fn a_click_on_a_binary_file_shows_the_notice_and_starts_no_blame(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    answer_other(&fv.files, cx, BlameFile::Binary { size: 10 });
+    settle(cx, SELECTION_SETTLE * 3);
+    assert!(drawn(cx, "file-state-binary"));
+    assert!(fv.files.borrow().blames.is_empty());
+}
+
+#[gpui::test]
+fn a_click_on_the_uncommitted_changes_row_reads_the_file_on_disk(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    fv.history.update(cx, |h, cx| {
+        h.set_extra_row(Some("Uncommitted changes".into()), None, cx)
+    });
+    cx.update(|window, app| fv.history.update(app, |h, cx| h.select_extra(window, cx)));
+    cx.run_until_parked();
+    assert!(fv.files.borrow().loads.is_empty());
+    click(cx, "file-blame-switch");
+    assert_eq!(kind_of(&fv, cx), ViewKind::File);
+    assert_eq!(fv.files.borrow().loads.len(), 1);
+    answer(&fv.files, cx, numbered_text(5));
+    assert_eq!(fv.files.borrow().blames.len(), 1);
+}
+
+#[gpui::test]
+fn nothing_is_saved_a_new_screen_opens_in_diff_view_with_blame_off(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    let history = open_history(&fv.rig, cx, "a.rs", 30, ViewKind::Diff);
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::Diff);
+    let view = fv
+        .rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    assert!(!view.read_with(cx, |v, _| v.blame_on()));
 }
 
 #[gpui::test]
