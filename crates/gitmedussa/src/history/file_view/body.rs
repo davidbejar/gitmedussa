@@ -239,13 +239,14 @@ impl FileView {
         if record {
             self.set_painted(painted);
             self.set_painted_pin(pin.and_then(|pin| {
-                gutter_info(self, pin.start, true)
-                    .and_then(|i| i.painted)
-                    .map(|gutter| PaintedPin {
+                gutter_info(self, pin.start, true).and_then(|i| {
+                    i.painted.map(|gutter| PaintedPin {
                         line: pin.start,
                         top: pin.top,
                         gutter,
+                        boundary: i.boundary,
                     })
+                })
             }));
         }
 
@@ -409,6 +410,8 @@ impl FileView {
         Some(
             div()
                 .absolute()
+                // The pin takes the mouse (one click, one tooltip) but not the wheel.
+                .block_mouse_except_scroll()
                 .top(px(pin.top))
                 .left(px(0.))
                 .w(px(draw.w))

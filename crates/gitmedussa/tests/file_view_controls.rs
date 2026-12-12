@@ -280,3 +280,132 @@ fn waiting_for_the_settle_time_shows_the_progress_sign_too(cx: &mut TestAppConte
     settle(cx, SELECTION_SETTLE);
     assert!(drawn(cx, "file-blame-stop"));
 }
+
+// ---- The tick of the box ----------------------------------------------------------------------
+
+#[gpui::test]
+fn the_box_is_checked_on_the_file_side_only_while_blame_is_on(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(10));
+    assert!(!drawn(cx, "file-blame-switch-checked"));
+    click(cx, "file-blame-switch");
+    assert!(drawn(cx, "file-blame-switch-checked"));
+    click(cx, "file-blame-switch");
+    assert!(!drawn(cx, "file-blame-switch-checked"));
+}
+
+#[gpui::test]
+fn the_box_is_unchecked_on_the_diff_side_although_blame_is_on(cx: &mut TestAppContext) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(10));
+    click(cx, "file-blame-switch");
+    assert!(drawn(cx, "file-blame-switch-checked"));
+    fv.history
+        .update(cx, |h, cx| h.set_view_kind(ViewKind::Diff, cx));
+    cx.run_until_parked();
+    assert!(fv.view.read_with(cx, |v, _| v.blame_on()));
+    assert!(
+        !drawn(cx, "file-blame-switch-checked"),
+        "nothing is shown with blame on the Diff side"
+    );
+}
+
+// ---- Races: at most one reader and one run, nothing left running -------------------------------
+
+fn alive(fv: &Fv) -> (bool, bool) {
+    let calls = fv.files.borrow();
+    (calls.text_alive, calls.blame_alive)
+}
+
+#[gpui::test]
+fn two_quick_clicks_in_diff_view_leave_no_reader_and_no_run(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    click(cx, "file-blame-switch");
+    assert_eq!(kind_of(&fv, cx), ViewKind::File);
+    assert!(
+        !fv.view.read_with(cx, |v, _| v.blame_on()),
+        "the second click turned it off"
+    );
+    assert!(fv.files.borrow().loads.len() <= 1, "one text read");
+    answer(&fv.files, cx, numbered_text(10));
+    settle(cx, SELECTION_SETTLE * 3);
+    assert!(
+        fv.files.borrow().blames.is_empty(),
+        "no blame run with blame off"
+    );
+    assert_eq!(
+        alive(&fv),
+        (true, false),
+        "the reader of the File side only"
+    );
+}
+
+#[gpui::test]
+fn two_clicks_with_the_text_in_between_start_one_run_and_then_stop_it(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    answer(&fv.files, cx, numbered_text(10));
+    settle(cx, SELECTION_SETTLE);
+    assert_eq!(fv.files.borrow().blames.len(), 1);
+    assert_eq!(alive(&fv), (true, true));
+    click(cx, "file-blame-switch");
+    assert_eq!(alive(&fv), (true, false), "the run is stopped");
+    assert_eq!(fv.files.borrow().loads.len(), 1);
+}
+
+#[gpui::test]
+fn another_row_before_the_text_arrives_leaves_one_reader_and_at_most_one_run(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    assert_eq!(fv.files.borrow().loads.len(), 1);
+    select(&fv, cx, 29);
+    assert_eq!(fv.files.borrow().loads.len(), 2, "the new row asks again");
+    // The old answer comes late and is not used.
+    answer_job(&fv.files, cx, 0, numbered_text(10));
+    settle(cx, SELECTION_SETTLE * 3);
+    assert!(
+        fv.files.borrow().blames.is_empty(),
+        "a stale text starts no run"
+    );
+    answer_job(&fv.files, cx, 1, numbered_text(12));
+    settle(cx, SELECTION_SETTLE * 3);
+    assert_eq!(
+        fv.files.borrow().blames.len(),
+        1,
+        "one run for the row now selected"
+    );
+    assert_eq!(alive(&fv), (true, true));
+}
+
+#[gpui::test]
+fn escape_after_the_click_leaves_nothing_running(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(alive(&fv), (false, false));
+    // An answer that comes after the close starts nothing.
+    let runs = fv.files.borrow().blames.len();
+    answer_job(&fv.files, cx, 0, numbered_text(10));
+    settle(cx, SELECTION_SETTLE * 3);
+    assert_eq!(fv.files.borrow().blames.len(), runs);
+    assert_eq!(alive(&fv), (false, false));
+}
+
+#[gpui::test]
+fn back_to_the_diff_side_after_the_click_releases_the_reader_and_the_run(cx: &mut TestAppContext) {
+    let (fv, cx) = open_fv(cx, ViewKind::Diff);
+    click(cx, "file-blame-switch");
+    assert_eq!(alive(&fv), (true, false));
+    fv.history
+        .update(cx, |h, cx| h.set_view_kind(ViewKind::Diff, cx));
+    cx.run_until_parked();
+    assert_eq!(alive(&fv), (false, false), "the idle reader is released");
+    answer_job(&fv.files, cx, 0, numbered_text(10));
+    settle(cx, SELECTION_SETTLE * 3);
+    assert!(fv.files.borrow().blames.is_empty());
+    assert_eq!(alive(&fv), (false, false));
+}
