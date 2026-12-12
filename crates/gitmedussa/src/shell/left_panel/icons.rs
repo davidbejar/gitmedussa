@@ -5,6 +5,9 @@
 //! The pixels they paint are not observable on the test platform (the standing exception for
 //! painting); where they sit in the rows is.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use gpui::{
     canvas, point, px, Bounds, IntoElement, Path, PathBuilder, Pixels, Point, Rgba, Styled, Window,
 };
@@ -516,14 +519,79 @@ fn paint(which: Icon, bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: 
     }
 }
 
-/// The path of `which` in `bounds` with a line `stroke` wide on the 24 unit grid.
-pub(crate) fn icon_path(which: Icon, bounds: Bounds<Pixels>, stroke: f32) -> Option<Path> {
-    #[cfg(test)]
-    stats::BUILDS.with(|n| n.set(n.get() + 1));
-    build_path(which.ops(), bounds, stroke)
+/// The paths the icons painted in the last frames, so that a path is built once, not once per
+/// frame.
+///
+/// A path is built in window coordinates, and GPUI cannot move a built path, so the key is the
+/// icon, its size, its stroke and where it sits, each as the exact bits of the number: the path
+/// is a pure function of these, so an entry can never be stale. The scale factor is not part of
+/// the key: the path is in logical pixels, GPUI bins it for the display's scale when it is painted
+/// (unlike the stash head's shape, which has to be built per scale). A size or a stroke that
+/// changes, or an icon that moves (the branch list scrolls), is simply another key.
+///
+/// Two generations of at most [`GENERATION`] paths each, so at most `2 * GENERATION` are held (a path is 40 bytes a curve and an icon has 8 to 60 curves,
+/// so under 2.5 KB; at most about 600 KB if the cache were full of the largest icons, a frame of
+/// ordinary icons holds a fraction of that):
+/// when the young one is full it becomes the old one and the old one is dropped. A path that is
+/// used again while it is in the old generation moves back to the young one, so what a window
+/// draws every frame stays; what scrolled away goes within two generations. Both maps are made
+/// with their full room, so a lookup or an insert allocates nothing.
+const GENERATION: usize = 128;
+
+type Key = (Icon, u32, u32, u32, u32);
+
+struct Cache {
+    young: HashMap<Key, Path>,
+    old: HashMap<Key, Path>,
 }
 
-/// How often the tests saw a path built, and how many paths the cache holds.
+impl Cache {
+    fn new() -> Self {
+        Self {
+            young: HashMap::with_capacity(GENERATION),
+            old: HashMap::with_capacity(GENERATION),
+        }
+    }
+
+    fn keep(&mut self, key: Key, path: &Path) {
+        if self.young.len() >= GENERATION {
+            std::mem::swap(&mut self.young, &mut self.old);
+            self.young.clear();
+        }
+        self.young.insert(key, path.clone());
+    }
+}
+
+thread_local! {
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::new());
+}
+
+/// The path of `which` in `bounds` with a line `stroke` wide on the 24 unit grid.
+pub(crate) fn icon_path(which: Icon, bounds: Bounds<Pixels>, stroke: f32) -> Option<Path> {
+    let key = (
+        which,
+        f32::from(bounds.origin.x).to_bits(),
+        f32::from(bounds.origin.y).to_bits(),
+        f32::from(bounds.size.width).to_bits(),
+        stroke.to_bits(),
+    );
+    CACHE.with_borrow_mut(|cache| {
+        if let Some(path) = cache.young.get(&key) {
+            return Some(path.clone());
+        }
+        if let Some(path) = cache.old.remove(&key) {
+            cache.keep(key, &path);
+            return Some(path);
+        }
+        #[cfg(test)]
+        stats::BUILDS.with(|n| n.set(n.get() + 1));
+        let path = build_path(which.ops(), bounds, stroke)?;
+        cache.keep(key, &path);
+        Some(path)
+    })
+}
+
+/// What the tests read of the cache.
 #[cfg(test)]
 pub(crate) mod stats {
     use std::cell::Cell;
@@ -534,9 +602,9 @@ pub(crate) mod stats {
         BUILDS.with(Cell::get)
     }
     pub(crate) fn held() -> usize {
-        0
+        super::CACHE.with_borrow(|cache| cache.young.len() + cache.old.len())
     }
-    pub(crate) const BOUND: usize = 128;
+    pub(crate) const BOUND: usize = 2 * super::GENERATION;
 }
 
 fn build_path(ops: &[Op], bounds: Bounds<Pixels>, stroke: f32) -> Option<Path> {
@@ -737,7 +805,7 @@ mod tests {
 
     #[test]
     fn a_screenful_of_icons_is_built_once_and_then_served_from_the_cache() {
-        // 90 icons in view, drawn frame after frame (more than any window shows).
+        // 90 icons in view, drawn frame after frame (a tall branch list with chevrons).
         let frame = || {
             for i in 0..90 {
                 icon_path(Icon::ALL[i % 30], bounds_at(0., 20. * i as f32, 14.), 1.8);
