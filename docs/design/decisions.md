@@ -694,7 +694,7 @@ Compact layout: labels|graph, graph|message, message|date (the single date colum
   double-click). Counted with a counting allocator for one redraw of the full window
   (`tests/graph_alloc.rs`): before the edges had a line, 2641 allocations wide and 1965 compact;
   with a child element and three listeners on each strip, 2697 and 1999; now 2642 and 1967, and the
-  test holds both to 5 over the first figures. Only the held edge is a field of the view.
+  test holds both to 5 over the first figures. Only the held edge and the edge last painted as hovered are fields of the view.
 - Double-click. A double-click (a click count of two) on an edge puts back the columns that edge
   moves: labels|graph resets the labels (184) and the lanes; graph|message the lanes;
   message|author the author column (132); message|date in the compact layout the date column

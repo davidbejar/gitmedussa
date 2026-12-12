@@ -13,7 +13,8 @@
 //! element and three listeners on each strip would cost in allocations in every frame (the graph
 //! is the product's hot path; `tests/graph_alloc.rs` holds the bound).
 //!
-//! Only "held" is a field of the view, so that nothing runs while nothing is dragged.
+//! Only the held edge and the edge last painted as hovered are fields of the view, so that nothing
+//! runs while nothing is dragged.
 //!
 //! The widths are kept in the window's [`super::SharedColumns`], not in the shared `Sizes` of the
 //! other dividers: the graph keeps its own column code and its `columns.*` keys. A drag changes
