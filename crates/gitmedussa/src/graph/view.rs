@@ -156,6 +156,8 @@ pub struct GraphView {
     held: Option<Divider>,
     /// The edge the pointer was over when the last frame was painted (see [`edges`]).
     hovered_edge: Rc<Cell<Option<Divider>>>,
+    /// The edge the last left press was on (see [`edges`]).
+    pressed_edge: Rc<Cell<Option<Divider>>>,
     /// The widths as they were before the change in progress began (a drag, a reset); `None` when
     /// nothing has changed since the last [`ColumnsSettled`].
     columns_before: Option<Chosen>,
@@ -240,6 +242,7 @@ impl GraphView {
             chosen: SharedColumns::default(),
             held: None,
             hovered_edge: Rc::default(),
+            pressed_edge: Rc::default(),
             columns_before: None,
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
@@ -1257,6 +1260,7 @@ impl GraphView {
                 plan,
                 held,
                 Rc::clone(&self.hovered_edge),
+                Rc::clone(&self.pressed_edge),
                 cx.weak_entity(),
             ))
     }

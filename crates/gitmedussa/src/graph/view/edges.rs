@@ -7,8 +7,8 @@
 //! view: it puts a hitbox on every strip, paints the line of the edge under the pointer ([`LINE_W`]
 //! pixels wide, in the middle of the 6 px strip, over the full height of the view: the accent
 //! colour at 60 %; at full opacity while the edge is dragged; nothing at rest), and registers one
-//! mouse listener for the view (and one that asks for a frame when the pointer enters or leaves an
-//! edge, which nothing else would). The release listener ends a drag on a release anywhere, and puts the
+//! mouse listener for the view (and two more: one that asks for a frame when the pointer enters or
+//! leaves an edge, which nothing else would, and one that notes which strip a press was on). The release listener ends a drag on a release anywhere, and puts the
 //! columns back on a double-click on a strip. One canvas and one listener replace what a child
 //! element and three listeners on each strip would cost in allocations in every frame (the graph
 //! is the product's hot path; `tests/graph_alloc.rs` holds the bound).
@@ -26,8 +26,8 @@ use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode
 use crate::theme;
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
-    Hitbox, HitboxBehavior, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Rgba, WeakEntity,
-    Window,
+    Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Rgba, WeakEntity, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -109,6 +109,7 @@ pub(super) fn edges_layer(
     plan: Budget,
     held: Option<Divider>,
     hovered: Rc<Cell<Option<Divider>>>,
+    pressed: Rc<Cell<Option<Divider>>>,
     release: WeakEntity<GraphView>,
 ) -> impl IntoElement {
     canvas(
@@ -160,14 +161,24 @@ pub(super) fn edges_layer(
                     cx.notify(view_id);
                 }
             });
+            // Which strip a press was on, for the release to compare with: a double-click resets
+            // only when its press and its release are on the same strip.
+            let presses = Rc::clone(&pressed);
+            let at_press = Rc::clone(&found);
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                    presses.set(under_pointer(&at_press, window));
+                }
+            });
             window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
                     return;
                 }
                 let over = under_pointer(&found, window);
+                let began = pressed.take();
                 let clicks = event.click_count;
                 release
-                    .update(cx, |this, cx| this.released(over, clicks, cx))
+                    .update(cx, |this, cx| this.released(over, began, clicks, cx))
                     .ok();
             });
         },
@@ -224,16 +235,20 @@ impl GraphView {
     }
 
     /// The left button was released, `clicks` being the system's click count, with the pointer over
-    /// the strip of `over` (if over one). The second click of a double-click on a strip puts the
-    /// columns back, unless the press that began it went on to drag; any release ends a drag.
+    /// the strip of `over` (if over one) and the press having been on the strip of `began`. The
+    /// second click of a double-click puts the columns back when its press and its release are on
+    /// the same strip, unless the press went on to drag; any release ends a drag.
     pub(super) fn released(
         &mut self,
         over: Option<Divider>,
+        began: Option<Divider>,
         clicks: usize,
         cx: &mut Context<Self>,
     ) {
         match over {
-            Some(divider) if clicks == 2 && self.held.is_none() => self.reset_columns(divider, cx),
+            Some(divider) if clicks == 2 && began == over && self.held.is_none() => {
+                self.reset_columns(divider, cx)
+            }
             _ => self.settle_columns(cx),
         }
     }
