@@ -10,9 +10,10 @@
 //! [`FileView::painted`] when recording is on. The look (colours, sizes, the band) is the part
 //! that is not tested; it follows docs/design/mockup/History.dc.html.
 
+use super::pin::{self, Pin};
 use super::view::{
     BlameStatus, Content, FileView, LineDown, LineUp, PageDown, PageUp, PaintedGutter, PaintedLine,
-    ScrollEnd, ScrollHome, KEY_CONTEXT,
+    PaintedPin, ScrollEnd, ScrollHome, KEY_CONTEXT,
 };
 use super::words::{self, gutter_text, NOT_COMMITTED};
 use crate::diff::{
@@ -221,8 +222,25 @@ impl FileView {
             let y = (PAD_TOP + f64::from(n) * LINE_H - top) as f32;
             rows.push(self.row(n, y, text_x, gutter_w, record.then_some(&mut painted), cx));
         }
+        let pin = if gutter_w > 0. {
+            self.gutter().and_then(|model| {
+                pin::pin(top, data_lines, |n| model.gutter_run(n).map(|r| r.lines))
+            })
+        } else {
+            None
+        };
+        let pinned = pin.and_then(|pin| self.pinned_entry(pin, gutter_w, cx));
         if record {
             self.set_painted(painted);
+            self.set_painted_pin(pin.and_then(|pin| {
+                gutter_info(self, pin.start, true)
+                    .and_then(|i| i.painted)
+                    .map(|gutter| PaintedPin {
+                        line: pin.start,
+                        top: pin.top,
+                        gutter,
+                    })
+            }));
         }
 
         let scroll = Rc::clone(&self.scroll);
@@ -257,6 +275,7 @@ impl FileView {
                 .size_full(),
             )
             .children(rows)
+            .children(pinned)
             .child(scrollbar(Axis::Vertical, Rc::clone(&scroll)))
             .child(scrollbar(Axis::Horizontal, scroll))
             .into_any_element()
@@ -283,7 +302,7 @@ impl FileView {
         }
         let text = SharedString::from(text);
 
-        let info = gutter_gutter(self, n);
+        let info = gutter_info(self, n, false);
         let bg: Rgba = info.as_ref().map_or_else(theme::centre, |i| i.bg);
         let info_boundary = info.as_ref().is_some_and(|i| i.boundary);
         if let Some(painted) = painted {
@@ -318,7 +337,9 @@ impl FileView {
             .flex()
             .flex_none()
             .bg(bg)
-            .when(gutter_w > 0., |d| d.child(self.gutter_cell(n, info, cx)))
+            .when(gutter_w > 0., |d| {
+                d.child(self.gutter_cell(n, info, false, cx))
+            })
             .child(number);
 
         div()
@@ -359,10 +380,46 @@ impl FileView {
             .into_any_element()
     }
 
-    fn gutter_cell(&self, n: u32, info: Option<GutterInfo>, cx: &mut Context<Self>) -> AnyElement {
+    /// The pinned entry: the entry of the run at the top, drawn over the gutter's top line, with
+    /// the run's own background and band. It is the normal entry's element.
+    fn pinned_entry(&self, pin: Pin, gutter_w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let info = gutter_info(self, pin.start, true)?;
+        let bg = info.bg;
+        Some(
+            div()
+                .absolute()
+                .top(px(pin.top))
+                .left(px(0.))
+                .w(px(gutter_w))
+                .h(px(LINE_H as f32))
+                .bg(bg)
+                .border_b_1()
+                .border_color(theme::border())
+                .child(self.gutter_cell(pin.start, Some(info), true, cx))
+                .into_any_element(),
+        )
+    }
+
+    fn gutter_cell(
+        &self,
+        n: u32,
+        info: Option<GutterInfo>,
+        pinned: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let base = div()
-            .id(("file-gutter", n as usize))
-            .debug_selector(move || format!("file-gutter-{n}"))
+            .id(if pinned {
+                ("file-gutter-pin", 0)
+            } else {
+                ("file-gutter", n as usize)
+            })
+            .debug_selector(move || {
+                if pinned {
+                    "file-gutter-pin".into()
+                } else {
+                    format!("file-gutter-{n}")
+                }
+            })
             .flex()
             .flex_none()
             .items_center()
@@ -465,15 +522,17 @@ struct Entry {
     muted: bool,
 }
 
-/// The gutter of line `n`; `None` when blame has not reached it.
-fn gutter_gutter(view: &FileView, n: u32) -> Option<GutterInfo> {
+/// The gutter of line `n`; `None` when blame has not reached it. With `pinned` the entry is
+/// given whichever line of its run `n` is, and no line marks the start of the run.
+fn gutter_info(view: &FileView, n: u32, pinned: bool) -> Option<GutterInfo> {
     let model: &BlameModel = view.gutter()?;
     let run = model.gutter_run(n)?;
     let hot = view.hover_line.is_some_and(|h| run.lines.contains(&h));
-    let first = run.lines.start == n;
+    let first = run.lines.start == n || pinned;
+    let starts = run.lines.start == n && !pinned;
     match run.attribution {
         Attribution::NotCommitted => Some(GutterInfo {
-            boundary: first && n > 0,
+            boundary: starts && n > 0,
             band: MUTED_BAND,
             bg: if hot {
                 theme::blame_hot()
@@ -511,7 +570,7 @@ fn gutter_gutter(view: &FileView, n: u32) -> Option<GutterInfo> {
             };
             let text = first.then(|| gutter_text(&commit, view.now()));
             Some(GutterInfo {
-                boundary: first && n > 0,
+                boundary: starts && n > 0,
                 band: words::band_colour(&commit.id),
                 bg,
                 selected,

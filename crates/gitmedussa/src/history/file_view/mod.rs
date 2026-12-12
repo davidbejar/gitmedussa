@@ -13,6 +13,7 @@
 pub mod body;
 pub mod controls;
 pub mod index;
+pub mod pin;
 pub mod points;
 pub mod source;
 pub mod view;
