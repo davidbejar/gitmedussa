@@ -152,7 +152,7 @@ fn the_view_choices_and_the_folds_are_in_place_before_anything_is_drawn(cx: &mut
         assert_eq!(m.panel_choices(cx).uncommitted, FileLayout::Tree);
         assert_eq!(m.panel_choices(cx).stash, FileLayout::Path);
         assert_eq!(m.left_panel_width(cx), px(300.));
-        assert_eq!(m.right_panel_width(), px(500.));
+        assert_eq!(m.right_panel_width(cx), px(500.));
         let folds = m.remembered_folds(cx);
         assert_eq!(folds.len(), 1);
         assert_eq!(folds[0].0, folder("one"));

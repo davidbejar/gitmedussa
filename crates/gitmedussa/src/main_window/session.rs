@@ -138,7 +138,7 @@ impl MainView {
             diff: self.diff_choices.get(),
             panels: self.panel_choices(cx),
             columns: self.columns.get(),
-            layout: view::with_right_width(self.sizes.read(cx).to_settings(), self.right_width),
+            layout: self.sizes.read(cx).to_settings(),
         };
         fill(
             &mut settings,
@@ -188,7 +188,6 @@ impl MainView {
         let live = view::from_settings(&remembered.view);
         self.diff_choices.set(live.diff);
         self.columns.set(live.columns);
-        self.right_width = view::right_width(&live.layout);
         self.sizes
             .update(cx, |sizes, cx| sizes.load(live.layout, cx));
         self.choices = live.panels;

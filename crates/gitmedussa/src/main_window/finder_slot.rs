@@ -98,6 +98,7 @@ impl MainView {
             can_search: self
                 .shown()
                 .is_some_and(|page| page.error_page().is_none() && page.graph.is_some()),
+            branches_open: self.left_panel_open(cx),
             details_open: self.collapse.is_open(),
             commit_selected: self
                 .shown()

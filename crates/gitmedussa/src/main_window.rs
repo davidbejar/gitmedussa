@@ -23,7 +23,6 @@ use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::divider::{self, Divider, Settled, Side, Sizes};
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
-use crate::shell::panels::Edge;
 use crate::shell::search_box::SearchBox;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
@@ -39,10 +38,9 @@ use gitmedussa_core::settings::LayoutSettings;
 use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
-    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result,
-    ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
-    WindowOptions,
+    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, Entity,
+    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle,
+    SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -68,6 +66,12 @@ actions!(
         /// View > Refresh: read the open repository again now. Without a repository nothing
         /// handles it, so the menu item is disabled.
         Refresh,
+        /// Show or hide the left panel (branches, remotes, stashes, tags): Cmd+B on macOS, Ctrl+B
+        /// elsewhere.
+        ToggleBranchesPanel,
+        /// Show or hide the right panel (commit details): Cmd+Alt+B on macOS, Ctrl+Alt+B
+        /// elsewhere.
+        ToggleDetailsPanel,
         /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
         /// repository shown nothing handles it, so the menu item is disabled.
         FocusSearch,
@@ -148,6 +152,34 @@ pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-f"
 };
 
+/// The key that shows or hides the left panel: Cmd+B on macOS, Ctrl+B elsewhere.
+pub const TOGGLE_BRANCHES_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-b"
+} else {
+    "ctrl-b"
+};
+
+/// The key that shows or hides the right panel: Cmd+Alt+B on macOS, Ctrl+Alt+B elsewhere.
+pub const TOGGLE_DETAILS_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-alt-b"
+} else {
+    "ctrl-alt-b"
+};
+
+/// The key context the right panel's key is bound in. On Windows Ctrl+Alt is also how AltGr
+/// arrives, and on some keyboards (Czech, Slovak) AltGr+B types a character: a text box keeps the
+/// key there. On macOS Cmd+Alt+B types nothing, so it works everywhere.
+///
+/// The predicate is true only when a context is on the stack that has no `TextInput` in it: with
+/// nothing focused (an empty stack) it is false, as GPUI evaluates it.
+pub const fn toggle_details_context(mac: bool) -> Option<&'static str> {
+    if mac {
+        None
+    } else {
+        Some("!TextInput")
+    }
+}
+
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
@@ -166,6 +198,14 @@ pub fn bind_main_keys(cx: &mut App) {
             .enumerate()
             .map(|(n, key)| KeyBinding::new(key, SelectTab(n), None)),
     );
+    cx.bind_keys([
+        KeyBinding::new(TOGGLE_BRANCHES_KEY, ToggleBranchesPanel, None),
+        KeyBinding::new(
+            TOGGLE_DETAILS_KEY,
+            ToggleDetailsPanel,
+            toggle_details_context(cfg!(target_os = "macos")),
+        ),
+    ]);
     cx.bind_keys([KeyBinding::new(FOCUS_SEARCH_KEY, FocusSearch, None)]);
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
@@ -197,6 +237,9 @@ pub fn install_app_menus(cx: &mut App) {
         Menu::new("View").items([
             MenuItem::action("Refresh", Refresh),
             MenuItem::action("Search Commits", FocusSearch),
+            MenuItem::separator(),
+            MenuItem::action("Toggle Branches Panel", ToggleBranchesPanel),
+            MenuItem::action("Toggle Details Panel", ToggleDetailsPanel),
             MenuItem::separator(),
             MenuItem::action("Next Tab", NextTab),
             MenuItem::action("Previous Tab", PreviousTab),
@@ -285,12 +328,6 @@ impl StartState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequested(pub PathBuf, pub PageId);
 
-/// Which panel handle is being dragged. The payload of the drag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PanelHandle {
-    Right,
-}
-
 /// The window's root view: the Main window of the mockup (tab bar, toolbar, left panel, centre,
 /// right panel, status bar) and, in the centre, the welcome screen or a message.
 ///
@@ -338,12 +375,11 @@ pub struct MainView {
     /// The column widths the user chose in the graph: one choice for the window, shared by the
     /// graph views of its pages.
     columns: SharedColumns,
-    /// The wanted sizes of the dividers and the collapsed flags, one set for all tabs; the left
-    /// panel's edge is the first divider that uses them. Saved when it says so (see `session`).
+    /// The wanted sizes of the dividers and the collapsed flags, one set for all tabs; the two
+    /// panels' edges use them. Saved when it says so (see `session`).
     sizes: Entity<Sizes>,
-    right_width: f32,
-    /// Whether the right panel is open or collapsed to the strip; `right_width` is kept while it
-    /// is collapsed.
+    /// Whether the right panel is open or collapsed to the strip; its wanted width is kept in
+    /// `sizes` while it is collapsed.
     collapse: Collapse,
     /// A folder picker is open: another click does not open a second one.
     picker_open: bool,
@@ -424,7 +460,6 @@ impl MainView {
             starters: None,
             columns: SharedColumns::default(),
             sizes: sizes.clone(),
-            right_width: panels::RIGHT_DEFAULT,
             collapse: Collapse::default(),
             picker_open: false,
             focus: cx.focus_handle(),
@@ -628,8 +663,45 @@ impl MainView {
     }
 
     /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
-    pub fn right_panel_width(&self) -> Pixels {
-        px(self.right_width)
+    pub fn right_panel_width(&self, cx: &App) -> Pixels {
+        px(self.sizes.read(cx).wanted(&panels::RIGHT_PANEL))
+    }
+
+    /// Whether the left panel is open; collapsed, only the strip at the left edge is drawn. One
+    /// state for all tabs, saved in the settings file.
+    pub fn left_panel_open(&self, cx: &App) -> bool {
+        !self.sizes.read(cx).collapsed(Side::Left)
+    }
+
+    /// Opens (`true`) or collapses the left panel, as a click on the strip or on the control in
+    /// the panel's header does. The panel's content is not drawn while it is collapsed, and what
+    /// it holds (the filter text, the scroll position, the folds) is kept.
+    pub fn set_left_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open && !self.left_panel_open(cx) {
+            // Refs that came while the panel was away are read now, not after its first frame.
+            if let Some(page) = self.shown() {
+                page.panels
+                    .left
+                    .update(cx, |panel, cx| panel.read_refs_now(cx));
+            }
+        }
+        // The change is saved (one write after the pause) and redraws the window.
+        self.sizes
+            .update(cx, |sizes, cx| sizes.set_collapsed(Side::Left, !open, cx));
+    }
+
+    /// With the left panel collapsed, the keyboard is not left on the filter box that is no
+    /// longer drawn: it goes to the graph (or the diff, or the history), as after a click on the
+    /// right panel's strip. Anything else that had it keeps it.
+    fn leave_the_collapsed_left_panel(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.shown() else {
+            return;
+        };
+        let filter = page.panels.left.read(cx).input().focus_handle(cx);
+        if filter.is_focused(window) {
+            let focus = self.page_focus(cx);
+            window.focus(&focus, cx);
+        }
     }
 
     /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
@@ -1250,25 +1322,6 @@ impl MainView {
         })
         .detach();
     }
-
-    /// Resizes the right panel being dragged so that its edge follows the pointer at `pointer_x`,
-    /// in a row with these `row` bounds. (The left panel's edge is the shared divider.)
-    fn drag_panel(
-        &mut self,
-        _handle: PanelHandle,
-        pointer_x: Pixels,
-        row: Bounds<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let total = f32::from(row.size.width);
-        let left = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
-        let width = panels::clamp_right(f32::from(row.right() - pointer_x), total, left);
-        if self.right_width != width {
-            self.right_width = width;
-            cx.notify();
-            self.request_save(cx);
-        }
-    }
 }
 
 /// How the user's answer reaches the watchdog: the answer and the commands the strip named.
@@ -1284,12 +1337,14 @@ impl Render for MainView {
         // The panels as drawn: the stored widths, cut when the window is too small for them, and
         // the strip in place of the right panel while it is collapsed.
         let open = self.collapse.is_open();
+        let left_open = self.left_panel_open(cx);
         let total = f32::from(window.viewport_size().width);
         let left_wanted = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
-        let (left, right) = panels::drawn_widths(left_wanted, self.right_width, open, total);
+        let right_wanted = self.sizes.read(cx).wanted(&panels::RIGHT_PANEL);
+        let (left, right) = panels::drawn_widths(left_wanted, right_wanted, left_open, open, total);
         // The centre the open panel leaves: the graph chooses its layout from it, and so does the
         // toolbar's count (the short form wherever the graph is in its compact layout).
-        let layout = panels::open_centre(left_wanted, self.right_width, total);
+        let layout = panels::open_centre(left_wanted, right_wanted, total);
         if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
@@ -1308,9 +1363,22 @@ impl Render for MainView {
         let left_room = divider::model::room(
             total,
             panels::CENTRE_MIN,
-            panels::right_edge(open, self.right_width),
+            panels::right_edge(open, right_wanted),
+        );
+        // The right panel's divider: how wide the panel is drawn, and what it may take (the left
+        // panel as the user set it, as the left panel's room reads the right one).
+        let (right_shown, right_room) = (
+            right,
+            divider::model::room(
+                total,
+                panels::CENTRE_MIN,
+                panels::left_edge(left_open, left_wanted),
+            ),
         );
         let (left, right) = (px(left), px(right));
+        if !left_open {
+            self.leave_the_collapsed_left_panel(window, cx);
+        }
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
         }
@@ -1423,24 +1491,32 @@ impl Render for MainView {
                     .child(content),
             );
 
-        // The live panel with a repository open; without one, and when it failed to load, the
-        // empty panel as before.
-        let left_body = match current {
-            Some(current) if page.is_none() => current.panels.left.clone().into_any_element(),
-            _ => left_panel::placeholder().into_any_element(),
-        };
         let main_row = div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<PanelHandle>, _window, cx| {
-                    let handle = *event.drag(cx);
-                    this.drag_panel(handle, event.event.position.x, event.bounds, cx);
-                }),
-            )
-            .child(left_panel::left_panel(left, left_body))
+            .map(|row| {
+                if !left_open {
+                    // Collapsed, none of the panel's content is built or laid out.
+                    return row.child(left_panel::strip(
+                        cx.listener(|this, _, _window, cx| this.set_left_panel_open(true, cx)),
+                    ));
+                }
+                // The live panel with a repository open; without one, and when it failed to
+                // load, the empty panel as before.
+                let left_body = match current {
+                    Some(current) if page.is_none() => {
+                        current.panels.left.clone().into_any_element()
+                    }
+                    _ => left_panel::placeholder().into_any_element(),
+                };
+                row.child(left_panel::left_panel(
+                    left,
+                    left_body,
+                    cx.listener(|this, _, _window, cx| this.set_left_panel_open(false, cx)),
+                ))
+            })
             .child(centre)
             .map(|row| {
                 if !open {
@@ -1464,22 +1540,29 @@ impl Render for MainView {
                     },
                     cx.listener(|this, _, window, cx| this.toggle_by_hand(false, window, cx)),
                 ))
-                .child(panels::handle(
-                    "right-panel-resize",
-                    PanelHandle::Right,
-                    Edge::Right(right),
-                ))
-            })
-            .child(
-                Divider::new(
-                    "left-panel-resize",
-                    &self.sizes,
-                    panels::LEFT_PANEL,
-                    Side::Left,
-                    left_shown,
+                .child(
+                    Divider::new(
+                        "right-panel-resize",
+                        &self.sizes,
+                        panels::RIGHT_PANEL,
+                        Side::Right,
+                        right_shown,
+                    )
+                    .room(right_room),
                 )
-                .room(left_room),
-            );
+            })
+            .when(left_open, |row| {
+                row.child(
+                    Divider::new(
+                        "left-panel-resize",
+                        &self.sizes,
+                        panels::LEFT_PANEL,
+                        Side::Left,
+                        left_shown,
+                    )
+                    .room(left_room),
+                )
+            });
 
         // The tab bar reads the pages' own texts only: no entity of a page in the background is
         // read, so a change of its graph or its panels never redraws the window.
@@ -1522,6 +1605,9 @@ impl Render for MainView {
             .size_full()
             .flex()
             .flex_col()
+            // A context of its own, so that a binding written "not in a text box" has a stack to
+            // be false on: with nothing inside focused, the stack is this one and no other.
+            .key_context("MainWindow")
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
             .on_action(cx.listener(|this, _: &CloseTab, _window, cx| {
@@ -1537,6 +1623,14 @@ impl Render for MainView {
             )
             .on_action(cx.listener(|this, tab: &SelectTab, window, cx| {
                 this.select_tab_at(tab.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBranchesPanel, _window, cx| {
+                let open = this.left_panel_open(cx);
+                this.set_left_panel_open(!open, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDetailsPanel, _window, cx| {
+                let open = this.right_panel_open();
+                this.set_right_panel_open(!open, cx);
             }))
             .when(searched.is_some(), |root| {
                 root.on_action(

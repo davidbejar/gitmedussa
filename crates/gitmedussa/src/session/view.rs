@@ -1,18 +1,16 @@
 //! The view choices of the window to and from the settings file's types.
 //!
 //! What is saved is what the window holds as a choice of the user: the diff view's four choices,
-//! Path or Tree in the three panels of the right side, the graph's column widths and the widths
-//! of the two side panels. Not saved: whether the right panel is open (it follows the selection,
-//! see `shell::collapse`).
+//! Path or Tree in the three panels of the right side, the graph's column widths, the widths
+//! of the two side panels and whether the left panel is collapsed. Not saved: whether the right
+//! panel is open (it follows the selection, see `shell::collapse`).
 
 use crate::diff::{DiffChoices, DiffMode};
 use crate::graph::Chosen;
 use crate::page::PanelChoices;
 use crate::shell::commit_details::{DetailsChoices, FileLayout};
-use crate::shell::panels::{RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN};
 use gitmedussa_core::settings::{
-    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, LayoutKey, LayoutSettings,
-    ViewSettings,
+    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, LayoutSettings, ViewSettings,
 };
 
 /// The view choices as the window holds them.
@@ -88,25 +86,6 @@ pub(crate) fn from_settings(view: &ViewSettings) -> Live {
     }
 }
 
-/// The right panel's width the window starts with: the saved one cut to the limits of a drag,
-/// or the default.
-pub(crate) fn right_width(layout: &LayoutSettings) -> f32 {
-    layout
-        .size(LayoutKey::RightPanel)
-        .map_or(RIGHT_DEFAULT, |w| w.clamp(RIGHT_MIN, RIGHT_MAX))
-}
-
-/// `layout` with the right panel's width the window holds: a width that is the default is left
-/// out. (The right panel keeps its width in the window itself until its edge is a shared
-/// divider.)
-pub(crate) fn with_right_width(mut layout: LayoutSettings, width: f32) -> LayoutSettings {
-    layout.set_size(
-        LayoutKey::RightPanel,
-        (width != RIGHT_DEFAULT).then_some(width),
-    );
-    layout
-}
-
 fn layout_setting(layout: FileLayout) -> FileLayoutSetting {
     match layout {
         FileLayout::Path => FileLayoutSetting::Path,
@@ -124,7 +103,7 @@ fn layout(setting: FileLayoutSetting) -> FileLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::settings::{DiffModeSetting, FileLayoutSetting, MAX_WIDTH};
+    use gitmedussa_core::settings::{DiffModeSetting, FileLayoutSetting, LayoutKey};
 
     #[test]
     fn the_defaults_are_the_files_defaults_both_ways() {
@@ -224,38 +203,5 @@ mod tests {
         let view = to_settings(&live);
         assert_eq!(view.layout, layout);
         assert_eq!(from_settings(&view), live);
-    }
-
-    #[test]
-    fn a_right_width_that_is_the_default_is_not_saved_and_another_is() {
-        let layout = with_right_width(LayoutSettings::default(), RIGHT_DEFAULT);
-        assert_eq!(layout.size(LayoutKey::RightPanel), None);
-        let layout = with_right_width(layout, 500.);
-        assert_eq!(layout.size(LayoutKey::RightPanel), Some(500.));
-        assert_eq!(right_width(&layout), 500.);
-    }
-
-    #[test]
-    fn setting_the_right_width_keeps_the_other_sizes_and_the_collapsed_flags() {
-        let mut layout = LayoutSettings::default();
-        layout.set_size(LayoutKey::LeftPanel, Some(300.));
-        layout.set_size(LayoutKey::HistoryList, Some(250.));
-        layout.left_collapsed = true;
-        layout.right_collapsed = true;
-        let after = with_right_width(layout, 500.);
-        assert_eq!(after.size(LayoutKey::RightPanel), Some(500.));
-        assert_eq!(after.size(LayoutKey::LeftPanel), Some(300.));
-        assert_eq!(after.size(LayoutKey::HistoryList), Some(250.));
-        assert!(after.left_collapsed && after.right_collapsed);
-    }
-
-    #[test]
-    fn a_saved_right_width_is_cut_to_the_limits_of_a_drag() {
-        let mut layout = LayoutSettings::default();
-        assert_eq!(right_width(&layout), RIGHT_DEFAULT);
-        layout.set_size(LayoutKey::RightPanel, Some(MAX_WIDTH));
-        assert_eq!(right_width(&layout), RIGHT_MAX);
-        layout.set_size(LayoutKey::RightPanel, Some(1.));
-        assert_eq!(right_width(&layout), RIGHT_MIN);
     }
 }

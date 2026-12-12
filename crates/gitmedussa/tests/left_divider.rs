@@ -173,7 +173,7 @@ fn with_the_right_panel_open_a_narrow_window_leaves_the_left_panel_only_its_mini
     press_and_move(rig.cx, from, &[point(px(850.), from.y)]);
     release(rig.cx, point(px(850.), from.y));
     assert_eq!(width(rig.cx, "left-panel"), px(180.));
-    let right = rig.main.read_with(rig.cx, |m, _| m.right_panel_width());
+    let right = rig.main.read_with(rig.cx, |m, cx| m.right_panel_width(cx));
     assert_eq!(right, px(380.));
 }
 

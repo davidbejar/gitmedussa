@@ -376,6 +376,19 @@ impl PanelView {
         cx.notify();
     }
 
+    /// Takes in at once the refs that were announced and not read yet (the panel reads them after
+    /// the next drawn frame, and a collapsed panel draws none). The window calls it as it opens
+    /// the panel, so that the first frame shows the current refs, not the ones from before it
+    /// closed. It builds the model and starts nothing else: the ahead and behind step waits for
+    /// the frame that draws the panel, as always.
+    pub fn read_refs_now(&mut self, cx: &mut Context<Self>) {
+        let Some(graph) = self.refs_from.take().and_then(|graph| graph.upgrade()) else {
+            return;
+        };
+        let refs = graph.read(cx).refs().to_vec();
+        self.set_refs(&refs, cx);
+    }
+
     /// The entry point for refs: builds the model for `refs`, keeping what the user folded and
     /// the filter text, and starts what the new model needs (the repository's remote names the
     /// first time, then the ahead and behind step once the model has been drawn). A refresh
