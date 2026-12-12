@@ -48,24 +48,49 @@ pub struct SnakeHead {
     pub eye_r: f32,
 }
 
+/// The seven curves of the closed outline of the head scaled by `k`, in points from the top
+/// centre of the head (x right, y down), starting at the top centre and running right and down:
+/// round shoulders and a nearly flat bottom, the left side the mirror image of the right. The
+/// third curve ends at the bottom's right corner, the fourth is the bottom itself. The stash
+/// head's centre line is this outline at a smaller `k`.
+pub(super) fn shield_curves(k: f32) -> [Quad; 7] {
+    let [(c1, p1), (c2, p2), (c3, p3)] = RIGHT;
+    let quad = |side: f32, ctrl: (f32, f32), to: (f32, f32)| Quad {
+        ctrl: (side * ctrl.0 * k, ctrl.1 * k),
+        to: (side * to.0 * k, to.1 * k),
+    };
+    [
+        quad(1., c1, p1),
+        quad(1., c2, p2),
+        quad(1., c3, p3),
+        Quad {
+            ctrl: (0., HEAD_H * k),
+            to: (-p3.0 * k, p3.1 * k),
+        },
+        quad(-1., c3, p2),
+        quad(-1., c2, p1),
+        quad(-1., c1, (0., 0.)),
+    ]
+}
+
 /// The row-local y the bottom of the head is drawn at, before it is moved to a whole device pixel.
 const BOTTOM: f32 = 21.;
 /// The height of the head.
-const HEAD_H: f32 = 12.;
+pub(super) const HEAD_H: f32 = 12.;
 /// The head: the shield of the mock-up round "J", a nearly flat bottom with rounded shoulders,
 /// as the quadratic curves of the logo's head: `(control, end)` pairs from the top centre going
 /// right and down, in points from the top of the head. The left side is the mirror image.
-const RIGHT: [((f32, f32), (f32, f32)); 3] = [
+pub(super) const RIGHT: [((f32, f32), (f32, f32)); 3] = [
     ((5.16, 0.), (5.76, 5.4)),
     ((6., 9.6), (4.68, 11.4)),
     ((4.32, 12.), (3.6, 12.)),
 ];
 /// The tongue, in points from the top of the head: the stem's two ends, the fork, and the
 /// right tip (the left tip is its mirror image).
-const STEM: ((f32, f32), (f32, f32)) = ((0., 0.3), (0., -1.91));
-const PRONG: (f32, f32) = (1.09, -3.27);
+pub(super) const STEM: ((f32, f32), (f32, f32)) = ((0., 0.3), (0., -1.91));
+pub(super) const PRONG: (f32, f32) = (1.09, -3.27);
 /// The width of the tongue's stroke.
-const TONGUE_W: f32 = 1.04;
+pub(super) const TONGUE_W: f32 = 1.04;
 /// The eyes: the distance from the lane, the depth below the top of the head, and the radius.
 const EYE: (f32, f32, f32) = (2.4, 6.6, 1.2);
 
@@ -80,27 +105,13 @@ pub fn bottom_y(scale: f32) -> f32 {
 pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
     let bottom = bottom_y(scale);
     let top = bottom - HEAD_H;
-    // A point given in points from the top centre of the head, `side` 1 right, -1 left.
+    // A point given in points from the top centre of the head.
     let at = |side: f32, (dx, dy): (f32, f32)| (centre_x + side * dx, top + dy);
-    let quad = |side: f32, ctrl: (f32, f32), to: (f32, f32)| Quad {
-        ctrl: at(side, ctrl),
-        to: at(side, to),
-    };
-    let [(c1, p1), (c2, p2), (c3, p3)] = RIGHT;
-    // The right side down to the corner, the flat bottom, then the left side back up: the right
-    // side's curves in reverse, each ending where the one before it started.
-    let outline = [
-        quad(1., c1, p1),
-        quad(1., c2, p2),
-        quad(1., c3, p3),
-        Quad {
-            ctrl: (centre_x, bottom),
-            to: at(-1., p3),
-        },
-        quad(-1., c3, p2),
-        quad(-1., c2, p1),
-        quad(-1., c1, (0., 0.)),
-    ];
+    let shifted = |(x, y): (f32, f32)| (centre_x + x, top + y);
+    let outline = shield_curves(1.).map(|q| Quad {
+        ctrl: shifted(q.ctrl),
+        to: shifted(q.to),
+    });
     let tongue_top = top + PRONG.1 - TONGUE_W / 2.;
     let half = RIGHT[1].0 .0;
     SnakeHead {
