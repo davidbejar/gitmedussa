@@ -388,6 +388,8 @@ impl FileView {
         Some(
             div()
                 .absolute()
+                // The pin takes the mouse (one click, one tooltip) but not the wheel.
+                .block_mouse_except_scroll()
                 .top(px(pin.top))
                 .left(px(0.))
                 .w(px(gutter_w))
