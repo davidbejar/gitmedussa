@@ -29,8 +29,22 @@ pub fn top_line(top: f64) -> u32 {
 /// The pinned entry for a viewport scrolled by `top` pixels over a file of `lines` lines;
 /// `run_of` gives the run that holds a line, `None` for a line blame has not reached.
 pub fn pin(top: f64, lines: u32, run_of: impl FnOnce(u32) -> Option<Range<u32>>) -> Option<Pin> {
-    let _ = (top, lines, run_of);
-    None
+    let first = top_line(top);
+    if first >= lines {
+        return None;
+    }
+    let run = run_of(first)?;
+    // The entry is on the first line of the run: it sticks once that line is cut by the top edge.
+    if PAD_TOP + f64::from(run.start) * LINE_H >= top {
+        return None;
+    }
+    // The line after the run is `next` pixels below the top edge; it pushes the entry up once it
+    // is closer than one line.
+    let next = PAD_TOP + f64::from(run.end) * LINE_H - top;
+    Some(Pin {
+        start: run.start,
+        top: (next - LINE_H).min(0.) as f32,
+    })
 }
 
 #[cfg(test)]
