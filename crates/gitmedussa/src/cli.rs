@@ -615,6 +615,27 @@ mod tests {
         );
         assert!(message(&["--bench", "idle", "--out", "r", "--seconds", "x"]).contains("`x`"));
         assert!(message(&["--version", "x"]).contains("--version"));
+        let history = |args: &[&str]| {
+            let mut all = vec!["--bench", "history", "--seconds", "1", "--out", "r"];
+            all.extend(args);
+            ready_error(&all).to_string()
+        };
+        assert!(history(&["--repo", "x", "--dataset", "d"]).contains("--file <path>"));
+        assert!(history(&["--repo", "x", "--dataset", "d", "--file", ""]).contains("--file"));
+        let other = ready_error(&[
+            "--bench",
+            "search",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+            "--file",
+            "a",
+        ]);
+        assert!(other.to_string().contains("search") && other.to_string().contains("--file"));
+        assert!(USAGE.contains("--file <path>"));
     }
 
     const FIRST_ROWS: &[&str] = &[
