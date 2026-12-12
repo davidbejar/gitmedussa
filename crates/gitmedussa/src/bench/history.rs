@@ -7,8 +7,10 @@
 //! 1. It opens the file history of the file given with `--file`, at the commit `HEAD` names,
 //!    on the Diff side, as the History button does (`MainView::open_file_history`). Times: from
 //!    that request to the first entry of the list shown, and to the end of the list shown.
-//! 2. Then it asks for the File side with the blame on and both switches off, as the menu's
-//!    "File blame" does (`FileView::set_blame`, `HistoryView::set_view_kind`). Times: from that
+//! 2. Then it asks for the File side with the blame on and both switches off, to reach the state
+//!    the menu's "File blame" ends in (`FileView::set_blame`, `HistoryView::set_view_kind`). The
+//!    menu opens straight on the File side; this scenario opens on Diff, waits for the whole
+//!    list, then switches, so the blame runs alone. Times: from that
 //!    request to the text of the file shown, to the first blame result shown and to the blame
 //!    complete and shown. The first blame result includes the product's own settle time of a
 //!    selection (`SELECTION_SETTLE`, 200 ms), which the result names.

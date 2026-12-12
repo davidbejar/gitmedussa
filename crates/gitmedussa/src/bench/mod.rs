@@ -145,8 +145,8 @@ pub struct Run {
     /// The other repositories of a tabs scenario, opened as tabs after the first, in order.
     pub tabs: Vec<PathBuf>,
     /// The file a history scenario opens the history of, from the top of the work tree, with `/`
-    /// between folders. Written to the result: it is a path inside the repository, never a folder
-    /// of the machine.
+    /// between folders. Only the history scenario writes it (as `history_file`): it is a path inside
+    /// the repository, never a folder of the machine.
     pub file: Option<String>,
 }
 

@@ -63,7 +63,7 @@ about 90 to 94 MB, from one launch to the next. The difference is one extra wind
 about 16.6 MB (2560 x 1600 x 4 bytes, window 1280 x 800 at scale 2.0), the effect described in
 [the third window drawable](../research/gpui-third-drawable.md). So two official runs can differ
 by about 16 MB without any change in the program. The fix round's run (94.5 MB) was on the high
-level; the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
+level (read from the memory figure; the level was not recorded in that result); the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
 research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work,
 postponed again (the maintainer's decision of 2026-12-11, iteration 5). From iteration 5 the IOSurface total is
 reported beside the footprint, so a reader sees at once which level a run was on: see "The window buffers
@@ -355,10 +355,15 @@ of the load (`timeout`, exit 3, for example when the window is hidden and GPUI d
 `history_idle_started_ms` and `idle_seconds`. The analysis checks the file against `dataset.long_file` and warns when the list has
 another number of entries than the file has commits.
 
-**Older results.** A result of an earlier iteration has no history launch and no `history` plan, so it has no such section: re-rendering
-the committed results of iterations 3 and 4 (0.4.0 and 0.4.1 among them) with this analysis gives the same `summary.md` and `summary.json`
-as before, byte for byte (checked by hand for both files of every committed result of iterations 3 and 4; a test compares the `summary.md`
-of 0.4.0 and 0.4.1). A `summary.md` of this iteration or later has the section "File history and blame (RECORDED, NOT GATED)" after the iteration 4
+**The blame runs alone.** The blame is asked for after the history list is complete, so the history's `git log` has ended and
+git's caches are warm when the blame starts. A user who opens "File blame" from the menu starts both at once, so this figure is
+not that case.
+
+**Older results.** A result of an earlier iteration has no history launch and no `history` plan, so it has no such section: the
+committed results of iterations 3 and 4 (0.4.0 and 0.4.1 among them) re-render with this analysis the same as the previous analysis
+rendered them, not as they are committed. The committed `summary.json` of iterations 4 and 4-fixes lacks the `window_buffers` block, and
+the committed `summary.md` of iteration 3 shows the older gate limits. A test compares the `summary.md` of 0.4.0 and 0.4.1 with their
+re-rendering. A `summary.md` of this iteration or later has the section "File history and blame (RECORDED, NOT GATED)" after the iteration 4
 figures.
 
 ## The refs dataset (recorded, not gated)
@@ -686,4 +691,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 | [iteration-4/attempt-1-20261210T212136Z](iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
 | [iteration-4-fixes/attempt-1-20261211T085024Z](iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
+| [iteration-5/attempt-1-20261212T025544Z](iteration-5/attempt-1-20261212T025544Z/summary.md) | iteration-5 | 1 | 2026-12-12T02:55:44Z | official | PASS | 225.0 | 63.8 |
 <!-- results-index:end -->

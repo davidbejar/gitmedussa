@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <em>The current build (iteration 4) with three synthetic sample repositories open as tabs. The
+  <em>A build of iteration 4 (the picture is not yet retaken for iteration 5) with three synthetic sample repositories open as tabs. The
   window shows the third one's history of 3,000 commits; the start of the path in the status bar
   is covered.</em>
 </p>
@@ -39,7 +39,7 @@ the Git you already have and with the remotes and credentials you already use.
 
 ## What it does
 
-**Today** (the first five iterations of the first milestone are built):
+**Today** (the first six iterations of the first milestone, 0 to 5, are built; the last waits for its merge):
 
 - **A commit graph across all your branches.** Coloured lanes, branch and tag labels, an avatar
   on every commit, and the message and date beside it. It is designed for histories of 100,000
@@ -71,6 +71,13 @@ the Git you already have and with the remotes and credentials you already use.
 - **It remembers.** The open tabs, the recent repositories and your view choices (diff layout,
   word diff, whitespace, path or tree list, column and panel widths) come back at the next start.
   They are kept in one small file in your user folder, never in a repository.
+- **File history and blame.** Open the history of one file from the History button in a diff, from
+  an icon on a changed-file row, or from a right-click menu on the file ("File history", "File
+  blame", "Copy file path"). The list follows renames and starts at the commit you came from; "Show
+  N later commits" adds the newer ones, and the file's uncommitted changes are one row at the top.
+  The right side shows the diff or the whole file with a blame gutter: who last changed each line,
+  when, and in which commit, filled in as Git answers, with two switches to detect moved and copied
+  lines. "Show in graph" jumps to the commit in the graph.
 - **Safe by design.** This stage only reads. gitMedussa never changes your repository.
 
 <p align="center">
@@ -95,7 +102,6 @@ the Git you already have and with the remotes and credentials you already use.
 
 **Coming** (designed and approved, not built yet):
 
-- File history and blame: who wrote this line, and when
 - Committing, branches, fetch, pull and push, and staging by file, hunk or line
 - Right-click actions on commits and branches (cherry-pick, revert, reset, tags), and dragging one
   branch onto another to merge or rebase
@@ -110,9 +116,9 @@ choices behind them are in the [design decisions](docs/design/decisions.md).
 including features. gitMedussa is written in Rust with no garbage collector and draws its own
 interface on the graphics card through [GPUI](docs/architecture/decisions.md). Every iteration is
 measured against fixed limits on a repository of 100,000 commits and hundreds of branches. In the
-latest official run (iteration 4, on a MacBook Pro with an M1 Pro chip), the first rows of that
-history appeared after a median of 211 ms and the idle application used a median of 79 MB. The fix
-round's run is under "Where the project stands". The limits and every figure are in the
+latest official run (iteration 5, on a MacBook Pro with an M1 Pro chip), the first rows of that
+history appeared after a median of 251 ms and the idle application used a median of 81 MB. The
+earlier runs are under "Where the project stands". The limits and every figure are in the
 [benchmark results](docs/benchmarks/README.md) and in the
 [roadmap](docs/roadmap.md#speed-gates-and-the-benchmark).
 
@@ -161,14 +167,14 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 
 | Milestone | What you get | State |
 |---|---|---|
-| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: five of six iterations built and merged (0 to 4); fix round 0.4.1 built, waiting for the merge |
+| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: iterations 0 to 4 built and merged, fix round 0.4.1 released, iteration 5 (file history and blame) built and waiting for the merge; the code review and documentation iterations come before milestone 1 is complete |
 | 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
 | 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
 | 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
 
 ## Where the project stands
 
-*Status on 2026-12-11.*
+*Status on 2026-12-12.*
 
 - **Built and merged:** iterations 0 to 4. The application opens a repository, draws its history
   as a graph, shows commit details and diffs, the left panel, the uncommitted changes and stashes,
@@ -196,9 +202,22 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   iteration 4 figures above without a change in the program; see the
   [benchmark notes](docs/benchmarks/README.md#idle-memory-is-bimodal) and the
   [fix round results](docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md).
-- **Now:** iteration 5 (file history and blame, version 0.5.0) started on 2026-12-11 on the branch
-  `iteration/5-history-blame`; nothing of it is built yet. The details are in the
-  [roadmap](docs/roadmap.md).
+- **Built, waiting for the merge:** iteration 5, file history and blame, version 0.5.0, on the
+  branch `iteration/5-history-blame`. It adds the history of a file with renames followed, a blame
+  gutter, the "Uncommitted changes" row of a file, the right-click menu on files, a dark title bar
+  on Windows, a settings file that cannot be read being kept aside as a backup with a notice,
+  and `~` for the home folder in the finder. Nothing of it has been seen on screen yet, and nothing
+  of it has been tried on Windows beyond CI. Version 0.5.0 is released only on the maintainer's
+  word, after the merge. The details, and the open points for the maintainer, are in the
+  [roadmap](docs/roadmap.md#iteration-5-outcome).
+- **Speed, iteration 5:** the official run of 2026-12-12 on commit `85df4864` passed all three
+  limits: first rows after a median of 251 ms (worst 263 ms, limit 350 ms), a median of 80.8 MB idle
+  (limit 120 MB), and memory growth of -0.2 % over five minutes of scrolling (limit 10 %). The
+  file history and the blame are measured too, and not limited: on a file of 4,985 lines with
+  2,040 commits the history list is complete after a median of about 382 ms and the whole file is
+  blamed after 1.2 s. The idle memory with the history open, 103 MB, was read on a higher window
+  buffer level than the 81 MB (see the [benchmark notes](docs/benchmarks/README.md#idle-memory-is-bimodal)).
+  See the [iteration 5 results](docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md).
 - **Releases.** Version 0.4.1 is published on the repository's Releases page as a pre-release, with
   a `.dmg` for macOS and a setup program for Windows on x64 and on ARM64. Releases below 1.0.0 are
   pre-releases. The installers are unsigned, so both systems show a warning when you open them. The
