@@ -11,7 +11,7 @@ mod common;
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{px, size, Entity, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -120,3 +120,85 @@ fn one_redraw_of_the_compact_graph_stays_within_its_bound(cx: &mut TestAppContex
 /// to that: 5. (With a child element and three listeners on each strip it was 56 more wide and 34 more compact.)
 const WIDE_BOUND: u64 = 2641 + 5;
 const COMPACT_BOUND: u64 = 1965 + 5;
+
+// ---- the pointer on an edge does not redraw the graph ----------------------------------------------
+
+/// A redraw of the graph costs thousands of allocations (see the bounds above); an event that
+/// does not redraw costs a handful. Anything under this per move is "no redraw".
+const NO_REDRAW: u64 = 6;
+/// What a move that does redraw costs at least, in this window.
+const A_REDRAW: u64 = 1_000;
+
+fn strip_at(cx: &mut VisualTestContext) -> Point<Pixels> {
+    let strip = cx.debug_bounds("graph-column-resize").expect("a strip");
+    let row = cx.debug_bounds("graph-row-3").expect("a row");
+    point(strip.center().x, row.center().y)
+}
+
+fn moves(cx: &mut VisualTestContext, to: &[Point<Pixels>]) -> u64 {
+    allocations(|| {
+        for at in to {
+            cx.simulate_mouse_move(*at, None, Modifiers::none());
+        }
+        cx.run_until_parked();
+    })
+}
+
+#[gpui::test]
+fn many_moves_resting_on_an_edge_do_not_redraw_the_graph(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let on = strip_at(cx);
+    // Onto the edge (one redraw: the line appears), then rest on it and warm up.
+    moves(cx, &[on]);
+    moves(cx, &[on + point(px(1.), px(0.))]);
+    let resting: Vec<_> = (0..20)
+        .map(|i| point(on.x + px((i % 3) as f32 - 1.), on.y + px((i % 7) as f32)))
+        .collect();
+    let n = moves(cx, &resting);
+    eprintln!("ALLOC 20 moves resting on an edge: {n}");
+    assert!(
+        n <= NO_REDRAW * 20,
+        "20 moves resting on an edge cost {n} allocations: the graph was redrawn"
+    );
+}
+
+#[gpui::test]
+fn a_move_onto_an_edge_and_a_move_off_it_redraw_once_each(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let on = strip_at(cx);
+    let away = point(px(2.), px(2.));
+    // Warm up with one round trip.
+    moves(cx, &[on]);
+    moves(cx, &[away]);
+    let onto = moves(cx, &[on]);
+    let off = moves(cx, &[away]);
+    eprintln!("ALLOC onto an edge: {onto}, off it: {off}");
+    assert!(
+        onto >= A_REDRAW,
+        "onto an edge costs {onto}: no redraw, no line"
+    );
+    assert!(
+        off >= A_REDRAW,
+        "off an edge costs {off}: no redraw, the line stays"
+    );
+    // Once each: a second frame would double it.
+    assert!(onto <= 3000 && off <= 3000, "onto {onto}, off {off}");
+}
+
+#[gpui::test]
+fn moves_over_rows_away_from_every_edge_do_not_redraw_from_the_edges(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    // Inside the message cell of one row, far from every strip.
+    let row = cx.debug_bounds("graph-row-3-message").expect("a cell");
+    let y = row.center().y;
+    let at = |i: usize| point(row.left() + px(40. + 5. * i as f32), y);
+    moves(cx, &[at(0)]);
+    moves(cx, &[at(1)]);
+    let all: Vec<_> = (2..22).map(at).collect();
+    let n = moves(cx, &all);
+    eprintln!("ALLOC 20 moves over a row: {n}");
+    assert!(
+        n <= NO_REDRAW * 20,
+        "20 moves over a row cost {n} allocations: the graph was redrawn"
+    );
+}
