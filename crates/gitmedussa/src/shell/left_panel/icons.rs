@@ -9,7 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gpui::{
-    canvas, point, px, Bounds, IntoElement, Path, PathBuilder, Pixels, Point, Rgba, Styled, Window,
+    point, px, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
+    LayoutId, Path, PathBuilder, Pixels, Point, Rgba, Style, Window,
 };
 
 /// One step of an icon path, in the 24 by 24 grid.
@@ -505,12 +506,72 @@ impl Icon {
 
 /// An icon `size` pixels square, drawn with a line `stroke` wide on the 24 unit grid, in `color`.
 pub fn icon(which: Icon, size: f32, stroke: f32, color: Rgba) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| paint(which, bounds, stroke, color, window),
-    )
-    .flex_none()
-    .size(px(size))
+    IconElement {
+        which,
+        size,
+        stroke,
+        color,
+    }
+}
+
+/// The element of an icon: a square that does not grow or shrink and paints one path. A canvas
+/// did the same with two boxed closures per icon per frame.
+struct IconElement {
+    which: Icon,
+    size: f32,
+    stroke: f32,
+    color: Rgba,
+}
+
+impl Element for IconElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = px(self.size).into();
+        style.size.height = px(self.size).into();
+        style.flex_shrink = 0.;
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        paint(self.which, bounds, self.stroke, self.color, window);
+    }
 }
 
 fn paint(which: Icon, bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: &mut Window) {
@@ -822,7 +883,7 @@ mod tests {
     /// Where the element after an icon starts, in a row `row_w` wide: the icon's width, if it is
     /// as wide as asked, does not shrink and does not grow.
     fn left_of_what_follows(cx: &mut gpui::TestAppContext, row_w: f32, size: f32) -> f32 {
-        use gpui::{div, InteractiveElement, ParentElement};
+        use gpui::{div, InteractiveElement, ParentElement, Styled};
         let cx = cx.add_empty_window();
         cx.draw(
             point(px(0.), px(0.)),

@@ -144,15 +144,25 @@ fn one_redraw_of_the_compact_graph_with_the_left_panel_collapsed_stays_within_it
     );
 }
 
-/// The allocations of a redraw of the graph without the column edges' line, as this test measures
-/// them on the fix branch at `c1a84306` (the side panels in): 2713 wide and 2036 compact (they were
-/// 2641 and 1965 at `43bf659e`, before the side panels got their strips and collapse controls).
-/// The bounds are what the edges may add to that: 5. (With a child element and three listeners on
-/// each strip it was 56 more wide and 34 more compact.)
-const WIDE_BOUND: u64 = 2713 + 5;
-const COMPACT_BOUND: u64 = 2036 + 5;
-const WIDE_COLLAPSED_BOUND: u64 = 99999;
-const COMPACT_COLLAPSED_BOUND: u64 = 99999;
+/// The bounds on one redraw of the full window, 500 commits, in each layout and with the left
+/// panel open or collapsed to its strip: what this test measured at the end of the fix round's
+/// allocation job, plus 5.
+///
+/// The history of the figures (wide / compact, left panel open): 2641 / 1965 in 0.5.0 (`43bf659e`);
+/// 2713 / 2036 with the side panels' strips and collapse controls (`c1a84306`); 2715 / 2039 with
+/// the graph's column edges (`721b0bf4`); 2459 / 1784 once an icon's path is built once per place
+/// and kept (a cache of two generations of 128), an icon is its own small element instead of a
+/// canvas with two boxed closures, and the panels' click listeners are not boxed a second time.
+/// With the left panel collapsed: 2230 / 1555 (about 2298 / 1622 before the job, by the reviewer's figure: 417 fewer than with the panel open).
+///
+/// What is left is GPUI's own work for the 30 or so rows in view (elements, their children and
+/// styles, text shaping, the painted paths binned for the display), the labels and the
+/// `debug_selector` strings that exist only in this test build, and the paint of each icon's path
+/// (GPUI bins it into tiles on every frame).
+const WIDE_BOUND: u64 = 2459 + 5;
+const COMPACT_BOUND: u64 = 1784 + 5;
+const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
+const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
 
 // ---- the pointer on an edge does not redraw the graph ----------------------------------------------
 
