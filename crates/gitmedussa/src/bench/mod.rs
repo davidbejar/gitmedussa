@@ -8,6 +8,7 @@ mod ahead;
 mod change;
 mod diff;
 mod frames;
+mod history;
 mod idle;
 mod pattern;
 mod repo;
@@ -93,6 +94,9 @@ pub enum RepoUse {
     /// Like `Required`, and `--tab <folder>` is required too, once for each other repository
     /// the scenario opens as a tab.
     Tabs,
+    /// Like `Required`, and `--file <path>` is required too: the file of the repository the
+    /// scenario opens the history of, as a path from the top of the work tree.
+    File,
 }
 
 /// One bench scenario.
@@ -121,6 +125,7 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     search::DEF,
     tabs::DEF,
     restored::DEF,
+    history::DEF,
 ];
 
 /// What one bench launch was asked to do, and when the process started.
@@ -139,6 +144,12 @@ pub struct Run {
     pub dataset: Option<String>,
     /// The other repositories of a tabs scenario, opened as tabs after the first, in order.
     pub tabs: Vec<PathBuf>,
+    /// The file a history scenario opens the history of, from the top of the work tree, with `/`
+    /// between folders. Written to the result: it is a path inside the repository, never a folder
+    /// of the machine.
+    // Red: the history scenario reads it in the commits that follow.
+    #[allow(dead_code)]
+    pub file: Option<String>,
 }
 
 /// Starts the scenario the command line asked for, once the main window is open.
@@ -152,6 +163,7 @@ pub fn start(args: BenchArgs, t0: Instant, window: WindowHandle<MainView>, cx: &
         repo: args.repo,
         dataset: args.dataset,
         tabs: args.tabs,
+        file: args.file,
     };
     (args.scenario.run)(run, window, cx);
 }
@@ -383,6 +395,7 @@ mod tests {
             repo: None,
             dataset: None,
             tabs: Vec::new(),
+            file: None,
         }
     }
 
@@ -409,6 +422,7 @@ mod tests {
             repo: Some(PathBuf::from("some/folder")),
             dataset: Some("synthetic-100k".to_owned()),
             tabs: Vec::new(),
+            file: None,
             ..run()
         };
         let json = run.report("timeout", None).to_json();
@@ -424,6 +438,7 @@ mod tests {
             repo: Some(PathBuf::from("/home/tester/stash/synthetic-100k")),
             dataset: Some("synthetic-100k".to_owned()),
             tabs: Vec::new(),
+            file: None,
             ..run()
         };
         let json = run.report("ok", None).to_json();
@@ -448,7 +463,8 @@ mod tests {
                 "change-to-view",
                 "search",
                 "idle-tabs",
-                "first-rows-restored"
+                "first-rows-restored",
+                "history"
             ]
         );
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
@@ -464,7 +480,8 @@ mod tests {
                 RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Tabs,
-                RepoUse::Tabs
+                RepoUse::Tabs,
+                RepoUse::File
             ]
         );
     }

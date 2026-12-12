@@ -54,6 +54,7 @@ mod tests {
             repo: None,
             dataset: None,
             tabs: Vec::new(),
+            file: None,
         };
         let window = open_now(cx, |cx| open_main_window(StartState::Welcome, cx));
         cx.update(|cx| (DEF.run)(run, window, cx));
