@@ -33,12 +33,14 @@ already have and with the remotes and credentials you already use.
 pushing are designed but not built yet. See [What it does today](#what-it-does-today) and
 [What is not here yet](#what-is-not-here-yet).
 
+The technical details (architecture, security, goals, roadmap, benchmarks) are in the
+[Documentation](#documentation) section at the end.
+
 ## Why it is worth a look
 
 **Fast, and small.** Speed and low memory come before every feature. gitMedussa is written in Rust,
 has no garbage collector and no browser engine, and draws its own interface on the graphics card with
-[GPUI](docs/architecture/decisions.md). Each iteration is measured against fixed limits (the first-rows and memory limits were raised from
-300 ms and 100 MB on 2026-12-10) on a
+[GPUI](docs/architecture/decisions.md). Each iteration is measured against fixed limits on a
 synthetic repository of 100,000 commits and about 400 branches. The latest official run (the
 version 0.5.0 build, 2026-12-12, a MacBook Pro with an M1 Pro chip and 16 GB):
 
@@ -54,6 +56,7 @@ history, the history list is complete after a median of 382 ms and the whole fil
 
 How to read these figures:
 
+- The first-rows and memory limits were raised from 300 ms and 100 MB on 2026-12-10.
 - They come from one Mac and one synthetic repository. The product benchmark runs only on the
   maintainer's Mac; its figures are not Windows figures.
 - The idle memory has two levels about 16 MB apart, from one launch to the next, because the window
