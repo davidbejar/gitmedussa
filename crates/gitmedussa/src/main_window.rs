@@ -4,6 +4,7 @@ mod about_slot;
 mod file_menu_slot;
 mod finder_slot;
 mod history_entry;
+mod history_file_view;
 mod history_slot;
 mod session;
 

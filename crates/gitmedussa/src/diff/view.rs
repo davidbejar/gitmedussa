@@ -587,7 +587,7 @@ pub(crate) fn segmented(children: Vec<gpui::AnyElement>) -> gpui::Div {
 }
 
 /// A labelled check box. `None` for the handler draws it disabled.
-fn checkbox(
+pub(crate) fn checkbox(
     selector: &'static str,
     label: &'static str,
     checked: bool,
@@ -926,7 +926,7 @@ fn option_bar(choices: DiffChoices, cx: &mut Context<DiffView>) -> gpui::Div {
 
 // ---- The panels of the states without lines ---------------------------------------------------
 
-fn panel(selector: &'static str) -> gpui::Div {
+pub(crate) fn panel(selector: &'static str) -> gpui::Div {
     div()
         .debug_selector(move || selector.into())
         .flex()
@@ -940,14 +940,14 @@ fn panel(selector: &'static str) -> gpui::Div {
         .text_size(px(13.))
 }
 
-fn title(text: impl Into<SharedString>) -> gpui::Div {
+pub(crate) fn title(text: impl Into<SharedString>) -> gpui::Div {
     div()
         .text_size(px(14.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())
 }
 
-fn quiet(text: impl Into<SharedString>) -> gpui::Div {
+pub(crate) fn quiet(text: impl Into<SharedString>) -> gpui::Div {
     div()
         .text_size(px(12.5))
         .text_color(muted())
@@ -959,7 +959,7 @@ fn simple_panel(selector: &'static str, text: impl Into<SharedString>) -> gpui::
 }
 
 /// A button of a panel that does something.
-fn action_button(
+pub(crate) fn action_button(
     selector: &'static str,
     label: &'static str,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
