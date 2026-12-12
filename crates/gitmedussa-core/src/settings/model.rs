@@ -80,15 +80,74 @@ pub struct ColumnWidths {
     pub meta: Option<f32>,
 }
 
-/// The side panels.
+/// The dividers whose size is saved, by name. The name is the key in the settings file
+/// (see [`LayoutKey::key`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayoutKey {
+    /// The left panel (its width).
+    LeftPanel,
+    /// The right panel (its width).
+    RightPanel,
+    /// The file history screen: the list of commits (its width).
+    HistoryList,
+    /// The file view: the blame gutter (its width).
+    BlameGutter,
+}
+
+impl LayoutKey {
+    /// Every divider, in the order they are written.
+    pub const ALL: [LayoutKey; 4] = [
+        LayoutKey::LeftPanel,
+        LayoutKey::RightPanel,
+        LayoutKey::HistoryList,
+        LayoutKey::BlameGutter,
+    ];
+
+    /// The key of this size in the settings file. A saved size has exactly one key: a divider that
+    /// exists in 0.5.0 keeps its 0.5.0 key (the two panels: `panel.left`, `panel.right`; the
+    /// graph's columns are `columns.*` and are not here), and only a new divider is
+    /// `layout.<name>`.
+    pub const fn key(self) -> &'static str {
+        match self {
+            LayoutKey::LeftPanel => "panel.left",
+            LayoutKey::RightPanel => "panel.right",
+            LayoutKey::HistoryList => "layout.history_list",
+            LayoutKey::BlameGutter => "layout.blame_gutter",
+        }
+    }
+
+    const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The sizes of the dividers and the collapsed side panels: one set for the whole application
+/// (every tab). Sizes are in logical pixels; `None` is "the program's own default". The left and
+/// right panel widths and the right panel's collapsed flag are the `panel.*` settings that
+/// version 0.5.0 already wrote (`panel.details_collapsed` is the right panel's flag).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PanelSettings {
-    /// The left panel's width, `None` for the default.
-    pub left_width: Option<f32>,
-    /// The right (details) panel's width, `None` for the default.
-    pub right_width: Option<f32>,
-    /// Whether the details panel is collapsed to its strip.
-    pub details_collapsed: bool,
+pub struct LayoutSettings {
+    sizes: [Option<f32>; 4],
+    /// Whether the left panel is collapsed to its strip. Saved as `layout.left_collapsed`.
+    pub left_collapsed: bool,
+    /// Whether the right panel is collapsed to its strip: the one field of the one key
+    /// `panel.details_collapsed`. Today the right panel's collapse follows the selection, and the
+    /// window does not use this stored flag; the side-panels package decides its use.
+    pub right_collapsed: bool,
+}
+
+impl LayoutSettings {
+    /// The saved size of `key`; `None` for the default.
+    pub fn size(&self, key: LayoutKey) -> Option<f32> {
+        self.sizes[key.index()]
+    }
+
+    /// Keeps `size` for `key`. A size that is not a number, not over zero or over
+    /// [`MAX_WIDTH`] is kept as `None`: the default.
+    pub fn set_size(&mut self, key: LayoutKey, size: Option<f32>) {
+        self.sizes[key.index()] =
+            size.filter(|size| size.is_finite() && *size > 0. && *size <= MAX_WIDTH);
+    }
 }
 
 /// Every view choice. They are saved once for the application, not per repository.
@@ -104,8 +163,8 @@ pub struct ViewSettings {
     pub stash_layout: FileLayoutSetting,
     /// The graph's column widths.
     pub columns: ColumnWidths,
-    /// The side panels.
-    pub panels: PanelSettings,
+    /// The sizes of the dividers and the collapsed side panels.
+    pub layout: LayoutSettings,
 }
 
 /// The fold choices of the left panel for one repository: only what differs from the panel's
@@ -248,7 +307,7 @@ mod tests {
         assert_eq!(s.view.uncommitted_layout, FileLayoutSetting::Path);
         assert_eq!(s.view.stash_layout, FileLayoutSetting::Path);
         assert_eq!(s.view.columns, ColumnWidths::default());
-        assert_eq!(s.view.panels, PanelSettings::default());
+        assert_eq!(s.view.layout, LayoutSettings::default());
         assert!(s.fold_repos().is_empty());
     }
 

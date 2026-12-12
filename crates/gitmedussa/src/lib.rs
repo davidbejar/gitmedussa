@@ -89,6 +89,7 @@ pub use shell::commit_details::{
     CommitDetailsPanel, DetailsChoices, FileHistoryRequested, FileLayout, FileSelected,
     PanelPressed, ParentSelected,
 };
+pub use shell::divider;
 pub use shell::git_prompt::{
     GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
 };

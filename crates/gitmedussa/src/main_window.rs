@@ -20,6 +20,7 @@ use crate::refresh::RefreshReason;
 use crate::session::{Recents, Remembered};
 use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
+use crate::shell::divider::{self, Divider, Settled, Side, Sizes};
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
 use crate::shell::panels::Edge;
@@ -34,6 +35,7 @@ use crate::shell::{
 };
 use crate::theme;
 use futures::StreamExt as _;
+use gitmedussa_core::settings::LayoutSettings;
 use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
@@ -286,7 +288,6 @@ pub struct OpenRequested(pub PathBuf, pub PageId);
 /// Which panel handle is being dragged. The payload of the drag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PanelHandle {
-    Left,
     Right,
 }
 
@@ -337,7 +338,9 @@ pub struct MainView {
     /// The column widths the user chose in the graph: one choice for the window, shared by the
     /// graph views of its pages.
     columns: SharedColumns,
-    left_width: f32,
+    /// The wanted sizes of the dividers and the collapsed flags, one set for all tabs; the left
+    /// panel's edge is the first divider that uses them. Saved when it says so (see `session`).
+    sizes: Entity<Sizes>,
     right_width: f32,
     /// Whether the right panel is open or collapsed to the strip; `right_width` is kept while it
     /// is collapsed.
@@ -406,6 +409,7 @@ impl MainView {
             StartState::Restored(restored) => Recents::from_saved(&restored.tabs),
             _ => Recents::default(),
         };
+        let sizes = cx.new(|_| Sizes::new(LayoutSettings::default()));
         let mut view = MainView {
             on_frame: Vec::new(),
             pages: Vec::new(),
@@ -419,7 +423,7 @@ impl MainView {
             next_page: 0,
             starters: None,
             columns: SharedColumns::default(),
-            left_width: panels::LEFT_DEFAULT,
+            sizes: sizes.clone(),
             right_width: panels::RIGHT_DEFAULT,
             collapse: Collapse::default(),
             picker_open: false,
@@ -453,6 +457,10 @@ impl MainView {
             this.tab_event(event, cx)
         })
         .detach();
+        // A size that is final (a drag ended, a reset) is saved; one that changes redraws.
+        cx.subscribe(&sizes, |this, _, _: &Settled, cx| this.request_save(cx))
+            .detach();
+        cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
         view
     }
 
@@ -615,8 +623,8 @@ impl MainView {
 
     /// The width of the left panel as the user set it (the default until a drag). It is drawn
     /// narrower when the window is too small for it and the centre's minimum.
-    pub fn left_panel_width(&self) -> Pixels {
-        px(self.left_width)
+    pub fn left_panel_width(&self, cx: &App) -> Pixels {
+        px(self.sizes.read(cx).wanted(&panels::LEFT_PANEL))
     }
 
     /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
@@ -1243,32 +1251,20 @@ impl MainView {
         .detach();
     }
 
-    /// Resizes the panel being dragged so that its edge follows the pointer at `pointer_x`, in a
-    /// row with these `row` bounds.
+    /// Resizes the right panel being dragged so that its edge follows the pointer at `pointer_x`,
+    /// in a row with these `row` bounds. (The left panel's edge is the shared divider.)
     fn drag_panel(
         &mut self,
-        handle: PanelHandle,
+        _handle: PanelHandle,
         pointer_x: Pixels,
         row: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) {
         let total = f32::from(row.size.width);
-        let (width, slot) = match handle {
-            PanelHandle::Left => (
-                panels::clamp_left(
-                    f32::from(pointer_x - row.left()),
-                    total,
-                    panels::right_edge(self.collapse.is_open(), self.right_width),
-                ),
-                &mut self.left_width,
-            ),
-            PanelHandle::Right => (
-                panels::clamp_right(f32::from(row.right() - pointer_x), total, self.left_width),
-                &mut self.right_width,
-            ),
-        };
-        if *slot != width {
-            *slot = width;
+        let left = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
+        let width = panels::clamp_right(f32::from(row.right() - pointer_x), total, left);
+        if self.right_width != width {
+            self.right_width = width;
             cx.notify();
             self.request_save(cx);
         }
@@ -1289,16 +1285,26 @@ impl Render for MainView {
         // the strip in place of the right panel while it is collapsed.
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
-        let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
+        let left_wanted = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
+        let (left, right) = panels::drawn_widths(left_wanted, self.right_width, open, total);
         // The centre the open panel leaves: the graph chooses its layout from it, and so does the
         // toolbar's count (the short form wherever the graph is in its compact layout).
-        let layout = panels::open_centre(self.left_width, self.right_width, total);
+        let layout = panels::open_centre(left_wanted, self.right_width, total);
         if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
             // layout follows the centre the open panel leaves, so collapsing switches no layout.
             graph.read(cx).expect_width(total - left - right, layout);
         }
+        // What the left panel's divider needs: how wide the panel is drawn, and what it may take.
+        let left_shown = left;
+        // The room is what the right side takes as the user set it, not as a short row shows it,
+        // as it always was: a drag of the left panel never squeezes the right one.
+        let left_room = divider::model::room(
+            total,
+            panels::CENTRE_MIN,
+            panels::right_edge(open, self.right_width),
+        );
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
@@ -1459,11 +1465,16 @@ impl Render for MainView {
                     Edge::Right(right),
                 ))
             })
-            .child(panels::handle(
-                "left-panel-resize",
-                PanelHandle::Left,
-                Edge::Left(left),
-            ));
+            .child(
+                Divider::new(
+                    "left-panel-resize",
+                    &self.sizes,
+                    panels::LEFT_PANEL,
+                    Side::Left,
+                    left_shown,
+                )
+                .room(left_room),
+            );
 
         // The tab bar reads the pages' own texts only: no entity of a page in the background is
         // read, so a change of its graph or its panels never redraws the window.

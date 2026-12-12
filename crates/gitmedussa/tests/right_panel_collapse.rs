@@ -371,7 +371,7 @@ fn collapsed_the_left_panel_may_take_the_room_the_right_panel_left(cx: &mut Test
     cx.simulate_mouse_up(to, MouseButton::Left, none);
     cx.run_until_parked();
     // Open, 1000 - 380 - 360 would leave only 260.
-    let left = f32::from(rig.main.read_with(cx, |m, _| m.left_panel_width()));
+    let left = f32::from(rig.main.read_with(cx, |m, cx| m.left_panel_width(cx)));
     assert!((left - 470.).abs() < 1.5, "{left}");
     assert!(w(bounds(cx, "centre-slot")) >= 360. - 0.5);
 }

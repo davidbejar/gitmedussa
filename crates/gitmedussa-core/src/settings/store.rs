@@ -490,7 +490,9 @@ mod tests {
             s.tabs.open(p("a"), id);
             s.tabs.open(p("b"), id);
             s.view.diff.mode = DiffModeSetting::Inline;
-            s.view.panels.left_width = Some(300.);
+            s.view
+                .layout
+                .set_size(crate::settings::LayoutKey::LeftPanel, Some(300.));
         });
         assert_eq!(store.save().unwrap(), SaveOutcome::Written);
         assert!(!store.is_changed());
@@ -784,6 +786,28 @@ mod tests {
             store.take_notices(),
             [Notice::NewerVersion(9), Notice::Damaged { lines: 1 }]
         );
+    }
+
+    #[test]
+    fn keys_this_version_does_not_know_are_skipped_and_never_make_the_file_unreadable() {
+        // What version 0.5.0 does with a file that version 0.5.1 wrote (same format version, extra
+        // `layout.*` lines): they are skipped, nothing is said, nothing is set aside. Run against
+        // the reader of 0.5.0 before it knew those keys.
+        let dir = TempDir::new("settings-unknown-keys");
+        let text = "gitmedussa-settings 1\n\
+                    tab = ~/code/a\n\
+                    layout.history_list = 300\n\
+                    layout.blame_gutter = 170\n\
+                    layout.left_collapsed = on\n\
+                    somewhere.else = 1\n";
+        std::fs::write(file(&dir), text).unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.file_state(), FileState::Read);
+        assert!(store.take_notices().is_empty());
+        assert_eq!(store.newer_version(), None);
+        assert!(!store.is_left_alone());
+        assert_eq!(store.settings().tabs.tabs(), [p("a")]);
+        assert!(backups(&dir).is_empty());
     }
 
     #[test]
@@ -1226,7 +1250,9 @@ mod tests {
                 s.tabs.open(p(&format!("a{n}")), id);
             });
             b.update(|s| {
-                s.view.panels.left_width = Some(200. + n as f32);
+                s.view
+                    .layout
+                    .set_size(crate::settings::LayoutKey::LeftPanel, Some(200. + n as f32));
             });
             let (first, second) = if n % 2 == 0 {
                 (&mut a, &mut b)
