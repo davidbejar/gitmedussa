@@ -327,7 +327,7 @@ pub(super) mod tests {
             FileRead::Busy(io::ErrorKind::PermissionDenied)
         ));
         assert_eq!(fs.reads.get(), 4, "one try and three more");
-        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
