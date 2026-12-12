@@ -274,6 +274,27 @@ fn next_and_previous_tab_move_between_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_branches_command_hides_and_shows_the_left_panel(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let open = |rig: &mut Rig<'_>| rig.main.read_with(rig.cx, |m, cx| m.left_panel_open(cx));
+    assert!(open(&mut rig));
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Hide branches",
+        "Hide branches panel",
+    );
+    assert!(!open(&mut rig));
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Show branches",
+        "Show branches panel",
+    );
+    assert!(open(&mut rig));
+}
+
+#[gpui::test]
 fn the_details_command_hides_and_shows_the_right_panel(cx: &mut TestAppContext) {
     let mut rig = three(cx);
     // With nothing selected the panel is collapsed by the window's own rule.

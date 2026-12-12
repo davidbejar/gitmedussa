@@ -22,6 +22,7 @@ pub(crate) enum Command {
     CloseTab,
     NextTab,
     PreviousTab,
+    ToggleBranches,
     ToggleDetails,
     DiffUnified,
     DiffSplit,
@@ -49,13 +50,14 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order the finder lists them when nothing is typed.
-    pub(crate) const ALL: [Command; 29] = [
+    pub(crate) const ALL: [Command; 30] = [
         Command::OpenRepository,
         Command::Refresh,
         Command::SearchCommits,
         Command::CloseTab,
         Command::NextTab,
         Command::PreviousTab,
+        Command::ToggleBranches,
         Command::ToggleDetails,
         Command::DiffUnified,
         Command::DiffSplit,
@@ -90,6 +92,7 @@ impl Command {
             Command::CloseTab => "close-tab",
             Command::NextTab => "next-tab",
             Command::PreviousTab => "previous-tab",
+            Command::ToggleBranches => "branches",
             Command::ToggleDetails => "details",
             Command::DiffUnified => "diff-unified",
             Command::DiffSplit => "diff-split",
@@ -134,6 +137,8 @@ pub(crate) struct WindowState {
     pub(crate) can_refresh: bool,
     /// "Search commits" has a handler: a graph is shown.
     pub(crate) can_search: bool,
+    /// The left panel is open (not collapsed to its strip).
+    pub(crate) branches_open: bool,
     /// The right panel is open (not collapsed to its strip).
     pub(crate) details_open: bool,
     /// A commit (not the work in progress, not a stash) is selected.
@@ -162,6 +167,7 @@ impl Command {
             Command::SearchCommits => state.can_search,
             Command::CloseTab | Command::ToggleDetails => state.tabs > 0,
             Command::NextTab | Command::PreviousTab => state.tabs > 1,
+            Command::ToggleBranches => false,
             Command::CopyHash => state.commit_selected,
             Command::Undo
             | Command::Redo
@@ -230,6 +236,16 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
                 "Show the tab to the left",
                 plain(Icon::Repo),
                 hint(PREVIOUS_TAB_KEY, mac),
+            ),
+            Command::ToggleBranches => (
+                s(if state.branches_open {
+                    "Branches panel"
+                } else {
+                    "Branches panel."
+                }),
+                "The panel at the left of the window",
+                plain(Icon::ChevronLeft),
+                Vec::new(),
             ),
             Command::ToggleDetails => (
                 s(if state.details_open {
@@ -446,6 +462,7 @@ mod tests {
             tabs: 0,
             can_refresh: false,
             can_search: false,
+            branches_open: true,
             details_open: true,
             commit_selected: false,
             diff: DiffChoices::default(),
@@ -547,6 +564,7 @@ mod tests {
             enabled(&welcome()),
             [
                 Command::OpenRepository,
+                Command::ToggleBranches,
                 Command::DiffUnified,
                 Command::DiffSplit,
                 Command::DiffInline,
@@ -561,11 +579,11 @@ mod tests {
     }
 
     #[test]
-    fn sixteen_commands_ran_before_and_about_makes_seventeen() {
+    fn sixteen_commands_ran_before_and_about_and_the_branches_panel_make_eighteen() {
         let runnable = |state: &WindowState| enabled(state).len();
         // With two tabs open and a commit selected, every command that is not a write can run.
-        assert_eq!(runnable(&repository(2)), 17);
-        assert_eq!(Command::ALL.len() - WRITES.len(), 17);
+        assert_eq!(runnable(&repository(2)), 18);
+        assert_eq!(Command::ALL.len() - WRITES.len(), 18);
     }
 
     #[test]
@@ -648,6 +666,48 @@ mod tests {
             entry(&closed, Command::ToggleDetails).label,
             "Show details panel"
         );
+    }
+
+    #[test]
+    fn the_branches_command_says_what_it_will_do_and_works_with_no_repository() {
+        let mut state = welcome();
+        let open = command_entries(&state);
+        assert_eq!(
+            entry(&open, Command::ToggleBranches).label,
+            "Hide branches panel"
+        );
+        assert!(entry(&open, Command::ToggleBranches).enabled);
+        state.branches_open = false;
+        let closed = command_entries(&state);
+        assert_eq!(
+            entry(&closed, Command::ToggleBranches).label,
+            "Show branches panel"
+        );
+        assert!(entry(&closed, Command::ToggleBranches).enabled);
+    }
+
+    #[test]
+    fn both_panel_commands_show_their_shortcut() {
+        let entries = command_entries(&repository(1));
+        let mac = cfg!(target_os = "macos");
+        for (command, binding) in [
+            (
+                Command::ToggleBranches,
+                crate::main_window::TOGGLE_BRANCHES_KEY,
+            ),
+            (
+                Command::ToggleDetails,
+                crate::main_window::TOGGLE_DETAILS_KEY,
+            ),
+        ] {
+            let chips: Vec<String> = entry(&entries, command)
+                .keys
+                .iter()
+                .map(|k| k.to_string())
+                .collect();
+            let expect: Vec<String> = hint(binding, mac).iter().map(|k| k.to_string()).collect();
+            assert_eq!(chips, expect, "{command:?}");
+        }
     }
 
     #[test]
