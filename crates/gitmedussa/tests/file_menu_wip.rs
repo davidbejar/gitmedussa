@@ -480,3 +480,38 @@ fn file_blame_of_a_work_tree_file_shows_the_file_side_at_heads_commit(cx: &mut T
     settle(cx, gitmedussa::SELECTION_SETTLE);
     assert_eq!(files.borrow().blames.len(), 1);
 }
+
+#[gpui::test]
+fn file_blame_of_a_changed_file_shows_the_uncommitted_row_and_selects_the_start_commit(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("menu-wip-blame-row");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let files = arm_files(&rig, cx);
+    let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
+    right_click(cx, row);
+    choose(cx, 1);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(0, 1)));
+    let history = rig
+        .main
+        .read_with(cx, |m, _| m.history_view())
+        .expect("open");
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
+    assert!(view.read_with(cx, |v, _| v.blame_on()), "Show blame is on");
+    assert!(
+        history.read_with(cx, |h, _| h.model().extra().is_some()),
+        "the Uncommitted changes row is there: the file differs from HEAD"
+    );
+    // The rule of the screen, not changed: the commit the user came from stays selected (here
+    // HEAD's commit), so the File side shows that commit's text and not the file on disk.
+    assert_eq!(
+        history.read_with(cx, |h, _| h.selected_commit().map(|c| c.id)),
+        Some(oid(0))
+    );
+    settle(cx, gitmedussa::SELECTION_SETTLE);
+    assert_eq!(files.borrow().loads[0].0.wanted, wanted_commit(0));
+}
