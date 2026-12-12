@@ -733,6 +733,15 @@ impl FileView {
         cx.notify();
     }
 
+    /// The click on "Show blame" from the Diff side: blame is turned on and the screen switches to
+    /// the File side, where the text is read and blame starts as usual.
+    pub fn show_blame(&mut self, cx: &mut Context<Self>) {
+        self.set_blame(true, cx);
+        if let Some(history) = self.history.upgrade() {
+            history.update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
+        }
+    }
+
     /// The "Detect moved lines" switch as the user left it.
     pub fn moved(&self) -> bool {
         self.moved
