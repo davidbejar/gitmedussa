@@ -148,7 +148,7 @@ fn a_saved_width_over_the_maximum_is_shown_at_the_maximum_and_kept_in_the_file(
 
 #[gpui::test]
 fn a_drag_in_a_narrow_window_stops_where_the_centre_would_be_squeezed(cx: &mut TestAppContext) {
-    let mut rig = open_start(cx, false, StartState::Welcome);
+    let rig = open_start(cx, false, StartState::Welcome);
     rig.cx.simulate_resize(size(px(800.), px(600.)));
     rig.cx.run_until_parked();
     let from = handle(rig.cx);

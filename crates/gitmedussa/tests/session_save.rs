@@ -304,7 +304,7 @@ fn the_view_choices_make_the_round_trip_through_a_real_file(cx: &mut TestAppCont
         assert_eq!(m.diff_choices().get().mode, DiffMode::Inline);
         assert_eq!(m.panel_choices(cx).stash, FileLayout::Tree);
         assert_eq!(m.panel_choices(cx).uncommitted, FileLayout::Path);
-        assert_eq!(m.left_panel_width(), gpui::px(310.));
+        assert_eq!(m.left_panel_width(cx), gpui::px(310.));
         assert_eq!(m.remembered_folds(cx).len(), 1);
         assert_eq!(m.settings_snapshot(cx).view, file.view);
     });

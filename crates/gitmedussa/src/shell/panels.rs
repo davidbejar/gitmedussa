@@ -1,6 +1,8 @@
 //! The side panels: their widths, how far they may be dragged, and the drag handles.
 
+use super::divider::{model, Limits, Pane, Spec};
 use crate::theme;
+use gitmedussa_core::settings::LayoutKey;
 use gpui::{
     div, px, AppContext, EmptyView, InteractiveElement, IntoElement, Pixels,
     StatefulInteractiveElement, Styled,
@@ -21,14 +23,29 @@ pub const RIGHT_MAX: f32 = 640.;
 /// The centre always keeps at least this much, when the window is wide enough for it.
 pub const CENTRE_MIN: f32 = 360.;
 
-/// The left panel width for a drag that asks for `desired`: at least [`LEFT_MIN`], at most
-/// [`LEFT_MAX`] and at most what leaves the centre [`CENTRE_MIN`] next to a right panel `right`
-/// wide, in a row `total` wide. The minimum wins when the row is too narrow for all three.
-pub fn clamp_left(desired: f32, total: f32, right: f32) -> f32 {
-    clamp(desired, LEFT_MIN, LEFT_MAX, total - right - CENTRE_MIN)
-}
+/// The left panel's divider: the saved size and its limits.
+pub const LEFT_PANEL: Spec = Spec {
+    key: LayoutKey::LeftPanel,
+    limits: Limits {
+        default: LEFT_DEFAULT,
+        min: LEFT_MIN,
+        max: LEFT_MAX,
+    },
+};
+/// The right panel's limits (its edge is not drawn by the shared divider yet).
+pub const RIGHT_PANEL: Spec = Spec {
+    key: LayoutKey::RightPanel,
+    limits: Limits {
+        default: RIGHT_DEFAULT,
+        min: RIGHT_MIN,
+        max: RIGHT_MAX,
+    },
+};
 
-/// The right panel width for a drag that asks for `desired`; see [`clamp_left`].
+/// The right panel width for a drag that asks for `desired`: at least [`RIGHT_MIN`], at most
+/// [`RIGHT_MAX`] and at most what leaves the centre [`CENTRE_MIN`] next to a left panel `left`
+/// wide, in a row `total` wide. The minimum wins when the row is too narrow for all three.
+/// (The left panel's drag is the shared divider's: [`super::divider::model::dragged`].)
 pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
     clamp(desired, RIGHT_MIN, RIGHT_MAX, total - left - CENTRE_MIN)
 }
@@ -38,29 +55,23 @@ pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
 /// [`RIGHT_MIN`], then the left panel down to [`LEFT_MIN`]. The stored widths are the user's
 /// choice and stay as they are, so a window made wide again gets them back.
 pub fn fit_to_window(left: f32, right: f32, total: f32) -> (f32, f32) {
-    let excess = left + right + CENTRE_MIN - total;
-    if excess <= 0. {
-        return (left, right);
-    }
-    let from_right = excess.min(right - RIGHT_MIN).max(0.);
-    let from_left = (excess - from_right).min(left - LEFT_MIN).max(0.);
-    (left - from_left, right - from_right)
+    let panes = [
+        Pane {
+            limits: RIGHT_PANEL.limits,
+            wanted: right,
+        },
+        Pane {
+            limits: LEFT_PANEL.limits,
+            wanted: left,
+        },
+    ];
+    let [right, left] = model::shown(&panes, total, CENTRE_MIN);
+    (left, right)
 }
 
 /// The width of the strip the right panel collapses to (a working choice of 2026-12-10, "about
 /// 28 points"): room for the arrow and the stacked letters of its label.
 pub const STRIP_W: f32 = 28.;
-
-/// How wide the right side of the row is for the layout: the stored right panel width `right`
-/// while the panel is open, the strip's width while it is collapsed. The stored width is not
-/// changed by collapsing, so the panel opens again at it.
-pub fn right_edge(open: bool, right: f32) -> f32 {
-    if open {
-        right
-    } else {
-        STRIP_W
-    }
-}
 
 /// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
 /// [`STRIP_W`], which never gives way, and only the left panel is cut.
@@ -68,9 +79,23 @@ pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32)
     if open {
         return fit_to_window(left, right, total);
     }
-    let excess = left + STRIP_W + CENTRE_MIN - total;
-    let from_left = excess.min(left - LEFT_MIN).max(0.);
-    (left - from_left, STRIP_W)
+    let strip = Limits {
+        default: STRIP_W,
+        min: STRIP_W,
+        max: STRIP_W,
+    };
+    let panes = [
+        Pane {
+            limits: strip,
+            wanted: STRIP_W,
+        },
+        Pane {
+            limits: LEFT_PANEL.limits,
+            wanted: left,
+        },
+    ];
+    let [strip, left] = model::shown(&panes, total, CENTRE_MIN);
+    (left, strip)
 }
 
 /// The width the centre has while the right panel is open, in a row `total` wide with the stored
@@ -85,17 +110,17 @@ fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
     desired.min(max.min(room)).max(min)
 }
 
-/// Which edge of the row a drag handle sits on, and how far in (the width of that panel).
+/// Which edge of the row a drag handle sits on, and how far in (the width of that panel). The
+/// left panel's edge is the shared divider (see [`super::divider`]); only the right panel's is
+/// drawn by [`handle`] for now.
 #[derive(Clone, Copy)]
 pub enum Edge {
-    /// The right edge of the left panel.
-    Left(Pixels),
     /// The left edge of the right panel.
     Right(Pixels),
 }
 
-/// How wide the area is that grabs a panel edge: wider than the one-pixel line it sits on.
-const HANDLE_WIDTH: f32 = 6.;
+/// How wide the area is that grabs a panel edge (the same as the shared divider's).
+const HANDLE_WIDTH: f32 = super::divider::HANDLE_WIDTH;
 
 /// A drag handle on the edge of a panel: a thin strip inside the panel along its inner border,
 /// with the resize cursor. It never lies on the centre, which belongs to the graph view.
@@ -112,7 +137,6 @@ pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> imp
         .hover(|style| style.bg(theme::border()))
         .on_drag(payload, |_, _, _, cx| cx.new(|_| EmptyView));
     match edge {
-        Edge::Left(width) => strip.left(width - px(HANDLE_WIDTH)),
         Edge::Right(width) => strip.right(width - px(HANDLE_WIDTH)),
     }
 }
@@ -120,6 +144,13 @@ pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> imp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a drag of the left panel to `desired` gives in a row `total` wide with `right` on
+    /// the right: the shared divider's rule, in the numbers the left panel always had.
+    fn clamp_left(desired: f32, total: f32, right: f32) -> f32 {
+        let room = model::room(total, CENTRE_MIN, right);
+        model::dragged(LEFT_PANEL.limits, desired, room, LEFT_DEFAULT)
+    }
 
     #[test]
     fn a_width_inside_the_limits_is_kept() {
@@ -202,13 +233,6 @@ mod tests {
     }
 
     #[test]
-    fn collapsed_the_right_side_is_the_strip_and_open_it_is_the_stored_width() {
-        assert_eq!(right_edge(false, 380.), STRIP_W);
-        assert_eq!(right_edge(false, 600.), STRIP_W);
-        assert_eq!(right_edge(true, 380.), 380.);
-    }
-
-    #[test]
     fn collapsed_the_centre_gets_the_panel_width_less_the_strip() {
         let (left, right) = drawn_widths(240., 380., false, 1280.);
         assert_eq!((left, right), (240., STRIP_W));
@@ -227,9 +251,9 @@ mod tests {
     fn collapsed_the_left_panel_may_be_dragged_into_the_room_the_panel_left() {
         // Open, 1000 - 380 - 360 leaves 260; collapsed, 1000 - 28 - 360 leaves 612, so the
         // maximum applies.
-        assert_eq!(clamp_left(470., 1000., right_edge(true, 380.)), 260.);
-        assert_eq!(clamp_left(470., 1000., right_edge(false, 380.)), 470.);
-        assert_eq!(clamp_left(5000., 1000., right_edge(false, 380.)), LEFT_MAX);
+        assert_eq!(clamp_left(470., 1000., 380.), 260.);
+        assert_eq!(clamp_left(470., 1000., STRIP_W), 470.);
+        assert_eq!(clamp_left(5000., 1000., STRIP_W), LEFT_MAX);
     }
 
     #[test]

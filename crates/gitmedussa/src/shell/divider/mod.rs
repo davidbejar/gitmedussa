@@ -1,17 +1,86 @@
 //! Draggable dividers: the shared piece that every panel edge and column edge uses.
 //!
-//! (The full guide is written with the implementation.)
+//! A divider is a thin strip along the inner edge of a pane. The user drags it to change the
+//! pane's size, double-clicks it to put the size back to its default, and the size is saved in
+//! the settings file, one set for all tabs. A view that wants one says three things: which saved
+//! size it is, its limits, and how wide the pane is drawn now. The drag, the limits, the reset,
+//! the shrinking in a small window and the saving come with it.
+//!
+//! # The pieces
+//!
+//! - [`Spec`]: a [`LayoutKey`] (the name of the saved size: left panel, right panel, history
+//!   list, blame gutter, graph labels, graph lanes, graph date) and its [`Limits`] (default,
+//!   minimum, maximum, in logical pixels). A `const` per divider is the way to write it.
+//! - [`Sizes`]: one entity per window that holds every wanted size and the collapsed flags. The
+//!   main window makes it, fills it from the settings file, saves when it sends [`Settled`], and
+//!   hands a clone of the `Entity<Sizes>` to every view that has a divider.
+//! - [`model`]: the pure arithmetic. [`model::shown`] gives the sizes to draw in a row of a
+//!   given length (a small window cuts them; the wanted sizes stay), [`model::room`] gives the
+//!   most a pane may take in a drag.
+//! - [`Divider`]: the element. It sits inside the parent that holds the pane, as a child.
+//!
+//! # Using it
+//!
+//! The parent must be `.relative()` and the pane must start at the parent's edge (for a pane
+//! that does not, give [`Divider::offset`] the distance). The pane is `.flex_none()` with the
+//! width `model::shown` gave. Everything that is read is read in `render`, so nothing runs
+//! while nothing is dragged.
+//!
+//! ```ignore
+//! // 1. Once: the spec of the divider, with its limits.
+//! const HISTORY_LIST: Spec = Spec {
+//!     key: LayoutKey::HistoryList,
+//!     limits: Limits { default: 320., min: 200., max: 640. },
+//! };
+//! const VIEW_MIN: f32 = 360.; // what the flexible part keeps, when the row allows it
+//!
+//! // 2. In the view's constructor: keep the entity, and redraw when it changes (a reset, a
+//! //    collapse). A drag redraws the window by itself.
+//! cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
+//!
+//! // 3. In `render`: work out what is drawn, and put the divider in the parent.
+//! let total = f32::from(window.viewport_size().width); // or the width of the parent
+//! let wanted = self.sizes.read(cx).wanted(&HISTORY_LIST);
+//! let pane = Pane { limits: HISTORY_LIST.limits, wanted };
+//! let [shown] = model::shown(&[pane], total, VIEW_MIN);
+//! let room = model::room(total, VIEW_MIN, 0.); // 0: the sum of the other panes' shown sizes
+//! div()
+//!     .relative()
+//!     .flex()
+//!     .size_full()
+//!     .child(div().flex_none().w(px(shown)).h_full() /* the pane */)
+//!     .child(div().flex_1().min_w_0() /* the flexible part */)
+//!     .child(Divider::new("history-divider", &self.sizes, HISTORY_LIST, Side::Left, shown).room(room))
+//! ```
+//!
+//! With several panes in a row, give [`model::shown`] all of them in the order they give way
+//! (the first is cut first), and give [`model::room`] the sum of what the others show. A pane on
+//! the right of its divider (the right panel) uses [`Side::Right`]: dragging left makes it wider.
+//!
+//! # What the window does with it
+//!
+//! [`Sizes`] sends [`Settled`] when a drag ends (the pointer is released, over the strip or
+//! anywhere else), when a double-click resets, and when a collapse flag changes. Never while a
+//! drag moves. The main window saves on [`Settled`] through the usual write path: after the
+//! pause, off the main thread. A window with no settings store saves nothing.
+//!
+//! # Working choices (fix round 0.5.1)
+//!
+//! The hit area is 6 pixels wide ([`HANDLE_WIDTH`]), inside the pane, so it never lies on
+//! the flexible part. The cursor is the column-resize cursor, and it stays so while dragging.
+//! A saved size over the maximum is drawn at the maximum and kept in the file as it was, until
+//! the user drags. A size that is the default is saved as nothing.
 
 mod handle;
 pub mod model;
 mod sizes;
 
-pub use handle::Divider;
+pub use handle::{Divider, HANDLE_WIDTH};
 pub use model::{Limits, Pane};
 pub use sizes::{Settled, Sizes};
 
 use gitmedussa_core::settings::LayoutKey;
-use gpui::{Bounds, Pixels};
+use gpui::{px, Bounds, Pixels};
 
 /// Which side of its divider the pane lies on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,12 +94,15 @@ pub enum Side {
 }
 
 impl Side {
-    /// The size the pane would have if its divider were under the pointer at `pointer_x`: the
-    /// strip lies inside the pane along its inner edge, so the pane's outer edge is `shown`
-    /// away from the strip's far edge.
+    /// The size the pane would have if its edge were under the pointer at `pointer_x`. The strip
+    /// lies inside the pane along its inner edge, so the pane's outer edge is `shown` away from
+    /// the strip's far edge.
     pub fn size_at(self, strip: Bounds<Pixels>, shown: f32, pointer_x: Pixels) -> f32 {
-        let _ = (self, strip, shown, pointer_x);
-        f32::NAN
+        let shown = px(shown);
+        match self {
+            Side::Left => f32::from(pointer_x - (strip.right() - shown)),
+            Side::Right => f32::from((strip.left() + shown) - pointer_x),
+        }
     }
 }
 

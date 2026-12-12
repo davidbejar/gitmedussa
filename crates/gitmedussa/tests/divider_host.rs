@@ -249,11 +249,13 @@ fn the_drag_follows_the_pointer_at_a_fractional_scale_factor(cx: &mut TestAppCon
         let from = bounds(cx, "divider").center();
         let to = point(from.x + px(33.3), from.y);
         press_and_move(cx, from, &[to]);
+        // The edges of the boxes lie on whole device pixels, so the size is the pointer's to
+        // within one device pixel.
         let expected = f32::from(to.x - pane.left());
+        let wanted = wanted(&sizes, cx);
         assert!(
-            close(wanted(&sizes, cx), expected),
-            "{scale}: {} {expected}",
-            wanted(&sizes, cx)
+            (wanted - expected).abs() <= 1. / scale + 0.01,
+            "{scale}: {wanted} {expected}"
         );
         release(cx, to);
     }
