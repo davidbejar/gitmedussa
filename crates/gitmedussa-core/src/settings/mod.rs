@@ -31,8 +31,8 @@ mod text;
 
 pub use folder::{default_folder, resolve_folder, Platform, FILE_NAME, FOLDER_NAME, OVERRIDE_VAR};
 pub use model::{
-    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, PanelSettings, RepoFolds,
-    Settings, ViewSettings, MAX_FOLDS_PER_REPO, MAX_WIDTH,
+    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, LayoutKey, LayoutSettings,
+    PanelSettings, RepoFolds, Settings, ViewSettings, MAX_FOLDS_PER_REPO, MAX_WIDTH,
 };
 pub use store::{
     FileState, Kept, Notice, PendingSave, ReadFailure, SaveDone, SaveOutcome, SettingsStore,

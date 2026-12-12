@@ -91,6 +91,70 @@ pub struct PanelSettings {
     pub details_collapsed: bool,
 }
 
+/// The dividers whose size is saved, by name. The name is the key in the settings file
+/// (see [`LayoutKey::key`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayoutKey {
+    /// The left panel (its width).
+    LeftPanel,
+    /// The right panel (its width).
+    RightPanel,
+    /// The file history screen: the list of commits (its width).
+    HistoryList,
+    /// The file view: the blame gutter (its width).
+    BlameGutter,
+    /// The graph: the column of branch labels (its width).
+    GraphLabels,
+    /// The graph: the lanes column (its width).
+    GraphLanes,
+    /// The graph: the date column (its width).
+    GraphDate,
+}
+
+impl LayoutKey {
+    /// Every divider, in the order they are written.
+    pub const ALL: [LayoutKey; 7] = [
+        LayoutKey::LeftPanel,
+        LayoutKey::RightPanel,
+        LayoutKey::HistoryList,
+        LayoutKey::BlameGutter,
+        LayoutKey::GraphLabels,
+        LayoutKey::GraphLanes,
+        LayoutKey::GraphDate,
+    ];
+
+    /// The key of this size in the settings file. The two panels keep the keys they have had
+    /// since version 0.5.0 (`panel.left`, `panel.right`); the others are `layout.<name>`.
+    pub const fn key(self) -> &'static str {
+        ""
+    }
+}
+
+/// The sizes of the dividers and the collapsed side panels: one set for the whole application
+/// (every tab). Sizes are in logical pixels; `None` is "the program's own default".
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayoutSettings {
+    sizes: [Option<f32>; 7],
+    /// Whether the left panel is collapsed to its strip.
+    pub left_collapsed: bool,
+    /// Whether the right panel is collapsed to its strip.
+    pub right_collapsed: bool,
+}
+
+impl LayoutSettings {
+    /// The saved size of `key`; `None` for the default.
+    pub fn size(&self, key: LayoutKey) -> Option<f32> {
+        let _ = key;
+        None
+    }
+
+    /// Keeps `size` for `key`. A size that is not a number, not over zero or over
+    /// [`MAX_WIDTH`] is kept as `None`: the default.
+    pub fn set_size(&mut self, key: LayoutKey, size: Option<f32>) {
+        let _ = (key, size);
+    }
+}
+
 /// Every view choice. They are saved once for the application, not per repository.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ViewSettings {
@@ -106,6 +170,8 @@ pub struct ViewSettings {
     pub columns: ColumnWidths,
     /// The side panels.
     pub panels: PanelSettings,
+    /// The sizes of the dividers and the collapsed side panels.
+    pub layout: LayoutSettings,
 }
 
 /// The fold choices of the left panel for one repository: only what differs from the panel's

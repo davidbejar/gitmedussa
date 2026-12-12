@@ -787,6 +787,28 @@ mod tests {
     }
 
     #[test]
+    fn keys_this_version_does_not_know_are_skipped_and_never_make_the_file_unreadable() {
+        // What version 0.5.0 does with a file that version 0.5.1 wrote (same format version, extra
+        // `layout.*` lines): they are skipped, nothing is said, nothing is set aside. Run against
+        // the reader of 0.5.0 before it knew those keys.
+        let dir = TempDir::new("settings-unknown-keys");
+        let text = "gitmedussa-settings 1\n\
+                    tab = ~/code/a\n\
+                    layout.history_list = 300\n\
+                    layout.graph_date = 140\n\
+                    layout.left_collapsed = on\n\
+                    somewhere.else = 1\n";
+        std::fs::write(file(&dir), text).unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.file_state(), FileState::Read);
+        assert!(store.take_notices().is_empty());
+        assert_eq!(store.newer_version(), None);
+        assert!(!store.is_left_alone());
+        assert_eq!(store.settings().tabs.tabs(), [p("a")]);
+        assert!(backups(&dir).is_empty());
+    }
+
+    #[test]
     fn a_file_of_a_newer_version_is_never_written_over() {
         let dir = TempDir::new("settings-newer-keep");
         let original = "gitmedussa-settings 9\ntab = ~/code/a\nfuture = 1\n";

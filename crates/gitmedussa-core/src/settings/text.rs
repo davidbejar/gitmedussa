@@ -620,6 +620,142 @@ closed = folder feature/ui
 open = section tags
 ";
 
+    fn layout_sample() -> Settings {
+        let mut s = Settings::new();
+        let layout = &mut s.view.layout;
+        layout.set_size(LayoutKey::LeftPanel, Some(260.));
+        layout.set_size(LayoutKey::RightPanel, Some(410.5));
+        layout.set_size(LayoutKey::HistoryList, Some(300.));
+        layout.set_size(LayoutKey::BlameGutter, Some(170.));
+        layout.set_size(LayoutKey::GraphLabels, Some(200.));
+        layout.set_size(LayoutKey::GraphLanes, Some(120.));
+        layout.set_size(LayoutKey::GraphDate, Some(140.));
+        layout.left_collapsed = true;
+        layout.right_collapsed = true;
+        s
+    }
+
+    const LAYOUT_TEXT: &str = "\
+panel.left = 260
+panel.right = 410.5
+layout.history_list = 300
+layout.blame_gutter = 170
+layout.graph_labels = 200
+layout.graph_lanes = 120
+layout.graph_date = 140
+panel.details_collapsed = on
+layout.left_collapsed = on
+";
+
+    #[test]
+    fn the_layout_is_written_as_one_line_per_divider_and_per_collapsed_panel() {
+        let text = layout_sample().to_text();
+        assert!(text.contains(LAYOUT_TEXT), "{text}");
+        let parsed = parse(&text);
+        assert_eq!(parsed.settings, layout_sample());
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
+        assert_eq!(parsed.settings.to_text(), text);
+    }
+
+    #[test]
+    fn the_keys_of_the_dividers_are_the_documented_ones() {
+        let keys: Vec<_> = LayoutKey::ALL.iter().map(|key| key.key()).collect();
+        assert_eq!(
+            keys,
+            [
+                "panel.left",
+                "panel.right",
+                "layout.history_list",
+                "layout.blame_gutter",
+                "layout.graph_labels",
+                "layout.graph_lanes",
+                "layout.graph_date"
+            ]
+        );
+    }
+
+    #[test]
+    fn defaults_write_no_layout_line_and_a_collapsed_left_panel_writes_one() {
+        let text = Settings::new().to_text();
+        assert!(!text.contains("layout."), "{text}");
+        assert!(text.contains("\npanel.details_collapsed = off\n"), "{text}");
+        let mut s = Settings::new();
+        s.view.layout.left_collapsed = true;
+        let text = s.to_text();
+        assert!(text.contains("\nlayout.left_collapsed = on\n"), "{text}");
+        assert!(text.contains("\npanel.details_collapsed = off\n"), "{text}");
+        assert_eq!(parse(&text).settings, s);
+    }
+
+    #[test]
+    fn a_file_of_version_0_5_0_reads_its_panel_widths_into_the_layout_and_keeps_its_keys() {
+        let parsed = parse(
+            "gitmedussa-settings 1\npanel.left = 300\npanel.right = 450\npanel.details_collapsed = off\n",
+        );
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
+        let layout = parsed.settings.view.layout;
+        assert_eq!(layout.size(LayoutKey::LeftPanel), Some(300.));
+        assert_eq!(layout.size(LayoutKey::RightPanel), Some(450.));
+        assert!(!layout.right_collapsed && !layout.left_collapsed);
+        for key in &LayoutKey::ALL[2..] {
+            assert_eq!(layout.size(*key), None, "{key:?}");
+        }
+        // Written back with the same keys, so version 0.5.0 still reads them.
+        let text = parsed.settings.to_text();
+        assert!(
+            text.contains("panel.left = 300\npanel.right = 450\n"),
+            "{text}"
+        );
+        assert!(!text.contains("layout."), "{text}");
+    }
+
+    #[test]
+    fn a_layout_size_that_is_not_usable_falls_back_to_the_default_for_that_divider_only() {
+        let parsed = parse(
+            "gitmedussa-settings 1\n\
+             panel.left = NaN\n\
+             panel.right = -5\n\
+             layout.history_list = inf\n\
+             layout.blame_gutter = 0\n\
+             layout.graph_labels = 1e9\n\
+             layout.graph_lanes = wide\n\
+             layout.graph_date = 140\n\
+             layout.left_collapsed = maybe\n",
+        );
+        let layout = parsed.settings.view.layout;
+        for key in &LayoutKey::ALL[..6] {
+            assert_eq!(layout.size(*key), None, "{key:?}");
+        }
+        assert_eq!(layout.size(LayoutKey::GraphDate), Some(140.));
+        assert!(!layout.left_collapsed);
+        assert_eq!(parsed.malformed_lines, 7);
+    }
+
+    #[test]
+    fn the_last_layout_line_of_a_key_counts_and_an_unknown_one_is_skipped() {
+        let parsed = parse(
+            "gitmedussa-settings 1\nlayout.history_list = 200\nlayout.history_list = 250\nlayout.sideways = 9\n",
+        );
+        assert_eq!(
+            parsed.settings.view.layout.size(LayoutKey::HistoryList),
+            Some(250.)
+        );
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 1));
+    }
+
+    #[test]
+    fn a_size_set_by_the_program_that_is_not_usable_is_kept_as_the_default() {
+        let mut layout = LayoutSettings::default();
+        for bad in [f32::NAN, f32::INFINITY, -1., 0., MAX_WIDTH + 1.] {
+            layout.set_size(LayoutKey::LeftPanel, Some(bad));
+            assert_eq!(layout.size(LayoutKey::LeftPanel), None, "{bad}");
+        }
+        layout.set_size(LayoutKey::LeftPanel, Some(MAX_WIDTH));
+        assert_eq!(layout.size(LayoutKey::LeftPanel), Some(MAX_WIDTH));
+        layout.set_size(LayoutKey::LeftPanel, None);
+        assert_eq!(layout, LayoutSettings::default());
+    }
+
     #[test]
     fn the_other_two_file_layouts_are_written_only_when_they_are_tree() {
         let mut s = Settings::new();
