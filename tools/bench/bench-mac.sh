@@ -75,6 +75,15 @@
 # (two window drawables) or the high one (three). The gate's own reading is the call it always was.
 # The dataset's description in machine.json also names the long file of the blame benchmark.
 #
+# From iteration 5 (decision 13) five more figures are recorded the same way (recorded, not gated), after all the
+# ones above, as one launch of the product's `history` scenario, repeated (`history` in recorded_plan): the time to
+# the first history entry and to the full history list of the dataset's long file (opened at HEAD), the time from
+# the File side with plain blame being asked for to the text, to the first blame result and to the complete blame,
+# and the idle memory with the History open, File side shown and blame complete (footprint read from outside at a
+# fixed time inside the idle stretch, the window-buffer memory beside it). The long file's path comes from the
+# dataset (`--file`, see prepare-dataset.sh); a dataset without the long file has no history launch. The memory
+# is a gate-style reading, the times are the product's own (Instant, to the end of the presenting frame).
+#
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
 # `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
@@ -107,7 +116,7 @@ while [ $# -gt 0 ]; do
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,81p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,90p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -168,6 +177,9 @@ prepare_dataset() {
   # The long file of the blame benchmark, read from the dataset by prepare-dataset.sh (empty when it has none).
   DS_LONG=$(ds_get dataset_long_file); DS_LONG_OLD=$(ds_get dataset_long_file_old)
   DS_LONG_LINES=$(ds_get dataset_long_file_lines); DS_LONG_COMMITS=$(ds_get dataset_long_file_commits)
+  # The history launch gets the path as plain words of its plan line, split on |: a path that would break
+  # that is not used (the generator's path never does).
+  case "$DS_LONG" in *[[:space:]\|]*) DS_LONG="" ;; esac
   [ -n "$DATASET_DIR" ] && [ -n "$DS_HEAD" ] || die "prepare-dataset.sh gave no dataset"
   DATASET_ARGS="--repo $DATASET_DIR --dataset $DATASET_NAME"
   HAVE_DATASET=1
@@ -325,11 +337,15 @@ if [ $QUICK -eq 1 ]; then
   FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
   AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
   SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12; RESTORED_RUNS=2
+  HISTORY_RUNS=1; HISTORY_SECONDS=20; HISTORY_SAMPLE=16
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
   AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
   SEARCH_RUNS=3; TABS_RUNS=3; TABS_SECONDS=35; TABS_SAMPLE=30; RESTORED_RUNS=10
+  # The history launch: idle starts when the list, the text and the blame are all shown (about 10 s after
+  # launch on the dataset; the analysis checks that the sample was inside the stretch), so 25 s of 30 s.
+  HISTORY_RUNS=3; HISTORY_SECONDS=30; HISTORY_SAMPLE=25
 fi
 CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
@@ -378,6 +394,12 @@ plan_main() {
     # copies behind it), measured as the first-rows gate is; the session is built in memory by the product
     # from these arguments. One discarded warm-up launch first (see the run loop), then the planned ones.
     echo "first-rows-restored|first-rows-restored|$DATASET_ARGS --tab $TAB_B --tab $TAB_C|$RESTORED_RUNS|10|"
+    # Iteration 5, recorded and not gated, planned under `recorded_plan` too and last: the file history and
+    # the blame of the dataset's long file, then the idle memory with the History open. Only a dataset that has
+    # the long file. The nominal time covers the idle stretch and the list, text and blame before it.
+    if [ -n "$DS_LONG" ]; then
+      echo "history|history|$DATASET_ARGS --file $DS_LONG --seconds $HISTORY_SECONDS|$HISTORY_RUNS|$((HISTORY_SECONDS + 20))|idle:$HISTORY_SAMPLE"
+    fi
   fi
 }
 PAUSE=3
@@ -466,7 +488,7 @@ write_machine() {  # $1 = start | end
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
   DS_LONG="$DS_LONG" DS_LONG_OLD="$DS_LONG_OLD" DS_LONG_LINES="$DS_LONG_LINES" DS_LONG_COMMITS="$DS_LONG_COMMITS" \
-  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" RESTORED_RUNS="$RESTORED_RUNS" \
+  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" RESTORED_RUNS="$RESTORED_RUNS" HISTORY_RUNS="$HISTORY_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
@@ -554,6 +576,8 @@ else:
             "search": int(os.environ["SEARCH_RUNS"]),
             "idle-tabs": int(os.environ["TABS_RUNS"]),
             "first-rows-restored": int(os.environ["RESTORED_RUNS"]),
+            # Iteration 5: only a dataset with the long file has the history launch.
+            **({"history": int(os.environ["HISTORY_RUNS"])} if os.environ.get("DS_LONG") else {}),
         } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
