@@ -5,6 +5,7 @@ mod file_menu_slot;
 mod finder_slot;
 mod history_entry;
 mod history_file_view;
+mod history_search;
 mod history_slot;
 mod history_uncommitted;
 mod session;
@@ -318,6 +319,8 @@ pub struct MainView {
     tab_scroll: ScrollHandle,
     /// The page shown takes the keys at the next frame: its diff or its graph, else the root.
     refocus_page: bool,
+    /// Whether the search box had the keyboard in the last frame (see `history_search`).
+    search_focused: bool,
     /// A page that became the one shown without a window at hand and was never started: the
     /// next frame starts it (a closed tab's neighbour that was only restored).
     pending_start: Option<PageId>,
@@ -409,6 +412,7 @@ impl MainView {
             active: None,
             tab_scroll: ScrollHandle::new(),
             refocus_page: false,
+            search_focused: false,
             pending_start: None,
             welcome_status: status_bar::status_text(false, 0, false).into(),
             diff_choices: SharedChoices::new(),
@@ -1303,6 +1307,7 @@ impl Render for MainView {
             let focus = self.page_focus(cx);
             window.focus(&focus, cx);
         }
+        self.close_history_when_search_gets_focus(window, cx);
         if let Some(id) = self.pending_start.take() {
             // A tab that became the one shown without a window at hand loads now.
             cx.defer_in(window, move |this, window, cx| {
@@ -1519,7 +1524,7 @@ impl Render for MainView {
             }))
             .when(searched.is_some(), |root| {
                 root.on_action(
-                    cx.listener(|this, _: &FocusSearch, window, cx| this.search.focus(window, cx)),
+                    cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
                 )
             })
             .when(self.can_refresh(), |root| {
