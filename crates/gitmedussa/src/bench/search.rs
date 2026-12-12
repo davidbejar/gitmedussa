@@ -226,6 +226,7 @@ mod tests {
             repo: Some(fake_repo()),
             dataset: Some("synthetic-100k".to_owned()),
             tabs: Vec::new(),
+            file: None,
         }
     }
 

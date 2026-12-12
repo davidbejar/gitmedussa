@@ -182,6 +182,7 @@ mod tests {
             repo: Some(folder.to_owned()),
             dataset: Some("synthetic-100k".to_owned()),
             tabs: Vec::new(),
+            file: None,
         }
     }
 

@@ -109,6 +109,13 @@ Frame timing is recorded and reported. A clear drop from the previous iteration 
 report, but it does not fail an iteration. The maintainer set the two frame-timing marks aside for
 GPUI on 2026-12-02.
 
+From iteration 5 the benchmark also records, without a gate, five figures of the file history and the blame
+(decision 13 of 2026-12-11): the time to the first history entry, to the full history list, to the first blame
+result and to the complete blame, and the idle memory with the history open. They are read on the dataset's long
+file (`src/graph/layout.rs`, 2,040 commits, one rename) and described in the
+[benchmark document](benchmarks/README.md#file-history-and-blame-recorded-not-gated). The three gates above stay
+the only gates, and the three-attempt rule is unchanged.
+
 There are no timing checks in CI. CI builds and tests. The main agent itself runs one benchmark
 script on the Mac at the end of each iteration, and the figures are committed to the repository
 (PROPOSAL: under `docs/benchmarks/`; settled in iteration 0, package f).

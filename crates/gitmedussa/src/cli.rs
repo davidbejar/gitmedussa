@@ -36,6 +36,9 @@ pub struct BenchArgs {
     /// The other repositories a tabs scenario opens as tabs, in order, as given (`--tab`, once
     /// per folder). Empty for every other scenario.
     pub tabs: Vec<PathBuf>,
+    /// The file a history scenario opens the history of (`--file`), as given: a path from the top
+    /// of the work tree. `None` for every other scenario.
+    pub file: Option<String>,
 }
 
 impl BenchArgs {
@@ -76,6 +79,9 @@ pub enum CliError {
     RepoScenariosNotReady,
     TabNotAllowed(&'static str),
     TabsRequired(&'static str),
+    FileNotAllowed(&'static str),
+    FileRequired(&'static str),
+    BadFile(String),
 }
 
 impl fmt::Display for CliError {
@@ -141,6 +147,17 @@ impl fmt::Display for CliError {
                     "the {name} scenario needs `--tab <folder>` at least once"
                 )
             }
+            CliError::FileNotAllowed(name) => {
+                write!(f, "the {name} scenario does not take `--file`")
+            }
+            CliError::FileRequired(name) => {
+                write!(f, "the {name} scenario needs `--file <path>`")
+            }
+            CliError::BadFile(value) => write!(
+                f,
+                "bad value `{value}` for `--file`: a path from the top of the work tree, not empty, \
+                 not absolute, with no line break"
+            ),
             CliError::RepoScenariosNotReady => write!(
                 f,
                 "a bench run on a repository is not available until the graph view lands: \
@@ -151,7 +168,7 @@ impl fmt::Display for CliError {
 }
 
 /// The usage text, printed after an error.
-pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name> [--tab <folder>]...]]";
+pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name> [--tab <folder>]... [--file <path>]]]";
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
@@ -196,6 +213,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     let mut repo: Option<PathBuf> = None;
     let mut dataset: Option<OsString> = None;
     let mut tabs: Vec<PathBuf> = Vec::new();
+    let mut file: Option<String> = None;
     let mut rest = args.into_iter();
     while let Some(arg) = rest.next() {
         let flag = match arg.to_str() {
@@ -206,6 +224,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             Some("--repo") => "--repo",
             Some("--dataset") => "--dataset",
             Some("--tab") => "--tab",
+            Some("--file") => "--file",
             _ => {
                 return Err(CliError::UnknownArgument(
                     arg.to_string_lossy().into_owned(),
@@ -223,6 +242,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
                 tabs.push(PathBuf::from(value));
                 false
             }
+            "--file" => file.replace(file_path(&value)?).is_some(),
             _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
         };
         if repeated {
@@ -238,6 +258,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             ("--repo", repo.is_some()),
             ("--dataset", dataset.is_some()),
             ("--tab", !tabs.is_empty()),
+            ("--file", file.is_some()),
         ];
         let (flag, _) = stray
             .iter()
@@ -263,7 +284,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     }
     match (scenario.repo, repo.is_some()) {
         (RepoUse::Never, true) => return Err(CliError::RepoNotAllowed(scenario.name)),
-        (RepoUse::Required | RepoUse::Tabs, false) => {
+        (RepoUse::Required | RepoUse::Tabs | RepoUse::File, false) => {
             return Err(CliError::RepoRequired(scenario.name))
         }
         _ => {}
@@ -272,6 +293,11 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
         (RepoUse::Tabs, true) => return Err(CliError::TabsRequired(scenario.name)),
         (RepoUse::Tabs, false) | (_, true) => {}
         (_, false) => return Err(CliError::TabNotAllowed(scenario.name)),
+    }
+    match (scenario.repo, file.is_some()) {
+        (RepoUse::File, false) => return Err(CliError::FileRequired(scenario.name)),
+        (RepoUse::File, true) | (_, false) => {}
+        (_, true) => return Err(CliError::FileNotAllowed(scenario.name)),
     }
     if repo.is_some() && !repo_ready {
         return Err(CliError::RepoScenariosNotReady);
@@ -284,6 +310,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
         repo,
         dataset,
         tabs,
+        file,
     }))
 }
 
@@ -301,6 +328,21 @@ fn dataset_name(value: OsString) -> Result<String, CliError> {
             Ok(name.to_owned())
         }
         _ => Err(CliError::BadDataset(value.to_string_lossy().into_owned())),
+    }
+}
+
+/// A path inside the repository, from the top of the work tree: not empty, not absolute, no line
+/// break (the run writes it into its result, and a path that left the work tree is no file of it).
+fn file_path(value: &OsString) -> Result<String, CliError> {
+    match value.to_str() {
+        Some(path)
+            if !path.is_empty()
+                && !path.starts_with(['/', '\\'])
+                && !path.contains(['\n', '\r']) =>
+        {
+            Ok(path.to_owned())
+        }
+        _ => Err(CliError::BadFile(value.to_string_lossy().into_owned())),
     }
 }
 
@@ -573,6 +615,27 @@ mod tests {
         );
         assert!(message(&["--bench", "idle", "--out", "r", "--seconds", "x"]).contains("`x`"));
         assert!(message(&["--version", "x"]).contains("--version"));
+        let history = |args: &[&str]| {
+            let mut all = vec!["--bench", "history", "--seconds", "1", "--out", "r"];
+            all.extend(args);
+            ready_error(&all).to_string()
+        };
+        assert!(history(&["--repo", "x", "--dataset", "d"]).contains("--file <path>"));
+        assert!(history(&["--repo", "x", "--dataset", "d", "--file", ""]).contains("--file"));
+        let other = ready_error(&[
+            "--bench",
+            "search",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+            "--file",
+            "a",
+        ]);
+        assert!(other.to_string().contains("search") && other.to_string().contains("--file"));
+        assert!(USAGE.contains("--file <path>"));
     }
 
     const FIRST_ROWS: &[&str] = &[
@@ -716,6 +779,109 @@ mod tests {
             "d",
         ]);
         assert!(b.tabs.is_empty());
+    }
+
+    const HISTORY: [&str; 12] = [
+        "--bench",
+        "history",
+        "--seconds",
+        "30",
+        "--out",
+        "r.json",
+        "--repo",
+        "a",
+        "--dataset",
+        "d",
+        "--file",
+        "src/graph/layout.rs",
+    ];
+
+    #[test]
+    fn a_history_scenario_takes_the_file_it_opens_the_history_of() {
+        let b = ready_bench(&HISTORY);
+        assert_eq!(b.scenario.name, "history");
+        assert_eq!(b.file.as_deref(), Some("src/graph/layout.rs"));
+        assert_eq!(b.repo, Some(PathBuf::from("a")));
+        assert_eq!(b.seconds, Some(30));
+    }
+
+    #[test]
+    fn a_history_scenario_needs_a_file_a_repository_and_seconds() {
+        let without_file = &HISTORY[..10];
+        assert_eq!(ready_error(without_file), CliError::FileRequired("history"));
+        assert_eq!(
+            ready_error(&[
+                "--bench",
+                "history",
+                "--seconds",
+                "30",
+                "--out",
+                "r.json",
+                "--file",
+                "a.rs"
+            ]),
+            CliError::RepoRequired("history")
+        );
+        let mut no_seconds = HISTORY.to_vec();
+        no_seconds.drain(2..4);
+        assert_eq!(
+            ready_error(&no_seconds),
+            CliError::MissingSeconds("history")
+        );
+    }
+
+    #[test]
+    fn only_a_history_scenario_takes_a_file() {
+        for name in ["first-rows", "search"] {
+            assert_eq!(
+                ready_error(&[
+                    "--bench",
+                    name,
+                    "--out",
+                    "r",
+                    "--repo",
+                    "x",
+                    "--dataset",
+                    "d",
+                    "--file",
+                    "a.rs"
+                ]),
+                CliError::FileNotAllowed(name)
+            );
+        }
+        assert!(ready_bench(&[
+            "--bench",
+            "first-rows",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d"
+        ])
+        .file
+        .is_none());
+    }
+
+    #[test]
+    fn a_file_is_a_path_inside_the_repository() {
+        for bad in ["", "/etc/passwd", "a\nb"] {
+            let mut args = HISTORY.to_vec();
+            args[11] = bad;
+            assert_eq!(
+                ready_error(&args),
+                CliError::BadFile(bad.to_owned()),
+                "{bad:?}"
+            );
+        }
+        let mut twice = HISTORY.to_vec();
+        twice.extend(["--file", "b.rs"]);
+        assert_eq!(ready_error(&twice), CliError::Repeated("--file"));
+    }
+
+    #[test]
+    fn a_file_means_nothing_without_bench() {
+        assert_eq!(error(&["--file", "a.rs"]), CliError::WithoutBench("--file"));
     }
 
     #[test]

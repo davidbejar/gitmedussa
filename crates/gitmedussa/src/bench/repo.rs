@@ -599,6 +599,7 @@ mod tests {
             repo: Some(fake_repo()),
             dataset: Some(DATASET.to_owned()),
             tabs: Vec::new(),
+            file: None,
         }
     }
 
