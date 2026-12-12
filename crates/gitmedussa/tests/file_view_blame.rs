@@ -755,3 +755,115 @@ fn the_tooltip_texts_are_built_only_when_a_tooltip_is_shown(cx: &mut TestAppCont
     cx.run_until_parked();
     assert!(fv.view.read_with(cx, |v, _| v.tip_builds()) >= 1);
 }
+
+// ---- The pinned entry (decision 9b) ----------------------------------------------------------
+
+fn pinned(fv: &Fv, cx: &mut VisualTestContext) -> Option<gitmedussa::PaintedPin> {
+    fv.view.read_with(cx, |v, _| v.painted_pin())
+}
+
+fn scroll_to(fv: &Fv, cx: &mut VisualTestContext, line: u32) {
+    fv.view.update(cx, |v, cx| v.scroll_to_line(line, cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_entry_of_the_run_at_the_top_is_pinned_once_its_first_line_has_scrolled_off(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 40)]));
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(40, 60)]));
+    assert_eq!(pinned(&fv, cx), None, "the first line is in view");
+    scroll_to(&fv, cx, 10);
+    let pin = pinned(&fv, cx).expect("the entry of Ada is pinned");
+    assert_eq!((pin.line, pin.top), (0, 0.));
+    assert_eq!(pin.gutter.author, "Ada");
+    assert_eq!(pin.gutter.short, oid(5).short_hex(7).to_string());
+    assert!(drawn(cx, "file-gutter-pin"));
+    scroll_to(&fv, cx, 41);
+    let pin = pinned(&fv, cx).expect("the entry of Bob is pinned");
+    assert_eq!(
+        (pin.line, pin.top, pin.gutter.author.to_string()),
+        (40, 0., "Bob".to_string())
+    );
+    scroll_to(&fv, cx, 0);
+    assert_eq!(pinned(&fv, cx), None);
+}
+
+#[gpui::test]
+fn the_next_run_pushes_the_pinned_entry_out(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 40)]));
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(40, 60)]));
+    // Line 41 (the first of Bob's run) is 14 pixels below the top edge: the entry is 6 up.
+    // (20 pixels a line, 6 above the first.)
+    fv.view
+        .update(cx, |v, cx| v.scroll_by(0., 40. * 20. + 6. - 14., cx));
+    cx.run_until_parked();
+    let pin = pinned(&fv, cx).expect("still pinned while it leaves");
+    assert_eq!(pin.line, 0);
+    assert_eq!(pin.top, -6.);
+}
+
+#[gpui::test]
+fn a_late_result_pins_the_entry_without_a_scroll(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    scroll_to(&fv, cx, 20);
+    assert_eq!(pinned(&fv, cx), None, "blame has not reached the top line");
+    // Lines far from the top arrive first: still nothing at the top.
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(60, 40)]));
+    assert_eq!(pinned(&fv, cx), None);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 40)]));
+    let pin = pinned(&fv, cx).expect("it appears when the result arrives");
+    assert_eq!(
+        (pin.line, pin.gutter.author.to_string()),
+        (0, "Ada".to_string())
+    );
+}
+
+#[gpui::test]
+fn a_not_committed_run_is_pinned_too(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.uncommitted("a.rs", &[(0, 50)]));
+    scroll_to(&fv, cx, 10);
+    let pin = pinned(&fv, cx).expect("pinned");
+    assert!(pin.gutter.not_committed);
+}
+
+#[gpui::test]
+fn nothing_is_pinned_with_blame_off(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 100)]));
+    scroll_to(&fv, cx, 10);
+    assert!(pinned(&fv, cx).is_some());
+    fv.view.update(cx, |v, cx| v.set_blame(false, cx));
+    cx.run_until_parked();
+    assert_eq!(pinned(&fv, cx), None);
+    assert!(!drawn(cx, "file-gutter-pin"));
+}
+
+#[gpui::test]
+fn a_click_on_the_pinned_entry_does_what_a_click_on_the_entry_does(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.commit(29, "Ada", "a.rs", &[(0, 100)]));
+    scroll_to(&fv, cx, 10);
+    click(cx, "file-gutter-pin");
+    assert_eq!(
+        fv.history
+            .read_with(cx, |h, _| h.selected_commit())
+            .unwrap()
+            .id,
+        oid(29)
+    );
+}
+
+#[gpui::test]
+fn the_pinned_entry_builds_no_more_lines_than_before(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 5_000);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 5_000)]));
+    let before = drawn_lines(&fv, cx).len();
+    scroll_to(&fv, cx, 2_000);
+    assert!(pinned(&fv, cx).is_some());
+    assert!(drawn_lines(&fv, cx).len() <= before + 2);
+}

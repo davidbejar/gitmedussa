@@ -175,3 +175,55 @@ fn the_extra_row_going_away_with_no_commit_rows_yet_clears_the_pane(cx: &mut Tes
     );
     assert!(!drawn(cx, "history-extra-strip"));
 }
+
+// ---- The row as a row (decision 9c) ------------------------------------------------------------
+
+#[gpui::test]
+fn the_extra_row_has_a_marker_a_title_and_a_detail_line_and_the_height_of_a_commit_row(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let (history, _calls) = with_rows(&rig, cx);
+    set_extra(&history, cx, true);
+    let row = bounds_of(cx, "history-extra".into()).expect("the row is drawn");
+    let commit = bounds_of(cx, format!("history-row-{}", oid(30))).expect("a commit row");
+    assert_eq!(
+        row.size.height, commit.size.height,
+        "the height of a commit row"
+    );
+    let marker = bounds_of(cx, "history-extra-marker".into()).expect("a marker");
+    let title = bounds_of(cx, "history-extra-title".into()).expect("a title");
+    let detail = bounds_of(cx, "history-extra-detail".into()).expect("a detail line");
+    assert_eq!(marker.size.width, gpui::px(28.), "the size of the avatar");
+    assert_eq!(marker.size.height, gpui::px(28.));
+    assert!(marker.right() <= title.left(), "the marker is at the left");
+    assert!(
+        title.bottom() <= detail.top(),
+        "the detail is the second line"
+    );
+    assert_eq!(
+        title.left(),
+        detail.left(),
+        "the same column as a commit row's lines"
+    );
+    assert!(
+        detail.right() <= row.right() && title.right() <= row.right(),
+        "no hash, and nothing past the row"
+    );
+    assert!(
+        bounds_of(cx, "history-extra-hash".into()).is_none(),
+        "the row has no hash"
+    );
+}
+
+#[gpui::test]
+fn the_extra_row_appears_and_goes_with_the_refresh(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let (history, _calls) = with_rows(&rig, cx);
+    assert!(bounds_of(cx, "history-extra-marker".into()).is_none());
+    set_extra(&history, cx, true);
+    assert!(bounds_of(cx, "history-extra-marker".into()).is_some());
+    set_extra(&history, cx, false);
+    assert!(bounds_of(cx, "history-extra".into()).is_none());
+    assert!(bounds_of(cx, "history-extra-marker".into()).is_none());
+}

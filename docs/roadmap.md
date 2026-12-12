@@ -2500,6 +2500,44 @@ iteration 4 worktrees and their build output (about 55 GB) under `.worktrees/`; 
 folders; about 70 temporary folders left by an older test fixture on 7 December in the system
 temporary folder; the untracked `docs/.Rhistory`.
 
+### Fix round 0.5.1 (planned)
+
+**Goal.** Fix and complete the file history, blame and graph work of iteration 5 as the maintainer
+tried it: dividers that can be dragged, collapsible side panels, the snake head of a stash, and four
+open points of iteration 5.
+
+**Decisions of 2026-12-12.** The maintainer decided these in a question dialog. The full record is
+in the [design decisions](design/decisions.md).
+
+- Version: this round is 0.5.1. The version lives in the workspace `Cargo.toml` only. Nothing is
+  released until the maintainer says so.
+- Show blame: from the Diff side of the file history, one click on the box or the label switches to
+  the File side with blame on.
+- Dividers: the edge of the right details panel is draggable, as the left panel's already is. In the
+  file history, the edge between the commit list and the Diff or File view is draggable. In the File
+  view, the edge between the blame gutter and the code is draggable. In the graph there are three
+  edges: after the branch labels, after the lanes, and the date column.
+- Limits: each divider has a minimum and a maximum. A double-click puts it back to its default. In a
+  narrow window the panels shrink to fit, and the saved widths are not overwritten.
+- Saving: sizes and collapsed states are saved in the settings file, one set for all tabs, and kept
+  across restarts.
+- Collapsing: a collapsed side panel leaves a thin vertical strip with its name. The right panel's
+  strip says "Details" as today. The left panel becomes collapsible too, and its strip says
+  "Branches". The strip's arrow is replaced by our own drawing of a window with a side bar.
+- Shortcuts: Cmd+B (Ctrl+B on Windows) toggles the left panel. Cmd+Alt+B (Ctrl+Alt+B) toggles the
+  right panel. Both are also commands in the finder.
+- Stash rows: a stash gets a smaller snake head, called "D2". It is the uncommitted head's shape in
+  outline, with a dashed jaw, a forked tongue and two eyes. The uncommitted row keeps its filled head.
+- Open points of iteration 5, taken: (a) "File blame" from an uncommitted file opens the history with
+  the "Uncommitted changes" row selected, the File side, and blame on. (b) When a block's first line
+  scrolls off the top of the blame gutter, the block's author, age and hash stay shown at the top.
+  (c) The "Uncommitted changes" row looks like a real row, with a marker and a detail line. (d)
+  Focusing the toolbar's search box while a file history is open closes the history.
+
+**Branch and outcome.** The round runs on `iteration/5-fixes`, cut from main at `5065572`, the merge
+of pull request 27 on 2026-12-12. Each package works on its own branch `it5f/<name>`. Its outcome is
+written at the close-out.
+
 ### After iteration 5: code review and documentation
 
 Decided 2026-12-06 by the maintainer: at the end of milestone 1 there will be one or more
