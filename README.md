@@ -25,8 +25,9 @@ it hides it behind a command line. gitMedussa draws it as a map. Branches run si
 coloured lanes, every commit has a face and a name, and one click shows what changed.
 
 It is a desktop Git client for developers, reviewers and team leads who want to understand a
-project's history at a glance. It is inspired by the early, free versions of GitKraken. It uses the
-Git you already have, with the remotes and credentials you already use.
+project's history at a glance. It is inspired by the early, free versions of GitKraken. It is free
+forever, with no paid tier, it is open source, and it needs no account. It works with the Git you
+already have and with the remotes and credentials you already use.
 
 **Today it is a viewer.** It reads a repository and never changes it. Committing, branching and
 pushing are designed but not built yet. See [What it does today](#what-it-does-today) and
@@ -36,7 +37,8 @@ pushing are designed but not built yet. See [What it does today](#what-it-does-t
 
 **Fast, and small.** Speed and low memory come before every feature. gitMedussa is written in Rust,
 has no garbage collector and no browser engine, and draws its own interface on the graphics card with
-[GPUI](docs/architecture/decisions.md). Each iteration is measured against fixed limits on a
+[GPUI](docs/architecture/decisions.md). Each iteration is measured against fixed limits (the first-rows and memory limits were raised from
+300 ms and 100 MB on 2026-12-10) on a
 synthetic repository of 100,000 commits and about 400 branches. The latest official run (the
 version 0.5.0 build, 2026-12-12, a MacBook Pro with an M1 Pro chip and 16 GB):
 
@@ -52,15 +54,15 @@ history, the history list is complete after a median of 382 ms and the whole fil
 
 How to read these figures:
 
-- They come from one Mac and one synthetic repository. There are no timing runs on Windows yet.
-- The idle memory of this program is either about 74 MB or about 90 MB from one launch to the next,
-  because the window sometimes holds one more graphics buffer. The last three official runs read
-  78.5, 94.5 and 80.8 MB. See
+- They come from one Mac and one synthetic repository. The product benchmark runs only on the
+  maintainer's Mac; its figures are not Windows figures.
+- The idle memory has two levels about 16 MB apart, from one launch to the next, because the window
+  sometimes holds one more graphics buffer. The last three official runs read 78.5, 94.5 and
+  80.8 MB. See
   [idle memory is bimodal](docs/benchmarks/README.md#idle-memory-is-bimodal).
 - The method, the machine, the dataset and every figure are in the
   [benchmark notes](docs/benchmarks/README.md) and in the
   [iteration 5 result](docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md).
-  The release download is 2.8 MB on macOS and about 5 MB on Windows.
 
 **Beautiful is a feature, not a finish.** The look is designed first and approved before it is built:
 a dark interface in the spirit of the early, much-loved Git clients, redrawn with its own palette,
@@ -74,8 +76,9 @@ and tests all three.
 or newer) and bundles none. There is no sign-in, no account and no cloud.
 
 **Free forever, and open.** gitMedussa is free and will stay free: no paid tier, no account to
-create, and no feature behind a paywall. The source is released under the GPL-3.0 licence, so you
-can read it, build it, change it and share it.
+create, and no feature behind a paywall. This is a promise, not a trial period. The source is released
+under the GPL-3.0 licence, so you can read it, build it, change it and share it. The copy you
+install is yours to keep.
 
 ## What it does today
 
@@ -96,7 +99,7 @@ can read it, build it, change it and share it.
   with lines added and removed for each file. Click a parent to jump to it.
 - **Diffs you can read.** Unified, split and inline views, word-level highlighting, and an option to
   ignore whitespace. Very large files wait for your say-so instead of freezing the window.
-- **File history and blame.** Open it from the History button in a diff, from an icon on a
+- **File history and blame (version 0.5.0).** Open it from the History button in a diff, from an icon on a
   changed-file row, or from a right-click menu on a file ("File history", "File blame", "Copy file
   path"). The list follows renames. "Show N later commits" adds the newer ones. The blame has two
   switches, "Detect moved lines" and "Detect copied lines". "Show in graph" jumps to the commit.
@@ -206,7 +209,7 @@ and the history of every decision are written down in the open: see
 | Why it is built the way it is (Rust, GPUI, the `git` program, versions, releases) | [Architecture decisions](docs/architecture/decisions.md) |
 | How it looks, and why | [Design decisions](docs/design/decisions.md), the [mockups](docs/design/mockup/README.md) and the [logo](docs/design/logo/) |
 | How speed is measured, and every result | [Benchmarks](docs/benchmarks/README.md): method, dataset, gates and results for each iteration |
-| How it handles safety: untrusted repositories, credentials, unsigned releases | [Threat model for reading a repository](docs/architecture/decisions.md#proposal-for-the-maintainer-threat-model-for-reading-a-repository) (a proposal, not yet confirmed), [installing an unsigned build](docs/development/packaging.md#installing-an-unsigned-build) and [what changes when signing is added](docs/development/packaging.md#what-changes-when-signing-is-added). There is no separate security document yet |
+| How it handles safety: untrusted repositories, credentials, unsigned releases | There is no separate security document yet. What exists: the [threat model for reading a repository](docs/architecture/decisions.md#proposal-for-the-maintainer-threat-model-for-reading-a-repository) (a proposal, not yet confirmed), the [integrations decision](docs/design/decisions.md) (no accounts; your Git's own credentials), [installing an unsigned build](docs/development/packaging.md#installing-an-unsigned-build) and [what changes when signing is added](docs/development/packaging.md#what-changes-when-signing-is-added) |
 | How the code is organised, and how to build and test it | [Guide to the code](crates/README.md) and [local CI](docs/development/local-ci.md) |
 | How installers and releases are made | [Packaging and installers](docs/development/packaging.md) |
 | What the program saves on your disk | [The settings file](docs/development/settings-file.md) |
