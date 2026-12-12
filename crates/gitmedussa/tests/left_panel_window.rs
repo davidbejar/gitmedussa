@@ -505,3 +505,70 @@ fn a_click_on_the_left_edge_does_not_click_the_row_under_it(cx: &mut TestAppCont
         Some(Selection::Commit(0))
     );
 }
+
+#[gpui::test]
+fn the_filter_text_and_the_scroll_position_survive_a_collapse_and_an_open(cx: &mut TestAppContext) {
+    // Enough branches that the list scrolls.
+    let refs: Vec<GitRef> = (0..80u32)
+        .map(|n| {
+            git_ref(
+                RefKind::LocalBranch,
+                &format!("feature/{n:02}"),
+                n % 40,
+                n == 0,
+            )
+        })
+        .collect();
+    let (rig, cx) = open(cx, repository(), history(refs));
+    let at = cx.debug_bounds("lp-filter").expect("the box").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_input("feature");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(
+        rig.panel()
+            .read_with(cx, |p, _| p.filter_text().to_string()),
+        "feature"
+    );
+    rig.panel().update(cx, |p, cx| {
+        let base = p.scroll_handle().0.borrow().base_handle.clone();
+        base.set_offset(gpui::point(px(0.), px(-300.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let offset = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.panel().read_with(cx, |p, _| {
+            p.scroll_handle().0.borrow().base_handle.offset().y
+        })
+    };
+    let before = offset(&rig, cx);
+    assert!(before <= px(-299.), "{before:?}");
+    // Collapsed: nothing of the panel is drawn, and nothing of its state is lost.
+    rig.main
+        .update(cx, |m, cx| m.set_left_panel_open(false, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("lp-list").is_none());
+    assert_eq!(
+        rig.panel()
+            .read_with(cx, |p, _| p.filter_text().to_string()),
+        "feature"
+    );
+    rig.main.update(cx, |m, cx| m.set_left_panel_open(true, cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("lp-list").is_some());
+    assert_eq!(
+        rig.panel()
+            .read_with(cx, |p, _| p.filter_text().to_string()),
+        "feature"
+    );
+    let shown = rig
+        .panel()
+        .read_with(cx, |p, cx| p.input().read(cx).text().to_string());
+    assert_eq!(shown, "feature", "the box still holds it");
+    assert_eq!(offset(&rig, cx), before, "the list is where it was");
+}

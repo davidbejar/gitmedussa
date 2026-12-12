@@ -1,11 +1,9 @@
 //! The keys that show and hide the two side panels: Cmd+B (Ctrl+B) for the left panel and
 //! Cmd+Alt+B (Ctrl+Alt+B) for the right one. They clash with no key the product binds, they work
-//! with the graph, the diff and the file history on the screen, they do not type a letter, and
-//! they do nothing behind the finder.
+//! with the graph on the screen (the diff and the file history are in `side_panel_keys_diff` and
+//! `side_panel_keys_history`), they do not type a letter, and they do nothing behind the finder.
 
 mod common;
-mod diff_wiring_common;
-mod history_window;
 mod tabs_common;
 
 use gitmedussa::{
@@ -208,39 +206,6 @@ fn the_right_key_types_no_letter_and_works_in_a_text_box_where_it_cannot_be_a_ch
     // keyboards, where B can be a character (Czech and Slovak), so a text box keeps it.
     let toggles_in_a_text_box = cfg!(target_os = "macos");
     assert_eq!(right_open(&mut rig), before != toggles_in_a_text_box);
-}
-
-#[gpui::test]
-fn the_keys_work_while_a_diff_is_open(cx: &mut TestAppContext) {
-    cx.update(gitmedussa::bind_main_keys);
-    let (rig, cx) = diff_wiring_common::open(cx);
-    diff_wiring_common::select_commit(&rig, cx);
-    diff_wiring_common::click(cx, "details-row-0");
-    rig.answer(cx, diff_wiring_common::text("a\n", "b\n"));
-    assert!(rig.has_diff(cx));
-    cx.simulate_keystrokes(TOGGLE_BRANCHES_KEY);
-    assert!(!rig.main.read_with(cx, |m, cx| m.left_panel_open(cx)));
-    assert!(rig.has_diff(cx), "the diff stays");
-    cx.simulate_keystrokes(TOGGLE_DETAILS_KEY);
-    assert!(!rig.main.read_with(cx, |m, _| m.right_panel_open()));
-    assert!(rig.has_diff(cx), "the diff stays");
-    cx.simulate_keystrokes(TOGGLE_DETAILS_KEY);
-    cx.simulate_keystrokes(TOGGLE_BRANCHES_KEY);
-    assert!(rig.main.read_with(cx, |m, cx| m.left_panel_open(cx)));
-    assert!(rig.main.read_with(cx, |m, _| m.right_panel_open()));
-}
-
-#[gpui::test]
-fn the_keys_work_while_the_file_history_is_open(cx: &mut TestAppContext) {
-    let (world, cx) = history_window::open(cx, "side-keys", "pass", history_window::Head::Unknown);
-    history_window::show(&world, cx, world.commits.main[0]);
-    assert!(world.main.read_with(cx, |m, _| m.has_history()));
-    cx.simulate_keystrokes(TOGGLE_BRANCHES_KEY);
-    assert!(!world.main.read_with(cx, |m, cx| m.left_panel_open(cx)));
-    assert!(world.main.read_with(cx, |m, _| m.has_history()));
-    cx.simulate_keystrokes(TOGGLE_DETAILS_KEY);
-    assert!(world.main.read_with(cx, |m, _| m.right_panel_open()));
-    assert!(world.main.read_with(cx, |m, _| m.has_history()));
 }
 
 #[gpui::test]

@@ -1729,7 +1729,7 @@ The choices below are the package author's working choices unless a decision is 
   graph package wires the save of its own columns. The right panel's collapsed flag has one key,
   `panel.details_collapsed`, and one field in the model (`right_collapsed`). Today the right
   panel's collapse follows the selection and the window does not use the stored flag; the
-  side-panels package decides its use.
+  side-panels package decides its use. (Package 4: unused, see below.)
 - A file of 0.5.0 loads with its panel widths and the defaults for the rest. A file of 0.5.1 is
   read by 0.5.0 without trouble: that reader counts a key it does not know as an unknown line,
   and only a damaged line makes a notice; an unknown line gives no notice and no backup. This was
@@ -1742,8 +1742,8 @@ The choices below are the package author's working choices unless a decision is 
 
 **Saving.** A change that is final asks for a save with the window's usual path: one pause, then
 the snapshot is taken on the main thread and the write runs on the background executor. Nothing
-is written while a drag moves. The right panel's drag still asks for a save at every move (that
-edge is not converted yet).
+is written while a drag moves. (Package 4 converted the right panel's edge too: it has no save of
+its own any more.)
 
 **Cost when nothing is dragged.** No observer, timer or task runs while idle: `Sizes` has none;
 the window's observer of it runs only when it notifies. The element registers its listeners in
@@ -1758,3 +1758,48 @@ window with the saved file, a narrow window, a saved width over the maximum). In
 
 **Limits.** Not seen on a screen: the look of the strip and its tint, the cursor.
 
+## Fix round 0.5.1 (package 4): the side panels
+
+What the user sees is in the
+[design decisions](../design/decisions.md#fix-round-051-package-4-the-side-panels-as-built).
+
+**What is saved.**
+
+- Widths: both panels are in `Sizes` now. The window keeps no width of its own (`right_width` and
+  the code that wrote it into the snapshot are gone), and the snapshot is the entity's
+  `to_settings()`. A saved width is read through `Sizes::wanted`, so it is cut to the limits when
+  drawn and kept as it was in the file until the user drags.
+- Collapse: `layout.left_collapsed` is the left panel's state, set through
+  `Sizes::set_collapsed(Side::Left, ..)`, which notifies and sends `Settled` (one save after the
+  pause, never one per frame). `panel.details_collapsed` is carried through unchanged and not
+  written from the window's state: the right panel's collapse is `shell::collapse::Collapse`,
+  which follows the selection.
+- The window's `settings_snapshot` therefore has two sources of truth fewer than before.
+
+**Modules.**
+
+- `shell/panel_strip.rs`: the strip and the header control, shared by the two panels, so that
+  both have the same width, the same stacked letters and the same click. The test selectors are
+  `left-panel-strip`, `right-panel-strip`, `…-strip-glyph`, `…-strip-letter-<n>`, and
+  `left-panel-close`, `right-panel-close`.
+- `shell/left_panel/icons.rs`: `Icon::SidebarLeft` and `Icon::SidebarRight`, two op lists that are
+  mirror images (tested), drawn by the existing path painter.
+- `shell/panels.rs`: `drawn_widths(left, right, left_open, right_open, total)` cuts only open
+  panels, the right one first; `left_edge` and `right_edge` give what a drag of the other panel
+  leaves room for; `tooltip_with_key`. The old drag code (`clamp_right`, `handle`, `Edge`,
+  `PanelHandle`, `drag_panel`) is removed.
+- `main_window.rs`: `left_panel_open`, `set_left_panel_open`, the two actions
+  `ToggleBranchesPanel` and `ToggleDetailsPanel` (handled on the shell, so they do nothing behind
+  the finder), the two key constants and their bindings.
+- `shell/divider/handle.rs`: the line (`hover_line`, `held_line`, `LINE_WIDTH`), a child of the
+  strip shown with `group_hover` and, while held, from the drag state of `Sizes`. A hidden strip
+  costs nothing; the line is one more quad only while shown.
+
+**Cost.** Nothing runs at rest: no timer, no task, no observer was added. A collapsed left panel
+builds a strip instead of the panel and its list; its entity stays. The tooltips' strings are
+built once (`OnceLock`).
+
+**Tests.** `tests/right_divider.rs`, `tests/left_collapse.rs`, `tests/side_panel_keys.rs` (with
+`_diff` and `_history`, which need their own common module), the new cases of
+`tests/divider_host.rs`, `tests/left_panel_window.rs` and `tests/finder_sources_tabs.rs`, and
+unit tests in `panels.rs`, `icons.rs` and `finder/commands.rs`.
