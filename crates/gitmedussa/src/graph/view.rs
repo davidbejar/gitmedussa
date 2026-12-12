@@ -9,13 +9,14 @@
 use super::columns::{
     budget, budget_in, drag, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
 };
-use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
+use super::geometry::{lane_center, node_square, vertical_line, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::search::{GraphSearch, RowMark};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
+use super::stash_head;
 use super::summary::{CommitSummary, ParentLink};
 use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
@@ -1518,7 +1519,7 @@ struct Node {
     merge: bool,
 }
 
-/// The side of the dashed square of a stash row.
+/// The width of the box of a stash row's snake head, for deciding whether it reaches the column.
 const STASH_MARK: f32 = 14.;
 
 /// What a commit row is made from.
@@ -1568,12 +1569,18 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .as_ref()
         .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
-    // A stash is a small dashed square in the lane colour (the mockup's `mark`, 14 px).
+    // A stash is a lesser snake head in the lane colour, built from the shape shared by all
+    // stash rows at this scale.
     let stash_mark = p
         .node
         .as_ref()
         .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
-        .map(|n| node_square(n.lane, STASH_MARK, p.scale));
+        .map(|n| {
+            let shape = stash_head::shape_for(p.scale);
+            let line = vertical_line(n.lane, 0., ROW_H, false, p.scale);
+            let place = stash_head::stash_box(line.x + line.w / 2., &shape, p.scale);
+            (shape, place)
+        });
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -1643,20 +1650,14 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         p.link_color,
                     ))
                 })
-                .when_some(stash_mark, |cell, square| {
-                    cell.child(
-                        div()
-                            .debug_selector(move || format!("graph-row-{row}-stash"))
-                            .absolute()
-                            .left(px(square.x))
-                            .top(px(square.y))
-                            .size(px(square.w))
-                            .rounded(px(4.))
-                            .border_2()
-                            .border_dashed()
-                            .border_color(lane_color)
-                            .bg(theme::centre()),
-                    )
+                .when_some(stash_mark, |cell, (shape, place)| {
+                    cell.child(stash_head::stash_marker(
+                        shape,
+                        place,
+                        lane_color.into(),
+                        move || format!("graph-row-{row}-stash"),
+                        move || format!("graph-row-{row}-stash-head"),
+                    ))
                 })
                 .when_some(avatar, |cell, square| {
                     cell.child(
