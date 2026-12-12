@@ -5,8 +5,12 @@
 //! The pixels they paint are not observable on the test platform (the standing exception for
 //! painting); where they sit in the rows is.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use gpui::{
-    canvas, point, px, Bounds, IntoElement, PathBuilder, Pixels, Point, Rgba, Styled, Window,
+    point, px, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
+    LayoutId, Path, PathBuilder, Pixels, Point, Rgba, Style, Window,
 };
 
 /// One step of an icon path, in the 24 by 24 grid.
@@ -362,7 +366,7 @@ const REPO: &[Op] = &[
 ];
 
 /// Which icon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
     /// A fold arrow pointing down: the thing is open.
     ChevronDown,
@@ -427,6 +431,43 @@ pub enum Icon {
 }
 
 impl Icon {
+    /// Every icon, for the tests.
+    #[cfg(test)]
+    pub(crate) const ALL: [Icon; 30] = [
+        Icon::ChevronDown,
+        Icon::ChevronRight,
+        Icon::ChevronLeft,
+        Icon::Local,
+        Icon::Cloud,
+        Icon::Stash,
+        Icon::Tag,
+        Icon::Folder,
+        Icon::Branch,
+        Icon::Tick,
+        Icon::ArrowUp,
+        Icon::ArrowDown,
+        Icon::Filter,
+        Icon::Search,
+        Icon::Undo,
+        Icon::Redo,
+        Icon::StageAll,
+        Icon::UnstageAll,
+        Icon::Discard,
+        Icon::StashPut,
+        Icon::StashPop,
+        Icon::NewBranch,
+        Icon::Fetch,
+        Icon::Diff,
+        Icon::History,
+        Icon::Repo,
+        Icon::Clock,
+        Icon::Rename,
+        Icon::SidebarLeft,
+        Icon::SidebarRight,
+    ];
+}
+
+impl Icon {
     fn ops(self) -> &'static [Op] {
         match self {
             Icon::ChevronDown => CHEVRON_DOWN,
@@ -465,22 +506,182 @@ impl Icon {
 
 /// An icon `size` pixels square, drawn with a line `stroke` wide on the 24 unit grid, in `color`.
 pub fn icon(which: Icon, size: f32, stroke: f32, color: Rgba) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| paint(which.ops(), bounds, stroke, color, window),
-    )
-    .flex_none()
-    .size(px(size))
+    IconElement {
+        which,
+        size,
+        stroke,
+        color,
+    }
 }
 
-fn paint(ops: &[Op], bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: &mut Window) {
+/// The element of an icon: a square that does not grow or shrink and paints one path. A canvas
+/// did the same with two boxed closures per icon per frame.
+struct IconElement {
+    which: Icon,
+    size: f32,
+    stroke: f32,
+    color: Rgba,
+}
+
+impl Element for IconElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = px(self.size).into();
+        style.size.height = px(self.size).into();
+        style.flex_shrink = 0.;
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        paint(self.which, bounds, self.stroke, self.color, window);
+    }
+}
+
+fn paint(which: Icon, bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: &mut Window) {
+    if let Some(path) = icon_path(which, bounds, stroke) {
+        window.paint_path(path, color);
+    }
+}
+
+/// The paths the icons painted in the last frames, so that a path is built once, not once per
+/// frame.
+///
+/// A path is built in window coordinates, and GPUI cannot move a built path, so the key is the
+/// icon, its size, its stroke and where it sits, each as the exact bits of the number: the path
+/// is a pure function of these, so an entry can never be stale. The scale factor is not part of
+/// the key: the path is in logical pixels, GPUI bins it for the display's scale when it is painted
+/// (unlike the stash head's shape, which has to be built per scale). A size or a stroke that
+/// changes, or an icon that moves (the branch list scrolls), is simply another key.
+///
+/// Two generations of at most [`GENERATION`] paths each, so at most `2 * GENERATION` are held.
+/// When the young one is full it becomes the old one and the old one is dropped. A path that is
+/// used again while it is in the old generation moves back to the young one, so what a window
+/// draws every frame stays; what scrolled away goes within two generations. Both maps are made
+/// with their full room, so a lookup or an insert allocates nothing.
+///
+/// The memory: a path is 40 bytes a curve and an icon has 8 to 60 curves, so under 2.5 KB. A full
+/// cache of the largest icons is about 600 KB; a frame of ordinary icons holds a fraction of that.
+const GENERATION: usize = 128;
+
+type Key = (Icon, u32, u32, u32, u32);
+
+struct Cache {
+    young: HashMap<Key, Path>,
+    old: HashMap<Key, Path>,
+}
+
+impl Cache {
+    fn new() -> Self {
+        Self {
+            young: HashMap::with_capacity(GENERATION),
+            old: HashMap::with_capacity(GENERATION),
+        }
+    }
+
+    fn keep(&mut self, key: Key, path: &Path) {
+        if self.young.len() >= GENERATION {
+            std::mem::swap(&mut self.young, &mut self.old);
+            self.young.clear();
+        }
+        self.young.insert(key, path.clone());
+    }
+}
+
+thread_local! {
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::new());
+}
+
+/// The path of `which` in `bounds` with a line `stroke` wide on the 24 unit grid.
+pub(crate) fn icon_path(which: Icon, bounds: Bounds<Pixels>, stroke: f32) -> Option<Path> {
+    let key = (
+        which,
+        f32::from(bounds.origin.x).to_bits(),
+        f32::from(bounds.origin.y).to_bits(),
+        f32::from(bounds.size.width).to_bits(),
+        stroke.to_bits(),
+    );
+    CACHE.with_borrow_mut(|cache| {
+        if let Some(path) = cache.young.get(&key) {
+            return Some(path.clone());
+        }
+        if let Some(path) = cache.old.remove(&key) {
+            cache.keep(key, &path);
+            return Some(path);
+        }
+        #[cfg(test)]
+        stats::BUILDS.with(|n| n.set(n.get() + 1));
+        let path = build_path(which.ops(), bounds, stroke)?;
+        cache.keep(key, &path);
+        Some(path)
+    })
+}
+
+/// What the tests read of the cache.
+#[cfg(test)]
+pub(crate) mod stats {
+    use std::cell::Cell;
+    thread_local! {
+        pub(crate) static BUILDS: Cell<usize> = const { Cell::new(0) };
+    }
+    /// Empties the cache and the count, so that a test starts from nothing on its thread.
+    pub(crate) fn reset() {
+        BUILDS.with(|n| n.set(0));
+        super::CACHE.with_borrow_mut(|cache| *cache = super::Cache::new());
+    }
+    pub(crate) fn builds() -> usize {
+        BUILDS.with(Cell::get)
+    }
+    pub(crate) fn held() -> usize {
+        super::CACHE.with_borrow(|cache| cache.young.len() + cache.old.len())
+    }
+    /// The most paths the cache may hold, written out (not computed from `GENERATION`, so that a
+    /// change of `GENERATION` or of the rule that rotates the generations is caught by a test).
+    pub(crate) const BOUND: usize = 256;
+}
+
+fn build_path(ops: &[Op], bounds: Bounds<Pixels>, stroke: f32) -> Option<Path> {
     let scale = f32::from(bounds.size.width) / 24.;
     let at = |x: f32, y: f32| point(bounds.left() + px(x * scale), bounds.top() + px(y * scale));
     let mut path = PathBuilder::stroke(px((stroke * scale).max(1.)));
     trace(&mut path, ops, at);
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
-    }
+    path.build().ok()
 }
 
 /// Adds `ops` to `path`, each point of the grid placed by `at`.
@@ -570,5 +771,200 @@ mod tests {
         };
         let left: Vec<Op> = SIDEBAR_LEFT.iter().map(mirror).collect();
         assert_eq!(left, SIDEBAR_RIGHT);
+    }
+
+    /// The path the icon painter built before the cache: the reference the cached one must equal.
+    fn reference(which: Icon, bounds: Bounds<Pixels>, stroke: f32) -> String {
+        let ops = which.ops();
+        let scale = f32::from(bounds.size.width) / 24.;
+        let at =
+            |x: f32, y: f32| point(bounds.left() + px(x * scale), bounds.top() + px(y * scale));
+        let mut path = PathBuilder::stroke(px((stroke * scale).max(1.)));
+        trace(&mut path, ops, at);
+        format!("{:?}", path.build().ok())
+    }
+
+    /// The sizes and strokes the product draws icons with, one pair for each `icon(..)` call:
+    /// the left panel's sections, rows, chevrons and tick (`left_panel/draw.rs`), the steppers,
+    /// the text input's icon, the finder's rows and box, the history's rename mark and clock, and
+    /// the panels' strips and controls.
+    const USED: [(f32, f32); 12] = [
+        (15., 1.8),
+        (14., 1.8),
+        (13., 2.),
+        (14., 2.8),
+        (12., 2.4),
+        (11., 2.6),
+        (12., 2.2),
+        (14., 2.),
+        (16., 1.8),
+        (18., 2.),
+        (14., 2.4),
+        (15., 1.9),
+    ];
+
+    fn bounds_at(x: f32, y: f32, size: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(x), px(y)), gpui::size(px(size), px(size)))
+    }
+
+    /// Where an icon can sit at a scale: on whole device pixels, which at scale 2 means halves.
+    fn origins(scale: f32) -> [(f32, f32); 3] {
+        [(0., 0.), (12.5, 40.5), (301., 77.)]
+            .map(|(x, y)| ((x * scale).round() / scale, (y * scale).round() / scale))
+    }
+
+    #[test]
+    fn every_icon_paints_the_same_path_as_before_the_cache_at_scale_1_and_2() {
+        assert_eq!(
+            Icon::ALL
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            Icon::ALL.len()
+        );
+        for scale in [1., 2.] {
+            for which in Icon::ALL {
+                for (size, stroke) in USED {
+                    for (x, y) in origins(scale) {
+                        let at = bounds_at(x, y, size);
+                        let want = reference(which, at, stroke);
+                        assert!(want.starts_with("Some(Path") && want.len() > 200, "{want}");
+                        // The first call builds, the second is served from the cache.
+                        for pass in 0..2 {
+                            let got = format!("{:?}", icon_path(which, at, stroke));
+                            assert_eq!(
+                                got, want,
+                                "{which:?} {size} {stroke} at {x},{y} scale {scale} pass {pass}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_icon_at_the_same_place_is_built_once() {
+        stats::reset();
+        let at = bounds_at(3., 4., 16.);
+        let before = stats::builds();
+        for _ in 0..10 {
+            icon_path(Icon::Cloud, at, 1.8);
+        }
+        assert_eq!(stats::builds() - before, 1);
+    }
+
+    #[test]
+    fn a_change_of_icon_size_stroke_or_place_is_a_new_path() {
+        stats::reset();
+        let at = bounds_at(3., 4., 16.);
+        let before = stats::builds();
+        icon_path(Icon::Cloud, at, 1.8);
+        icon_path(Icon::Fetch, at, 1.8);
+        icon_path(Icon::Cloud, bounds_at(3., 4., 14.), 1.8);
+        icon_path(Icon::Cloud, at, 2.);
+        icon_path(Icon::Cloud, bounds_at(3.5, 4., 16.), 1.8);
+        icon_path(Icon::Cloud, bounds_at(3., 4.5, 16.), 1.8);
+        assert_eq!(stats::builds() - before, 6);
+    }
+
+    #[test]
+    fn the_cache_holds_a_bounded_number_of_paths_however_many_places_are_drawn() {
+        stats::reset();
+        let mut most = 0;
+        for i in 0..1000 {
+            icon_path(Icon::Branch, bounds_at(i as f32, 0., 14.), 1.8);
+            most = most.max(stats::held());
+            assert!(stats::held() <= stats::BOUND, "{} after {i}", stats::held());
+        }
+        // It does fill up to its bound: the bound is not met by caching nothing.
+        assert_eq!(most, stats::BOUND);
+    }
+
+    /// The place `i` of a branch icon, for the generation tests.
+    fn nth(i: usize) -> Bounds<Pixels> {
+        bounds_at(i as f32, 0., 14.)
+    }
+
+    #[test]
+    fn a_path_found_in_the_old_generation_is_moved_back_and_survives_the_next_swap() {
+        stats::reset();
+        let draw = |i| icon_path(Icon::Branch, nth(i), 1.8);
+        // The young generation is full, one more path makes it the old one.
+        for i in 0..GENERATION {
+            draw(i);
+        }
+        draw(GENERATION);
+        // Path 0 is only in the old generation now, and is found there, not built again.
+        let built = stats::builds();
+        draw(0);
+        assert_eq!(
+            stats::builds(),
+            built,
+            "not looked for in the old generation"
+        );
+        // Enough new paths to swap again: the old generation (that held 0 before) is dropped.
+        for i in 10_000..10_000 + GENERATION {
+            draw(i);
+        }
+        let built = stats::builds();
+        draw(0);
+        assert_eq!(
+            stats::builds(),
+            built,
+            "not moved back to the young generation"
+        );
+        // A path nobody asked for since the first swap is gone.
+        draw(1);
+        assert_eq!(stats::builds(), built + 1);
+    }
+
+    #[test]
+    fn a_screenful_of_icons_is_built_once_and_then_served_from_the_cache() {
+        stats::reset();
+        // 90 icons in view, drawn frame after frame (a tall branch list with chevrons).
+        let frame = || {
+            for i in 0..90 {
+                icon_path(Icon::ALL[i % 30], bounds_at(0., 20. * i as f32, 14.), 1.8);
+            }
+        };
+        frame();
+        let before = stats::builds();
+        for _ in 0..5 {
+            frame();
+        }
+        assert_eq!(stats::builds() - before, 0);
+    }
+
+    /// Where the element after an icon starts, in a row `row_w` wide: the icon's width, if it is
+    /// as wide as asked, does not shrink and does not grow.
+    fn left_of_what_follows(cx: &mut gpui::TestAppContext, row_w: f32, size: f32) -> f32 {
+        use gpui::{div, InteractiveElement, ParentElement, Styled};
+        let cx = cx.add_empty_window();
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(500.), px(100.)),
+            |_, _| {
+                div()
+                    .flex()
+                    .w(px(row_w))
+                    .child(icon(Icon::Cloud, size, 1.8, gpui::rgb(0xffffff)))
+                    .child(
+                        div()
+                            .debug_selector(|| "after".into())
+                            .flex_none()
+                            .w(px(30.))
+                            .h(px(5.)),
+                    )
+            },
+        );
+        f32::from(cx.debug_bounds("after").expect("drawn").left())
+    }
+
+    #[gpui::test]
+    fn an_icon_is_as_wide_as_asked_in_a_wide_or_a_narrow_row(cx: &mut gpui::TestAppContext) {
+        assert_eq!(left_of_what_follows(cx, 200., 16.), 16.);
+        assert_eq!(left_of_what_follows(cx, 10., 16.), 16.);
+        assert_eq!(left_of_what_follows(cx, 10., 11.), 11.);
     }
 }

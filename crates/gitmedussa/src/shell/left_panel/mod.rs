@@ -59,9 +59,6 @@ fn show_tip() -> SharedString {
     tip(&TIP, SHOW_BRANCHES)
 }
 
-/// What a click runs.
-type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-
 /// The strip the left panel collapses to (see [`panel_strip::strip`]); `on_open` opens the panel.
 pub fn strip(on_open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> impl IntoElement {
     panel_strip::strip(Edge::Left, STRIP_LABEL, show_tip(), on_open)
@@ -108,7 +105,6 @@ pub fn left_panel(
     body: impl IntoElement,
     on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let on_close: OnClick = Box::new(on_close);
     div()
         .debug_selector(|| "left-panel".into())
         .relative()
