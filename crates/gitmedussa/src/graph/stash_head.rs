@@ -72,8 +72,9 @@ const GAP: f32 = 2.;
 const CHEEK_Y: f32 = 7.;
 /// The eyes: the distance from the axis, the depth below the outer top, the radius.
 const EYE: (f32, f32, f32) = (2.1, 6.3, 1.0);
-/// Flat pieces per curve of the outline.
-const STEPS: usize = 24;
+/// Flat pieces per curve of the outline: the fewest that keep it within a quarter of a device
+/// pixel of the true curve at scale 2 (the worst case measured is 0.09 pt, 0.18 pixel).
+const STEPS: usize = 4;
 
 /// `value` points as whole device pixels, at least one, back in points.
 fn snapped(value: f32, scale: f32) -> f32 {
