@@ -494,6 +494,29 @@ fn a_drag_that_changes_nothing_writes_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_drag_of_the_lanes_that_ends_where_it_began_leaves_the_lanes_automatic(
+    cx: &mut TestAppContext,
+) {
+    for edge in [LABELS_GRAPH, GRAPH_MESSAGE] {
+        let dir = TempDir::new("edges-auto");
+        let (view, cx, count) = open_saving(cx, WIDE, &dir);
+        let from = on_strip(cx, edge.strip);
+        // Out and back to the same place.
+        hold_and_move(cx, from, from.x);
+        release(cx, from);
+        pass_the_pause(cx);
+        assert_eq!(
+            saved_columns(&view, cx),
+            ColumnWidths::default(),
+            "{}",
+            edge.strip
+        );
+        assert_eq!(writes(&count), 0, "{}", edge.strip);
+        assert!(!dir.file().exists(), "{}", edge.strip);
+    }
+}
+
+#[gpui::test]
 fn a_double_click_saves_the_defaults_once(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-reset");
     let (view, cx, count) = open_saving(cx, WIDE, &dir);
