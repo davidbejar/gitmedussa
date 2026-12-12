@@ -703,6 +703,13 @@ Compact layout: labels|graph, graph|message, message|date (the single date colum
 - Storage. The graph keeps its own column code and its `columns.*` keys, not the shared `Sizes`
   and no `layout.*` key.
 
+Two things follow in the record of the saving: the graph's column widths now have a change event
+(the one above), so the sentence in the iteration 4 saving row that the column widths "have no
+change event" no longer holds for them (it still holds for the folds). A drag that ends where it
+began saves nothing, also on the lanes edges: the lanes column stays automatic then. In a centre
+too short for the columns, a drag fixes the neighbours that are squeezed at the width they have
+(code of 0.5.0); that now reaches the file at the release. Reported, not changed.
+
 **Not changed, and open for the maintainer.** The compact layout, which is the default window, has
 no header, so the edges there are findable only by the hover line. Whether the compact layout
 should get a header or a visible resting mark is a design decision that is not made.

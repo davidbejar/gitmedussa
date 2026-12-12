@@ -13,7 +13,7 @@
 //! sends one [`ColumnsSettled`], which the window saves on.
 
 use super::{ColumnsSettled, GraphView};
-use crate::graph::columns::{drag, reset, Divider, Mode};
+use crate::graph::columns::{auto_graph_width, drag, reset, Divider, Mode};
 use crate::theme;
 use gpui::{div, prelude::*, px, ClickEvent, Context, EmptyView, MouseButton, Rgba};
 
@@ -134,7 +134,16 @@ impl GraphView {
         // What the widths were before the change began: a drag that ends where it started, or a
         // reset of what was never dragged, is no change.
         let before = self.columns_before.take();
-        let after = self.chosen.get().without_defaults();
+        let mut after = self.chosen.get().without_defaults();
+        // A drag fixes the lanes column at the width it has. When it was automatic and ends at the
+        // width the history gives it, it stays automatic.
+        if before.is_some_and(|before| before.graph.is_none())
+            && after
+                .graph
+                .is_some_and(|w| (w - auto_graph_width(self.lanes())).abs() <= 0.01)
+        {
+            after.graph = None;
+        }
         let changed = before.is_some_and(|before| before != after);
         if before.is_some() {
             self.chosen.set(after);
