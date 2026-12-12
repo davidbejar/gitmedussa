@@ -59,9 +59,6 @@ impl Edge {
     }
 }
 
-/// What a click runs.
-type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-
 /// The strip a panel collapses to: [`STRIP_W`] wide, the whole of it a button that opens the panel
 /// (`on_open`), with the panel's glyph at the top and `label` written down it, one letter under
 /// the other, and `tip` as its tooltip. GPUI paints text glyphs unrotated (its glyph sprites carry
@@ -72,7 +69,6 @@ pub fn strip(
     tip: SharedString,
     on_open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let on_open: OnClick = Box::new(on_open);
     let names = edge.names();
     let letter_name = names.letter;
     let letters = label.char_indices().enumerate().map(move |(n, (at, ch))| {
@@ -138,7 +134,6 @@ pub fn control(
     tip: SharedString,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let on_click: OnClick = Box::new(on_click);
     div()
         .id(name)
         .debug_selector(move || name.into())

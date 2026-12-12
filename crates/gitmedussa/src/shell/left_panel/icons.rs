@@ -818,4 +818,36 @@ mod tests {
         }
         assert_eq!(stats::builds() - before, 0);
     }
+
+    /// Where the element after an icon starts, in a row `row_w` wide: the icon's width, if it is
+    /// as wide as asked, does not shrink and does not grow.
+    fn left_of_what_follows(cx: &mut gpui::TestAppContext, row_w: f32, size: f32) -> f32 {
+        use gpui::{div, InteractiveElement, ParentElement};
+        let cx = cx.add_empty_window();
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(500.), px(100.)),
+            |_, _| {
+                div()
+                    .flex()
+                    .w(px(row_w))
+                    .child(icon(Icon::Cloud, size, 1.8, gpui::rgb(0xffffff)))
+                    .child(
+                        div()
+                            .debug_selector(|| "after".into())
+                            .flex_none()
+                            .w(px(30.))
+                            .h(px(5.)),
+                    )
+            },
+        );
+        f32::from(cx.debug_bounds("after").expect("drawn").left())
+    }
+
+    #[gpui::test]
+    fn an_icon_is_as_wide_as_asked_in_a_wide_or_a_narrow_row(cx: &mut gpui::TestAppContext) {
+        assert_eq!(left_of_what_follows(cx, 200., 16.), 16.);
+        assert_eq!(left_of_what_follows(cx, 10., 16.), 16.);
+        assert_eq!(left_of_what_follows(cx, 10., 11.), 11.);
+    }
 }
