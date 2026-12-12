@@ -71,17 +71,16 @@ fn let_go(rig: &Rig, gate: &Gate, cx: &mut VisualTestContext) {
     panel.update(cx, |panel, cx| panel.refresh(cx));
 }
 
+/// What a test works with.
+struct Shut {
+    rig: Rig,
+    calls: Rc<RefCell<Calls>>,
+    files: Rc<RefCell<FileCalls>>,
+    gate: Gate,
+}
+
 /// The window on `repo` with the status read held shut; the graph's `HEAD` is commit 0.
-fn shut<'a>(
-    cx: &'a mut TestAppContext,
-    repo: &Repo,
-) -> (
-    Rig,
-    Rc<RefCell<Calls>>,
-    Rc<RefCell<FileCalls>>,
-    Gate,
-    &'a mut VisualTestContext,
-) {
+fn shut<'a>(cx: &'a mut TestAppContext, repo: &Repo) -> (Shut, &'a mut VisualTestContext) {
     cx.executor().allow_parking();
     cx.update(|app| {
         gitmedussa::bind_history_keys(app);
@@ -100,7 +99,15 @@ fn shut<'a>(
     let calls = arm(&rig, cx);
     let files = arm_files(&rig, cx);
     checked_out(&rig, cx, 0);
-    (rig, calls, files, gate, cx)
+    (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    )
 }
 
 fn until(
@@ -139,7 +146,15 @@ fn history(rig: &Rig, cx: &mut VisualTestContext) -> gpui::Entity<gitmedussa::Hi
 fn the_row_is_selected_when_the_check_answers_and_head_is_never_read(cx: &mut TestAppContext) {
     let repo = base("blame-entry-late");
     repo.write("edit.txt", "edited\n");
-    let (rig, calls, files, gate, cx) = shut(cx, &repo);
+    let (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    ) = shut(cx, &repo);
     open_blame(&rig, cx, "edit.txt");
     // HEAD's row arrives before the status does.
     send_log(&calls, cx, HistoryMessage::Rows(rows(0, 1)));
@@ -177,7 +192,15 @@ fn the_row_is_selected_when_the_check_answers_and_head_is_never_read(cx: &mut Te
 fn a_blame_run_that_starts_after_the_answer_is_the_files_on_disk(cx: &mut TestAppContext) {
     let repo = base("blame-entry-run");
     repo.write("edit.txt", "edited\n");
-    let (rig, calls, files, gate, cx) = shut(cx, &repo);
+    let (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    ) = shut(cx, &repo);
     open_blame(&rig, cx, "edit.txt");
     send_log(&calls, cx, HistoryMessage::Rows(rows(0, 1)));
     let_go(&rig, &gate, cx);
@@ -200,7 +223,15 @@ fn a_blame_run_that_starts_after_the_answer_is_the_files_on_disk(cx: &mut TestAp
 fn if_the_file_does_not_differ_after_all_head_is_selected(cx: &mut TestAppContext) {
     // The change was undone before the status was read: the check says nothing differs.
     let repo = base("blame-entry-reverted");
-    let (rig, calls, files, gate, cx) = shut(cx, &repo);
+    let (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    ) = shut(cx, &repo);
     open_blame(&rig, cx, "edit.txt");
     send_log(&calls, cx, HistoryMessage::Rows(rows(0, 1)));
     assert_eq!(
@@ -228,7 +259,15 @@ fn if_the_file_does_not_differ_after_all_head_is_selected(cx: &mut TestAppContex
 fn rows_that_arrive_after_the_answer_do_not_take_the_selection(cx: &mut TestAppContext) {
     let repo = base("blame-entry-rows-late");
     repo.write("edit.txt", "edited\n");
-    let (rig, calls, files, gate, cx) = shut(cx, &repo);
+    let (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    ) = shut(cx, &repo);
     open_blame(&rig, cx, "edit.txt");
     let_go(&rig, &gate, cx);
     let history = history(&rig, cx);
