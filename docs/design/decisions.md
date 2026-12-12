@@ -514,6 +514,22 @@ choices of the package's author, none of which was asked of the maintainer, and 
 - The look of the menu itself (colours, shadow, radius, sizes) is built from the mockup and has not
   been looked at on a screen.
 
+## Fix round 0.5.1: decisions of 2026-12-12
+
+Decided by the maintainer in a question dialog on 2026-12-12. Each row is a decision.
+
+| Topic | Decision | Date |
+|---|---|---|
+| Version | This round is 0.5.1, in the workspace `Cargo.toml` only. It is released later, on the maintainer's word. No subagent tags or releases anything. | 2026-12-12 |
+| Show blame | "Show blame" works from the Diff side of the file history. One click on the box or on the label switches to the File side with blame on. | 2026-12-12 |
+| Dividers | The edge of the right details panel is draggable, as the left panel's is. In the file history, the edge between the commit list and the Diff / File view is draggable. In the File view, the edge between the blame gutter and the code is draggable. In the graph there are three edges: after the branch labels, after the lanes, and the date column. | 2026-12-12 |
+| Limits | Each divider has a minimum and a maximum. A double-click puts it back to its default. When the window is narrower than the saved widths allow, the panels shrink to fit and the saved widths are not overwritten. | 2026-12-12 |
+| Saved state | Sizes and collapsed states are saved in the settings file, one set for all tabs, and kept across restarts. | 2026-12-12 |
+| Collapsing | A collapsed side panel leaves a thin vertical strip with its name, as the right panel does today ("Details"). The left panel becomes collapsible the same way; its strip says "Branches". The arrow on the strip is replaced by our own drawing of a window with a side bar: near the left edge for the left panel, near the right edge for the right panel. It is not a copy of another product's artwork. | 2026-12-12 |
+| Shortcuts | Cmd+B (macOS) or Ctrl+B (Windows) toggles the left panel. Cmd+Alt+B or Ctrl+Alt+B toggles the right panel. Both are checked against the shortcuts the product already uses, and both are commands in the finder's command list. | 2026-12-12 |
+| Stash rows | A stash row gets a lesser snake head, "D2": the uncommitted head's own shape at full size (12 pt), in outline only (2 pt), dark inside, with a solid crown, a dashed jaw (about 5 pt on, 2 pt off, three dashes), a forked tongue and two eyes in the lane colour, on the normal solid lane line. The uncommitted row keeps its filled head and thick dashed body. | 2026-12-12 |
+| Open points taken | (a) "File blame" from an uncommitted file's row opens the history with the "Uncommitted changes" row selected, the File side, and blame on. (b) In the blame gutter, the block's author, age and hash stay shown at the top when its first line is scrolled off. (c) The "Uncommitted changes" row looks like a real row, with a marker and a detail line. (d) Focusing the toolbar's search box while a file history is open closes the history. | 2026-12-12 |
+
 ## After iteration 5: code review and documentation
 
 | Topic | Decision | Date |
