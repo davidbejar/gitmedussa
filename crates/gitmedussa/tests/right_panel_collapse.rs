@@ -52,6 +52,15 @@ fn graph_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
     })
 }
 
+/// A tooltip as the window shows it: the words, then the shortcut that toggles the panel.
+fn tip(words: &str) -> gpui::SharedString {
+    gitmedussa::tooltip_with_key(
+        words,
+        gitmedussa::TOGGLE_DETAILS_KEY,
+        cfg!(target_os = "macos"),
+    )
+}
+
 /// A second press of a double click on `selector`.
 fn double_click(cx: &mut VisualTestContext, selector: &'static str) {
     let position = bounds(cx, selector).center();
@@ -397,14 +406,14 @@ fn on_the_error_page_the_strip_leaves_the_keys_with_the_window(cx: &mut TestAppC
 // ---- the strip ----------------------------------------------------------------------------------
 
 #[gpui::test]
-fn the_strip_has_an_arrow_at_the_top_and_its_label_written_down_it(cx: &mut TestAppContext) {
+fn the_strip_has_the_glyph_at_the_top_and_its_label_written_down_it(cx: &mut TestAppContext) {
     let (_rig, cx) = open(cx);
     let strip = bounds(cx, "right-panel-strip");
-    let arrow = bounds(cx, "right-panel-strip-arrow");
+    let arrow = bounds(cx, "right-panel-strip-glyph");
     assert!(strip.contains(&arrow.center()));
     assert!(
         arrow.top() - strip.top() < px(24.),
-        "the arrow is at the top"
+        "the glyph is at the top"
     );
     assert_eq!(STRIP_LABEL, "Details");
     let mut above = arrow.bottom();
@@ -447,7 +456,7 @@ fn the_strip_says_show_details_when_the_pointer_rests_on_it(cx: &mut TestAppCont
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
-    assert!(drawn(cx, "text-tip: Show details"));
+    assert!(drawn(cx, leak(format!("text-tip: {}", tip(SHOW_DETAILS)))));
 }
 
 #[gpui::test]
@@ -459,7 +468,7 @@ fn the_arrow_says_hide_details_when_the_pointer_rests_on_it(cx: &mut TestAppCont
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
-    assert!(drawn(cx, "text-tip: Hide details"));
+    assert!(drawn(cx, leak(format!("text-tip: {}", tip(HIDE_DETAILS)))));
 }
 
 /// Whether the open diff of `rig` has the keyboard.

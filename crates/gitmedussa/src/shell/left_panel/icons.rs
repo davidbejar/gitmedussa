@@ -300,8 +300,36 @@ const RENAME: &[Op] = &[
     L(12.9, 15.4),
 ];
 
-const SIDEBAR_LEFT: &[Op] = &[];
-const SIDEBAR_RIGHT: &[Op] = &[];
+/// Our own "window with a side bar": a rounded rectangle and a vertical bar near the left edge.
+const SIDEBAR_LEFT: &[Op] = &[
+    M(5.5, 4.5),
+    L(18.5, 4.5),
+    Q(21., 4.5, 21., 7.),
+    L(21., 17.),
+    Q(21., 19.5, 18.5, 19.5),
+    L(5.5, 19.5),
+    Q(3., 19.5, 3., 17.),
+    L(3., 7.),
+    Q(3., 4.5, 5.5, 4.5),
+    Z,
+    M(8.5, 4.5),
+    L(8.5, 19.5),
+];
+/// The same window with the bar near the right edge: the mirror image.
+const SIDEBAR_RIGHT: &[Op] = &[
+    M(18.5, 4.5),
+    L(5.5, 4.5),
+    Q(3., 4.5, 3., 7.),
+    L(3., 17.),
+    Q(3., 19.5, 5.5, 19.5),
+    L(18.5, 19.5),
+    Q(21., 19.5, 21., 17.),
+    L(21., 7.),
+    Q(21., 4.5, 18.5, 4.5),
+    Z,
+    M(15.5, 4.5),
+    L(15.5, 19.5),
+];
 
 const HISTORY: &[Op] = &[
     M(14., 3.),

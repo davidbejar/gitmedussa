@@ -73,29 +73,37 @@ pub fn right_edge(open: bool, right: f32) -> f32 {
     }
 }
 
-/// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
-/// [`STRIP_W`], which never gives way, and only the left panel is cut.
-pub fn drawn_widths(left: f32, right: f32, _left_open: bool, open: bool, total: f32) -> (f32, f32) {
-    if open {
+/// [`fit_to_window`] with each panel open or collapsed: a collapsed panel is [`STRIP_W`], which
+/// never gives way, and only an open one is cut (the right one first).
+pub fn drawn_widths(left: f32, right: f32, left_open: bool, open: bool, total: f32) -> (f32, f32) {
+    if open && left_open {
         return fit_to_window(left, right, total);
     }
-    let strip = Limits {
-        default: STRIP_W,
-        min: STRIP_W,
-        max: STRIP_W,
+    let strip = Pane {
+        limits: Limits {
+            default: STRIP_W,
+            min: STRIP_W,
+            max: STRIP_W,
+        },
+        wanted: STRIP_W,
     };
+    let pane = |open: bool, spec: Spec, wanted: f32| {
+        if open {
+            Pane {
+                limits: spec.limits,
+                wanted,
+            }
+        } else {
+            strip
+        }
+    };
+    // The right panel gives way first, then the left one; a strip never does.
     let panes = [
-        Pane {
-            limits: strip,
-            wanted: STRIP_W,
-        },
-        Pane {
-            limits: LEFT_PANEL.limits,
-            wanted: left,
-        },
+        pane(open, RIGHT_PANEL, right),
+        pane(left_open, LEFT_PANEL, left),
     ];
-    let [strip, left] = model::shown(&panes, total, CENTRE_MIN);
-    (left, strip)
+    let [right, left] = model::shown(&panes, total, CENTRE_MIN);
+    (left, right)
 }
 
 /// How wide the left side of the row is for the layout: the stored left panel width `left` while
@@ -110,8 +118,12 @@ pub fn left_edge(open: bool, left: f32) -> f32 {
 
 /// `text` followed by the shortcut `binding` (as `KeyBinding::new` is given it) in brackets, as
 /// a tooltip shows it: on macOS `Hide details (⌥⌘B)`, elsewhere `Hide details (Ctrl+Alt+B)`.
-pub fn tooltip_with_key(text: &str, _binding: &str, _mac: bool) -> SharedString {
-    SharedString::from(text.to_string())
+pub fn tooltip_with_key(text: &str, binding: &str, mac: bool) -> SharedString {
+    let chips = crate::finder::commands::hint(binding, mac);
+    let keys = chips.iter().map(|chip| chip.as_ref()).collect::<Vec<_>>();
+    // macOS writes the symbols one after the other, Windows joins the names with a plus.
+    let keys = keys.join(if mac { "" } else { "+" });
+    SharedString::from(format!("{text} ({keys})"))
 }
 
 /// The width the centre has while the right panel is open, in a row `total` wide with the stored

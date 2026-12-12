@@ -15,6 +15,7 @@ pub mod history_icon;
 pub mod left_panel;
 pub mod messages;
 pub mod notices;
+pub mod panel_strip;
 pub mod panels;
 pub mod right_panel;
 pub mod search_box;

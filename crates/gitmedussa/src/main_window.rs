@@ -644,14 +644,32 @@ impl MainView {
 
     /// Whether the left panel is open; collapsed, only the strip at the left edge is drawn. One
     /// state for all tabs, saved in the settings file.
-    pub fn left_panel_open(&self, _cx: &App) -> bool {
-        true
+    pub fn left_panel_open(&self, cx: &App) -> bool {
+        !self.sizes.read(cx).collapsed(Side::Left)
     }
 
     /// Opens (`true`) or collapses the left panel, as a click on the strip or on the control in
     /// the panel's header does. The panel's content is not drawn while it is collapsed, and what
     /// it holds (the filter text, the scroll position, the folds) is kept.
-    pub fn set_left_panel_open(&mut self, _open: bool, _cx: &mut Context<Self>) {}
+    pub fn set_left_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        // The change is saved (one write after the pause) and redraws the window.
+        self.sizes
+            .update(cx, |sizes, cx| sizes.set_collapsed(Side::Left, !open, cx));
+    }
+
+    /// With the left panel collapsed, the keyboard is not left on the filter box that is no
+    /// longer drawn: it goes to the graph (or the diff, or the history), as after a click on the
+    /// right panel's strip. Anything else that had it keeps it.
+    fn leave_the_collapsed_left_panel(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.shown() else {
+            return;
+        };
+        let filter = page.panels.left.read(cx).input().focus_handle(cx);
+        if filter.is_focused(window) {
+            let focus = self.page_focus(cx);
+            window.focus(&focus, cx);
+        }
+    }
 
     /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
     pub fn right_panel_open(&self) -> bool {
@@ -1320,6 +1338,9 @@ impl Render for MainView {
             ),
         );
         let (left, right) = (px(left), px(right));
+        if !left_open {
+            self.leave_the_collapsed_left_panel(window, cx);
+        }
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
         }
@@ -1432,18 +1453,32 @@ impl Render for MainView {
                     .child(content),
             );
 
-        // The live panel with a repository open; without one, and when it failed to load, the
-        // empty panel as before.
-        let left_body = match current {
-            Some(current) if page.is_none() => current.panels.left.clone().into_any_element(),
-            _ => left_panel::placeholder().into_any_element(),
-        };
         let main_row = div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
-            .child(left_panel::left_panel(left, left_body))
+            .map(|row| {
+                if !left_open {
+                    // Collapsed, none of the panel's content is built or laid out.
+                    return row.child(left_panel::strip(
+                        cx.listener(|this, _, _window, cx| this.set_left_panel_open(true, cx)),
+                    ));
+                }
+                // The live panel with a repository open; without one, and when it failed to
+                // load, the empty panel as before.
+                let left_body = match current {
+                    Some(current) if page.is_none() => {
+                        current.panels.left.clone().into_any_element()
+                    }
+                    _ => left_panel::placeholder().into_any_element(),
+                };
+                row.child(left_panel::left_panel(
+                    left,
+                    left_body,
+                    cx.listener(|this, _, _window, cx| this.set_left_panel_open(false, cx)),
+                ))
+            })
             .child(centre)
             .map(|row| {
                 if !open {
@@ -1478,16 +1513,18 @@ impl Render for MainView {
                     .room(right_room),
                 )
             })
-            .child(
-                Divider::new(
-                    "left-panel-resize",
-                    &self.sizes,
-                    panels::LEFT_PANEL,
-                    Side::Left,
-                    left_shown,
+            .when(left_open, |row| {
+                row.child(
+                    Divider::new(
+                        "left-panel-resize",
+                        &self.sizes,
+                        panels::LEFT_PANEL,
+                        Side::Left,
+                        left_shown,
+                    )
+                    .room(left_room),
                 )
-                .room(left_room),
-            );
+            });
 
         // The tab bar reads the pages' own texts only: no entity of a page in the background is
         // read, so a change of its graph or its panels never redraws the window.
