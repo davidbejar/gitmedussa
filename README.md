@@ -214,7 +214,7 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   limits: first rows after a median of 251 ms (worst 263 ms, limit 350 ms), a median of 80.8 MB idle
   (limit 120 MB), and memory growth of -0.2 % over five minutes of scrolling (limit 10 %). The
   file history and the blame are measured too, and not limited: on a file of 4,985 lines with
-  2,040 commits the history list is complete after a median of 382 ms and the whole file is
+  2,040 commits the history list is complete after a median of about 382 ms and the whole file is
   blamed after 1.2 s. The idle memory with the history open, 103 MB, was read on a higher window
   buffer level than the 81 MB (see the [benchmark notes](docs/benchmarks/README.md#idle-memory-is-bimodal)).
   See the [iteration 5 results](docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md).

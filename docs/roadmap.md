@@ -2309,8 +2309,8 @@ Recorded, not gated (decision 13 of 2026-12-11), on the dataset's long file `src
 The 103.3 MB was read on the high window-buffer level: three window drawables, 49.9 MB of IOSurface.
 Every other idle run of this result was on the low level (two drawables, 33.3 MB). The figure is
 therefore not comparable with the 80.8 MB of the idle gate, which was on the low level. One
-drawable is about 16.6 MB (49.9 less 33.3), so my reading is that the history itself costs about 6
-MB on top of the 80.8 MB plus one drawable; that is arithmetic on three launches, not a
+drawable is about 16.6 MB (49.9 less 33.3), so, arithmetic only: the history itself costs about 6
+MB on top of the 80.8 MB plus one drawable. That is arithmetic on three launches, not a
 measurement of the history's own memory. See [the research note](research/gpui-third-drawable.md).
 The blame is measured after the history list is complete, so git's caches are warm and the blame
 runs alone; the menu's "File blame" starts both at once.
@@ -2327,9 +2327,9 @@ Read honestly from the comparison table of the summary:
   250.2 ms). The run was not repeated.
 - The scroll frame p95 is 12.5 ms against 10.6 ms. Frame timing is recorded and never gated.
 - The machine was loaded while the run went: the load average was 5.76 at the start (it is in the
-  run conditions). A leftover test run of the benchmark's own analysis script (a Python job of a
-  review, not a Rust build, so the script's wait for quiet conditions did not see it) was probably
-  still running during the benchmark. No cause is claimed for the slower scroll launch or the higher
+  run conditions). A possible reason for the load, not established and not checked against this run: a
+  leftover test run of the analysis script of a review (a Python job, which the script's wait for
+  quiet conditions does not see). No cause is claimed for the slower scroll launch or the higher
   p95.
 - The idle memory on the dataset is 80.8 MB against 94.5 MB in 0.4.1. This is consistent with the
   window-buffer level: every idle run of this result was on the low level. The 0.4.1 result did not
@@ -2349,8 +2349,12 @@ x64 and ARM64. That includes the dark title bar and the stop of `git` processes 
 
 #### Open points for the maintainer
 
-Collected by the close-out from the packages' "as built" sections. Each pointer holds the full
-text. **Nothing here was asked of the maintainer**, except where a decision is named: every point
+Collected from the as-built sections and the packages' reports. Each pointer holds the full
+text. The differences from the mockup are listed in full in the same sections. The main ones are:
+in package 5, the strip has no +/- counts, the close button is a character, the footers are 54 px
+list items and the header is a row of two halves; in package 6, the system's monospace font
+(Menlo, Consolas) in place of the mockup's JetBrains Mono, the hover on a whole block, lines cut at
+4,096 bytes with a marker, and the delays of 200 ms and 1 s before a blame starts. **Nothing here was asked of the maintainer**, except where a decision is named: every point
 is a working choice of a package author, or a fact found on the way, and each can be changed.
 
 *1. Nothing of this iteration was seen on screen by anyone.* Every look was checked from code and
@@ -2390,30 +2394,38 @@ tests; no screenshot was taken. A list to try by eye:
   can fill the screen with no attribution. Pinning it is about 20 lines.
 - **Band colour comes from the commit id,** not from the graph's lane colour as in the mockup.
 - **Clicking a blame switch moves the keyboard to the text;** a click on a commit row gives it back
-  to the list.
+  to the list. Reported by the File view's reviewer, not confirmed from the code in the close-out
+  review; to try by eye.
 - **An uncommitted rename:** the History button, the icon and the menu ask the history under the
   OLD name; the row compares the old file with the file on disk under the new name. Git decides
-  what counts as a rename.
+  what counts as a rename. A file renamed after the start commit has no row.
+- **History screen:** all rows are kept in memory (15.8 MB for 100,000 rows); a failed run for later
+  commits shows nothing, no line and no error.
 - **Silent gaps of the "Uncommitted changes" row:** a file past the panel's 1,000-entry limit; a
   file whose only change a clean filter hides; and a row that says nothing differs (a staged change
   undone on disk; `git rm --cached` with the file left).
 - **The MD5 button on the uncommitted row** answers "not available", as in the graph's diff of
-  uncommitted files.
+  uncommitted files. The row's diff is read again in the background while the File side is shown
+  (an accepted small cost).
 - **The menu** ([package 8](design/decisions.md#the-right-click-menu-on-a-file-as-built-iteration-5-package-8)):
   there is a one-frame window in which a refresh can make the menu open for the row now at that
   position; a staged copy asks the history of its source; conflicts "added by us", "both added" and
   "deleted by them" have the items on and the other three have them off; there is no keyboard way to
   open it; stash rows have history and blame off; the menu works while a history is open and
-  replaces it.
+  replaces it. A name that is not UTF-8 turns "Copy file path" off; names are copied unquoted;
+  Ctrl-click on a Mac opens the menu (read in the framework's source, not tried).
 
 *3. Choices in the core* ([architecture decisions, package 2](architecture/decisions.md#iteration-5-package-2-the-file-history-runs),
 [package 3](architecture/decisions.md#blame-in-the-core-iteration-5-package-3)):
 
 - **History:** a merge is a row only when it changed the file against its first parent; renames are
   followed forwards for later commits at one extra `git` run per move (cap 32; renames on side
-  branches are not followed); copies are rows; names with a colon are refused on Windows.
+  branches are not followed); copies are rows; names with a colon are refused on Windows. Merge rows are the maintainer's to
+  drop (the package 2 section says how). `core.precomposeUnicode` was verified by one manual try;
+  `--no-follow` since 2.31 is read from the source only.
 - **Blame:** `.mailmap` is applied to names (git does it and it cannot be switched off); during a
-  merge the work-tree blame credits the merged branch; `--no-ignore-revs-file` is always passed.
+  merge the work-tree blame credits the merged branch; `--no-ignore-revs-file` is always passed. A file new on the merged branch is reported as not in
+  HEAD; a file converted by a filter or a working-tree encoding is refused.
 - **Not verified on git 2.31.0,** the oldest Git the product supports ([minimum Git
   version](architecture/decisions.md#decided-minimum-git-version-2310)): everything of the history
   and the blame was run on git 2.54 only. The documents say which options are read from the Git
@@ -2425,7 +2437,9 @@ tests; no screenshot was taken. A list to try by eye:
 - **Settings backup:** at most five backups are kept; a second running instance saves nothing.
 - **Finder:** `~\` on Windows. **Caret:** a 3 px inset in an empty box.
 - **Windows title bar:** the colours are a working choice (the tab strip's colour and the primary
-  text colour). A white flash at start is possible, because GPUI shows the window before the call
+  text colour; the caption and text colours replace the user's "Show accent colour on title bars"
+  setting and may remove the difference between an active and an inactive window; on Windows 10
+  before build 18985 the colour calls fail quietly and the bar may stay light). A white flash at start is possible, because GPUI shows the window before the call
   runs; a follow-up would be to show the window only after the first frame. On a Mac in light mode
   the native bar does not match. Nothing of it was seen on Windows.
 
