@@ -102,6 +102,22 @@ impl MainView {
         self.open_history(path, start, ViewKind::File, true, window, cx)
     }
 
+    /// [`MainView::open_file_blame`] for a file of the work tree that differs from `HEAD`: the
+    /// screen opens with the "Uncommitted changes" row selected (File side, blame on), so the
+    /// file on disk shows with its "Not committed yet" lines. `start` is `HEAD`'s commit, where
+    /// the history starts. Until the row's check has answered, nothing is selected and nothing
+    /// is read; if the check says the file does not differ after all, `start` is selected as
+    /// for [`MainView::open_file_blame`].
+    pub fn open_file_blame_uncommitted(
+        &mut self,
+        path: &[u8],
+        start: ObjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.open_history(path, start, ViewKind::File, true, window, cx)
+    }
+
     fn open_history(
         &mut self,
         path: &[u8],
