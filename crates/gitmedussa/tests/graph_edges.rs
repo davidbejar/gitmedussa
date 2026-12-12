@@ -455,6 +455,62 @@ fn a_second_press_that_goes_on_to_drag_moves_the_edge_and_does_not_reset_it(
     assert!(saved_columns(&view, cx).author.is_some());
 }
 
+/// A second press of a double-click at `down` and its release at `up`, both counting two, after a
+/// first click at `down`.
+fn second_click_between(cx: &mut VisualTestContext, down: Point<Pixels>, up: Point<Pixels>) {
+    let none = Modifiers::none();
+    cx.simulate_click(down, none);
+    cx.simulate_event(MouseDownEvent {
+        position: down,
+        modifiers: none,
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: up,
+        modifiers: none,
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_double_click_that_began_beside_the_strip_or_on_another_one_resets_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open_graph(cx, WIDE);
+    for edge in [LABELS_GRAPH, MESSAGE_AUTHOR, DATE_SHA] {
+        let at = on_strip(cx, edge.strip);
+        drag_to(cx, at, at.x + px(push(edge.strip)));
+    }
+    let moved = saved_columns(&view, cx);
+    let widths_now = widths(cx, &WIDE_CELLS);
+    let strip = bounds(cx, AUTHOR_DATE.strip);
+    let header = bounds(cx, "graph-header");
+    let y_row = bounds(cx, "graph-row-3").center().y;
+    let on_strip = point(strip.center().x, y_row);
+    let other = point(bounds(cx, DATE_SHA.strip).center().x, y_row);
+    // Pressed on the header just right of the strip, released over the strip.
+    let beside = point(strip.right() + px(6.), header.center().y);
+    second_click_between(cx, beside, on_strip);
+    assert_eq!(saved_columns(&view, cx), moved, "pressed beside the strip");
+    // Pressed over another edge.
+    second_click_between(cx, other, on_strip);
+    assert_eq!(saved_columns(&view, cx), moved, "pressed on another edge");
+    assert_eq!(widths(cx, &WIDE_CELLS), widths_now);
+    // The control: pressed and released on the same strip resets it.
+    second_click_between(cx, on_strip, on_strip);
+    let after = saved_columns(&view, cx);
+    assert_ne!(
+        after, moved,
+        "the control: a double-click on the strip resets"
+    );
+    assert_eq!((after.author, after.date), (None, None));
+    assert_eq!((after.labels, after.sha), (moved.labels, moved.sha));
+}
+
 #[gpui::test]
 fn a_single_click_on_an_edge_changes_nothing(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-single");
