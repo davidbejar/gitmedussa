@@ -1294,7 +1294,13 @@ impl Render for MainView {
         }
         // What the left panel's divider needs: how wide the panel is drawn, and what it may take.
         let left_shown = left;
-        let left_room = divider::model::room(total, panels::CENTRE_MIN, right);
+        // The room is what the right side takes as the user set it, not as a short row shows it,
+        // as it always was: a drag of the left panel never squeezes the right one.
+        let left_room = divider::model::room(
+            total,
+            panels::CENTRE_MIN,
+            panels::right_edge(open, self.right_width),
+        );
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);

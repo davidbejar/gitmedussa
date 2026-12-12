@@ -84,8 +84,13 @@ pub fn flexible(available: f32, shown: &[f32]) -> f32 {
 }
 
 /// The most one pane may take in a drag: the row less the flexible minimum less what the other
-/// panes show now (`others`, their sum). It can be under the pane's own minimum in a short row:
-/// [`dragged`] then gives the minimum.
+/// panes take (`others`, their sum). Give the sizes the other panes are *wanted* at (the sizes
+/// they have in a row that is long enough): then a drag never makes another pane shrink, which is
+/// how the left panel's edge has always worked. (Working choice. The alternatives are the sizes
+/// *shown* now, which let a pane take the room that a short row has already taken from its
+/// neighbour but make it impossible to go back, and the neighbours' minimums, which let a drag
+/// squeeze them.) It can be under the pane's own minimum in a short row: [`dragged`] then gives
+/// the minimum.
 pub fn room(available: f32, flexible_min: f32, others: f32) -> f32 {
     available - flexible_min - others
 }
@@ -267,6 +272,12 @@ mod tests {
         assert_eq!(room(1280., CENTRE, 380.), 540.);
         assert_eq!(room(1000., CENTRE, 380.), 260.);
         assert_eq!(room(500., CENTRE, 380.), -240.);
+    }
+
+    #[test]
+    fn an_endless_row_has_endless_room_and_holds_the_drag_to_the_limits_only() {
+        assert_eq!(room(f32::INFINITY, CENTRE, 380.), f32::INFINITY);
+        assert_eq!(dragged(LEFT, 5000., f32::INFINITY, 240.), 480.);
     }
 
     #[test]

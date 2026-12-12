@@ -29,13 +29,15 @@ pub const SPEC: Spec = Spec {
 pub struct Host {
     pub sizes: Entity<Sizes>,
     pub side: Side,
+    /// How far the pane starts from its edge of the row.
+    pub inset: f32,
 }
 
 impl Host {
-    pub fn new(sizes: Entity<Sizes>, side: Side, cx: &mut Context<Self>) -> Host {
+    pub fn new(sizes: Entity<Sizes>, side: Side, inset: f32, cx: &mut Context<Self>) -> Host {
         // The owner redraws when a size changes (a reset, a collapse); a drag redraws anyway.
         cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
-        Host { sizes, side }
+        Host { sizes, side, inset }
     }
 
     /// What the pane is drawn at in a row `total` wide.
@@ -65,10 +67,14 @@ impl Render for Host {
             .h_full();
         let row = div().relative().flex().size_full();
         let row = match self.side {
-            Side::Left => row.child(pane).child(rest),
-            Side::Right => row.child(rest).child(pane),
+            Side::Left => row.child(pane.ml(px(self.inset))).child(rest),
+            Side::Right => row.child(rest).child(pane.mr(px(self.inset))),
         };
-        row.child(Divider::new("divider", &self.sizes, SPEC, self.side, shown).room(room))
+        row.child(
+            Divider::new("divider", &self.sizes, SPEC, self.side, shown)
+                .room(room)
+                .offset(self.inset),
+        )
     }
 }
 
@@ -88,9 +94,19 @@ pub fn host(
     side: Side,
     saved: LayoutSettings,
 ) -> (Entity<Host>, Entity<Sizes>, &mut VisualTestContext) {
+    host_inset(cx, side, saved, 0.)
+}
+
+/// [`host`] with the pane starting `inset` away from its edge of the row.
+pub fn host_inset(
+    cx: &mut TestAppContext,
+    side: Side,
+    saved: LayoutSettings,
+    inset: f32,
+) -> (Entity<Host>, Entity<Sizes>, &mut VisualTestContext) {
     let sizes = cx.new(|_| Sizes::new(saved));
     let for_host = sizes.clone();
-    let (host, cx) = cx.add_window_view(move |_, cx| Host::new(for_host, side, cx));
+    let (host, cx) = cx.add_window_view(move |_, cx| Host::new(for_host, side, inset, cx));
     (host, sizes, cx)
 }
 

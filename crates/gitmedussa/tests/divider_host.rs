@@ -260,3 +260,34 @@ fn the_drag_follows_the_pointer_at_a_fractional_scale_factor(cx: &mut TestAppCon
         release(cx, to);
     }
 }
+
+#[gpui::test]
+fn a_pane_that_starts_away_from_the_edge_has_its_divider_on_its_own_edge(cx: &mut TestAppContext) {
+    for side in [Side::Left, Side::Right] {
+        let (_, sizes, cx) = host_inset(cx, side, LayoutSettings::default(), 40.);
+        let pane = bounds(cx, "pane");
+        let strip = bounds(cx, "divider");
+        let total = window_width(cx);
+        let (from, to, expected) = match side {
+            Side::Left => {
+                assert_eq!(pane.left(), px(40.));
+                assert_eq!(strip.right(), pane.right(), "on the pane's inner edge");
+                let to = point(strip.center().x + px(30.), strip.center().y);
+                (strip.center(), to, f32::from(to.x - pane.left()))
+            }
+            Side::Right => {
+                assert_eq!(pane.right(), px(total - 40.));
+                assert_eq!(strip.left(), pane.left(), "on the pane's inner edge");
+                let to = point(strip.center().x - px(30.), strip.center().y);
+                (strip.center(), to, f32::from(pane.right() - to.x))
+            }
+        };
+        press_and_move(cx, from, &[to]);
+        assert!(
+            close(wanted(&sizes, cx), expected),
+            "{side:?}: {} {expected}",
+            wanted(&sizes, cx)
+        );
+        release(cx, to);
+    }
+}

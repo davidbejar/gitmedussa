@@ -541,10 +541,13 @@ the one divider that existed in the way it is told here: the left panel's edge.
   At a scale factor of 1.25, 1.5 or 1.75 the boxes lie on whole device pixels, so the edge can be
   one device pixel off the pointer.
 - A drag never takes the room of the flexible part: the pane may grow only up to what the row
-  leaves after the flexible part's minimum and what the other panes show. In a window too short
-  for that the minimum wins. This differs from the old left edge in one case: it used the saved
-  width of the right panel and now uses the width shown, so in a narrow window the left panel can
-  be dragged wider into the room the squeezed right panel has given up.
+  leaves after the flexible part's minimum and what the other panes are set to (their wanted
+  sizes, as the left edge always did). In a window too short for that the minimum wins, so in a
+  window narrower than 980 points with the right panel open the left panel can only be dragged
+  to its minimum. The alternatives, not chosen: use the widths the other panes show now (the left
+  panel could then take room the window has already taken from the right panel, but could not
+  go back, because the right panel grows back as the left one shrinks), or use the other panes'
+  minimums (a drag would squeeze them).
 - When the row is too short, the right panel gives way first (as before), then the left panel,
   each down to its minimum. A strip (a collapsed panel) never gives way. For a chain of columns
   the author suggests that the one farthest from the flexible part gives way last.

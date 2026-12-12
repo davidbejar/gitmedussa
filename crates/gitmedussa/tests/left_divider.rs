@@ -157,3 +157,22 @@ fn a_drag_in_a_narrow_window_stops_where_the_centre_would_be_squeezed(cx: &mut T
     assert_eq!(width(rig.cx, "left-panel"), px(412.));
     assert!(width(rig.cx, "centre-slot") >= px(360.) - px(0.5));
 }
+
+#[gpui::test]
+fn with_the_right_panel_open_a_narrow_window_leaves_the_left_panel_only_its_minimum(
+    cx: &mut TestAppContext,
+) {
+    let rig = open_start(cx, false, StartState::Welcome);
+    rig.main
+        .update(rig.cx, |m, cx| m.set_right_panel_open(true, cx));
+    rig.cx.simulate_resize(size(px(900.), px(600.)));
+    rig.cx.run_until_parked();
+    // 900 - 360 - 380 leaves 160, under the minimum: a drag gives the minimum, and never
+    // squeezes the right panel's saved width.
+    let from = handle(rig.cx);
+    press_and_move(rig.cx, from, &[point(px(850.), from.y)]);
+    release(rig.cx, point(px(850.), from.y));
+    assert_eq!(width(rig.cx, "left-panel"), px(180.));
+    let right = rig.main.read_with(rig.cx, |m, _| m.right_panel_width());
+    assert_eq!(right, px(380.));
+}

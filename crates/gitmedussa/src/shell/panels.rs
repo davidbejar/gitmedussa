@@ -73,6 +73,18 @@ pub fn fit_to_window(left: f32, right: f32, total: f32) -> (f32, f32) {
 /// 28 points"): room for the arrow and the stacked letters of its label.
 pub const STRIP_W: f32 = 28.;
 
+/// How wide the right side of the row is for the layout: the stored right panel width `right`
+/// while the panel is open, the strip's width while it is collapsed. The stored width is not
+/// changed by collapsing, so the panel opens again at it. This is what a drag of the left panel
+/// leaves room for (the stored width, not the width shown in a short row).
+pub fn right_edge(open: bool, right: f32) -> f32 {
+    if open {
+        RIGHT_PANEL.limits.clamp(right)
+    } else {
+        STRIP_W
+    }
+}
+
 /// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
 /// [`STRIP_W`], which never gives way, and only the left panel is cut.
 pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32) {
@@ -233,6 +245,14 @@ mod tests {
     }
 
     #[test]
+    fn collapsed_the_right_side_is_the_strip_and_open_it_is_the_stored_width() {
+        assert_eq!(right_edge(false, 380.), STRIP_W);
+        assert_eq!(right_edge(false, 600.), STRIP_W);
+        assert_eq!(right_edge(true, 380.), 380.);
+        assert_eq!(right_edge(true, 9000.), RIGHT_MAX);
+    }
+
+    #[test]
     fn collapsed_the_centre_gets_the_panel_width_less_the_strip() {
         let (left, right) = drawn_widths(240., 380., false, 1280.);
         assert_eq!((left, right), (240., STRIP_W));
@@ -251,8 +271,8 @@ mod tests {
     fn collapsed_the_left_panel_may_be_dragged_into_the_room_the_panel_left() {
         // Open, 1000 - 380 - 360 leaves 260; collapsed, 1000 - 28 - 360 leaves 612, so the
         // maximum applies.
-        assert_eq!(clamp_left(470., 1000., 380.), 260.);
-        assert_eq!(clamp_left(470., 1000., STRIP_W), 470.);
+        assert_eq!(clamp_left(470., 1000., right_edge(true, 380.)), 260.);
+        assert_eq!(clamp_left(470., 1000., right_edge(false, 380.)), 470.);
         assert_eq!(clamp_left(5000., 1000., STRIP_W), LEFT_MAX);
     }
 

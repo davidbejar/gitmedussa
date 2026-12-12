@@ -39,11 +39,11 @@
 //! cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
 //!
 //! // 3. In `render`: work out what is drawn, and put the divider in the parent.
-//! let total = f32::from(window.viewport_size().width); // or the width of the parent
+//! let total = f32::from(window.viewport_size().width); // see "Where the length comes from"
 //! let wanted = self.sizes.read(cx).wanted(&HISTORY_LIST);
 //! let pane = Pane { limits: HISTORY_LIST.limits, wanted };
 //! let [shown] = model::shown(&[pane], total, VIEW_MIN);
-//! let room = model::room(total, VIEW_MIN, 0.); // 0: the sum of the other panes' shown sizes
+//! let room = model::room(total, VIEW_MIN, 0.); // 0: the sum of the other panes' wanted sizes
 //! div()
 //!     .relative()
 //!     .flex()
@@ -54,8 +54,21 @@
 //! ```
 //!
 //! With several panes in a row, give [`model::shown`] all of them in the order they give way
-//! (the first is cut first), and give [`model::room`] the sum of what the others show. A pane on
-//! the right of its divider (the right panel) uses [`Side::Right`]: dragging left makes it wider.
+//! (the first is cut first), and give [`model::room`] the sum of what the others are wanted at. A
+//! pane on the right of its divider (the right panel) uses [`Side::Right`]: dragging left makes it wider.
+//!
+//! # Where the length comes from
+//!
+//! `model::shown` and `model::room` need the length of the row. A view does not know its width in
+//! `render`: the layout comes after it. What works:
+//!
+//! - A row that spans the window: `window.viewport_size().width` (the main window's row).
+//! - A view in the centre: the owner that makes the room for it passes the width it computed
+//!   (the main window does this for the graph, which gets it through `expect_width`), or the view
+//!   keeps the width it measured in the last frame (a `canvas` that stores its bounds in a
+//!   `Cell`) and notifies when it changes. Both cost one frame of delay on a resize.
+//! - With no length at all, give `f32::INFINITY`: nothing is cut, the drag is held by the limits
+//!   only, and there is no shrinking to fit. That is a limit of the piece, not a feature.
 //!
 //! # What the window does with it
 //!
