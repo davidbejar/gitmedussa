@@ -796,13 +796,14 @@ fn the_next_run_pushes_the_pinned_entry_out(cx: &mut TestAppContext) {
     let (fv, cx, mut feed) = blaming(cx, 100);
     send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 40)]));
     send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(40, 60)]));
-    // The last line of Ada's run is cut by 14 pixels: the entry is 14 pixels up.
+    // Line 41 (the first of Bob's run) is 14 pixels below the top edge: the entry is 6 up.
+    // (20 pixels a line, 6 above the first.)
     fv.view
-        .update(cx, |v, cx| v.scroll_by(0., 40. * 20. - 14., cx));
+        .update(cx, |v, cx| v.scroll_by(0., 40. * 20. + 6. - 14., cx));
     cx.run_until_parked();
     let pin = pinned(&fv, cx).expect("still pinned while it leaves");
     assert_eq!(pin.line, 0);
-    assert!(pin.top < 0. && pin.top > -20., "{}", pin.top);
+    assert_eq!(pin.top, -6.);
 }
 
 #[gpui::test]

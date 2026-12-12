@@ -1099,7 +1099,6 @@ impl FileView {
         self.painted_pin.borrow().clone()
     }
 
-    #[allow(dead_code)]
     pub(super) fn set_painted_pin(&self, pin: Option<PaintedPin>) {
         *self.painted_pin.borrow_mut() = pin;
     }
