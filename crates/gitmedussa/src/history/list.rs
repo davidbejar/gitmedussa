@@ -178,25 +178,35 @@ pub fn commit_row(
         .into_any_element()
 }
 
-/// The extra row above everything (package 4's "Uncommitted changes").
+/// The second line of the extra row: what it is. The screen holds no counts of the file's staged
+/// and unstaged lines, and the row costs no `git` run, so it says only where the changes are.
+pub const EXTRA_DETAIL: &str = "On disk \u{b7} not committed";
+
+/// The extra row above everything (package 4's "Uncommitted changes"), in the form of a commit
+/// row: the same height and columns, a marker where the avatar is, the title, a detail line, and
+/// no hash.
 pub fn extra_row(
     ix: usize,
     label: SharedString,
     selected: bool,
     cx: &mut Context<HistoryView>,
 ) -> AnyElement {
+    let muted = if selected {
+        Hsla::from(theme::body())
+    } else {
+        Hsla::from(theme::muted())
+    };
     div()
         .id(("history-row", ix))
         .debug_selector(|| "history-extra".into())
         .flex()
+        .flex_row()
         .items_center()
         .gap(px(10.))
         .w_full()
         .h(px(ROW_H))
         .px(px(12.))
         .cursor_pointer()
-        .text_size(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
         .bg(if selected {
             Hsla::from(theme::with_alpha(theme::accent(), 0.17))
         } else {
@@ -204,7 +214,50 @@ pub fn extra_row(
         })
         .hover(|style| style.bg(gpui::white().opacity(0.035)))
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.select_extra(window, cx)))
-        .child(label)
+        .child(
+            // Work in progress, as the graph's row says it with its "WIP" tag: the tag's word in
+            // a dashed circle of the avatar's size, in the accent colour.
+            div()
+                .debug_selector(|| "history-extra-marker".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(28.))
+                .rounded_full()
+                .border_2()
+                .border_dashed()
+                .border_color(theme::accent())
+                .text_color(theme::accent())
+                .font_family(mono())
+                .text_size(px(8.5))
+                .font_weight(FontWeight::BOLD)
+                .child("WIP"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .debug_selector(|| "history-extra-title".into())
+                        .truncate()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "history-extra-detail".into())
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child(EXTRA_DETAIL),
+                ),
+        )
         .into_any_element()
 }
 
@@ -238,4 +291,14 @@ pub fn later_line(ix: usize, count: usize, cx: &mut Context<HistoryView>) -> Any
 /// An item that is no longer in the list (the list changed between the count and the build).
 pub fn gone() -> AnyElement {
     div().h(px(ROW_H)).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_detail_line_says_where_the_changes_are() {
+        assert_eq!(EXTRA_DETAIL, "On disk \u{b7} not committed");
+    }
 }

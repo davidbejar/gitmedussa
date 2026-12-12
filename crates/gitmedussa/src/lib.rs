@@ -58,7 +58,7 @@ pub use history::file_view::source::{
 };
 pub use history::file_view::view::{
     bind_file_view_keys, real_clock, BlameStatus, Clock as FileClock, FileView, FileViewEnv,
-    PaintedGutter, PaintedLine, Shown as FileShown, REFRESH_SETTLE, SELECTION_SETTLE,
+    PaintedGutter, PaintedLine, PaintedPin, Shown as FileShown, REFRESH_SETTLE, SELECTION_SETTLE,
 };
 pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
