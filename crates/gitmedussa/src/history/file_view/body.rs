@@ -583,7 +583,9 @@ impl FileView {
             w: width.shown,
             shape: gutter::entry_shape(width.shown),
         };
-        let strip = self.side_shown().then(|| StripInputs {
+        // No check of the side or of a notice here: the body is not drawn at all on the Diff side or
+        // over a notice, so this is only reached with the text shown.
+        let strip = Some(StripInputs {
             sizes: sizes.clone(),
             room: width.room,
         });

@@ -299,6 +299,10 @@ fn the_gutter_has_its_old_width_and_one_strip_on_its_inner_edge(cx: &mut TestApp
 
 #[gpui::test]
 fn there_is_no_strip_with_blame_off_on_the_diff_side_or_over_a_notice(cx: &mut TestAppContext) {
+    // The strip is made inside the text body, which nothing renders in these three states (the
+    // File view is not in the tree on the Diff side, and a notice replaces the text). So the
+    // check is on the rendered tree: no "blame-divider" is there, and the code has no guard of
+    // its own to mutate.
     // Blame off.
     let (fv, cx) = open_file_side(cx);
     answer(&fv.files, cx, numbered_text(10));

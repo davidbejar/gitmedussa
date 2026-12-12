@@ -1,0 +1,74 @@
+//! The sizes of the history list and of the blame gutter survive a restart: one window writes
+//! them to a temporary settings folder, a new window started on that folder has them.
+
+mod common;
+mod divider_common;
+mod file_view_common;
+mod session_common;
+mod tabs_common;
+
+use divider_common::{press_and_move, release};
+use file_view_common::{answer, numbered_text, open_file_side, send_blame, Feed};
+use gitmedussa::{Remembered, StartState, SAVE_PAUSE};
+use gitmedussa_core::settings::{LayoutKey, SettingsStore};
+use gpui::{point, px, TestAppContext};
+use session_common::{counting_writer, TempDir};
+use std::time::Duration;
+use tabs_common::open_start;
+
+#[gpui::test]
+fn the_list_width_and_the_gutter_width_written_by_one_window_are_in_the_next(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("history-restart");
+    {
+        let (fv, cx) = open_file_side(cx);
+        let (writer, _) = counting_writer();
+        let store = dir.store();
+        fv.rig.main.update_in(cx, |m, window, cx| {
+            m.attach_settings_with(store, writer, window, cx)
+        });
+        cx.run_until_parked();
+        answer(&fv.files, cx, numbered_text(50));
+        fv.view.update(cx, |v, cx| v.set_blame(true, cx));
+        cx.run_until_parked();
+        let mut feed = Feed::default();
+        send_blame(
+            &fv.files,
+            cx,
+            feed.commit(29, "Ada Lovelace", "a.rs", &[(0, 50)]),
+        );
+        for (strip, edge, wide) in [
+            ("history-divider", "history-list", 400.),
+            ("blame-divider", "file-gutter-0", 300.),
+        ] {
+            let left = f32::from(cx.debug_bounds(edge).expect("pane").left());
+            let from = cx.debug_bounds(strip).expect("strip").center();
+            let at = point(px(left + wide), from.y);
+            press_and_move(cx, from, &[at]);
+            release(cx, at);
+        }
+        cx.executor()
+            .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+        cx.run_until_parked();
+    }
+    // The first window's last tasks run before the new window opens.
+    cx.run_until_parked();
+    let text = dir.text();
+    assert!(text.contains("layout.history_list"), "{text}");
+    assert!(text.contains("layout.blame_gutter"), "{text}");
+    let store: SettingsStore = dir.store();
+    let start = StartState::Restored(Box::new(Remembered::new(store.settings(), None)));
+    let rig = open_start(cx, false, start);
+    let layout = rig
+        .main
+        .read_with(rig.cx, |m, cx| m.settings_snapshot(cx))
+        .view
+        .layout;
+    let list = layout.size(LayoutKey::HistoryList).expect("the list width");
+    let gutter = layout
+        .size(LayoutKey::BlameGutter)
+        .expect("the gutter width");
+    assert!((list - 400.).abs() <= 3.5, "{list}");
+    assert!((gutter - 300.).abs() <= 3.5, "{gutter}");
+}

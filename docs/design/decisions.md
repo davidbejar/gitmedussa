@@ -679,9 +679,11 @@ not decisions.
 - The gutter's edge is the shared divider (`layout.blame_gutter`), one strip over the body of the
   File view, which does not scroll, never one per line. Default 216 (its width until 0.5.0),
   minimum 140, maximum 400. The code keeps at least 160 past the gutter and the line numbers. The
-  strip exists only while blame is on, the Diff side is not shown and the text is shown: with blame
-  off, on the Diff side or when a notice replaces the text there is none. The gutter keeps its
-  width in a short File view as a drawn size only; the saved size is not touched.
+  strip is part of the text body, which is drawn only with the text shown and blame on: with
+  blame off, on the Diff side (the File view is not drawn at all) or when a notice replaces the
+  text, nothing draws it. The gutter keeps its width in a short File view as a drawn size only;
+  the saved size is not touched. The strip covers the last 6 pixels of the gutter, including its 3
+  pixel colour band, so the band has no tooltip or click of its own there.
 - The row's length is handed down, not measured: the main window gives the history screen the
   centre's width each frame (one line in `MainView::render`, next to the graph's), the screen gives
   the File view the width it keeps for it, and the File view reads it, the window's sizes and the
