@@ -315,10 +315,16 @@ fn assert_the_pick_stays(
     assert!(view.read_with(cx, |v, _| v.blame_on()), "blame stays on");
     let files = files.borrow();
     assert!(!files.loads.is_empty());
+    // A row passed on the way may have been read; the file on disk never is, and the last read
+    // is the picked row's.
     assert!(files
         .loads
         .iter()
-        .all(|(job, _)| job.wanted == FileWanted::Commit(picked)));
+        .all(|(job, _)| job.wanted != FileWanted::WorkTree));
+    assert_eq!(
+        files.loads.last().map(|(job, _)| job.wanted),
+        Some(FileWanted::Commit(picked))
+    );
 }
 
 fn let_go_now(rig: &Rig, cx: &mut VisualTestContext) {

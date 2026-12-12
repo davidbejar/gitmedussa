@@ -433,7 +433,8 @@ impl HistoryView {
     /// (`has_row`; the row itself is set with [`HistoryView::set_extra_row`] first). For a
     /// screen opened with [`HistoryEnv::uncommitted_first`] this ends the hold on the first
     /// selection: the row is selected when it exists, else the first commit as usual. Any other
-    /// screen, and a second answer, change nothing.
+    /// screen, a second answer, and a screen where the user already picked a row (which ended the
+    /// hold) change nothing here: the row is only added.
     pub fn uncommitted_answered(&mut self, has_row: bool, cx: &mut Context<Self>) {
         if !self.model.is_held() {
             return;
@@ -498,6 +499,7 @@ impl HistoryView {
     pub fn select_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         if self.model.select_extra() {
+            self.model.hold_selection(false);
             self.selection_moved(cx);
         }
     }
@@ -514,6 +516,8 @@ impl HistoryView {
             return false;
         }
         if self.model.select_id(id) {
+            // A pick of the user ends the hold: the answer then only adds the row.
+            self.model.hold_selection(false);
             self.selection_moved(cx);
         }
         true
@@ -571,6 +575,7 @@ impl HistoryView {
 
     fn move_selection(&mut self, by: isize, cx: &mut Context<Self>) {
         if self.model.move_selection(by) {
+            self.model.hold_selection(false);
             if let Some(ix) = self.model.selected_item() {
                 // The last item brings the footer into view with it.
                 let ix = if ix + 1 == self.model.item_count() {

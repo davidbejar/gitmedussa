@@ -25,6 +25,10 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Changing state in `render` is deliberate: focus gained by a click is only seen from a
+        // draw (rule I5 of the gpui-rules skill). It cannot loop: `search_focused` is stored
+        // here, so `gained` is false in the next frame, and closing the history leaves nothing
+        // more to close.
         let focused = self.search.input().focus_handle(cx).is_focused(window);
         let gained = focused && !self.search_focused;
         self.search_focused = focused;
