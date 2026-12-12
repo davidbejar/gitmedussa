@@ -188,10 +188,10 @@ fn a_narrow_window_shows_less_and_keeps_the_saved_width(cx: &mut TestAppContext)
     let (fv, cx) = open_fv(cx, ViewKind::Diff);
     set_saved(&fv, cx, layout_with(LayoutKey::HistoryList, 500.));
     assert_eq!(width(cx, LIST), 500.);
-    // 800 less the left panel (240) and the strip of the right one (28) leaves 532.
-    cx.simulate_resize(size(px(800.), px(600.)));
+    // 860 less the left panel (240) and the strip of the right one (28) leaves 592.
+    cx.simulate_resize(size(px(860.), px(600.)));
     cx.run_until_parked();
-    assert_eq!(width(cx, LIST), 532. - 320.);
+    assert_eq!(width(cx, LIST), 592. - 320.);
     cx.simulate_resize(size(px(500.), px(600.)));
     cx.run_until_parked();
     assert_eq!(width(cx, LIST), 220.);
@@ -443,10 +443,14 @@ fn an_entry_cuts_the_author_first_then_hides_the_age_and_keeps_the_avatar_and_th
         assert_eq!(drawn(cx, "file-gutter-age-0"), w >= 207., "age at {w}");
         authors.push(width(cx, "file-gutter-author-0"));
     }
-    // The author's room grows with the gutter (when narrow it is cut, when wide it is whole).
+    // The author's room is what gives way first: it grows with the gutter, and drops once, where
+    // the age comes in and takes its share.
+    assert!(authors[0] < authors[1], "{authors:?}");
+    assert!(authors[1] > authors[2], "{authors:?}");
     assert!(
-        authors.windows(2).all(|pair| pair[0] <= pair[1]),
+        authors[2] < authors[3] && authors[3] < authors[4],
         "{authors:?}"
     );
-    assert!(authors[4] > authors[2]);
+    // At the widest the room is wide enough for a long name.
+    assert!(authors[4] >= 240., "{authors:?}");
 }

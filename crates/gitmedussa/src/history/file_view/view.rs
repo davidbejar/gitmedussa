@@ -1125,6 +1125,11 @@ impl FileView {
         text + self.gutter.as_ref().map_or(0, |g| g.heap_bytes())
     }
 
+    /// The screen this view lives in, while it is open.
+    pub(super) fn history_entity(&self) -> Option<Entity<HistoryView>> {
+        self.history.upgrade()
+    }
+
     /// How many times the view was drawn.
     pub fn draws(&self) -> u64 {
         self.draws.get()

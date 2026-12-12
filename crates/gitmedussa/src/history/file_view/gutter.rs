@@ -5,7 +5,7 @@
 //! [`CODE_MIN`] when the File view's width allows it.
 
 use super::body::{NUM_W, TEXT_PAD_L};
-use crate::shell::divider::{Limits, Spec};
+use crate::shell::divider::{model, Limits, Pane, Spec};
 use gitmedussa_core::settings::LayoutKey;
 
 /// The gutter's divider: default 216 (the width it always had), between 140 and 400. Working
@@ -54,10 +54,22 @@ pub struct GutterWidth {
 
 /// The gutter's width for the saved `wanted` in a File view `width` wide.
 pub fn gutter_width(wanted: f32, width: f32) -> GutterWidth {
-    let _ = (wanted, width, NUM_W, TEXT_PAD_L);
+    let limits = BLAME_GUTTER.limits;
+    // A length that is not a number counts as not known.
+    if width.is_nan() || width <= 0. {
+        return GutterWidth {
+            shown: limits.clamp(wanted),
+            room: None,
+        };
+    }
+    let [shown] = model::shown(
+        &[Pane { limits, wanted }],
+        width,
+        NUM_W + TEXT_PAD_L + CODE_MIN,
+    );
     GutterWidth {
-        shown: 0.,
-        room: None,
+        shown,
+        room: Some(model::room(width, NUM_W + TEXT_PAD_L + CODE_MIN, 0.)),
     }
 }
 
@@ -72,8 +84,9 @@ pub struct EntryShape {
 
 /// The shape of an entry in a gutter `width` wide.
 pub fn entry_shape(width: f32) -> EntryShape {
-    let _ = width;
-    EntryShape { age: false }
+    EntryShape {
+        age: width >= AGE_FROM,
+    }
 }
 
 #[cfg(test)]

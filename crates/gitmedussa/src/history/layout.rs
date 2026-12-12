@@ -36,11 +36,19 @@ pub struct ListWidth {
 
 /// The list's width for the saved `wanted` in a row `centre` long.
 pub fn list_width(wanted: f32, centre: f32) -> ListWidth {
-    let _ = (wanted, centre);
-    let _ = (model::room, Pane::clone);
+    let limits = HISTORY_LIST.limits;
+    // A length that is not a number counts as not known.
+    if centre.is_nan() || centre <= 0. {
+        return ListWidth {
+            shown: limits.clamp(wanted),
+            room: None,
+        };
+    }
+    let [shown] = model::shown(&[Pane { limits, wanted }], centre, VIEW_MIN);
     ListWidth {
-        shown: 0.,
-        room: None,
+        shown,
+        // The view's room, as the left panel's divider has it: nothing else in the row.
+        room: Some(model::room(centre, VIEW_MIN, 0.)),
     }
 }
 
