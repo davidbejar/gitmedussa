@@ -1,11 +1,19 @@
 //! The edges between the columns of the graph: the strips that grab them, how they look, and what
 //! a drag, a release and a double-click do to the column widths.
 //!
-//! There is one strip per edge, never one per row, over the header and the list. At rest a strip
-//! draws nothing. Under the pointer it shows a line of [`LINE_W`] pixels in the middle of the
-//! strip, in the accent colour at 60 %; while it is dragged the line is the accent colour at full
-//! opacity. The hover is the style system's (no state, no redraw of its own); only "held" is a
-//! field of the view, so that nothing runs while nothing is dragged.
+//! There is one strip per edge, never one per row, over the header and the list. A strip is a bare
+//! element that takes the mouse, shows the resize cursor and starts the drag. How an edge looks and
+//! what a release does are done by one canvas for all the strips ([`edges_layer`]), laid over the
+//! view: it puts a hitbox on every strip, paints the line of the edge under the pointer ([`LINE_W`]
+//! pixels wide, in the middle of the 6 px strip, over the full height of the view: the accent
+//! colour at 60 %; at full opacity while the edge is dragged; nothing at rest), and registers one
+//! mouse listener for the view (and one that asks for a frame when the pointer enters or leaves an
+//! edge, which nothing else would). The release listener ends a drag on a release anywhere, and puts the
+//! columns back on a double-click on a strip. One canvas and one listener replace what a child
+//! element and three listeners on each strip would cost in allocations in every frame (the graph
+//! is the product's hot path; `tests/graph_alloc.rs` holds the bound).
+//!
+//! Only "held" is a field of the view, so that nothing runs while nothing is dragged.
 //!
 //! The widths are kept in the window's [`super::SharedColumns`], not in the shared `Sizes` of the
 //! other dividers: the graph keeps its own column code and its `columns.*` keys. A drag changes
@@ -13,9 +21,15 @@
 //! sends one [`ColumnsSettled`], which the window saves on.
 
 use super::{ColumnsSettled, GraphView};
-use crate::graph::columns::{auto_graph_width, drag, reset, Divider, Mode};
+use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode};
 use crate::theme;
-use gpui::{div, prelude::*, px, ClickEvent, Context, EmptyView, MouseButton, Rgba, SharedString};
+use gpui::{
+    canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
+    Hitbox, HitboxBehavior, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Rgba, WeakEntity,
+    Window,
+};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// The payload of a drag of a divider between two columns.
 #[derive(Clone, Copy)]
@@ -53,14 +67,7 @@ pub(super) const ALL_DIVIDERS: [Divider; 5] = [
 /// The strip that grabs `divider`, which is `x` from the left edge of the view: as high as the
 /// view, so that it is the same line in the header and along every row. It takes the mouse from
 /// the rows under it (a press on the line starts a drag and selects nothing) but not the wheel.
-/// `held` is whether a drag of this divider is on.
-pub(super) fn divider_strip(
-    divider: Divider,
-    mode: Mode,
-    x: f32,
-    held: bool,
-    cx: &mut Context<GraphView>,
-) -> impl IntoElement {
+pub(super) fn divider_strip(divider: Divider, mode: Mode, x: f32) -> impl IntoElement {
     let name = match (divider, mode) {
         (Divider::LabelsGraph, _) => "graph-divider-labels-graph",
         (Divider::GraphMessage, _) => "graph-column-resize",
@@ -69,23 +76,8 @@ pub(super) fn divider_strip(
         (Divider::AuthorDate, _) => "graph-divider-author-date",
         (Divider::DateSha, _) => "graph-divider-date-sha",
     };
-    let line = div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(px((HANDLE_W - LINE_W) / 2.))
-        .w(px(LINE_W));
-    // A `&str` over 23 bytes is copied into a shared string on every conversion: build it once
-    // here, from the static name.
-    let group = SharedString::new_static(name);
-    let line = if held {
-        line.bg(held_line())
-    } else {
-        line.group_hover(group.clone(), |style| style.bg(hover_line()))
-    };
     div()
         .id(name)
-        .group(group)
         .debug_selector(|| name.into())
         .absolute()
         .top_0()
@@ -94,22 +86,93 @@ pub(super) fn divider_strip(
         .w(px(HANDLE_W))
         .cursor_col_resize()
         .block_mouse_except_scroll()
-        .child(line)
         .on_drag(DividerDrag(divider), |_, _, _, cx| cx.new(|_| EmptyView))
-        // A release over the strip or anywhere else ends the drag.
-        .on_mouse_up(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.settle_columns(cx)),
-        )
-        .on_mouse_up_out(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.settle_columns(cx)),
-        )
-        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-            if event.click_count() == 2 {
-                this.reset_columns(divider, cx);
+}
+
+/// The edge whose strip the pointer is over, if any.
+fn under_pointer(found: &Hitboxes, window: &Window) -> Option<Divider> {
+    found
+        .iter()
+        .flatten()
+        .find(|(_, hitbox)| hitbox.is_hovered(window))
+        .map(|(divider, _)| *divider)
+}
+
+/// The edges of a frame: each divider the layout has, with the hitbox laid on its strip.
+type Hitboxes = [Option<(Divider, Hitbox)>; ALL_DIVIDERS.len()];
+
+/// The canvas laid over the view, after the list and the strips, for all the edges: see the
+/// module's documentation. `held` is the edge being dragged; `release` is the view, which a
+/// release or a double-click is told to.
+pub(super) fn edges_layer(
+    plan: Budget,
+    held: Option<Divider>,
+    hovered: Rc<Cell<Option<Divider>>>,
+    release: WeakEntity<GraphView>,
+) -> impl IntoElement {
+    canvas(
+        move |view: Bounds<Pixels>, window, _| {
+            let mut found: Hitboxes = Default::default();
+            for (slot, divider) in found.iter_mut().zip(ALL_DIVIDERS) {
+                if let Some(x) = plan.divider_x(divider) {
+                    let strip = Bounds::new(
+                        point(view.left() + px(x - HANDLE_W / 2.), view.top()),
+                        size(px(HANDLE_W), view.size.height),
+                    );
+                    // Under the strip's own hitbox, which blocks the mouse: this one only says
+                    // whether the pointer is over the strip, and is hidden by whatever covers it.
+                    *slot = Some((divider, window.insert_hitbox(strip, HitboxBehavior::Normal)));
+                }
             }
-        }))
+            found
+        },
+        move |view, found, window, _| {
+            let under = under_pointer(&found, window);
+            hovered.set(under);
+            for (divider, hitbox) in found.iter().flatten() {
+                let colour = if held == Some(*divider) {
+                    held_line()
+                } else if under == Some(*divider) {
+                    hover_line()
+                } else {
+                    continue;
+                };
+                let line = Bounds::new(
+                    point(
+                        hitbox.bounds.left() + px((HANDLE_W - LINE_W) / 2.),
+                        view.top(),
+                    ),
+                    size(px(LINE_W), view.size.height),
+                );
+                window.paint_quad(fill(line, colour));
+            }
+            // One listener for the view. It sees every release in the capture phase, before any
+            // element does, and does nothing unless a change is pending.
+            let found = Rc::new(found);
+            let moves = Rc::clone(&found);
+            let view_id = window.current_view();
+            // Nothing redraws when the pointer comes onto an edge or leaves it: ask for a frame
+            // when it does, as an element with a hover style does.
+            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble && under_pointer(&moves, window) != hovered.get()
+                {
+                    cx.notify(view_id);
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
+                    return;
+                }
+                let over = under_pointer(&found, window);
+                let clicks = event.click_count;
+                release
+                    .update(cx, |this, cx| this.released(over, clicks, cx))
+                    .ok();
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 impl GraphView {
@@ -156,6 +219,21 @@ impl GraphView {
         }
         if was_held || changed || before.is_some() {
             cx.notify();
+        }
+    }
+
+    /// The left button was released, `clicks` being the system's click count, with the pointer over
+    /// the strip of `over` (if over one). The second click of a double-click on a strip puts the
+    /// columns back, unless the press that began it went on to drag; any release ends a drag.
+    pub(super) fn released(
+        &mut self,
+        over: Option<Divider>,
+        clicks: usize,
+        cx: &mut Context<Self>,
+    ) {
+        match over {
+            Some(divider) if clicks == 2 && self.held.is_none() => self.reset_columns(divider, cx),
+            _ => self.settle_columns(cx),
         }
     }
 

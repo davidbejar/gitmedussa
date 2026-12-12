@@ -117,6 +117,6 @@ fn one_redraw_of_the_compact_graph_stays_within_its_bound(cx: &mut TestAppContex
 
 /// The allocations of a redraw of the graph before the column edges got their visible line (`43bf659e`,
 /// measured by this test) were 2641 wide and 1965 compact. The bounds are what the edges may add
-/// to that: about 15.
-const WIDE_BOUND: u64 = 2641 + 15;
-const COMPACT_BOUND: u64 = 1965 + 15;
+/// to that: 5. (With a child element and three listeners on each strip it was 56 more wide and 34 more compact.)
+const WIDE_BOUND: u64 = 2641 + 5;
+const COMPACT_BOUND: u64 = 1965 + 5;

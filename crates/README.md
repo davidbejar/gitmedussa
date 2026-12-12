@@ -589,8 +589,9 @@ widths (`columns::Chosen`) live in the window, shared by the graph views of all
 its repositories (`SharedColumns`, read once per frame), and are saved with the other view
 choices (the settings file, iteration 4); a column that was
 not dragged keeps its own width (the graph its automatic one). The strips and the drag code are in
-`graph/view/edges.rs`: under the pointer a strip shows a 2 px accent line (60 %; full while it is
-dragged), a double-click puts back the columns the divider moves (`columns::reset`), and a release
+`graph/view/edges.rs`: under the pointer an edge shows a 2 px accent line (60 %; full while it is
+dragged; one canvas for all strips paints it, `tests/graph_alloc.rs` bounds the allocations of a
+redraw), a double-click puts back the columns the divider moves (`columns::reset`), and a release
 or a reset sends one `ColumnsSettled`, which the window saves on (a width equal to its default is
 saved as nothing). Which layout is used depends on
 the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is

@@ -680,15 +680,22 @@ Compact layout: labels|graph, graph|message, message|date (the single date colum
   strip, over the full height of the graph view, in the accent colour at 60 % opacity; while it is
   dragged the line is the accent colour at full opacity. At rest nothing is drawn. The old faint
   shade is gone. The colours are two small functions in `graph/view/edges.rs` that mirror
-  `hover_line()` and `held_line()` of the shared divider; the graph keeps its own copy. The hover
-  is the toolkit's group hover (no state, no redraw of its own); only the held edge is a field of
-  the view.
+  `hover_line()` and `held_line()` of the shared divider; the graph keeps its own copy.
+- Cost per frame. The graph is the hot path, so the edges add almost nothing to a frame: a strip
+  is a bare element (cursor, mouse block, drag start), and one canvas laid over the view, for all
+  the strips, puts a hitbox on each strip, paints the line of the edge under the pointer, and
+  registers two window listeners for the whole view (a mouse move that asks for a frame when the
+  pointer enters or leaves an edge, and the release, which ends a drag and handles the
+  double-click). Counted with a counting allocator for one redraw of the full window
+  (`tests/graph_alloc.rs`): before the edges had a line, 2641 allocations wide and 1965 compact;
+  with a child element and three listeners on each strip, 2697 and 1999; now 2642 and 1967, and the
+  test holds both to 5 over the first figures. Only the held edge is a field of the view.
 - Double-click. A double-click (a click count of two) on an edge puts back the columns that edge
   moves: labels|graph resets the labels (184) and the lanes; graph|message the lanes;
   message|author the author column (132); message|date in the compact layout the date column
   (108); author|date both (132, 104); date|sha both (104, 68). The lanes column goes back to
   being chosen from the history, not to a width. A single click, or two single clicks, change
-  nothing. Reading, not a decision: "that column" was read as "the columns the edge moves", so
+  nothing, and a second press that goes on to drag is a drag, not a reset. Reading, not a decision: "that column" was read as "the columns the edge moves", so
   that the SHA column can be put back too. The alternative is the column to the left of the edge
   only.
 - Saved. The drag changes the widths as the pointer moves and asks for no save. The release (over

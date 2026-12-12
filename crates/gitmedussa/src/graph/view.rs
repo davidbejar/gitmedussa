@@ -37,7 +37,7 @@ use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod edges;
-use edges::{divider_strip, DividerDrag, ALL_DIVIDERS};
+use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
 mod narrow;
 mod refresh;
 mod searching;
@@ -154,6 +154,8 @@ pub struct GraphView {
     /// The edge between two columns a drag is on, from its first move until the pointer is
     /// released.
     held: Option<Divider>,
+    /// The edge the pointer was over when the last frame was painted (see [`edges`]).
+    hovered_edge: Rc<Cell<Option<Divider>>>,
     /// The widths as they were before the change in progress began (a drag, a reset); `None` when
     /// nothing has changed since the last [`ColumnsSettled`].
     columns_before: Option<Chosen>,
@@ -237,6 +239,7 @@ impl GraphView {
             texts: TextCache::default(),
             chosen: SharedColumns::default(),
             held: None,
+            hovered_edge: Rc::default(),
             columns_before: None,
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
@@ -1247,8 +1250,15 @@ impl GraphView {
             // One strip per divider, over the header and the list: never one per row.
             .children(ALL_DIVIDERS.into_iter().filter_map(|divider| {
                 plan.divider_x(divider)
-                    .map(|x| divider_strip(divider, plan.mode, x, held == Some(divider), cx))
+                    .map(|x| divider_strip(divider, plan.mode, x))
             }))
+            // The line of the edge under the pointer, and the release, for all the strips.
+            .child(edges_layer(
+                plan,
+                held,
+                Rc::clone(&self.hovered_edge),
+                cx.weak_entity(),
+            ))
     }
 }
 

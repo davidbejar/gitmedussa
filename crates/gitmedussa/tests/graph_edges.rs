@@ -422,6 +422,40 @@ fn a_double_click_in_the_compact_layout_puts_back_the_columns_it_moves(cx: &mut 
 }
 
 #[gpui::test]
+fn a_second_press_that_goes_on_to_drag_moves_the_edge_and_does_not_reset_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open_graph(cx, WIDE);
+    let start = widths(cx, &WIDE_CELLS);
+    let at = on_strip(cx, AUTHOR_DATE.strip);
+    let none = Modifiers::none();
+    cx.simulate_click(at, none);
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        modifiers: none,
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_move(at + point(px(4.), px(0.)), MouseButton::Left, none);
+    let to = at + point(px(25.), px(0.));
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_event(MouseUpEvent {
+        position: to,
+        modifiers: none,
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    cx.run_until_parked();
+    let after = widths(cx, &WIDE_CELLS);
+    assert!(
+        (after[3] - start[3] - 25.).abs() < 0.6,
+        "{start:?} -> {after:?}"
+    );
+    assert!(saved_columns(&view, cx).author.is_some());
+}
+
+#[gpui::test]
 fn a_single_click_on_an_edge_changes_nothing(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-single");
     let (view, cx, count) = open_saving(cx, WIDE, &dir);
