@@ -44,7 +44,16 @@ impl Repo {
 
 impl Drop for Repo {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.base);
+        // A `git` run that a worker thread of the window started may still be writing into the
+        // folder (an index lock, say), and then one removal fails with "directory not empty":
+        // try again for a short time.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::fs::remove_dir_all(&self.base).is_err()
+            && self.base.exists()
+            && std::time::Instant::now() < end
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }
 

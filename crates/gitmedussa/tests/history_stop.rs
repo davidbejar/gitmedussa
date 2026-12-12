@@ -144,14 +144,28 @@ fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppC
     assert_eq!(spawned, 1, "{spawned} cat-file processes for 30 selections");
 }
 
-// Not run on Windows: on the Windows ARM64 runner no read was ever cut short in a minute of
-// selections with a zero limit (one `cat-file` the whole time), for a reason not found yet. The
-// core tests of `cancel_if_stalled` run there.
-#[cfg(unix)]
 #[gpui::test]
 fn a_stalled_read_is_cut_short_and_replaced(cx: &mut TestAppContext) {
-    // With no time allowed, every read still in flight counts as stalled and the next selection
-    // cuts it short: more than one `cat-file` is started.
-    let spawned = quick_selections(cx, "stalled", Duration::ZERO, |spawned| spawned >= 2);
-    assert!(spawned >= 2, "{spawned} cat-file process for 30 selections");
+    // The stand-in never answers, so the first read hangs. The limit is above the time a
+    // process takes to start on Windows, so a process is never cut short before it is running
+    // (with no time allowed, the next selection killed each new `cat-file` before the stand-in
+    // had written anything, on a slow start). Once the limit has passed, the next selection cuts
+    // the hung read short and a second process starts: two beat files have then existed.
+    let (world, cx) = open_with_stall(
+        cx,
+        "stalled",
+        "hang-cat-file",
+        Head::Unknown,
+        Some(Duration::from_millis(300)),
+    );
+    show(&world, cx, world.commits.main[0]);
+    wait_until_beating(cx, &world, "cat-file", 1);
+    let history = world.main.read_with(cx, |m, _| m.history_view()).unwrap();
+    let mut n = 0usize;
+    poll(cx, "the hung read to be cut short and replaced", |cx| {
+        n += 1;
+        let id = world.commits.main[n % 4];
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(id, window, cx)));
+        beat_files(&world.dir, "cat-file").len() >= 2
+    });
 }

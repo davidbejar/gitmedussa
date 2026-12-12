@@ -14,9 +14,10 @@ pub mod text;
 pub mod view;
 
 pub use points::{HistoryPoint, PointSink};
+#[doc(hidden)]
+pub use source::source_with_git_and_stall;
 pub use source::{
-    real_source, source_with_git, source_with_git_and_stall, HistorySource, Message, Sender,
-    SidesJob, StartHistory, Stop,
+    real_source, source_with_git, HistorySource, Message, Sender, SidesJob, StartHistory, Stop,
 };
 pub use view::{
     bind_history_keys, DiffWorker, HistoryEnv, HistoryEvent, HistorySelection, HistoryView,
