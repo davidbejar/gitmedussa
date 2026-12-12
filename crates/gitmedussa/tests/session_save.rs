@@ -247,7 +247,10 @@ fn the_snapshot_has_the_tabs_the_active_one_the_recents_and_the_folds(cx: &mut T
 fn the_view_choices_make_the_round_trip_through_a_real_file(cx: &mut TestAppContext) {
     let dir = TempDir::new("roundtrip");
     let mut first = settings(&["one"], 0, &[]);
-    first.view.panels.left_width = Some(310.);
+    first
+        .view
+        .layout
+        .set_size(gitmedussa_core::settings::LayoutKey::LeftPanel, Some(310.));
     first.view.columns.labels = Some(190.);
     first.set_folds(
         &folder("one"),
@@ -280,9 +283,14 @@ fn the_view_choices_make_the_round_trip_through_a_real_file(cx: &mut TestAppCont
     assert_eq!(file.view.stash_layout, FileLayoutSetting::Tree);
     assert_eq!(file.view.file_layout, FileLayoutSetting::Tree);
     assert_eq!(file.view.uncommitted_layout, FileLayoutSetting::Path);
-    assert_eq!(file.view.panels.left_width, Some(310.));
+    assert_eq!(
+        file.view
+            .layout
+            .size(gitmedussa_core::settings::LayoutKey::LeftPanel),
+        Some(310.)
+    );
     assert_eq!(file.view.columns.labels, Some(190.));
-    assert!(!file.view.panels.details_collapsed);
+    assert!(!file.view.layout.right_collapsed);
 
     // A second run reads the file and has the same choices.
     drop(rig);

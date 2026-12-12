@@ -131,8 +131,14 @@ fn the_view_choices_and_the_folds_are_in_place_before_anything_is_drawn(cx: &mut
     saved.view.diff.mode = gitmedussa_core::settings::DiffModeSetting::Split;
     saved.view.diff.whole_file = true;
     saved.view.uncommitted_layout = FileLayoutSetting::Tree;
-    saved.view.panels.left_width = Some(300.);
-    saved.view.panels.right_width = Some(500.);
+    saved
+        .view
+        .layout
+        .set_size(gitmedussa_core::settings::LayoutKey::LeftPanel, Some(300.));
+    saved
+        .view
+        .layout
+        .set_size(gitmedussa_core::settings::LayoutKey::RightPanel, Some(500.));
     saved.set_folds(
         &folder("one"),
         vec![(FoldKey::Section(Section::Tags), true)],

@@ -201,7 +201,9 @@ mod tests {
     fn the_view_choices_and_the_folds_are_carried() {
         let mut s = settings(&["a"], 0, &[]);
         s.view.diff.whole_file = true;
-        s.view.panels.left_width = Some(300.);
+        s.view
+            .layout
+            .set_size(gitmedussa_core::settings::LayoutKey::LeftPanel, Some(300.));
         s.set_folds(
             &p("a"),
             vec![(

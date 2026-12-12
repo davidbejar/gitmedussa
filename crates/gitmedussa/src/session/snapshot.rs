@@ -57,7 +57,8 @@ mod tests {
         let mut settings = Settings::new();
         settings.view.diff.whole_file = true;
         let mut view = ViewSettings::default();
-        view.panels.left_width = Some(300.);
+        view.layout
+            .set_size(gitmedussa_core::settings::LayoutKey::LeftPanel, Some(300.));
         fill(&mut settings, tabs(&["a", "b"], &["x"]), view, vec![]);
         assert_eq!(settings.tabs, tabs(&["a", "b"], &["x"]));
         assert_eq!(settings.view, view);

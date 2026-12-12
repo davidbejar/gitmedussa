@@ -55,7 +55,11 @@ fn a_drag_of_a_panel_divider_is_saved(cx: &mut TestAppContext) {
     rig.cx.run_until_parked();
     pass_the_pause(&mut rig);
     assert_eq!(writes(&count), 1);
-    let width = saved(&dir).view.panels.left_width.expect("a saved width");
+    let width = saved(&dir)
+        .view
+        .layout
+        .size(gitmedussa_core::settings::LayoutKey::LeftPanel)
+        .expect("a saved width");
     assert!((width - 300.).abs() < 1.5, "{width}");
 }
 

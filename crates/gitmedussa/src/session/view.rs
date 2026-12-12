@@ -11,7 +11,8 @@ use crate::page::PanelChoices;
 use crate::shell::commit_details::{DetailsChoices, FileLayout};
 use crate::shell::panels::{LEFT_DEFAULT, LEFT_MAX, LEFT_MIN, RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN};
 use gitmedussa_core::settings::{
-    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, PanelSettings, ViewSettings,
+    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, LayoutKey, LayoutSettings,
+    ViewSettings,
 };
 
 /// The view choices as the window holds them.
@@ -41,6 +42,15 @@ pub(crate) fn to_settings(live: &Live) -> ViewSettings {
     let diff = &live.diff;
     let columns = &live.columns;
     let not_default = |width: f32, default: f32| (width != default).then_some(width);
+    let mut layout = LayoutSettings::default();
+    layout.set_size(
+        LayoutKey::LeftPanel,
+        not_default(live.left_width, LEFT_DEFAULT),
+    );
+    layout.set_size(
+        LayoutKey::RightPanel,
+        not_default(live.right_width, RIGHT_DEFAULT),
+    );
     ViewSettings {
         diff: DiffSettings {
             mode: match diff.mode {
@@ -63,11 +73,7 @@ pub(crate) fn to_settings(live: &Live) -> ViewSettings {
             sha: columns.sha,
             meta: columns.meta,
         },
-        panels: PanelSettings {
-            left_width: not_default(live.left_width, LEFT_DEFAULT),
-            right_width: not_default(live.right_width, RIGHT_DEFAULT),
-            details_collapsed: false,
-        },
+        layout,
     }
 }
 
@@ -101,12 +107,12 @@ pub(crate) fn from_settings(view: &ViewSettings) -> Live {
             meta: columns.meta,
         },
         left_width: view
-            .panels
-            .left_width
+            .layout
+            .size(LayoutKey::LeftPanel)
             .map_or(LEFT_DEFAULT, |w| w.clamp(LEFT_MIN, LEFT_MAX)),
         right_width: view
-            .panels
-            .right_width
+            .layout
+            .size(LayoutKey::RightPanel)
             .map_or(RIGHT_DEFAULT, |w| w.clamp(RIGHT_MIN, RIGHT_MAX)),
     }
 }
@@ -222,10 +228,10 @@ mod tests {
             ..Live::default()
         };
         let view = to_settings(&live);
-        assert_eq!(view.panels.left_width, Some(300.));
-        assert_eq!(view.panels.right_width, None);
+        assert_eq!(view.layout.size(LayoutKey::LeftPanel), Some(300.));
+        assert_eq!(view.layout.size(LayoutKey::RightPanel), None);
         assert!(
-            !view.panels.details_collapsed,
+            !view.layout.right_collapsed,
             "the panel follows the selection"
         );
         assert_eq!(from_settings(&view), live);
@@ -234,13 +240,13 @@ mod tests {
     #[test]
     fn saved_panel_widths_are_cut_to_the_limits_of_a_drag() {
         let mut view = ViewSettings::default();
-        view.panels.left_width = Some(MAX_WIDTH);
-        view.panels.right_width = Some(1.);
+        view.layout.set_size(LayoutKey::LeftPanel, Some(MAX_WIDTH));
+        view.layout.set_size(LayoutKey::RightPanel, Some(1.));
         let live = from_settings(&view);
         assert_eq!(live.left_width, LEFT_MAX);
         assert_eq!(live.right_width, RIGHT_MIN);
-        view.panels.left_width = Some(2.);
-        view.panels.right_width = Some(MAX_WIDTH);
+        view.layout.set_size(LayoutKey::LeftPanel, Some(2.));
+        view.layout.set_size(LayoutKey::RightPanel, Some(MAX_WIDTH));
         let live = from_settings(&view);
         assert_eq!(live.left_width, LEFT_MIN);
         assert_eq!(live.right_width, RIGHT_MAX);
