@@ -31,29 +31,46 @@ pub struct FileCalls {
     pub releases: usize,
     pub stops: usize,
     pub made: usize,
+    /// A text reader is alive: a load came and no release or stop since. The real source keeps
+    /// one reader and drops an older request when a new one comes.
+    pub text_alive: bool,
+    /// A blame run is alive: it was started and not stopped since. The real source stops the
+    /// one that runs before it starts the next.
+    pub blame_alive: bool,
 }
 
 struct FileHand(Rc<RefCell<FileCalls>>);
 
 impl FileSource for FileHand {
     fn load(&mut self, job: TextJob, out: FileSender) {
-        self.0.borrow_mut().loads.push((job, out));
+        let mut calls = self.0.borrow_mut();
+        calls.text_alive = true;
+        calls.loads.push((job, out));
     }
 
     fn start_blame(&mut self, job: BlameJob, out: FileSender) {
-        self.0.borrow_mut().blames.push((job, out));
+        let mut calls = self.0.borrow_mut();
+        calls.blame_alive = true;
+        calls.blames.push((job, out));
     }
 
     fn stop_blame(&mut self) {
-        self.0.borrow_mut().blame_stops += 1;
+        let mut calls = self.0.borrow_mut();
+        calls.blame_stops += 1;
+        calls.blame_alive = false;
     }
 
     fn release_text(&mut self) {
-        self.0.borrow_mut().releases += 1;
+        let mut calls = self.0.borrow_mut();
+        calls.releases += 1;
+        calls.text_alive = false;
     }
 
     fn stop(&mut self) {
-        self.0.borrow_mut().stops += 1;
+        let mut calls = self.0.borrow_mut();
+        calls.stops += 1;
+        calls.text_alive = false;
+        calls.blame_alive = false;
     }
 }
 
