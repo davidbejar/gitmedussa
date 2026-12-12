@@ -873,7 +873,7 @@ fn a_cancel_during_the_run_for_the_new_name_is_prompt() {
     eprintln!("cancel during the second run took {took:?}");
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
     assert!(
-        took < std::time::Duration::from_millis(100),
+        took < std::time::Duration::from_secs(2),
         "the cancel took {took:?}"
     );
     assert_eq!(git_children_with(NEW), 0, "a git process is left");

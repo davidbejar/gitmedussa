@@ -490,6 +490,7 @@ fn a_stop_hook_runs_once_when_the_screen_is_dropped_without_being_closed(cx: &mu
                     start: oid(30),
                     head: None,
                     initial: ViewKind::Diff,
+                    blame: false,
                     choices: gitmedussa::SharedChoices::new(),
                     source: Box::new(Idle),
                     worker: None,

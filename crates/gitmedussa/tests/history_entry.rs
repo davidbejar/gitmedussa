@@ -49,6 +49,14 @@ fn opened_with(rig: &Rig, cx: &mut VisualTestContext) -> (Vec<u8>, ()) {
         .read_with(cx, |m, _| m.history_view())
         .expect("the history is open");
     assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::Diff);
+    // The window registers a File view; the screen still opens on the Diff side with blame off.
+    assert!(!history.read_with(cx, |h, _| h.blame_wanted()));
+    let view = rig
+        .main
+        .read_with(cx, |m, _| m.history_file_view())
+        .expect("the File view is registered");
+    assert!(!view.read_with(cx, |v, _| v.side_shown()));
+    assert!(!view.read_with(cx, |v, _| v.blame_on()));
     (history.read_with(cx, |h, _| h.path().to_vec()), ())
 }
 

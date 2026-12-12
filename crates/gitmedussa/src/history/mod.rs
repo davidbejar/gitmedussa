@@ -15,6 +15,8 @@ pub mod uncommitted;
 pub mod view;
 
 pub use points::{HistoryPoint, PointSink};
+#[doc(hidden)]
+pub use source::source_with_git_and_stall;
 pub use source::{
     real_source, source_with_git, HistorySource, Message, Sender, SidesJob, StartHistory, Stop,
 };

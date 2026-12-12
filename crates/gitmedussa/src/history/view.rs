@@ -156,6 +156,9 @@ pub struct HistoryEnv {
     pub head: Option<ObjectId>,
     /// Which side is shown first.
     pub initial: ViewKind,
+    /// The File side is asked for with blame on (the menu's "File blame"). The screen only keeps
+    /// the wish ([`HistoryView::blame_wanted`]); the File view acts on it.
+    pub blame: bool,
     /// The window's diff choices.
     pub choices: SharedChoices,
     /// Where the rows come from.
@@ -198,6 +201,8 @@ pub struct HistoryView {
     kind: ViewKind,
     /// The side the screen was asked to open in; the File side only once a view is registered.
     wanted: ViewKind,
+    /// The screen was opened for blame (the File view reads it).
+    blame: bool,
     file_view: Option<AnyView>,
     header_extra: Option<AnyView>,
     extra_note: Option<SharedString>,
@@ -255,6 +260,7 @@ impl HistoryView {
             start,
             head,
             initial,
+            blame,
             choices,
             mut source,
             worker,
@@ -357,6 +363,7 @@ impl HistoryView {
             choices,
             kind: ViewKind::Diff,
             wanted: initial,
+            blame,
             file_view: None,
             header_extra: None,
             extra_note: None,
@@ -681,6 +688,11 @@ impl HistoryView {
     pub fn set_header_extra(&mut self, view: Option<AnyView>, cx: &mut Context<Self>) {
         self.header_extra = view;
         cx.notify();
+    }
+
+    /// Whether the screen was opened for blame (see [`HistoryEnv::blame`]).
+    pub fn blame_wanted(&self) -> bool {
+        self.blame
     }
 
     /// Which side is shown.

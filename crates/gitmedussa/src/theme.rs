@@ -116,6 +116,17 @@ pub fn with_alpha(colour: Rgba, alpha: f32) -> Rgba {
     Rgba { a: alpha, ..colour }
 }
 
+/// The fill of the row a pop-up menu is about, the accent at 0.14 (the mockup's `fileRow` target).
+pub fn target_fill() -> Rgba {
+    with_alpha(accent(), 0.14)
+}
+
+/// The ring round the row a pop-up menu is about, the accent at 0.7 (the mockup's `fileRow`
+/// target: an inset ring of 1 px).
+pub fn target_ring() -> Rgba {
+    with_alpha(accent(), 0.7)
+}
+
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
 pub const DISABLED_OPACITY: f32 = 0.42;
 

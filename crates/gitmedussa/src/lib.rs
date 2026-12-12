@@ -62,6 +62,8 @@ pub use history::file_view::view::{
 };
 pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
+#[doc(hidden)]
+pub use history::source_with_git_and_stall;
 pub use history::{
     bind_history_keys, real_source, source_with_git, DiffWorker, HistoryEnv, HistoryEvent,
     HistoryPoint, HistorySelection, HistorySource, HistoryView, Message as HistoryMessage,
@@ -74,6 +76,8 @@ pub use main_window::{
     TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
     STASH_UNPLACED_NOTE,
 };
+pub use overlay::menu::{MenuItem, MenuState};
+pub use overlay::menu_view::{bind_menu_keys, ContextMenu, MenuEvent};
 pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
