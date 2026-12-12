@@ -213,6 +213,17 @@ fn double_click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.run_until_parked();
 }
 
+/// How far to drag `strip` so that something changes: the labels give the lanes room to grow, the
+/// lanes sit at their minimum and the columns on the right have room to take.
+fn push(strip: &str) -> f32 {
+    match strip {
+        "graph-divider-labels-graph"
+        | "graph-divider-message-author"
+        | "graph-divider-message-meta" => -30.,
+        _ => 25.,
+    }
+}
+
 fn single_click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
@@ -359,11 +370,7 @@ fn a_double_click_on_an_edge_of_the_wide_layout_puts_back_the_columns_it_moves(
     let start = widths(cx, &WIDE_CELLS);
     for edge in WIDE_EDGES {
         let at = on_strip(cx, edge.strip);
-        let delta = if edge.strip == MESSAGE_AUTHOR.strip {
-            -30.
-        } else {
-            25.
-        };
+        let delta = push(edge.strip);
         drag_to(cx, at, at.x + px(delta));
         assert_ne!(widths(cx, &WIDE_CELLS), start, "{} moved", edge.strip);
         let at = on_strip(cx, edge.strip);
@@ -392,11 +399,7 @@ fn a_double_click_in_the_compact_layout_puts_back_the_columns_it_moves(cx: &mut 
     let start = widths(cx, &COMPACT_CELLS);
     for edge in COMPACT_EDGES {
         let at = on_strip(cx, edge.strip);
-        let delta = if edge.strip == "graph-divider-message-meta" {
-            -30.
-        } else {
-            25.
-        };
+        let delta = push(edge.strip);
         drag_to(cx, at, at.x + px(delta));
         assert_ne!(widths(cx, &COMPACT_CELLS), start, "{} moved", edge.strip);
         let at = on_strip(cx, edge.strip);
@@ -424,7 +427,7 @@ fn a_single_click_on_an_edge_changes_nothing(cx: &mut TestAppContext) {
     let (view, cx, count) = open_saving(cx, WIDE, &dir);
     for edge in WIDE_EDGES {
         let at = on_strip(cx, edge.strip);
-        drag_to(cx, at, at.x + px(20.));
+        drag_to(cx, at, at.x + px(push(edge.strip)));
     }
     pass_the_pause(cx);
     let before = widths(cx, &WIDE_CELLS);
@@ -481,7 +484,7 @@ fn nothing_is_written_while_the_pointer_moves_and_one_write_follows_the_release(
 fn a_drag_that_changes_nothing_writes_nothing(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-nothing");
     let (_view, cx, count) = open_saving(cx, WIDE, &dir);
-    let from = on_strip(cx, GRAPH_MESSAGE.strip);
+    let from = on_strip(cx, DATE_SHA.strip);
     // Out and back to the same place.
     hold_and_move(cx, from, from.x);
     release(cx, from);
@@ -495,7 +498,7 @@ fn a_double_click_saves_the_defaults_once(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-reset");
     let (view, cx, count) = open_saving(cx, WIDE, &dir);
     let at = on_strip(cx, LABELS_GRAPH.strip);
-    drag_to(cx, at, at.x + px(40.));
+    drag_to(cx, at, at.x - px(40.));
     pass_the_pause(cx);
     assert_eq!(writes(&count), 1);
     assert!(file_columns(&dir).labels.is_some());

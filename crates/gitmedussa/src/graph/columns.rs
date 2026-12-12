@@ -131,22 +131,38 @@ pub enum Divider {
 }
 
 impl Chosen {
-    #[allow(dead_code)] // Red stub: used by the Green commit
     /// The widths with every one that equals its column's default taken out, so that a default is
     /// saved as nothing. The graph column has no fixed default (it is chosen from the history
     /// until the user drags it), so it is never taken out here.
     pub fn without_defaults(&self) -> Chosen {
-        *self
+        let apart = |width: Option<f32>, default: f32| width.filter(|w| (w - default).abs() > 0.01);
+        Chosen {
+            labels: apart(self.labels, LABEL_W),
+            graph: self.graph,
+            author: apart(self.author, AUTHOR_W),
+            date: apart(self.date, DATE_W),
+            sha: apart(self.sha, SHA_W),
+            meta: apart(self.meta, META_W),
+        }
     }
 }
 
 /// The widths after a double-click on `divider`, in the layout `mode`: the columns the divider
 /// moves go back to their defaults. The graph column goes back to being chosen from the history,
 /// not to a width. Every other width stays as it was.
-#[allow(dead_code)] // Red stub: used by the Green commit
 pub fn reset(chosen: &Chosen, divider: Divider, mode: Mode) -> Chosen {
-    let _ = (divider, mode);
-    *chosen
+    let mut out = *chosen;
+    match (divider, mode) {
+        (Divider::LabelsGraph, _) => (out.labels, out.graph) = (None, None),
+        (Divider::GraphMessage, _) => out.graph = None,
+        (Divider::MessageRight, Mode::Wide) => out.author = None,
+        (Divider::MessageRight, Mode::Compact) => out.meta = None,
+        (Divider::AuthorDate, Mode::Wide) => (out.author, out.date) = (None, None),
+        (Divider::DateSha, Mode::Wide) => (out.date, out.sha) = (None, None),
+        // The layout has no such divider.
+        (Divider::AuthorDate | Divider::DateSha, Mode::Compact) => {}
+    }
+    out
 }
 
 /// How many lanes the graph column has to show.

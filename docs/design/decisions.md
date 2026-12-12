@@ -660,6 +660,58 @@ the one divider that existed in the way it is told here: the left panel's edge.
 - Not done here: the right panel's edge and its collapse, the left panel's collapse, the strips
   and their glyph, the shortcuts, the dividers of the history and the graph.
 
+## Fix round 0.5.1 (package 6): the graph's column edges, as built
+
+What the maintainer asked (2026-12-12): draggable edges in the graph, after the branch labels,
+after the lanes and at the date column, found in a window that did not seem to have them. They
+exist since 0.5.0 (five edges in the wide layout, three in the compact one), but the strips were
+invisible and the hover shade was very faint, and the default window is the compact layout, which
+has no header. The decisions of the round that apply (dividers findable, a double-click puts a
+divider back, limits, one saved set) are the maintainer's. Everything below is the author's working
+choice unless it says otherwise.
+
+**The edges.** Wide layout: labels|graph, graph|message, message|author, author|date, date|sha.
+Compact layout: labels|graph, graph|message, message|date (the single date column, saved as
+`columns.meta`). The one-column graph beside an open diff has no columns and is unchanged.
+
+**Built.**
+
+- Findable. Under the pointer an edge shows a line 2 points wide in the middle of its 6 point
+  strip, over the full height of the graph view, in the accent colour at 60 % opacity; while it is
+  dragged the line is the accent colour at full opacity. At rest nothing is drawn. The old faint
+  shade is gone. The colours are two small functions in `graph/view/edges.rs` that mirror
+  `hover_line()` and `held_line()` of the shared divider; the graph keeps its own copy. The hover
+  is the toolkit's group hover (no state, no redraw of its own); only the held edge is a field of
+  the view.
+- Double-click. A double-click (a click count of two) on an edge puts back the columns that edge
+  moves: labels|graph resets the labels (184) and the lanes; graph|message the lanes;
+  message|author the author column (132); message|date in the compact layout the date column
+  (108); author|date both (132, 104); date|sha both (104, 68). The lanes column goes back to
+  being chosen from the history, not to a width. A single click, or two single clicks, change
+  nothing. Reading, not a decision: "that column" was read as "the columns the edge moves", so
+  that the SHA column can be put back too. The alternative is the column to the left of the edge
+  only.
+- Saved. The drag changes the widths as the pointer moves and asks for no save. The release (over
+  the strip or anywhere) sends one `ColumnsSettled`, and a reset sends one; the window saves on it
+  through its usual path (a pause, then one write off the main thread; the quit writes the last
+  state at once). A width equal to its default is saved as nothing (the lanes have no fixed
+  default and are kept as dragged). A drag that changes nothing saves nothing.
+- Kept from 0.5.0: the limits of every column and the message column's 160 point minimum; the
+  wide and compact layouts keep their own widths (`columns.date` and `columns.meta` apart); a click
+  on a strip selects no row; the wheel over a strip scrolls the graph; a drag goes on outside the
+  strip and the window and ends on release anywhere.
+- Storage. The graph keeps its own column code and its `columns.*` keys, not the shared `Sizes`
+  and no `layout.*` key.
+
+**Not changed, and open for the maintainer.** The compact layout, which is the default window, has
+no header, so the edges there are findable only by the hover line. Whether the compact layout
+should get a header or a visible resting mark is a design decision that is not made.
+
+**Not observable on the test platform** (the standing exception): how the line looks on a screen.
+Which quads are painted, their size, place and colour, and the held and hover states are tested.
+To look at, on the Mac at 2x and on Windows at 100 %: the line is crisp and centred on the edge,
+it follows the edge while dragging, and it is visible against the rows.
+
 ## After iteration 5: code review and documentation
 
 | Topic | Decision | Date |

@@ -6,7 +6,8 @@ use super::session::{LoadStatus, Session};
 use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
-    unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
+    unix_now, ColumnsSettled, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection,
+    SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
@@ -493,6 +494,10 @@ pub(crate) fn start_page(
     connect_refresh(id, &panels, &graph, &mut subscriptions, window, cx);
     connect_details(id, &panels, &graph, &mut subscriptions, window, cx);
     connect_panel(id, &panels.left, &graph, &mut subscriptions, window, cx);
+    // A column width that is final (a drag of an edge ended, a reset) is saved.
+    subscriptions.push(cx.subscribe(&graph, |main, _, _: &ColumnsSettled, cx| {
+        main.request_save(cx)
+    }));
     subscriptions.push(
         cx.subscribe(&graph, move |main, graph, _: &GraphEvent, cx| {
             sync(main, id, &graph, cx)
