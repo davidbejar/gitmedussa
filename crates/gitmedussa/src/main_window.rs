@@ -1600,6 +1600,9 @@ impl Render for MainView {
             .size_full()
             .flex()
             .flex_col()
+            // A context of its own, so that a binding written "not in a text box" has a stack to
+            // be false on: with nothing inside focused, the stack is this one and no other.
+            .key_context("MainWindow")
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
             .on_action(cx.listener(|this, _: &CloseTab, _window, cx| {

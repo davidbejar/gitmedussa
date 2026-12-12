@@ -1810,3 +1810,8 @@ redraws, so the first frame after opening shows the current refs. `toggle_detail
 gives the right panel key's context (none on macOS, `!TextInput` elsewhere). GPUI evaluates a
 negated predicate as false on an empty context stack, so a lookup through the window finds that
 binding only with something focused; the finder's key-hint test therefore reads the keymap itself.
+
+The window's shell element has the key context `MainWindow`. Without a context of its own, with
+nothing inside the window focused (the welcome screen) the context stack is empty and the
+Windows form of the right panel key (`!TextInput`) is false there, so it did nothing; the Windows
+CI run found it. A test binds that form on any host and tries it on the welcome screen.
