@@ -182,7 +182,7 @@ fn apply(
 /// with the same options (the lengths are compared first, then the bytes), or the same line of
 /// "not available". Any other kind of body is always replaced. Runs on the background thread
 /// with the read, never on the UI thread.
-fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
+pub(crate) fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
     if shown.header != new.header {
         return false;
     }

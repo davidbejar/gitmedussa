@@ -305,3 +305,24 @@ fn the_one_column_graph_has_no_row_for_a_clean_work_tree_and_no_link_without_hea
     assert!(!present(cx, "narrow-wip-link-down"));
     assert!(!present(cx, "narrow-row-0-link-up"));
 }
+
+#[gpui::test]
+fn select_wip_selects_the_row_and_scrolls_to_the_top(cx: &mut TestAppContext) {
+    let (graph, cx, _tx) = open(cx, 200);
+    let selected = |graph: &Entity<GraphView>, cx: &mut VisualTestContext| {
+        graph.read_with(cx, |g, _| g.selection())
+    };
+    let refused = cx.update(|window, app| graph.update(app, |g, cx| g.select_wip(window, cx)));
+    assert!(!refused, "no row: nothing happens");
+    assert_eq!(selected(&graph, cx), None);
+    set(&graph, cx, Some(dirty(Some(0))));
+    graph.update(cx, |g, cx| g.scroll_by(900., cx));
+    cx.run_until_parked();
+    assert!(graph.read_with(cx, |g, _| g.scroll_top()) > 0.);
+    let done = cx.update(|window, app| graph.update(app, |g, cx| g.select_wip(window, cx)));
+    cx.run_until_parked();
+    assert!(done);
+    assert_eq!(selected(&graph, cx), Some(Selection::Wip));
+    assert_eq!(graph.read_with(cx, |g, _| g.scroll_top()), 0.);
+    assert!(present(cx, "wip-row"), "the row is in view");
+}

@@ -279,6 +279,11 @@ impl ObjectReader {
         self.ticket = Some(ticket);
     }
 
+    /// Whether the caller gave the reader a ticket ([`ObjectReader::set_ticket`]).
+    pub(crate) fn has_ticket(&self) -> bool {
+        self.ticket.is_some()
+    }
+
     /// The kind and size of an object, without its content. `None` if the repository has no such
     /// object.
     ///
