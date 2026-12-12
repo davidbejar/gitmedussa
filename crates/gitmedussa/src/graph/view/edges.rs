@@ -15,7 +15,7 @@
 use super::{ColumnsSettled, GraphView};
 use crate::graph::columns::{auto_graph_width, drag, reset, Divider, Mode};
 use crate::theme;
-use gpui::{div, prelude::*, px, ClickEvent, Context, EmptyView, MouseButton, Rgba};
+use gpui::{div, prelude::*, px, ClickEvent, Context, EmptyView, MouseButton, Rgba, SharedString};
 
 /// The payload of a drag of a divider between two columns.
 #[derive(Clone, Copy)]
@@ -75,14 +75,17 @@ pub(super) fn divider_strip(
         .bottom_0()
         .left(px((HANDLE_W - LINE_W) / 2.))
         .w(px(LINE_W));
+    // A `&str` over 23 bytes is copied into a shared string on every conversion: build it once
+    // here, from the static name.
+    let group = SharedString::new_static(name);
     let line = if held {
         line.bg(held_line())
     } else {
-        line.group_hover(name, |style| style.bg(hover_line()))
+        line.group_hover(group.clone(), |style| style.bg(hover_line()))
     };
     div()
         .id(name)
-        .group(name)
+        .group(group)
         .debug_selector(|| name.into())
         .absolute()
         .top_0()
