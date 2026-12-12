@@ -572,3 +572,64 @@ fn the_filter_text_and_the_scroll_position_survive_a_collapse_and_an_open(cx: &m
     assert_eq!(shown, "feature", "the box still holds it");
     assert_eq!(offset(&rig, cx), before, "the list is where it was");
 }
+
+#[gpui::test]
+fn refs_that_change_while_the_panel_is_collapsed_are_right_on_the_first_frame_after_it_opens(
+    cx: &mut TestAppContext,
+) {
+    let before = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "old", 5, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(before));
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "main", "old", "REMOTE", "STASHES", "TAGS"]
+    );
+    rig.main
+        .update(cx, |m, cx| m.set_left_panel_open(false, cx));
+    cx.run_until_parked();
+    let steps = rig.panel().read_with(cx, |p, _| p.tracking_log().len());
+    // A checkout of another branch and a new branch, while the panel is away.
+    let after = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, false),
+        git_ref(RefKind::LocalBranch, "feature", 7, true),
+        git_ref(RefKind::LocalBranch, "old", 5, false),
+    ];
+    rig.tx.unbounded_send(LoadEvent::RefsKnown(after)).unwrap();
+    cx.run_until_parked();
+    // Nothing of the panel is drawn, and no ahead and behind step ran for these refs.
+    assert!(cx.debug_bounds("lp-list").is_none());
+    assert_eq!(
+        rig.panel().read_with(cx, |p, _| p.tracking_log().len()),
+        steps,
+        "no ahead and behind step ran while the panel was away"
+    );
+    // Opening, inside one update so that no frame is drawn before the check: the rows are the
+    // new ones at once, not after the first frame.
+    let main = rig.main.clone();
+    let panel = rig.panel().clone();
+    let (rows, ticks) = cx.update(|_, app| {
+        main.update(app, |m, cx| m.set_left_panel_open(true, cx));
+        let panel = panel.read(app);
+        let rows: Vec<String> = panel.rows().iter().map(|r| r.label.clone()).collect();
+        let ticks: Vec<String> = panel
+            .rows()
+            .iter()
+            .filter(|r| r.is_checked_out)
+            .map(|r| r.label.clone())
+            .collect();
+        (rows, ticks)
+    });
+    assert_eq!(
+        rows,
+        ["LOCAL", "feature", "main", "old", "REMOTE", "STASHES", "TAGS"],
+        "the first frame after the panel opens shows the new refs"
+    );
+    assert_eq!(ticks, ["feature"], "the tick is on the new branch");
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "main", "old", "REMOTE", "STASHES", "TAGS"]
+    );
+}
