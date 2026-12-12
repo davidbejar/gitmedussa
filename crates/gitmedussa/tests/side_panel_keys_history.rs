@@ -55,11 +55,18 @@ fn the_history_takes_the_room_of_a_collapsed_left_panel(cx: &mut TestAppContext)
     // The right edge did not move.
     assert!((f32::from(collapsed_view.right()) - f32::from(open_view.right())).abs() < 1.5);
     // The list is between its limits and the rest of the screen has room.
-    let list = f32::from(cx.debug_bounds("history-list").expect("the list").size.width);
+    let list = f32::from(
+        cx.debug_bounds("history-list")
+            .expect("the list")
+            .size
+            .width,
+    );
     assert!((220. - 0.5..=560. + 0.5).contains(&list), "{list}");
     assert!(f32::from(collapsed_view.size.width) - list > 100.);
     // Open again: back where it was.
-    world.main.update(cx, |m, cx| m.set_left_panel_open(true, cx));
+    world
+        .main
+        .update(cx, |m, cx| m.set_left_panel_open(true, cx));
     cx.run_until_parked();
     let back = view(cx);
     assert_eq!(back.size.width, open_view.size.width);
