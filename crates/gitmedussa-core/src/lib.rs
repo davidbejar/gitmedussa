@@ -10,6 +10,7 @@ extern crate self as gitmedussa_core;
 #[path = "../tests/support/mod.rs"]
 pub(crate) mod test_support;
 
+pub mod blame;
 pub mod changes;
 pub mod commit;
 pub mod commit_object;
@@ -18,6 +19,7 @@ pub mod diff;
 pub mod error;
 pub mod event;
 pub mod file_list;
+pub mod file_log;
 pub mod fuzzy;
 pub mod git;
 pub mod graph;
@@ -34,6 +36,11 @@ pub mod version;
 pub mod watch;
 pub mod work_tree;
 
+pub use blame::{
+    blame_file_at, blame_file_on_disk, path_at, unquote as unquote_blame_name, Attribution,
+    BlameBatch, BlameCancel, BlameFile, BlameModel, BlameOptions, BlameRun, BlameSource,
+    BlamedCommit, FileText, GutterRun, IncrementalParser, LineBlame, PathAt, PreviousFile,
+};
 pub use changes::{
     changed_files, changed_files_capped, changed_files_from_output, ChangeStatus, ChangeSummary,
     ChangedFile, ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
@@ -53,6 +60,10 @@ pub use diff::{
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
+pub use file_log::{
+    FileLogBatch, FileLogCancel, FileLogEntry, FileLogRequest, FileLogRun, FileLogStatus,
+    LaterCommitsRequest, FILE_LOG_BATCH,
+};
 #[cfg(feature = "test-support")]
 pub use git::set_test_silence_limits;
 pub use git::{

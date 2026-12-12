@@ -63,10 +63,54 @@ about 90 to 94 MB, from one launch to the next. The difference is one extra wind
 about 16.6 MB (2560 x 1600 x 4 bytes, window 1280 x 800 at scale 2.0), the effect described in
 [the third window drawable](../research/gpui-third-drawable.md). So two official runs can differ
 by about 16 MB without any change in the program. The fix round's run (94.5 MB) was on the high
-level; the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
-research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work
-planned for iteration 5. Not built: reporting the IOSurface total beside the footprint, or running
-enough idle repetitions to show both levels.
+level (read from the memory figure; the level was not recorded in that result); the iteration 4 run (78.5 MB) was on the low one. The evidence of 2026-12-11 is in the
+research document. The gate (under 120 MB) holds on both levels. The remedy is the buffer work,
+postponed again (the maintainer's decision of 2026-12-11, iteration 5). From iteration 5 the IOSurface total is
+reported beside the footprint, so a reader sees at once which level a run was on: see "The window buffers
+(recorded, not gated)" below. Not built: running enough idle repetitions to show both levels.
+
+## The window buffers (recorded, not gated)
+
+Added in iteration 5 (the maintainer's decision 12 of 2026-12-11). Every idle sample (the idle run of the empty
+window, the idle run on the dataset that the memory gate reads, and the idle run with three tabs) gets a
+second reading beside the footprint: `/usr/bin/footprint -f bytes <pid>` with its categories, the `IOSurface`
+row, as the research note
+[the third window drawable](../research/gpui-third-drawable.md) read it. It is taken just after the gate's
+own reading and the resident size, which are the calls they always were. It is recorded in the launch line
+(`iosurface_bytes`, the dirty bytes of the category, and `iosurface_regions`) and never gated; when `footprint`
+gives nothing usable the sample is what it was before, and the run is still valid.
+
+`summary.md` gets one added section, "Window buffers (IOSurface)", with a row for each idle run: the footprint,
+the IOSurface total, the regions, the number of drawables and the level (`low` for two drawables, `high` for
+three). The number of drawables is the IOSurface total divided by the size of one drawable, which the
+analysis takes from the window the result reports (`window_width`, `window_height`, `scale_factor`: pixels
+times 4 bytes plus 262,144 bytes, 16,646,144 bytes at 1280 x 800 and scale 2.0). A total that is not a whole
+number of drawables (within 0.2) is listed as `unclear`. A run that does not report its window (the idle run
+of the empty window does not) takes the size the other runs agree on, and the summary says so; when they do not
+agree, or none reports one, its level is `unknown`. The
+section appears only when a run has the figure, so older summaries read as they did, and no other line of the
+summary changes. Gates, verdict and every other figure are the same with and without it.
+
+## The long file of the dataset
+
+Added in iteration 5 (decision 13), for the history and blame measurements (see "File history and blame" below). Until then the
+dataset had only nine one-line files, so it could not exercise blame. The generator now also writes one long text
+file, `src/graph/layout.rs`: about 5,000 lines (4,985 at the head), created in the root commit and changed by
+2,040 of the 100,000 commits, spread over the whole history and over all 34 authors. Each change replaces,
+inserts or deletes lines in one to three places. At the first change at or after three tenths of the history
+(commit 6,162 of the 20,509 on the first-parent line of `main`, with 570 of the file's commits before it) the file
+is moved from `src/core/graph_layout.rs`, with a small edit in the same commit, so `git log --follow` finds the
+rename (similarity 99%). The changes ride on commits the history already makes, with a random stream of
+their own: the commit count, the graph, the refs and every author, date and message are the same as before, and
+only the trees, so the commit ids, differ. The head of `synthetic-100k` is now
+`55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba` (it was `8542cb6c07617ff2992d57d6dcbdb2ea58f98612`). Only trunk
+commits carry the file, because a merge keeps the tree of its first parent.
+
+`prepare-dataset.sh` describes the file from the dataset itself, also when it reuses one (`dataset_long_file`,
+`dataset_long_file_old`, `dataset_long_file_lines`, `dataset_long_file_commits`), `bench-mac.sh` writes it into
+`machine.json` under `dataset.long_file` (`path`, `old_path`, `lines`, `commits`), and `summary.md` has one added
+line in its run conditions, "Long file for blame", so a later result can name the file it measured. A
+`--recorded-only` summary has both added parts too.
 
 ## The diff measurements (recorded, not gated)
 
@@ -80,9 +124,10 @@ figure are the same with and without diff launches, valid or not.
 
 **Data.** The diff dataset, `synthetic-100k-diff`: the same 100,000 commits as `synthetic-100k` (the
 same generator and seed) and two commits of large files on top of `main` (so 100,002 commits; head
-`ce40372fb268ab1410f8afe2cd4542285325c1af`), made by `gitmedussa-testrepo --diff-fixtures` and cached
-beside the plain dataset (`~/Library/Caches/gitmedussa/bench/synthetic-100k-diff`, about 59 MB, about 15 s
-to make, once). The fixtures are opt-in in the generator, so the plain dataset, its head and every other
+`3d20570baf984c2e7767fbf71ed72fad22734273` since iteration 5, when the long file below was added;
+`ce40372fb268ab1410f8afe2cd4542285325c1af` before), made by `gitmedussa-testrepo --diff-fixtures` and cached
+beside the plain dataset (`~/Library/Caches/gitmedussa/bench/synthetic-100k-diff-3d20570b`, about 150 MB, about
+40 s to make, once). The fixtures are opt-in in the generator, so the plain dataset, its head and every other
 repository the generator makes are unchanged (a test pins that). The two commits are dated in the far
 future, so they are the first rows. The first adds three files in `bench-diff/`; the second changes about
 one line in fifty of each (this commit, "the fixture commit", has three changed files):
@@ -251,6 +296,76 @@ two copies (a few seconds): about 7 minutes more than before.
 prints each launch (`ok`, `DISCARD`, `GAVE UP`), then the summary, in which the section "Search, tabs and restored
 tabs (RECORDED, NOT GATED)" holds the three figures, each with its median, min and max or its NOT MEASURED reason.
 
+## File history and blame (recorded, not gated)
+
+By the maintainer's decision 13 of iteration 5 (2026-12-11) the three gates stay the only gates, and the
+benchmark records five more figures, without any gate: the time to the first history entry, the time to the full
+history list, the time to the first blame result, the time to the complete blame, and the idle memory with the
+history open. They are one launch of the product's `history` scenario, repeated 3 times, planned **last** (after
+every gate launch, the diff launch and the other recorded ones), only when there is a dataset and the dataset has
+the long file, and under `recorded_plan` in `machine.json` (not `plan`). So they are kept out of every gate, group
+figure, problem, verdict, comparison and the exit code, valid or not; a launch that fails is only discarded
+(`DISCARD` or `GAVE UP`) and the summary says **NOT MEASURED** with the reason. The tests of the analysis check that
+gates, verdict and every other figure are the same with and without them.
+
+**The data is the dataset's long file**: `src/graph/layout.rs` of `synthetic-100k` (see "The long file of the
+dataset": 4,985 lines at the head, 2,040 commits, moved once from `src/core/graph_layout.rs`). The script reads its
+path from the dataset (`prepare-dataset.sh` prints it, `machine.json` records it under `dataset.long_file`) and gives
+it to the product with `--file`. A dataset without the long file (an older cached one) has no history launch.
+
+**What each figure measures.** In the real window, with the installed `git`, after the repository is loaded and its
+first rows are presented (the gates' gateway):
+
+| Figure | Result field | From | To |
+|---|---|---|---|
+| First history entry | `history_first_entry_ms` | the request to open the file history of the file at the commit `HEAD` names (`MainView::open_file_history`, Diff side, the call the History button makes) | the end of the frame that shows the first entry of the list (`HistoryPoint::FirstEntryShown`) |
+| Full history list | `history_list_complete_ms` | the same request | the end of the frame that shows the list complete, the earlier history ended (`HistoryPoint::ListComplete`) |
+| Text of the file (extra, same run) | `history_text_ms` | the request for the File side with "Show blame" on and both switches off (`FileView::set_blame(true)` and `HistoryView::set_view_kind(File)` on the screen the first request opened in Diff view: the same state the menu's "File blame" (`MainView::open_file_blame`) ends in, reached without the menu) | the end of the frame that shows the text of the file (`FilePoint::TextShown`) |
+| First blame result | `history_first_blame_ms` | the File side request | the end of the frame that shows the first blame result (`FilePoint::FirstBlameShown`) |
+| Complete blame | `history_blame_complete_ms` | the File side request | the end of the frame that shows every line blamed (`FilePoint::BlameComplete`) |
+| Idle memory with the history open | the `idle` sample of the launch | | the physical footprint from `/usr/bin/footprint` and the resident size from `ps`, read from outside 25 s after launch, with the History open, **File side shown and the blame complete**, nothing happening |
+
+The first blame result includes a wait of 200 ms that the product always makes after a file is shown before it starts
+the blame (a selection settles first, `SELECTION_SETTLE`); the result names it (`history_blame_settle_ms`) and the summary
+says so. The blame is plain (both switches off): "Detect moved lines" and "Detect copied lines" are much slower in Git and
+are not measured. The window-buffer (IOSurface) memory of the same sample is recorded beside the footprint, in the
+table of window buffers of the summary, as for the other idle runs (decision 12).
+
+**Clock and "shown".** The times are `std::time::Instant` readings, the clock of the first-rows figure (`Run::t0`), taken in
+the product: no clock of the script and no launcher epoch is involved. A point is "shown" in the sense of the other
+figures: the screen tells its sink from a deferred effect of the frame that drew it, which runs after the platform's
+`present()` returned (rule A6 of the GPUI rules). The two sinks are armed only by this scenario; in a normal start nothing is
+armed, no clock is read and nothing is allocated for them. Each launch gives one figure of each time and the summary pools the
+launches (median, min, max). There is no discarded warm-up launch: the dataset's files have been read by the gate launches before, which is
+an expectation, not a checked fact, so the first of the three launches may be the coldest.
+
+**The memory sample must be inside the idle stretch.** The idle stretch starts when the list, the text and the blame are all
+shown, which depends on the machine (a shell run of `git log --follow` and `git blame --incremental` on the cached dataset took about 0.7 s and 1.0 s, so an estimate is 5 to 10 s after launch). The result says when it began (`history_idle_started_ms`, from the first statement of
+`main`; the analysis adds `main_start_after_launch_ms`), and the analysis counts a memory sample only if it lies inside the
+stretch with one second of room at each end. A sample outside it is listed ("Not counted") and the times of the launch still
+count. Planned: 3 launches of 30 s, a nominal time of 50 s each (the killer allows 60 s more), the sample at 25 s.
+
+**Failures.** The scenario ends with a status other than `ok` (and the script discards the launch) when: the history did not open or
+has no entry or its list failed (`history-not-shown`, exit 6); the File side showed a notice (a deleted, binary or too large
+file) or the blame failed or was stopped (`file-view-failed`, exit 6); the list, the text and the blame were not all shown within 60 s
+of the load (`timeout`, exit 3, for example when the window is hidden and GPUI draws nothing).
+
+**Result fields.** Besides the common ones: `history_file`, `history_entries`, the five times above (milliseconds),
+`history_file_lines`, `history_blamed_lines` (a blame that did not reach every line is not counted), `history_blame_settle_ms`,
+`history_idle_started_ms` and `idle_seconds`. The analysis checks the file against `dataset.long_file` and warns when the list has
+another number of entries than the file has commits.
+
+**The blame runs alone.** The blame is asked for after the history list is complete, so the history's `git log` has ended and
+git's caches are warm when the blame starts. A user who opens "File blame" from the menu starts both at once, so this figure is
+not that case.
+
+**Older results.** A result of an earlier iteration has no history launch and no `history` plan, so it has no such section: the
+committed results of iterations 3 and 4 (0.4.0 and 0.4.1 among them) re-render with this analysis the same as the previous analysis
+rendered them, not as they are committed. The committed `summary.json` of iterations 4 and 4-fixes lacks the `window_buffers` block, and
+the committed `summary.md` of iteration 3 shows the older gate limits. A test compares the `summary.md` of 0.4.0 and 0.4.1 with their
+re-rendering. A `summary.md` of this iteration or later has the section "File history and blame (RECORDED, NOT GATED)" after the iteration 4
+figures.
+
 ## The refs dataset (recorded, not gated)
 
 By the maintainer's decision of 2026-12-06 the three speed gates keep running on the unchanged
@@ -261,7 +376,8 @@ show the status `RECORDED` with their figures and the reason "recorded, not gate
 and are compared only with other results on the same dataset.
 
 **What it holds.** The same 100,000 commits and the same head as `synthetic-100k`
-(`8542cb6c07617ff2992d57d6dcbdb2ea58f98612`: `main` does not move, no commit is added to any branch),
+(`55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba` since iteration 5, `8542cb6c07617ff2992d57d6dcbdb2ea58f98612`
+before: `main` does not move, no commit is added to any branch),
 plus, added by `tools/bench/add-refs.py` after the generator has run:
 
 - 500 local branches (the generator's 400 plus 100), most in folders, some two deep
@@ -289,7 +405,7 @@ keeps the dataset and whenever it reuses one.
 **How to prepare it, and run on it.**
 
 ```sh
-tools/bench/prepare-dataset.sh --refs-fixtures                         # folder: .../bench/synthetic-100k-refs
+tools/bench/prepare-dataset.sh --refs-fixtures                         # folder: .../bench/synthetic-100k-refs-55829ba2
 tools/bench/bench-mac.sh --label iteration-3-refs --attempt 1 --dataset synthetic-100k-refs
 ```
 
@@ -407,7 +523,9 @@ After the `scroll` launch the script runs one `diff` launch on the diff dataset 
 measurements"), recorded and not gated, and then, with a dataset, the three speed measurements of the
 automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view` launch; see "The speed
 measurements of the automatic refresh"), recorded and not gated too, and then, from iteration 4, 3 `search`, 3
-`idle-tabs` and 10 `first-rows-restored` launches (see "Search, tabs and restored tabs"), recorded and not gated as well.
+`idle-tabs` and 10 `first-rows-restored` launches (see "Search, tabs and restored tabs"), recorded and not gated as well, and then,
+from iteration 5, 3 `history` launches of 30 s on the dataset's long file (see "File history and blame"), recorded and not gated, an estimated
+3 minutes more.
 
 Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see
 "The refs dataset"), `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
@@ -428,15 +546,21 @@ that failed) is discarded, recorded with its reason and tried again, up to three
 names and their counts are in `machine.json` (`plan`), which the analysis checks the valid launches
 against. The whole pass runs unattended under `caffeinate`.
 
-**The dataset** is the synthetic 100,000-commit repository (about 11 s to make, about 45 MB), made by
+**The dataset** is the synthetic 100,000-commit repository (about 40 s to make, about 140 MB, with the long
+file below; it was about 11 s and 45 MB before iteration 5), made by
 `cargo build --release --locked -p gitmedussa-testrepo` and the generator it builds. The script builds
 the generator after the product, before it checks the run conditions the second time, so the
 generation does not overlap a measurement. It generates into a fresh folder next to the cache folder
-and moves it into place only when the head is `8542cb6c07617ff2992d57d6dcbdb2ea58f98612` and
+and moves it into place only when the head is `55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba` and
 the commit-graph file (`.git/objects/info/commit-graph`) exists, so an interrupted run leaves nothing
 half made. A cached dataset with that head and a commit-graph is reused. A folder that is there but
 wrong (another head, no commit-graph, not a repository) is never deleted: the script stops and says
-what to remove. The machine file records the dataset's name, commit count, head and whether it has a
+what to remove. The cache folder is named by the dataset and the first eight characters of its known head
+(`synthetic-100k-55829ba2`, `synthetic-100k-diff-3d20570b`, `synthetic-100k-refs-55829ba2`), so a generator
+that changes the history gets a new folder and the dataset is made once more beside the old one. A folder of an
+older generator (`synthetic-100k` without a key, or with another key) is not used and not deleted: the script
+says that it is there, and it can be removed by hand. The name written to the results stays `synthetic-100k`,
+because the gates read it. The machine file records the dataset's name, commit count, head and whether it has a
 commit-graph, never its folder.
 
 No user name, host name or home folder is written to any file (a home path would be `~`). At the
@@ -477,9 +601,9 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | Field | Meaning |
 |---|---|
 | `schema_version` | 1 |
-| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view`, `search`, `idle-tabs`, `first-rows-restored` |
+| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view`, `search`, `idle-tabs`, `first-rows-restored`, `history` |
 | `product_version` | the package version |
-| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run) and `tab-not-opened` (`idle-tabs` only: a folder given as a tab did not become a new tab): exit code 6. Only `ok` counts. |
+| `status` | `ok`; `history-not-shown` and `file-view-failed` (`history` only: the history did not open or has no entries, or the File side showed no text or no complete blame: exit code 6); `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run) and `tab-not-opened` (`idle-tabs` only: a folder given as a tab did not become a new tab): exit code 6. Only `ok` counts. |
 | `dataset` | the name given with `--dataset`, `null` for none; `synthetic-100k` for the gates. Never the folder. |
 | `commits` | the number of commits the run loaded (the load's own total, checked against the rows); `null` without a repository, and in every non-ok result. The gates require it to equal `dataset.commits` of `machine.json`. |
 | `first_frame_ms`, `since_launch_ms`, `main_start_after_launch_ms` | as defined above; `null` without a frame, and the last two `null` without a launcher epoch |
@@ -510,6 +634,10 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `search_common_matches`, `search_none_matches`, `search_common_heap_bytes`, `search_none_heap_bytes`, `search_common_slices`, `search_none_slices` | `search`: the matches found over the whole history, the heap the search held and the slices it ran, of the last repetition |
 | `tabs_open`, `tabs_started`, `tabs_loaded_ms` | `idle-tabs`: the tabs open and the tabs started at the end (3 and 3), and the milliseconds from the first extra open to the last load; `idle_seconds` is as for `idle` |
 | `tabs_open`, `tabs_started` | `first-rows-restored` too: the tabs of the restored session (3) and how many had started when the first rows were shown (1) |
+| `history_file`, `history_entries`, `history_file_lines`, `history_blamed_lines` | `history`: the file the history was opened of (from `--file`, a path inside the repository), the entries of its list, its lines and the lines the blame reached (equal, or the launch does not count) |
+| `history_first_entry_ms`, `history_list_complete_ms` | `history`: milliseconds from the request to open the history to the first entry shown and to the list complete and shown |
+| `history_text_ms`, `history_first_blame_ms`, `history_blame_complete_ms` | `history`: milliseconds from the request for the File side with the blame on to the text shown, the first blame result shown and the blame complete and shown |
+| `history_blame_settle_ms`, `history_idle_started_ms` | `history`: the product's wait before a blame starts (200), and the moment the idle stretch began, in milliseconds from the first statement of `main`; `idle_seconds` is as for `idle` |
 | `error` | non-ok results only: a fixed message, never the text of a Git error (it can name the folder) |
 
 The schema version stays 1: the fields above were added, and none changed meaning. The `scenario`
@@ -521,13 +649,14 @@ feeds the idle gate.
 
 `file`, `scenario`, `index`, `warmup`, `slot_attempt`, `exit_code`, `wall_s`, `locked_before`,
 `locked_after`, `discarded` (reason or `null`) and `mem`: a list of `{t_s, label, footprint_bytes,
-rss_bytes}`.
+rss_bytes}`. A sample labelled `idle` also has `iosurface_bytes` and `iosurface_regions` (the window buffers,
+see "The window buffers") when `footprint` gave them.
 
 ## Adding a scenario
 
 1. In the product, add a module in `crates/gitmedussa/src/bench/` with a `ScenarioDef` and add it
    to `SCENARIOS` (one line). Say in `repo` whether it takes a repository (`RepoUse::Never`,
-   `Optional` or `Required`). A scenario on a repository goes through `gateway` in `repo.rs` and ends
+   `Optional`, `Required`, `Tabs` for `--tab` folders or `File` for a `--file` path). A scenario on a repository goes through `gateway` in `repo.rs` and ends
    in `finish_ok` (which checks the window and the load before it writes `ok` and fills `commits`);
    one without a repository starts with `when_first_frame_presented` and ends with `run.finish(..)`.
    For frame timing, record the intervals in a `frame_ms` array.
@@ -562,4 +691,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 | [iteration-4/attempt-1-20261210T212136Z](iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
 | [iteration-4-fixes/attempt-1-20261211T085024Z](iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
+| [iteration-5/attempt-1-20261212T025544Z](iteration-5/attempt-1-20261212T025544Z/summary.md) | iteration-5 | 1 | 2026-12-12T02:55:44Z | official | PASS | 225.0 | 63.8 |
 <!-- results-index:end -->

@@ -175,6 +175,7 @@ mod tests {
             repo: Some(folder.to_owned()),
             dataset: Some("synthetic-100k".to_owned()),
             tabs: tabs.iter().map(|p| p.to_path_buf()).collect(),
+            file: None,
         }
     }
 

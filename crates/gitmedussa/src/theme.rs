@@ -91,6 +91,19 @@ colours! {
     diff_hatch_ground = 0x1a1d23;
     /// The border of an error box, `#5a2630`.
     error_border = 0x5a2630;
+    /// The strip that says a commit renamed or copied the file, `#1b2333`
+    /// (docs/design/mockup/History.dc.html).
+    rename_banner = 0x1b2333;
+    /// The text of that strip, `#c3d4ff`.
+    rename_banner_text = 0xc3d4ff;
+    /// One of the two backgrounds the runs of the blame alternate between, `#1d2026`.
+    blame_odd = 0x1d2026;
+    /// The other, `#1a1d23`.
+    blame_even = 0x1a1d23;
+    /// The lines of the commit that is selected in the list, `#1c2a2b`.
+    blame_selected = 0x1c2a2b;
+    /// The run under the pointer, `#242830`.
+    blame_hot = 0x242830;
 }
 
 /// The dimming layer over the window behind an overlay, `rgba(8, 10, 14, 0.62)`.
@@ -101,6 +114,17 @@ pub fn scrim() -> Rgba {
 /// `colour` with transparency `alpha` (0 clear, 1 solid).
 pub fn with_alpha(colour: Rgba, alpha: f32) -> Rgba {
     Rgba { a: alpha, ..colour }
+}
+
+/// The fill of the row a pop-up menu is about, the accent at 0.14 (the mockup's `fileRow` target).
+pub fn target_fill() -> Rgba {
+    with_alpha(accent(), 0.14)
+}
+
+/// The ring round the row a pop-up menu is about, the accent at 0.7 (the mockup's `fileRow`
+/// target: an inset ring of 1 px).
+pub fn target_ring() -> Rgba {
+    with_alpha(accent(), 0.7)
 }
 
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).

@@ -6,12 +6,13 @@ use super::{Files, StashPanel, StashPressed};
 use crate::shell::commit_details::glyph::{folder_icon, status_glyph};
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_menu::target_row;
 use crate::theme;
 use gitmedussa_core::{folder_of, split_path};
 use gpui::{
     div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, Context, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use std::ops::Range;
 
@@ -255,6 +256,7 @@ impl StashPanel {
                                 name: lossy(name).into(),
                                 title: title.into(),
                                 selected: selected == Some(i as usize),
+                                menu_target: self.menu_mark == Some(i as usize),
                                 indent: tree,
                             },
                             cx,
@@ -274,6 +276,8 @@ struct FileLine {
     name: SharedString,
     title: SharedString,
     selected: bool,
+    /// The open right-click menu is about this entry.
+    menu_target: bool,
     indent: bool,
 }
 
@@ -294,7 +298,16 @@ fn file_row(row: usize, file: FileLine, cx: &mut Context<StashPanel>) -> AnyElem
         .cursor_pointer()
         .hover(|style| style.bg(theme::chip()))
         .tooltip(text_tip(file.title.clone()))
-        .on_click(cx.listener(move |this, _, _, cx| this.select_entry(entry, cx)));
+        .on_click(cx.listener(move |this, _, _, cx| this.select_entry(entry, cx)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.request_file_menu(entry, event.position, window, cx)
+            }),
+        );
+    if file.menu_target {
+        line = line.child(target_row("stash-row-target"));
+    }
     if file.selected {
         line = line.child(
             div()

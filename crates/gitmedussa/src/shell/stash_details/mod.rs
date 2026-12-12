@@ -6,10 +6,12 @@
 //! before. The list is capped (see [`model::LIST_LIMIT`]) and drawn as a `uniform_list`, so a
 //! stash of 50,000 files costs 1,000 small entries and the rows in view.
 
+mod menu;
 pub mod model;
 mod view;
 
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_menu::FileMenuRequested;
 use crate::shell::uncommitted::WorkTreePort;
 use gitmedussa_core::{FileRequest, ObjectId, Stash};
 use gpui::{Context, EventEmitter, SharedString, Task, UniformListScrollHandle};
@@ -65,10 +67,13 @@ pub struct StashPanel {
     scroll: UniformListScrollHandle,
     /// The read in flight; replacing it cancels it.
     reading: Option<Task<()>>,
+    /// The entry the open right-click menu is about (see [`menu`]).
+    menu_mark: Option<usize>,
 }
 
 impl EventEmitter<StashFileChosen> for StashPanel {}
 impl EventEmitter<StashPressed> for StashPanel {}
+impl EventEmitter<FileMenuRequested> for StashPanel {}
 
 impl StashPanel {
     /// A panel with nothing to show.
@@ -79,6 +84,7 @@ impl StashPanel {
             layout: FileLayout::Path,
             scroll: UniformListScrollHandle::new(),
             reading: None,
+            menu_mark: None,
         }
     }
 
@@ -93,6 +99,7 @@ impl StashPanel {
     /// `utc_offset_minutes`.
     pub fn show(&mut self, stash: Stash, utc_offset_minutes: i16, cx: &mut Context<Self>) {
         let id = stash.id;
+        self.menu_mark = None;
         self.shown = Some(Shown {
             header: header(&stash, utc_offset_minutes),
             utc_offset_minutes,
@@ -144,6 +151,7 @@ impl StashPanel {
     /// Shows nothing and forgets the stash.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.reading = None;
+        self.menu_mark = None;
         if self.shown.take().is_some() {
             cx.notify();
         }

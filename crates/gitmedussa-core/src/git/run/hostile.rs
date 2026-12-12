@@ -238,6 +238,16 @@ fn assert_armed(armed: &Armed) {
     );
     let fired = plain(&["log", "-p", "--no-ext-diff", "-1", "main~1"]);
     assert!(fired.contains(&"textconv"), "textconv is armed: {fired:?}");
+    // Plain blame starts the textconv program, and on the work tree the clean filter too.
+    let fired = plain(&["blame", "--incremental", "HEAD", "--", "a.txt"]);
+    assert!(fired.contains(&"textconv"), "blame is armed: {fired:?}");
+    age_file_to(&root.join("a.txt"), 1_020_000_000);
+    let _ = git_lenient(root, ["blame", "--incremental", "--", "a.txt"]);
+    let fired = armed.fired();
+    assert!(
+        fired.contains(&"process"),
+        "blame of the work tree is armed with the filter: {fired:?}"
+    );
     let fired = plain(&["log", "-1", "signed"]);
     assert!(
         fired.contains(&"gpg"),
@@ -503,6 +513,34 @@ fn every_typed_run_on_hostile_data() {
         matches!(too_large, Err(crate::Error::GitFailed { .. })),
         "{too_large:?}"
     );
+    // The file history runs: a file named like an option, one with an attribute that names a
+    // textconv and an external diff, over a merge and a repository armed against signatures.
+    for path in [&b"-x.txt"[..], b"a.txt", b"b.md", b"--output=x", b"nothing"] {
+        let out = check(&armed, "file log", || {
+            repo.run(Run::FileLog { start, path })
+        });
+        assert_eq!(
+            !out.is_empty(),
+            path != b"--output=x" && path != b"nothing",
+            "{}",
+            String::from_utf8_lossy(path)
+        );
+        check(&armed, "later commits", || {
+            repo.run(Run::LaterCommits {
+                start: ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD~2"]))
+                    .unwrap(),
+                head: start,
+                path,
+            })
+        });
+    }
+    let ancestor = ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD~1"])).unwrap();
+    check(&armed, "is ancestor", || {
+        repo.run(Run::IsAncestor {
+            ancestor,
+            descendant: start,
+        })
+    });
     let stashes = check(&armed, "stashes", || repo.run(Run::Stashes));
     assert!(
         String::from_utf8_lossy(&stashes).contains("%G? %H %(signature) %x00 --output=x evil"),
@@ -544,6 +582,31 @@ fn every_typed_run_on_hostile_data() {
                 folder,
             })
         });
+    }
+    // Blame: `diff=t` has a textconv trap and `*.txt` a clean filter, a name starts with `-`.
+    // Nothing starts, whether the file is read from a commit or from the work tree.
+    let head_id = ObjectId::from_hex(&head).unwrap();
+    for name in [&b"a.txt"[..], b"-x.txt"] {
+        for (moved, copied) in [(false, false), (true, true)] {
+            let out = check(&armed, "blame of a commit", || {
+                repo.run(Run::Blame {
+                    target: super::BlameTarget::Commit(head_id),
+                    path: name,
+                    moved,
+                    copied,
+                })
+            });
+            assert!(!out.is_empty());
+            let out = check(&armed, "blame of the work tree", || {
+                repo.run(Run::Blame {
+                    target: super::BlameTarget::WorkTree { config: &config },
+                    path: name,
+                    moved,
+                    copied,
+                })
+            });
+            assert!(!out.is_empty());
+        }
     }
 }
 

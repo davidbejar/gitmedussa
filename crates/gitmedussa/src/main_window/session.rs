@@ -23,9 +23,10 @@
 use super::{MainView, TabEvent};
 use crate::page::PageId;
 use crate::session::{fill, view, Folds, Remembered, Saver, Step, TabRow};
+use crate::shell::messages::settings_notice_text;
 use gitmedussa_core::panel::FoldState;
 use gitmedussa_core::settings::{PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore};
-use gpui::{App, Context, Subscription, Window};
+use gpui::{App, Context, SharedString, Subscription, Window};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,8 +58,10 @@ impl MainView {
     /// Gives the window the settings store: from now on tab events, a change of focus, a drag of
     /// a panel divider and the quit write the settings file (see the module documentation). The
     /// store should be the one the window started from
-    /// ([`StartState::Restored`](super::StartState)). A store whose file is of a newer version
-    /// is never written.
+    /// ([`StartState::Restored`](super::StartState)). A store that never writes (a file of a newer
+    /// version, or a settings file that could not be read or kept aside) is never written. The
+    /// store's notice about an unreadable file is shown above the centre (see
+    /// [`MainView::settings_notice`]).
     pub fn attach_settings(
         &mut self,
         store: SettingsStore,
@@ -72,11 +75,19 @@ impl MainView {
     /// the writes).
     pub fn attach_settings_with(
         &mut self,
-        store: SettingsStore,
+        mut store: SettingsStore,
         writer: SaveWriter,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // What the store found at start-up and the person should know: a settings file that could
+        // not be read (kept aside, or left as it is). It is shown once, over any screen.
+        self.settings_notice = store
+            .take_notices()
+            .iter()
+            .find_map(settings_notice_text)
+            .map(SharedString::from);
+        cx.notify();
         let subscriptions = vec![
             cx.observe_window_activation(window, |this, _, cx| this.request_save(cx)),
             // The quit action: the windows are still there when this runs.

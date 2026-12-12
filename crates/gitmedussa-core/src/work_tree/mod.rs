@@ -29,7 +29,7 @@
 //! content could tell ([`WorkTreeStatus::filtered_unknown`] counts
 //! those). Its diff is [`WorkTreeDiff::UsesFilter`].
 
-mod attrs;
+pub(crate) mod attrs;
 mod diff;
 pub(crate) mod disk;
 mod eol;
@@ -38,6 +38,7 @@ mod ignored;
 mod operation;
 mod status;
 
+pub(crate) use diff::uses_encoding;
 pub use diff::{work_tree_diff, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide};
 pub use folder::{untracked_files, UntrackedFolder};
 pub use ignored::{ignored_folders, IgnoredFolders, MAX_IGNORED_FOLDERS};

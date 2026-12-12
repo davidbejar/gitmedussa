@@ -8,6 +8,7 @@
 //! that moment; an id whose thing is gone does nothing.
 
 use super::commands::{command_entries, Command};
+use super::home::home_folder;
 use super::source::{Entry, EntryId, FinderMode, FinderSource};
 use super::sources::{
     file_entries, parse, ref_entries, repository_entries, FileFact, FileList, RefTarget, Target,
@@ -68,7 +69,11 @@ impl FinderSource for RealSource {
     fn entries(&self, mode: FinderMode, main: &MainView, cx: &App) -> Vec<Entry> {
         let mut entries = Vec::new();
         if mode == FinderMode::Everything {
-            entries.extend(repository_entries(&main.tabs(), &(self.recents)(main)));
+            entries.extend(repository_entries(
+                &main.tabs(),
+                &(self.recents)(main),
+                home_folder().as_deref(),
+            ));
             if let Some(graph) = main.graph() {
                 let graph = graph.read(cx);
                 entries.extend(ref_entries(graph.refs(), graph.stashes()));

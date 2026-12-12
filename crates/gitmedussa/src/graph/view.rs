@@ -628,6 +628,18 @@ impl GraphView {
         true
     }
 
+    /// Selects the uncommitted-changes row as a click on it would: scrolls to the top, where it
+    /// is, and gives the graph the keyboard. False, and nothing changes, when there is no such
+    /// row (a clean work tree) or the rows are frozen.
+    pub fn select_wip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.frozen.is_some() || self.uncommitted.is_none() {
+            return false;
+        }
+        self.select_with(Selection::Wip, Some(window), cx);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        true
+    }
+
     /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
     /// loaded. Looks for the parents among the loaded rows below it (the loader puts parents below
     /// their children), so it costs a scan of those rows when a parent is far away or not loaded.

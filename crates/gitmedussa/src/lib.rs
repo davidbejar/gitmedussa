@@ -6,6 +6,7 @@ mod cli;
 mod diff;
 mod finder;
 mod graph;
+pub mod history;
 mod logo;
 mod main_window;
 mod overlay;
@@ -14,6 +15,7 @@ mod refresh;
 mod session;
 mod shell;
 mod theme;
+pub mod title_bar;
 pub mod version;
 
 use cli::Command;
@@ -46,6 +48,27 @@ pub use graph::{
     SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
     STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
+pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};
+pub use history::file_view::controls::BlameControls;
+pub use history::file_view::index::Indexed as FileIndexed;
+pub use history::file_view::points::{FilePoint, FileSink};
+pub use history::file_view::source::{
+    file_source_with_git, real_file_source, BlameJob, FileContent, FileMessage, FileSender,
+    FileSource, Loaded as FileLoaded, StartFileView, TextJob, Wanted as FileWanted,
+};
+pub use history::file_view::view::{
+    bind_file_view_keys, real_clock, BlameStatus, Clock as FileClock, FileView, FileViewEnv,
+    PaintedGutter, PaintedLine, Shown as FileShown, REFRESH_SETTLE, SELECTION_SETTLE,
+};
+pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
+pub use history::sides::{Side as HistorySide, Sides as HistorySides};
+#[doc(hidden)]
+pub use history::source_with_git_and_stall;
+pub use history::{
+    bind_history_keys, real_source, source_with_git, DiffWorker, HistoryEnv, HistoryEvent,
+    HistoryPoint, HistorySelection, HistorySource, HistoryView, Message as HistoryMessage,
+    PointSink, Sender as HistorySender, SidesJob, StartHistory, Stop as HistoryStop, ViewKind,
+};
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
     open_main_window, refresh_keys, About, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
@@ -53,6 +76,8 @@ pub use main_window::{
     TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
     STASH_UNPLACED_NOTE,
 };
+pub use overlay::menu::{MenuItem, MenuState};
+pub use overlay::menu_view::{bind_menu_keys, ContextMenu, MenuEvent};
 pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
@@ -61,7 +86,8 @@ pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
     text::{counts_text, files_heading, CountsText, HeaderText},
-    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
+    CommitDetailsPanel, DetailsChoices, FileHistoryRequested, FileLayout, FileSelected,
+    PanelPressed, ParentSelected,
 };
 pub use shell::git_prompt::{
     GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
@@ -86,7 +112,7 @@ pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
     Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkTreePort, LIST_LIMIT,
+    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the
@@ -156,6 +182,8 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
             bind_diff_keys(cx);
+            bind_history_keys(cx);
+            bind_file_view_keys(cx);
             bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);

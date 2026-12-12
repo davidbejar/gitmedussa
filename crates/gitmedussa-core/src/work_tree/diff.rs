@@ -144,6 +144,13 @@ pub enum WorkTreeDiff {
 ///
 /// If the reader is cancelled from another thread, the answer is
 /// [`DiffOutcome::Failed`] with [`Error::Cancelled`].
+///
+/// **One reader for each call.** A ticket already on the reader
+/// ([`ObjectReader::set_ticket`]) is kept: a caller that takes one before the call makes a
+/// cancel that comes while the runs above are still going refuse the reads that follow. With
+/// none, the diff takes the mark itself, and the reader keeps it. Either way the reader refuses
+/// every request that comes after a later cancel, so a reader that is reused after a cancel
+/// refuses the next diff too. Make a reader for each call.
 pub fn work_tree_diff(
     repo: &Repository,
     reader: &mut ObjectReader,
@@ -230,8 +237,13 @@ fn on_disk(
         _ => request.old_blob.filter(|_| request.old_mode != 0),
     };
     let proxy = file_request(request, None);
-    let canceller = reader.canceller();
-    reader.set_ticket(canceller.ticket());
+    // A caller that stops the read while the runs above are going has no request in flight to
+    // cancel: the ticket it gave before the call is kept, so that its cancel refuses the reads
+    // below. Without one, the mark is taken here.
+    if !reader.has_ticket() {
+        let canceller = reader.canceller();
+        reader.set_ticket(canceller.ticket());
+    }
 
     // Sizes first: the object header and `lstat`.
     let old_size = match old_blob {
@@ -341,7 +353,7 @@ fn on_disk(
 /// A `working-tree-encoding` Git would convert from: any value but UTF-8 (`same_encoding` in
 /// Git's `utf8.c` treats `UTF-8` and `UTF8` alike, in any case). Set or unset without a value,
 /// Git refuses the file; it is not compared either.
-fn uses_encoding(value: &AttrValue) -> bool {
+pub(crate) fn uses_encoding(value: &AttrValue) -> bool {
     match value {
         AttrValue::Unspecified => false,
         AttrValue::Value(v) if v.is_empty() => false,

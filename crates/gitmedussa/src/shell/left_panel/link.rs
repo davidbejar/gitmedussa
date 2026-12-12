@@ -115,9 +115,13 @@ pub(crate) fn connect_panel(
         move |main, _, event: &PanelEvent, window, cx| match event {
             PanelEvent::Jump(commit) => jump_to_commit(main, id, &jump, commit, window, cx),
             PanelEvent::ReleaseFocus => {
-                let focus = match main.page(id).and_then(|page| page.diff_view()) {
-                    Some(diff) => diff.focus_handle(cx),
-                    None => jump.read(cx).focus_handle(cx),
+                let focus = match main.page(id).and_then(|page| page.history.as_ref()) {
+                    // Escape closes the history, so the keys go back to it.
+                    Some((history, _)) => history.focus_handle(cx),
+                    None => match main.page(id).and_then(|page| page.diff_view()) {
+                        Some(diff) => diff.focus_handle(cx),
+                        None => jump.read(cx).focus_handle(cx),
+                    },
                 };
                 window.focus(&focus, cx);
             }

@@ -10,11 +10,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+pub use longfile::{LongFile, LongFileSummary};
+
+mod blame;
 mod data;
 mod fixtures;
+mod longfile;
 mod rng;
+mod script;
 mod sim;
 mod stream;
+
+pub use script::{Built, Script, ScriptCommit, BASE_TIME};
 
 /// What to generate. `Options::default()` is the `synthetic-100k` dataset of the speed benchmark.
 #[derive(Clone, Debug)]
@@ -36,7 +43,15 @@ pub struct Options {
     /// it off the repository (and every commit id of it) is exactly what it was before the option
     /// existed.
     pub diff_fixtures: Option<DiffFixtures>,
+    /// One long text file that many trunk commits change and that is moved once, for the blame
+    /// benchmark. Off by default, like the fixtures: with it off the repository (and every commit
+    /// id of it) is exactly what it was before the option existed. With it on, the commits, their
+    /// authors, dates, messages, parents and refs are the same, only their trees differ, so the
+    /// commit ids do.
+    pub long_file: Option<LongFile>,
 }
+
+pub use blame::BlameRepo;
 
 /// Where the fixture files are, relative to the root of the repository.
 pub const FIXTURE_DIR: &str = "bench-diff";
@@ -90,6 +105,7 @@ impl Default for Options {
             commit_graph: true,
             git: PathBuf::from("git"),
             diff_fixtures: None,
+            long_file: None,
         }
     }
 }
@@ -137,6 +153,8 @@ pub struct Summary {
     pub commit_graph_time: Option<Duration>,
     /// The fixture commits, when [`Options::diff_fixtures`] asked for them.
     pub fixtures: Option<FixtureCommits>,
+    /// What became of the long file, when [`Options::long_file`] asked for it.
+    pub long_file: Option<LongFileSummary>,
 }
 
 /// Why generation failed.
@@ -312,6 +330,7 @@ pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
         history_time,
         commit_graph_time,
         fixtures: fixture_commits,
+        long_file: tally.long_file,
     })
 }
 

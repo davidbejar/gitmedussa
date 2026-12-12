@@ -1,13 +1,19 @@
 //! The main window.
 
 mod about_slot;
+mod file_menu_slot;
 mod finder_slot;
+mod history_entry;
+mod history_file_view;
+mod history_slot;
+mod history_uncommitted;
 mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
 use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
 use crate::overlay::bind_overlay_keys;
+use crate::overlay::menu_view::bind_menu_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
 use crate::session::{Recents, Remembered};
@@ -40,6 +46,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+pub(crate) use file_menu_slot::connect_file_menus;
 pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
 
@@ -142,6 +149,7 @@ pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
     bind_overlay_keys(cx);
+    bind_menu_keys(cx);
     bind_finder_keys(cx);
     cx.bind_keys([
         KeyBinding::new(OPEN_KEY, OpenRepository, None),
@@ -355,6 +363,10 @@ pub struct MainView {
     answer: SilenceAnswerFn,
     /// The finder: its source, and the finder itself while it is open.
     finder: finder_slot::FinderSlot,
+    /// The right-click menu on a file row, while one is open.
+    file_menu: file_menu_slot::FileMenuSlot,
+    /// How the file history screen's runs are made, and the benchmark's sink for its points.
+    history: history_slot::HistorySlot,
     /// The About dialog, while it is open.
     about: about_slot::AboutSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
@@ -364,6 +376,9 @@ pub struct MainView {
     recents: Recents,
     /// The settings store and what writes it, once [`MainView::attach_settings`] gave one.
     link: Option<session::Link>,
+    /// The sentence of the settings notice (a settings file that could not be read), while it is
+    /// shown. It belongs to the window, not to a page, so the welcome screen shows it too.
+    settings_notice: Option<SharedString>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -412,10 +427,13 @@ impl MainView {
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
+            file_menu: file_menu_slot::FileMenuSlot::new(),
+            history: history_slot::HistorySlot::new(),
             about: about_slot::AboutSlot::default(),
             search: SearchBox::new(cx),
             recents,
             link: None,
+            settings_notice: None,
         };
         match start {
             StartState::Welcome => {}
@@ -573,6 +591,19 @@ impl MainView {
         self.shown().is_some_and(|page| page.load_finished)
     }
 
+    /// The sentence of the settings notice while it is shown, `None` when there is none or it was
+    /// dismissed. It is shown above the centre, with or without a repository.
+    pub fn settings_notice(&self) -> Option<&str> {
+        self.settings_notice.as_deref()
+    }
+
+    /// Closes the settings notice. It does not come back in this run.
+    pub fn dismiss_settings_notice(&mut self, cx: &mut Context<Self>) {
+        if self.settings_notice.take().is_some() {
+            cx.notify();
+        }
+    }
+
     /// Whether the commit-graph hint is shown.
     pub fn commit_graph_hint_visible(&self) -> bool {
         self.shown().is_some_and(|page| page.hint_visible)
@@ -627,6 +658,11 @@ impl MainView {
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
         let diff = self.shown().and_then(|page| page.diff.as_ref());
         let graph = self.shown().and_then(|page| page.graph.as_ref());
+        if let Some((history, _)) = self.shown().and_then(|page| page.history.as_ref()) {
+            if drawn {
+                return history.focus_handle(cx);
+            }
+        }
         match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
             (None, Some(graph)) if drawn => graph.focus_handle(cx),
@@ -941,7 +977,7 @@ impl MainView {
     }
 
     /// Loads the repository of the tab shown again, in the same tab.
-    fn retry(&mut self, cx: &mut Context<Self>) {
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.active {
             self.reload_page(id, cx);
         }
@@ -1068,12 +1104,15 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A diff that is asked for takes the centre from the history.
+        self.close_page_history(id, window, cx);
         let subscription = cx.subscribe_in(
             &view,
             window,
             move |this, _, event: &DiffEvent, window, cx| {
                 match event {
                     DiffEvent::CloseRequested => this.clear_page_diff(id, window, cx),
+                    DiffEvent::HistoryRequested => this.open_history_from_diff(id, window, cx),
                     // A choice of the diff view: the settings file keeps it.
                     DiffEvent::ModeChanged(_)
                     | DiffEvent::WordDiffChanged(_)
@@ -1299,6 +1338,9 @@ impl Render for MainView {
         } else if current.is_none() {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
+        } else if let Some((history, _)) = current.and_then(|page| page.history.as_ref()) {
+            // The file history takes the whole centre, over the graph and over a diff that is open.
+            history.clone().into_any_element()
         } else if let Some((diff, _)) = current.and_then(|page| page.diff.as_ref()) {
             match current.and_then(|page| page.centre.as_ref()) {
                 // The one-column graph beside the diff: a fixed strip, the diff takes the rest.
@@ -1339,6 +1381,12 @@ impl Render for MainView {
                     }),
                 ))
             })
+            .children(self.settings_notice.clone().map(|text| {
+                notices::settings_notice(
+                    text,
+                    cx.listener(|this, _, _window, cx| this.dismiss_settings_notice(cx)),
+                )
+            }))
             .when(current.is_some_and(|page| page.hint_visible), |column| {
                 column.child(notices::commit_graph_hint(cx.listener(
                     |this, _, _window, cx| {
@@ -1523,10 +1571,15 @@ impl Render for MainView {
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
         let about = self.about_layer(window, cx);
+        let file_menu = self.file_menu_layer(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
-        if finder.is_none() && about.is_none() && window.focused(cx).is_none() {
+        if finder.is_none()
+            && about.is_none()
+            && file_menu.is_none()
+            && window.focused(cx).is_none()
+        {
             window.focus(&self.focus, cx);
         }
         div()
@@ -1542,6 +1595,7 @@ impl Render for MainView {
             .child(shell)
             .children(finder)
             .children(about)
+            .children(file_menu)
     }
 }
 

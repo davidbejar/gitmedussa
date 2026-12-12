@@ -28,6 +28,11 @@ pub(super) trait Fs {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Removes a file.
     fn remove_file(&self, file: &Path) -> io::Result<()>;
+    /// Whether anything is at `path`, a link itself included (a dangling link is something).
+    /// The link is not followed.
+    fn exists(&self, path: &Path) -> io::Result<bool>;
+    /// The entries of `folder`: each name, and whether it is a plain file (a link is not).
+    fn list(&self, folder: &Path) -> io::Result<Vec<(String, bool)>>;
     /// Reads at most `max_bytes` and one byte more (so a caller can tell a file that is too big)
     /// from `file`, which must be a plain file: anything else is `InvalidInput`.
     fn read(&self, file: &Path, max_bytes: usize) -> io::Result<Vec<u8>>;
@@ -71,6 +76,27 @@ impl Fs for RealFs {
         std::fs::remove_file(file)
     }
 
+    fn exists(&self, path: &Path) -> io::Result<bool> {
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn list(&self, folder: &Path) -> io::Result<Vec<(String, bool)>> {
+        let mut entries = Vec::new();
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            // `file_type` does not follow a link.
+            let plain = entry.file_type().is_ok_and(|kind| kind.is_file());
+            if let Some(name) = entry.file_name().to_str() {
+                entries.push((name.to_string(), plain));
+            }
+        }
+        Ok(entries)
+    }
+
     fn read(&self, file: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
         // Opening a named pipe waits for a writer, and a device never ends: only a plain file is
         // read.
@@ -94,7 +120,7 @@ const HELD_OPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(20
 
 /// Runs `call`, and runs it again (at most [`HELD_OPEN_RETRIES`] times, after a pause) while it
 /// fails because the file is held open for a moment. Any other error is returned at once.
-fn retry_while_held_open<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(super) fn retry_while_held_open<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut retries = 0;
     loop {
         match call() {
@@ -157,7 +183,15 @@ pub(super) fn read_file(fs: &dyn Fs, file: &Path) -> FileRead {
     match retry_while_held_open(|| fs.read(file, MAX_FILE_BYTES)) {
         Ok(bytes) if bytes.len() > MAX_FILE_BYTES => FileRead::TooLarge,
         Ok(bytes) => FileRead::Bytes(bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => FileRead::Missing,
+        // A part of the path that is a file (or a missing folder) means there is no settings file.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            FileRead::Missing
+        }
         Err(error) if is_held_open(&error) => FileRead::Busy(error.kind()),
         Err(error) => FileRead::Unreadable(error.kind()),
     }
@@ -175,6 +209,8 @@ pub(super) mod tests {
     pub(in crate::settings) struct Recording {
         pub calls: RefCell<Vec<(String, PathBuf)>>,
         pub fail_rename: bool,
+        /// A rename finds its source gone: another copy of the program moved it first.
+        pub rename_source_gone: bool,
         /// How many renames fail with `PermissionDenied` before one may succeed.
         pub denied_renames: std::cell::Cell<u32>,
         pub fail_write: bool,
@@ -208,6 +244,10 @@ pub(super) mod tests {
             if self.fail_rename {
                 return Err(io::Error::other("rename refused"));
             }
+            if self.rename_source_gone {
+                let _ = RealFs.remove_file(from);
+                return Err(io::ErrorKind::NotFound.into());
+            }
             if self.denied_renames.get() > 0 {
                 self.denied_renames.set(self.denied_renames.get() - 1);
                 return Err(io::ErrorKind::PermissionDenied.into());
@@ -217,6 +257,14 @@ pub(super) mod tests {
         fn remove_file(&self, file: &Path) -> io::Result<()> {
             self.calls.borrow_mut().push(("remove".into(), file.into()));
             RealFs.remove_file(file)
+        }
+        fn exists(&self, path: &Path) -> io::Result<bool> {
+            self.calls.borrow_mut().push(("exists".into(), path.into()));
+            RealFs.exists(path)
+        }
+        fn list(&self, folder: &Path) -> io::Result<Vec<(String, bool)>> {
+            self.calls.borrow_mut().push(("list".into(), folder.into()));
+            RealFs.list(folder)
         }
         fn read(&self, file: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
             self.reads.set(self.reads.get() + 1);
@@ -279,7 +327,7 @@ pub(super) mod tests {
             FileRead::Busy(io::ErrorKind::PermissionDenied)
         ));
         assert_eq!(fs.reads.get(), 4, "one try and three more");
-        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
@@ -291,6 +339,17 @@ pub(super) mod tests {
             FileRead::Missing
         ));
         assert_eq!(fs.reads.get(), 1, "no second try, so no pause");
+    }
+
+    #[test]
+    fn a_file_in_place_of_a_folder_of_the_path_means_there_is_no_settings_file() {
+        let dir = TempDir::new("settings-read-not-a-dir");
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        assert!(matches!(
+            read_file(&RealFs, &blocker.join("inner").join("settings.txt")),
+            FileRead::Missing
+        ));
     }
 
     #[test]

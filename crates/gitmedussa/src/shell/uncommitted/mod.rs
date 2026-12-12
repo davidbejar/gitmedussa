@@ -11,15 +11,22 @@
 //! package. A refresh keeps the selected file, the opened untracked folders and the scroll
 //! positions. The panel tells its owner what the user did with typed events: [`FileChosen`].
 
+mod history;
+mod menu;
 mod model;
 mod port;
 mod view;
 
-pub use model::{build_rows, FolderState, Folders, List, Mark, Row, Snapshot, LIST_LIMIT};
+#[cfg(test)]
+pub use model::UntrackedItem;
+pub use model::{
+    build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, LIST_LIMIT,
+};
 pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_menu::FileMenuRequested;
 use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
 use gpui::{Context, EventEmitter, Task, UniformListScrollHandle};
 use std::sync::Arc;
@@ -35,6 +42,14 @@ pub struct FileChosen {
     pub status: ChangeStatus,
     /// For a rename, the path before.
     pub old_path: Option<Box<[u8]>>,
+}
+
+/// The user asked for the history of a working file (the icon of its row). The file history opens
+/// at `HEAD`, in Diff view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkFileHistoryRequested {
+    /// The path to ask for: for a renamed file the name it has at `HEAD`.
+    pub path: Vec<u8>,
 }
 
 /// A new state was installed (a read finished, or a status was handed in). The owner reads the
@@ -92,12 +107,20 @@ pub struct UncommittedPanel {
     /// Set when a read of the status was stopped because Git did not answer; what is shown is
     /// the state before. Cleared by the next state that is applied.
     stopped: bool,
+    /// The file row the open right-click menu is about (see [`menu`]).
+    menu_mark: Option<(List, Box<[u8]>)>,
+    /// Whether the rows show the history icon: the owner says so while `HEAD` is known.
+    history: bool,
+    /// The tracked row under the pointer: it shows the history icon.
+    hovered: Option<(List, usize)>,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
+impl EventEmitter<WorkFileHistoryRequested> for UncommittedPanel {}
 impl EventEmitter<StatusApplied> for UncommittedPanel {}
 impl EventEmitter<StatusFailed> for UncommittedPanel {}
 impl EventEmitter<UncommittedPressed> for UncommittedPanel {}
+impl EventEmitter<FileMenuRequested> for UncommittedPanel {}
 
 impl UncommittedPanel {
     /// A panel with nothing to show. Cheap: it is made when the window is.
@@ -117,6 +140,9 @@ impl UncommittedPanel {
             listings: Default::default(),
             relist: Default::default(),
             stopped: false,
+            menu_mark: None,
+            history: false,
+            hovered: None,
         }
     }
 
@@ -302,6 +328,8 @@ impl UncommittedPanel {
     }
 
     fn rebuild_rows(&mut self) {
+        // The rows are other rows now: the one under the pointer is not known any more.
+        self.hovered = None;
         for list in List::ALL {
             self.rows[list.index()] = match &self.snapshot {
                 Some(snapshot) => build_rows(snapshot, list, self.layout, &self.folders),

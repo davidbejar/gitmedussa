@@ -337,7 +337,7 @@ impl UncommittedPanel {
                             List::Staged => &snapshot.staged[i],
                             _ => &snapshot.unstaged[i],
                         };
-                        self.tracked_row(shell(id("file")), list, entry, tree, cx)
+                        self.tracked_row(shell(id("file")), list, n, entry, tree, cx)
                     }
                     List::Untracked => {
                         let item = &snapshot.untracked[i];
@@ -405,6 +405,7 @@ impl UncommittedPanel {
         &self,
         shell: gpui::Stateful<gpui::Div>,
         list: List,
+        n: usize,
         entry: &TrackedEntry,
         tree: bool,
         cx: &mut Context<Self>,
@@ -419,17 +420,22 @@ impl UncommittedPanel {
             None => lossy(entry.path()).into_owned(),
         };
         let note = entry.note();
+        let icon = self.history_icon_for(list, n, entry, cx);
         let dir = if tree {
             String::new()
         } else {
             lossy(dir).into_owned()
         };
+        let shell = self.with_tracked_file_menu(shell, list, n, entry.path(), cx);
         shell
             .when(tree, |d| d.pl(px(PAD + INDENT)))
             .cursor_pointer()
             .hover(|style| style.bg(theme::chip()))
             .when(selected, |d| d.bg(theme::chip()))
             .tooltip(text_tip(title.into()))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                this.set_row_hover(list, n, *hovered, cx)
+            }))
             .on_click(cx.listener(move |this, _, _, cx| this.choose_file(list, &path, cx)))
             .child(glyph(entry.mark()))
             .child(
@@ -458,6 +464,7 @@ impl UncommittedPanel {
                     .text_color(theme::muted())
                     .child(note)
             }))
+            .children(icon)
             .into_any_element()
     }
 
@@ -480,6 +487,7 @@ impl UncommittedPanel {
         let (dir, name) = (lossy(dir).into_owned(), lossy(name).into_owned());
         let nested = indent > 0.;
         let click_path = path.clone();
+        let shell = self.with_file_menu(shell, list, &path, cx);
         shell
             .when(tree || nested, |d| d.pl(px(PAD + INDENT + indent)))
             .cursor_pointer()

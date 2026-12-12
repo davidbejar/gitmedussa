@@ -10,7 +10,7 @@ frozen reference code outside the workspace.
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
   graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
-  refresh planning (`refresh`), and the finder's fuzzy matching (see "Fuzzy matching" below); see
+  refresh planning (`refresh`), the finder's fuzzy matching (see "Fuzzy matching" below) and blame (see "Blame" below); see
   the [architecture decisions](../docs/architecture/decisions.md).
   Its `settings` module is what the program remembers between launches (open tabs, recent
   repositories, view choices, panel folds): plain data, a text file in the per-user application
@@ -97,7 +97,7 @@ iteration 2.
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
 | `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the stashes, `status`, the ignored folders, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
+| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the file history (earlier and later commits, and the ancestor check), the stashes, `status`, the ignored folders, the index sizes, the untracked folder, the blame of a file (`blame --incremental`, at a commit or on disk), `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
@@ -414,6 +414,32 @@ query is set. Without a repository the box is the old dimmed label and takes not
 
 Selectors: `toolbar-search` (the box), `toolbar-search-count`.
 
+## File history
+
+`gitmedussa_core::file_log` is the data side of a file's history, with no user interface. A
+request names a repository, a starting commit (an `ObjectId`) and a path (bytes); the answer is a
+stream of `FileLogBatch`es, newest first. Each `FileLogEntry` has the commit id, parents, author
+name and email, author time and offset, subject, a `FileLogStatus` (added, modified, deleted,
+renamed, copied, type-changed), the path the file has at that commit, and, for a rename or a copy,
+the old path or the source.
+
+| Item | What it does |
+|---|---|
+| `FileLogRun::start(repo, &FileLogRequest)` | Starts the earlier history: `git log --follow` from the start commit back in time. Returns at once. |
+| `FileLogRun::start_later(repo, &LaterCommitsRequest)` | Starts the later commits between the start (left out) and a head id, newest first. Asks Git first (`merge-base --is-ancestor`) and returns `None` when the start is not part of the head. Waits for that one short run: call it on a worker thread. A start that is the head gives a finished empty run. A file moved after the start is followed to its new name (one more run per move, at most 32): see the module documentation. |
+| `FileLogRun::collect_with(sink)` | Reads the run to its end on the calling thread; the sink gets each batch (at most `FILE_LOG_BATCH`, never empty) and returns `false` to stop. Returns the number of entries, or `Cancelled`, `GitFailed`, `MalformedOutput`. |
+| `FileLogRun::canceller()` | A `FileLogCancel`, `Send` and `Sync`, that kills the `git` processes of the run. Dropping the run does too. |
+
+The path is hostile data: it follows `--`, is read literally, and one that is not the name of one
+file (the blame runs' rule: empty, a NUL, an empty part, `.` or `..`, and on Windows a backslash or
+a colon, or not UTF-8) is refused before a process starts. Merges are
+compared with their first parent. The tests use real Git on repositories written by the scripted
+builder of `gitmedussa-testrepo` (`Script`, `ScriptCommit`: commits, renames, deletions, merges
+and any path bytes through `git fast-import`, no work tree). The benchmark
+(`tests/file_log_bench.rs`, ignored) prints the time to the first batch and to the end. The runs'
+options and the figures are in the
+[architecture decisions](../docs/architecture/decisions.md).
+
 ## Graph layout
 
 `gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
@@ -445,6 +471,18 @@ and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll cos
 jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
 commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
+
+## Blame
+
+`gitmedussa-core::blame` is the data side of blame, with no UI. `blame_file_at` and
+`blame_file_on_disk` give the text of the file, with the diff view's size and binary rules.
+`BlameRun::start` runs `git blame --incremental` (a typed run, see "Git engine") for a file at a
+commit or on disk, and `BlameRun::read` hands over `BlameBatch`es as the output arrives, on the
+calling thread. A `BlameModel` takes the batches in any order: runs of consecutive lines, a
+table of commits, and indices instead of strings. `BlameCancel::cancel` kills `git`; dropping
+the run does too. Lines that are in no commit yet are `Attribution::NotCommitted`. The full
+account is in the module documentation (`blame/mod.rs`) and in the
+[architecture decisions](../docs/architecture/decisions.md).
 
 ## Fuzzy matching (the finder)
 
@@ -722,8 +760,13 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
   is the synchronous write the quit action and the window's close call. A `MainView` with no
   store touches no file.
 - **Never written.** A file of a newer format version (`SettingsStore::newer_version`) is kept as
-  it is for the whole run. A damaged or foreign file gives the defaults and is replaced by the
-  next save.
+  it is for the whole run. A file that was read but is not ours (no header, not text, over
+  1 MiB) is moved aside as `settings.txt.unreadable-<UTC time>` at start, the defaults are used and
+  the next save makes a new file. A file that could not be opened or read, or could not be moved
+  aside, or was moved by another copy at the same moment, is left as it is and nothing is written
+  in that run (`SettingsStore::is_left_alone`). Each of these gives a dismissible notice above the
+  centre (`MainView::settings_notice`). A file with a header and some damaged lines is read as far
+  as understood and is not moved; its damaged lines go at the next save.
 - **Not seen as events.** The column widths and the folds are shared cells with no event; they
   are sampled when a write starts.
 
@@ -977,7 +1020,7 @@ on macOS (Apple Silicon), Windows x64 and Windows ARM64. The tip of every branch
 its commit-graph file; see [docs/benchmarks/README.md](../docs/benchmarks/README.md). By hand:
 
 ```sh
-cargo run --release -p gitmedussa-testrepo -- /path/to/new-empty-folder   # synthetic-100k, about 11 s
+cargo run --release -p gitmedussa-testrepo -- /path/to/new-empty-folder   # synthetic-100k, about 40 s (with the long file, below)
 cargo run --release -p gitmedussa-testrepo -- /path/to/folder --commits 5000 --branches 60 --tags 8 --seed 3 --no-commit-graph
 cargo test --release -p gitmedussa-testrepo -- --ignored --nocapture full_synthetic_100k
 ```
@@ -986,13 +1029,27 @@ With no option the binary builds `synthetic-100k` (100000 commits, 400 branches,
 commit-graph written) and prints the summary as `key: value` lines, ending with `head` and
 `disk_bytes`. Exit code 2 is a usage error, 1 is a failure (for example a folder that is not empty).
 
+The binary also adds **the long file** of the blame benchmark (library: `Options::long_file`, off in
+`Options::default()` and `Options::small()`; `--no-long-file` leaves it out of the binary's output): one text
+file, `src/graph/layout.rs`, of about 5,000 lines of invented code. It is created in the root commit and changed
+by about one trunk commit in five (about 2,040 of the 100,000 commits, spread over the whole history, by
+all 34 authors): each change replaces, inserts or deletes lines in one to three places, so the file stays
+near its size. At the first change at or after three tenths of the history it is moved from
+`src/core/graph_layout.rs` to `src/graph/layout.rs` with a small edit in the same commit (`git log --follow`
+finds it as a rename). It rides on commits the history already makes and has a random stream of its own, so the
+commit count, the graph, the refs and every author, date and message are the same with it and without it; only the
+trees, and so the commit ids, differ. Only trunk commits carry it, because a merge keeps the tree of its first
+parent and a change on a topic branch would never reach `main`. With it the head of `synthetic-100k` is
+`55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba`; without it, `8542cb6c07617ff2992d57d6dcbdb2ea58f98612` (the library's
+default, pinned by a test).
+
 `--diff-fixtures` (library: `Options::diff_fixtures`) adds two commits on top of `main` for the diff
 benchmark: the first adds `bench-diff/typical.rs` (300 lines), `near-limit.rs` (10,000 lines) and
 `forced.rs` (200,000 lines), the second changes about one line in fifty of each. They are written by a
 second `git fast-import` after the whole history and dated far in the future (first rows), so with the
 option off the repository and every commit id are exactly what they were (a test pins the head of a
 small repository). With it, `synthetic-100k` becomes the 100,002-commit `synthetic-100k-diff`
-(head `ce40372fb268ab1410f8afe2cd4542285325c1af`; `prepare-dataset.sh --diff-fixtures`).
+(head `3d20570baf984c2e7767fbf71ed72fad22734273`; `prepare-dataset.sh --diff-fixtures`).
 
 **The `diff` scenario** (`bench/diff.rs`): `--bench diff --out <file> --repo <folder of the diff dataset>
 --dataset synthetic-100k-diff`. It goes through the same gateway as the repository scenarios, then

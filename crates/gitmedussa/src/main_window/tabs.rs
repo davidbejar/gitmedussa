@@ -237,6 +237,8 @@ impl MainView {
             return false;
         };
         self.sync_choices(cx);
+        // A menu belongs to the tab it was opened in.
+        self.drop_file_menu(cx);
         if let Some(old) = self.active {
             self.deactivate_page(old, cx);
         }
@@ -361,6 +363,7 @@ impl MainView {
         if was_active {
             self.sync_choices(cx);
         }
+        self.drop_file_menu_of(id, cx);
         let page = self.pages.remove(index);
         let tab = ClosedTab {
             id,
@@ -407,6 +410,7 @@ impl MainView {
     /// Closes every tab and shows the welcome screen.
     pub(super) fn close_all_tabs(&mut self, cx: &mut Context<Self>) {
         self.sync_choices(cx);
+        self.drop_file_menu(cx);
         self.active = None;
         while let Some(page) = self.pages.pop() {
             let index = self.pages.len();
@@ -431,6 +435,7 @@ impl MainView {
     pub(crate) fn reload_page(&mut self, id: PageId, cx: &mut Context<Self>) -> Option<PageId> {
         let index = self.tab_index(id)?;
         let was_active = self.active == Some(id);
+        self.drop_file_menu_of(id, cx);
         if was_active {
             self.sync_choices(cx);
             self.active = None;

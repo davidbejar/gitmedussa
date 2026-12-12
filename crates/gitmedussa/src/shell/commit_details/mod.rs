@@ -17,12 +17,15 @@
 mod choices;
 pub mod format;
 pub(crate) mod glyph;
+mod history_button;
+mod menu;
 pub mod model;
 pub mod rows;
 pub mod text;
 pub(crate) mod tooltip;
 mod view;
 
+use super::file_menu::FileMenuRequested;
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
@@ -70,6 +73,16 @@ pub struct FileSelected {
     pub generation: Generation,
 }
 
+/// The user asked for the history of a file of the list (the icon of its row). The file history
+/// opens at this commit, in Diff view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileHistoryRequested {
+    /// The commit that is shown.
+    pub commit: ObjectId,
+    /// The path after the commit (for a deleted file, before it), as bytes.
+    pub path: Vec<u8>,
+}
+
 /// The changed-file list of the commit shown has arrived (or failed): emitted once for each commit
 /// shown, when the list leaves the loading state. The line counts that follow do not emit it. The
 /// owner uses it to open the same file of the next commit while a diff is open.
@@ -98,12 +111,18 @@ pub struct CommitDetailsPanel {
     /// A note above the commit shown ("This commit no longer exists." after a refresh that
     /// selected `HEAD`'s commit in its place), until the user selects something.
     note: Option<&'static str>,
+    /// The file row the open right-click menu is about (see [`menu`]).
+    menu_mark: Option<usize>,
+    /// The file row under the pointer: it shows the history icon.
+    hovered_row: Option<usize>,
 }
 
+impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
 impl EventEmitter<FileSelected> for CommitDetailsPanel {}
 impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
 impl EventEmitter<FilesArrived> for CommitDetailsPanel {}
+impl EventEmitter<FileMenuRequested> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
@@ -116,6 +135,8 @@ impl CommitDetailsPanel {
             choices: DetailsChoices::default(),
             files_scroll: UniformListScrollHandle::new(),
             note: None,
+            menu_mark: None,
+            hovered_row: None,
         }
     }
 
@@ -128,8 +149,10 @@ impl CommitDetailsPanel {
         now: i64,
         cx: &mut Context<Self>,
     ) {
+        self.menu_mark = None;
         self.header = Some(HeaderText::new(&summary, now));
         self.committer_text = None;
+        self.hovered_row = None;
         self.files_scroll
             .scroll_to_item_strict(0, ScrollStrategy::Top);
         let shown = Shown::new(summary, generation);
@@ -179,6 +202,8 @@ impl CommitDetailsPanel {
     /// closed).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.note = None;
+        self.menu_mark = None;
+        self.hovered_row = None;
         self.header = None;
         self.derived = None;
         self.committer_text = None;

@@ -3,6 +3,7 @@
 use std::io::{self, Write};
 
 use crate::data::Person;
+use crate::longfile::Change;
 
 /// One commit to write.
 pub struct CommitSpec<'a> {
@@ -15,6 +16,8 @@ pub struct CommitSpec<'a> {
     pub parents: &'a [u32],
     /// A small file to change, as (path, contents). Merges leave it out.
     pub change: Option<(&'a str, &'a str)>,
+    /// The long file of the blame benchmark, when this commit changes it.
+    pub long_file: Option<&'a Change>,
 }
 
 pub struct StreamWriter<W: Write> {
@@ -70,6 +73,18 @@ impl<W: Write> StreamWriter<W> {
         }
         if let Some((path, body)) = c.change {
             let _ = write!(b, "M 100644 inline {path}\ndata {}\n{body}\n", body.len());
+        }
+        if let Some(long) = c.long_file {
+            if let Some(old) = &long.delete {
+                let _ = writeln!(b, "D {old}");
+            }
+            let _ = write!(
+                b,
+                "M 100644 inline {}\ndata {}\n{}\n",
+                long.path,
+                long.body.len(),
+                long.body
+            );
         }
         b.push('\n');
         self.sink.write_all(self.line.as_bytes())?;

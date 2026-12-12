@@ -2,6 +2,7 @@
 //!
 //! Pure functions, tested without GPUI.
 
+use gitmedussa_core::settings::{Kept, Notice};
 use gitmedussa_core::{Error, RunOrigin, UnsupportedReason};
 
 /// The commands of a question in words: `git log` alone, or `git log, git status` for several.
@@ -98,6 +99,31 @@ pub fn error_text(error: &Error) -> ErrorText {
         _ => error.to_string(),
     };
     ErrorText { heading, body }
+}
+
+/// What the settings notice says about a settings file that could not be used, or `None` for a
+/// notice of the store that is not shown. It names the file by its name only, never by its path.
+/// The sentences are working texts.
+pub fn settings_notice_text(notice: &Notice) -> Option<String> {
+    let Notice::Unreadable { kept, .. } = notice else {
+        return None;
+    };
+    Some(match kept {
+        Kept::Aside(name) => format!(
+            "The settings file could not be read. It was kept as {name} and the defaults are used."
+        ),
+        Kept::InPlace => "The settings file could not be opened. It was left as it is, the \
+            defaults are used, and your settings are not saved in this session."
+            .to_string(),
+        Kept::AlreadyGone => "The settings file could not be read. It had already been moved \
+            aside, most likely by another copy of gitMedussa, and the defaults are used. Your \
+            settings are not saved in this session."
+            .to_string(),
+        Kept::InPlaceAfterFailedBackup(_) => "The settings file could not be read, and it could \
+            not be kept aside. It was left as it is, the defaults are used, and your settings \
+            are not saved in this session."
+            .to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -256,5 +282,60 @@ mod tests {
             git_command_words(&["git log".into(), "git for-each-ref".into()]),
             "git log, git for-each-ref"
         );
+    }
+
+    #[test]
+    fn the_settings_notice_names_the_backup_by_its_name_only() {
+        let notice = Notice::Unreadable {
+            why: gitmedussa_core::settings::ReadFailure::NotText,
+            kept: Kept::Aside("settings.txt.unreadable-20261211T101500Z".into()),
+        };
+        assert_eq!(
+            settings_notice_text(&notice).as_deref(),
+            Some(
+                "The settings file could not be read. It was kept as \
+                 settings.txt.unreadable-20261211T101500Z and the defaults are used."
+            )
+        );
+    }
+
+    #[test]
+    fn a_file_left_in_place_says_that_nothing_is_saved() {
+        use gitmedussa_core::settings::ReadFailure;
+        for kept in [
+            Kept::InPlace,
+            Kept::InPlaceAfterFailedBackup(std::io::ErrorKind::PermissionDenied),
+        ] {
+            let text = settings_notice_text(&Notice::Unreadable {
+                why: ReadFailure::CannotOpen(std::io::ErrorKind::PermissionDenied),
+                kept,
+            })
+            .unwrap();
+            assert!(text.contains("left as it is"), "{text}");
+            assert!(text.contains("not saved in this session"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_file_another_copy_moved_says_so_and_that_nothing_is_saved() {
+        let text = settings_notice_text(&Notice::Unreadable {
+            why: gitmedussa_core::settings::ReadFailure::Unparsable,
+            kept: Kept::AlreadyGone,
+        })
+        .unwrap();
+        assert!(text.contains("already been moved aside"), "{text}");
+        assert!(text.contains("another copy"), "{text}");
+        assert!(text.contains("not saved in this session"), "{text}");
+    }
+
+    #[test]
+    fn the_other_store_notices_are_not_shown() {
+        for notice in [
+            Notice::NoFolder,
+            Notice::NewerVersion(9),
+            Notice::Damaged { lines: 2 },
+        ] {
+            assert_eq!(settings_notice_text(&notice), None);
+        }
     }
 }

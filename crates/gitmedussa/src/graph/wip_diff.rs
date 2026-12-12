@@ -116,6 +116,8 @@ pub(super) fn open(
         _events: events,
     });
     load(main, id, RunOrigin::User, cx);
+    // An uncommitted file shows its history from HEAD, where it has one.
+    sync_history_button(main, id, cx);
     if new_view {
         main.show_page_diff(id, view, window, cx);
     }
@@ -180,7 +182,7 @@ fn apply(
 /// with the same options (the lengths are compared first, then the bytes), or the same line of
 /// "not available". Any other kind of body is always replaced. Runs on the background thread
 /// with the read, never on the UI thread.
-fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
+pub(crate) fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
     if shown.header != new.header {
         return false;
     }
@@ -220,7 +222,8 @@ fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Co
         DiffEvent::ModeChanged(_)
         | DiffEvent::WordDiffChanged(_)
         | DiffEvent::WholeFileChanged(_)
-        | DiffEvent::CloseRequested => return,
+        | DiffEvent::CloseRequested
+        | DiffEvent::HistoryRequested => return,
     }
     // The view shows the file loading, keeping the reading position for when the lines come back.
     let loading = DiffDocument::loading(open.header.clone());
@@ -301,6 +304,8 @@ pub(super) fn status_changed(
     if !unchanged {
         load(main, id, origin, cx);
     }
+    // The file may have moved to another list, or become a rename.
+    sync_history_button(main, id, cx);
 }
 
 /// The diff in the centre was closed: its view is emptied (a large text freed off the UI thread)
@@ -311,6 +316,39 @@ pub(super) fn closed(open: OpenWipFile, cx: &mut gpui::App) {
     open.view
         .update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
+}
+
+/// The path to ask the history of the working file shown for, as the panel's rows ask it (see
+/// `UncommittedPanel::history_path_of`); `None` when no working file is shown or it has no
+/// history.
+pub(crate) fn working_file_history_path(
+    main: &mut MainView,
+    id: PageId,
+    cx: &Context<MainView>,
+) -> Option<Vec<u8>> {
+    let panel = main.panels(id)?.uncommitted;
+    let open = main
+        .scope_mut(id)
+        .and_then(|scope| scope.work_tree_mut())
+        .and_then(|work_tree| work_tree.file.as_ref())?;
+    let path = panel.read(cx).history_path_of(open.list, &open.path)?;
+    Some(path.to_vec())
+}
+
+/// Shows the History button of the working file's diff only where it can work: the file has a
+/// history at `HEAD` and `HEAD` is known.
+pub(crate) fn sync_history_button(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let head_known = main.head_of_page(id, cx).is_some();
+    let on = head_known && working_file_history_path(main, id, cx).is_some();
+    let Some(open) = main
+        .scope_mut(id)
+        .and_then(|scope| scope.work_tree_mut())
+        .and_then(|work_tree| work_tree.file.as_ref())
+    else {
+        return;
+    };
+    open.view
+        .update(cx, |view, cx| view.set_history_button(on, cx));
 }
 
 #[cfg(test)]

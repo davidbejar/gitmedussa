@@ -152,13 +152,13 @@ Decided on 2026-12-10 in the question dialog. Text in quotes is the maintainer's
 | Finder contents | One box offers: open and recent repositories; branches, tags and stashes, where Enter jumps to the item in the graph; changed files, where Enter opens that file's diff ("Also files, opening the diff"); and commands. | 2026-12-10 |
 | Commands | What the app can do: open repository, close tab, switch tab, refresh, focus commit search, show or hide the details panel, diff mode unified/split/inline, word diff, ignore whitespace, Path/Tree, copy the selected commit's hash, quit. Plus the mockup's write commands listed greyed out ("Same, plus writes greyed out"). A greyed-out command cannot run. | 2026-12-10 |
 | Finder working choices (not asked, not decisions) | The finder's files are the changed files of the selected commit, or of the work in progress; greyed-out commands rank below usable ones. | 2026-12-10 |
-| Finder source working choices, package 13 (not asked, not decisions) | Choosing an open repository switches to its tab; a recent one opens in a new tab. A recent that is also open is listed once, as open. Choosing a branch, tag or stash jumps to its commit by the same call as a click in the left panel. Choosing a changed file opens its diff by the same call as a click in the right panel (the caller's own choice, not the maintainer's). The files are those of the list the right panel shows: the selected commit, the selected stash, or the three lists of the work in progress (a folder of untracked files is not listed); with nothing selected there are none, and at most 5,000 are listed. Repositories show their full path, because the product shows no `~` anywhere yet. Descriptions are "Open tab · path", "Recent · path", "Checked-out branch", "Local branch", "Remote branch", "Tag", "Stash", "Detached HEAD", and for files the change ("Modified") or the list ("Staged"); the mockup's "Check out" and "File history and blame" do not say what Enter does here. Commands named by the package author: Search commits, Close tab, Next tab, Previous tab, Diff layout: unified / split / inline, Show changed files as a path list / as a tree, Copy the commit hash, Quit gitMedussa; "Hide details panel" and "Show details panel", "Turn word diff on" and "off", "Ignore whitespace in diffs" and "Stop ignoring whitespace in diffs" change with the state. The diff and file-layout commands work with no repository, because they set choices for the whole app. Pull and Push are listed greyed out beside the mockup's write commands. Greyed-out commands show no key, since the mockup's keys are not bound. Copy the commit hash needs a selected commit. | 2026-12-11 |
+| Finder source working choices, package 13 (not asked, not decisions) | Choosing an open repository switches to its tab; a recent one opens in a new tab. A recent that is also open is listed once, as open. Choosing a branch, tag or stash jumps to its commit by the same call as a click in the left panel. Choosing a changed file opens its diff by the same call as a click in the right panel (the caller's own choice, not the maintainer's). The files are those of the list the right panel shows: the selected commit, the selected stash, or the three lists of the work in progress (a folder of untracked files is not listed); with nothing selected there are none, and at most 5,000 are listed. Repositories show their path with the home folder shortened to `~` (on Windows `~` and backslashes, names compared without regard to case); the status bar and other places keep their full path. The finder matches the folder name only, not the path. Descriptions are "Open tab · path", "Recent · path", "Checked-out branch", "Local branch", "Remote branch", "Tag", "Stash", "Detached HEAD", and for files the change ("Modified") or the list ("Staged"); the mockup's "Check out" and "File history and blame" do not say what Enter does here. Commands named by the package author: Search commits, Close tab, Next tab, Previous tab, Diff layout: unified / split / inline, Show changed files as a path list / as a tree, Copy the commit hash, Quit gitMedussa; "Hide details panel" and "Show details panel", "Turn word diff on" and "off", "Ignore whitespace in diffs" and "Stop ignoring whitespace in diffs" change with the state. The diff and file-layout commands work with no repository, because they set choices for the whole app. Pull and Push are listed greyed out beside the mockup's write commands. Greyed-out commands show no key, since the mockup's keys are not bound. Copy the commit hash needs a selected commit. | 2026-12-11 |
 | Keys | Cmd on the Mac, Ctrl on Windows. Cmd/Ctrl+P opens the finder with everything in one box. Cmd/Ctrl+Shift+P opens the same box showing commands only. Cmd/Ctrl+F puts the caret in "Search commits". Cmd/Ctrl+1..9 and Ctrl+Tab switch tabs. | 2026-12-10 |
 | Tabs | A background tab stays loaded, so switching is instant. Opening a folder that is already open switches to its tab (a subfolder of an open repository counts as the same repository). | 2026-12-10 |
 | Saved between launches | The open tabs, the active tab, 10 recent repositories, and the view choices (diff mode, word diff, ignore whitespace, Path/Tree, column widths, panel folding). At launch only the active tab loads; the others show their name and load when first selected. A tab whose folder is gone, or is no longer a Git repository, keeps its tab and shows the existing message page with Close and Choose folder. The file and its format are in the [architecture decisions](../architecture/decisions.md). | 2026-12-10 |
 | Saving working choice (not asked, not a decision) | View choices and column widths are saved once for the app, not per repository. | 2026-12-10 |
 | Tabs working choices (not asked, not decisions) | A new tab goes after the last. Closing a tab shows its right neighbour, else its left. Ctrl+Tab and Ctrl+Shift+Tab go round; Cmd/Ctrl+1..9 select that tab and Cmd/Ctrl+9 is the ninth, not the last. Cmd/Ctrl+W closes the tab shown. A middle click closes a tab. Many tabs shrink to 100 px, then the strip scrolls sideways (no scroll bar), and the tab shown is scrolled into view. Two tabs with the same folder name are not told apart yet. The tab "x" and Cmd/Ctrl+W on the welcome screen do nothing. Tabs are at most 240 px wide (the single tab was at most 280 px). A folder inside an open repository with a `.git` entry (folder or file) on the way up is another repository and gets its own tab; a bare repository kept inside a work tree has no such entry and goes to the outer tab. A folder with `..` in its path opens a tab of its own. Two tabs found to be one repository once loaded become one: the newer closes, the older is shown. A tab of an unwatched repository is compared once when shown again, as a window return does (not within 90 s of its last refresh). A repository that moved while its tab was in the background opens again when the tab is selected. "Open another folder" on an error page leaves the failed tab open. Git's silence note is cleared on every switch. The right panel follows the selection of the tab shown, so opening or closing it by hand is forgotten on a switch. | 2026-12-11 |
-| Saving and restoring working choices (not asked, not decisions) | What is saved of the view choices: the diff view's four choices, Path or Tree of each of the three right-panel contents (two new keys, `uncommitted.layout` and `stash.layout`, written only when `tree`), the graph's column widths, the two side panels' widths (cut to what a drag allows) and the left panel's folds per repository. Not saved: whether the right panel is open (it follows the selection). A folder on the command line is opened and shown in addition to the restored tabs (the tab that has it when there is one). The recent repositories are the repositories opened or shown, most recent first, ten at most, open tabs included; showing a tab moves it to the front; the file keeps the ones that are not open tabs, and a start puts the open tabs in front of them. A settings file written by a newer version is read as far as it is understood and never written over for the whole run (no notice is shown: the program has no place for one yet). A damaged or foreign file gives the defaults and is replaced by the next save. Writes follow a change after a pause of 0.4 s (one write for a burst, at most one more after a write in flight), run on the background executor, and the last state is also written at the quit and when the window is closed. The column widths and the folds have no change event: they are written at the next tab event, change of window focus, change of a diff or Path/Tree choice, drag of a panel divider or the quit, so a crash right after changing one can lose it. A benchmark run reads and writes no settings. | 2026-12-11 |
+| Saving and restoring working choices (not asked, not decisions) | What is saved of the view choices: the diff view's four choices, Path or Tree of each of the three right-panel contents (two new keys, `uncommitted.layout` and `stash.layout`, written only when `tree`), the graph's column widths, the two side panels' widths (cut to what a drag allows) and the left panel's folds per repository. Not saved: whether the right panel is open (it follows the selection). A folder on the command line is opened and shown in addition to the restored tabs (the tab that has it when there is one). The recent repositories are the repositories opened or shown, most recent first, ten at most, open tabs included; showing a tab moves it to the front; the file keeps the ones that are not open tabs, and a start puts the open tabs in front of them. A settings file written by a newer version is read as far as it is understood and never written over for the whole run (no notice is shown for it yet). A settings file that cannot be read is kept, not replaced (iteration 5, decision 11): one that was read but is not ours is moved aside inside the settings folder as `settings.txt.unreadable-<UTC time>`, the defaults are used, and a notice above the centre names the backup; one that could not be opened is left where it is and nothing is saved in that run, which the notice says. Working choices there: the cap of five backups with the oldest removed, the name and the notice's words. A file with a header and some damaged lines is not moved. Writes follow a change after a pause of 0.4 s (one write for a burst, at most one more after a write in flight), run on the background executor, and the last state is also written at the quit and when the window is closed. The column widths and the folds have no change event: they are written at the next tab event, change of window focus, change of a diff or Path/Tree choice, drag of a panel divider or the quit, so a crash right after changing one can lose it. A benchmark run reads and writes no settings. | 2026-12-11 |
 | Right panel slide animation | Not built. "Number 2 is not needed, to me it looks good as it is, and is fast, which is normally a priority in this project." The panel keeps changing in one frame. | 2026-12-10 |
 
 ## Fix round after iteration 4 (0.4.1): About, search arrows, saved root
@@ -186,6 +186,333 @@ Taken by the author of package 2 of the 0.4.1 round; the maintainer has not deci
 | Behind the card | While About is open, Cmd/Ctrl+P, Shift+P, O, W, F and the tab keys do nothing, as with the finder, and the wheel and hover behind it reach nothing. Opening About while the finder is open closes the finder and shows About; opening it twice does not stack two. The keyboard goes back to where it was. | 2026-12-11 |
 | Command and key | No key is bound to About and its finder command shows none. The command reads "About gitMedussa", described as "The version of the program and its web page". | 2026-12-11 |
 | Menu | The separator between About and Quit in the Mac's application menu follows the Mac convention; the maintainer asked for About above Quit only. | 2026-12-11 |
+
+## Iteration 5: file history and blame
+
+Decided on 2026-12-11 in the question dialog. The approved mockup is
+[History.dc.html](mockup/History.dc.html), built as drawn except where a row below says otherwise.
+Only the sentence and the chosen option in the "Where a file's history starts" row are the
+maintainer's own words; other quoted text is the names of buttons, rows and menu items. This table
+is what was decided. The history screen (package 5) is built against it; what was built, and where
+it differs from the mockup, is in the section "The file history screen as built" below. The other
+parts (the entries, the menu, the "Uncommitted changes" row, the File view with blame) are other
+packages of the iteration and are described when they are built.
+
+| Topic | Decision | Date |
+|---|---|---|
+| Ways in | All of these: a "History" button in the header of the open diff view; an icon on a changed-file row, shown on the row under the pointer; and a small right-click menu on files with exactly "File history", "File blame" and "Copy file path". "Open file" and "Show in Finder" are not built; the write items stay in their milestones. The finder stays as it is: it keeps opening diffs and does not list tracked files. | 2026-12-11 |
+| Where a file's history starts | Asked where the history starts, the maintainer answered: "Can it can be like 1 and 2 at once, meaning, it shows 2 by default but gives the option to show what happened after (if after exists).?" and then chose "Later on the checked-out branch, added above". So the list starts at the commit the user came from and goes back in time, following renames. | 2026-12-11 |
+| "Show N later commits" | When the file has later commits between the commit the user came from and the checked-out commit (HEAD), a line "Show N later commits" appears at the top of the list. A click adds them above, newest first, and the commit the user came from stays selected. If that commit is not part of the checked-out branch, no line appears. | 2026-12-11 |
+| "Uncommitted changes" row | Included: one row, "Uncommitted changes", at the top, only when the file on disk differs from the checked-out commit. Its Diff view is the file on disk against HEAD, staged and unstaged changes together. Its File view is the file on disk; with blame on, changed lines are marked "Not committed yet". It follows the automatic refresh. | 2026-12-11 |
+| "Show in graph" | Clicks select within the history screen, as in the mockup. A "Show in graph" control on the selected commit's strip closes the history and scrolls the graph to that commit, selected. Closing with Esc or the X returns to the graph where it was. | 2026-12-11 |
+| Syntax colours | None. They are not in milestone 1. | 2026-12-11 |
+| Diff view of the history screen | The product's existing diff view, with its option bar and the app's saved diff choices. | 2026-12-11 |
+| Blame switches | Plain blame by default (git's default, the file followed across renames), plus two switches in the header beside "Show blame": "Detect moved lines" (within the file) and "Detect copied lines" (from other files). Both are off at every start and are not saved. Results are shown as they arrive. | 2026-12-11 |
+| Which view opens first | The history screen always opens in Diff view, from the button and from the row icon. The menu's "File history" opens Diff view; the menu's "File blame" opens File view with blame on. None of this is saved. | 2026-12-11 |
+| Large files | The File view uses the diff view's size limit and its "Load anyway" notice, and the same refusal for binary files. Blame starts only after the file is shown and can be stopped. Closing the screen or selecting another commit stops the git run. | 2026-12-11 |
+| Windows title bar | The native bar is forced dark with a Windows call and its colour is set to match the app. It is not a self-drawn title bar. | 2026-12-11 |
+| Finder paths | The finder shortens the home folder to `~` in repository paths, and the Windows equivalent. | 2026-12-11 |
+| Text box caret | The caret of an empty focused text box is drawn before the placeholder text, not on top of its first letter. | 2026-12-11 |
+
+The settings file that cannot be read, and the two leftovers that are not in this iteration
+(recents counting the open tabs, and the third window buffer), are in the
+[architecture decisions](../architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame)
+and the [roadmap](../roadmap.md#iteration-5-file-history-and-blame).
+
+### The file history screen as built (iteration 5, package 5)
+
+What was built against the table above, and how the screen differs from the
+[mockup](mockup/History.dc.html). Only the first list below is decided; the working choices were
+made by the package's author while building, none of them was asked of the maintainer, and each can
+be changed.
+
+**Built as decided** (each point is in the table above):
+
+- The screen takes the place of the graph, with a header and a close button, a list of commits on
+  the left and the diff of the selected commit on the right, as in the mockup. Escape and the X
+  close it and the graph is as it was.
+- The list starts at the commit the user came from and goes back in time, newest first, following
+  renames.
+- "Show N later commits" is the first item of the list when the file has later commits between the
+  start and the checked-out commit. A click adds them above, newest first, and the start stays
+  selected. No line appears when the start is not part of the checked-out branch.
+- The right side is the product's diff view with the window's saved diff choices, the size limit
+  and "Load anyway", the refusal for binary files and "Ignore whitespace" (and "Compute MD5", which
+  the diff view has). A strip above it names the commit and has "Show in graph".
+- "Show in graph" closes the history and selects the commit in the graph.
+
+**Working choices of the package's author** (not asked; each can be changed):
+
+- A history is kept per tab and is not saved.
+- Following renames goes on through copies too: a copy is followed to its source and its diff is
+  against the source.
+- The commit the user came from is selected; when it is not one of the rows (a merge that took the
+  file unchanged), the first row is selected. A merge is a row when the file differs from its
+  first parent, and its diff is against the first parent.
+- No "Show N later commits" line appears when `HEAD` is the start, when `HEAD` names no commit
+  (an unborn branch), or when the later run fails. `HEAD` is read once, when the screen opens,
+  from the graph's refs; when they are not known yet, the later commits are looked for once, when
+  they arrive.
+- The line is not offered before the earlier run has delivered a row or has ended, so that it
+  never stands alone over an empty list. A click on it selects the first row when nothing was
+  selected. The list does not move when the line appears.
+- The keyboard: up and down move the selection by one commit, page up and page down by a screen,
+  home and end to the first and the last. They act only when the list has the keyboard; with the
+  File view focused they are left to it. Leaving the toolbar's search box, the left panel's filter
+  or the finder gives the keyboard back to the history, so Escape still closes it.
+- A diff that the page is asked to show closes the history. "Show in graph" clears the diff that
+  was under the history.
+- The strip above the diff (short id, subject, author and day) is the author's design; the mockup
+  has a similar strip.
+- The extra row at the top ("Uncommitted changes" for package 4), the Diff / File switch and the
+  header's room for the blame switches (package 6) are seams: nothing is shown until their owners
+  register them.
+- Every row is kept in memory, about 158 bytes for a realistic row (a path that repeats is kept
+  once). That is 15.8 MB for 100,000 rows, counting the rows' chunks only: the model's other
+  structures, the text cache and the screen's own memory are not in the figure.
+
+**Differences from the mockup.** Found by reading the mockup's markup against the code; no
+screenshot was compared, because capturing the screen needs the maintainer's permission each time.
+
+| Mockup | Built | Why |
+|---|---|---|
+| A 36 px line "Renamed from src/net/socket.ts" after the last row where the name changes | The second line of the row says "Renamed from" or "Copied from" and the old path; and a banner "This commit renamed A to B" sits under the strip for the selected row | The list is a uniform list of one row height, which cannot hold a line of another height. The banner is the mockup's own for the selected commit |
+| The strip shows "+added" and "-removed" counts, and in the File view a line label | The strip has the short id, the subject, the author and the day, and "Show in graph" | The strip is built from the row alone when the selection moves; the counts are known only when the diff has been read. Not built |
+| One header over the right side | Two headers stacked: the strip, and the diff view's own file header (path, status, the option bar) | The diff view is the product's and has its own header. The strip carries the commit, the diff header carries the file |
+| The close button is a drawn cross | The close button is the text character U+2715 | Not worth an icon of its own yet; the same size and place |
+| The footers ("Loading older commits", "End of history") are about 36 px high | Each is one list item of the row height (54 px), with 16 px of room below the text | The list is uniform. They scroll with the list and the End key brings them into view |
+| No "Show N later commits" line, no extra row | Both exist | They are decisions of 2026-12-11 that the mockup does not draw |
+| The header is a grid of three columns | The header is a row with the title and the actions as two equal halves, the switch between | The same look; the layout is simpler in GPUI |
+
+The clock icon of the header, the rename icon of the banner and the footers inside the scrolled list
+were differences too, and were built as drawn.
+
+**Open question for the maintainer** (not decided): typing in the toolbar's search box while the
+history is open filters the graph underneath, which is hidden, so nothing shows the result. Should
+focusing the search close the history, so that the graph and its matches are seen? Until it is
+answered, the search box works as before and Escape in it gives the keyboard back to the history.
+
+### The File view and the blame as built (iteration 5, package 6)
+
+What was built against the table "Iteration 5: file history and blame", and how it differs from the
+[mockup](mockup/History.dc.html). The decisions are the maintainer's, from 2026-12-11; everything
+under "Working choices" and "Differences from the mockup" is the package author's own choice. None
+of it was asked of the maintainer, and each point can be changed. Found by reading the mockup's
+markup against the code; no screenshot was taken or compared, because capturing the screen needs
+the maintainer's permission each time.
+
+**What it is.** The right side of the history screen has a Diff / File switch. The File side shows
+the whole file at the selected commit as lines (monospace, line numbers, no colours, scrolling both
+ways), or the file on disk when the "Uncommitted changes" row is selected. "Show blame" in the
+header adds a gutter on the left with, at the first line of each run of one commit, the author's
+initials, the author, the age, the short id and a colour band at the edge. A click on an entry
+selects that commit in the list when it is one of the rows. A strip above the lines, while blame is
+on, has the two switches and the progress of the run.
+
+**The decisions, as met.**
+
+| Decision | How it is met |
+|---|---|
+| 3. Uncommitted changes are included | The extra row's File view is the file on disk and is blamed with the work tree as its source; lines that are in no commit say "Not committed yet". It follows the automatic refresh: when the status was read again, the file is read again, and nothing happens if the bytes are the same |
+| 5. No syntax colours | The text is one colour |
+| 7. Plain blame by default, two switches off at every start and not saved, results as they arrive | Blame is Git's default (the file followed across renames). "Detect moved lines" and "Detect copied lines" are off at every open, and nothing is written to the settings file. A change of a switch clears the gutter and the new run's results show as they arrive (see "Working choices" for the alternative) |
+| 8. Nothing is saved, the screen opens in Diff view | The File view saves nothing: not the side, not blame, not the switches. "Show blame" is off when the screen opens (package 8 will turn it on for "File blame") |
+| 9. Large files, binary files, blame after the file is shown, stop on close and on another commit | The size limit and the "Load anyway" notice are the diff view's; a binary file is refused as in the diff view. Blame starts only after the frame that shows the text was presented. Closing the screen, selecting another row, showing the Diff side, turning blame off and the Stop button each kill the `git` run (tested with a stand-in `git` that hangs) |
+
+**Working choices of the package's author** (not asked; each can be changed):
+
+- A row that deleted the file says "File deleted" and reads nothing. A symlink shows a notice with
+  its target and no lines or blame. An empty file has a notice. A read that failed has a panel with
+  the reason. Every other state of the file (binary, too large, absent, a folder, a submodule, not
+  in this clone, no work tree, a filter or an encoding Git applies, not on disk, not in HEAD) has its
+  own plain panel; the words are in `history/file_view/words.rs`.
+- A new blame run waits 200 ms after a selection and 1 s after the automatic refresh, so that moving
+  down the list or a burst of saves starts one run. A switch or "Show blame" starts at once once the
+  text is shown.
+- When the text changes (another row, or a refresh that finds other bytes) the gutter is cleared and
+  the run starts again from nothing: old attributions never stand beside a new text.
+- A change of a switch clears the gutter and shows the new run's results as they arrive. The text
+  does not move and the gutter keeps its width. Only one blame model is held at a time. **The
+  alternative, for the maintainer to choose:** keep the old gutter on screen until the new run is
+  complete, then swap. It never shows two results mixed and never flashes, but it stays frozen for
+  as long as the run takes (13.7 s with "Detect copied lines" on the measured file), and if the new run
+  is stopped or fails the old gutter stands beside switches that say otherwise. The first version
+  of the package was built that way; the review changed it to the words of decision 7.
+- Showing the Diff side stops the run and lets the text and the blame go; showing the File side again
+  reads and blames from scratch. A run that the user stopped is not resumed; "Show blame" off and on
+  again starts a new one.
+- A blame run that ends without covering every line is shown as failed ("The file may have
+  changed"); for the file on disk the text is also read again.
+- The gutter entry is shown once, at the first line of a run, as in the mockup. A long run whose
+  first line is scrolled out of view therefore shows no attribution on screen. The entry is not
+  pinned.
+- The tooltip and the click belong to every line of a run, not only to its entry. The tooltip is the
+  message, the author and the long date, the short id, and "From <name>" when the file had another
+  name in that commit. It is built when it is shown. A click on a commit that is not a row of the
+  list (the list holds only the commits that changed this file, and the blame can name another)
+  does nothing.
+- Colour: the band colour and the background of a run (one of two) are chosen by the commit's id,
+  not by the run's number or the graph lane. A commit then has the same colours while results arrive
+  and in every file. Two neighbouring commits can share a colour, so a 1 px line in the border
+  colour marks the first line of every run except line 1.
+- The code font is the app's monospace (Menlo, Consolas on Windows) at 12.5 px, the numbers 11.5 px,
+  not the mockup's JetBrains Mono.
+- Keys: when the File side is shown it takes the keyboard, so up, down, page up, page down, home and
+  end scroll the text at once. Escape still closes the screen. A click on a row of the list gives
+  the keyboard back to the list, whose keys then move the selection.
+- A line of more than 4,096 bytes shows its first 4,096 and "... N more bytes not shown"; the width
+  for the horizontal scroll counts the marker.
+- Showing the File side of a screen opened in the Diff view reads the text then, not at open.
+
+**Differences from the mockup.**
+
+| Mockup | Built | Why |
+|---|---|---|
+| Only "Show blame" in the header | "Show blame" in the header; "Detect moved lines", "Detect copied lines", the progress sign and "Stop" in a strip of 34 px above the lines, shown while blame is on | The switches of decision 7 do not fit beside the Diff / File switch in the centre column: in the test window they overlapped it |
+| (not drawn) | With "Detect copied lines" on, "Detect moved lines" is shown checked and cannot be changed | Git's copied detection includes moved detection; the two runs are the same |
+| Run background alternates by the run's number; band colour by the lane | By the commit's id | The run's number changes while results arrive, which would make colours flicker |
+| Runs are separated only by their background | Plus a 1 px border line above the first line of each run (not line 1) | Two neighbouring runs can have the same band and background |
+| (not drawn) | Lines that are in no commit: the entry says "Not committed yet" in the muted colour, with a muted band and no avatar | Decision 3 asks for the words; the look is the author's |
+| Syntax colours | None | Decision 5 |
+| One mock file | A panel for each state that is not text | Not drawn |
+| The gutter is a sticky column of a scrolling page | The gutter and the numbers stay in place while the text scrolls sideways; each frame builds only the lines in view | Only the visible lines can be built for a file of tens of thousands of lines |
+| The hovered line | The whole run under the pointer gets a lighter background | The author's addition, as the mockup has a hover colour but no rule for it |
+
+**Open points for the maintainer** (not decided):
+
+- The strip's place (above the lines, instead of in the header).
+- The notice for a Deleted row, and a symlink shown as a notice.
+- Whether the gutter entry should stay pinned at the top of a long run.
+- Colours chosen by commit id rather than by lane or run.
+- Whether a change of a switch should keep the old gutter until the new run is complete (above).
+
+**Not seen.** No screenshot, no look at the real window, no benchmark on a real repository. The
+widths and colours were not looked at by eye.
+(Added 2026-12-12: the File side with the blame gutter was first seen in a README screenshot taken
+after the iteration; see the open points of the [iteration 5 outcome](../roadmap.md#iteration-5-outcome).)
+
+### The "Uncommitted changes" row as built (iteration 5, package 4)
+
+What was built against the decision "Uncommitted changes row" above. The working choices were made
+by the package's author; none was asked of the maintainer.
+
+- **The row.** One first row, "Uncommitted changes", above the "Show N later commits" line and the
+  commits (it is the newest state of the file, so it is first). It is there when the file under
+  the name the history was opened with differs from `HEAD`: a staged edit, an unstaged edit, both
+  (one row, one diff of both together), a deletion on disk, a file staged for deletion, a conflict
+  (against `HEAD`). It is not there for a clean file, for an untracked name with nothing at
+  `HEAD`, or for a file that was renamed after the start commit (names are not followed
+  forward). A rename that is staged and not committed yet has a row under the old name, and
+  the row says what happened: its strip reads "Renamed to <new path>", and its diff is `HEAD`'s
+  file under the old name against the file on disk under the new one (so a pure rename shows
+  that nothing differs, and a rename with an edit shows the edit). The History button and the
+  row icon open the history of such a file under the old name, the name at `HEAD`, so this is
+  where users land. If the new name is then gone from the disk, the row is a deletion again.
+- **Whatever the start commit.** The row does not depend on where the history started or on
+  whether the start is on the checked-out branch: it is about the file at `HEAD` and on disk. This
+  differs from "Show N later commits", which appears only on the checked-out branch.
+- **Its diff.** The product's diff view with its option bar: "Ignore whitespace", the size limit
+  with "Load anyway", and the refusal of binary files work as for a working file in the graph. The
+  old side is `HEAD`'s file, the new side is the file on disk. A file that uses a filter driver or
+  a `working-tree-encoding` shows the same quiet line as in the graph.
+- **The strip.** The row has its own strip: "Uncommitted changes", the words "The file on disk
+  against HEAD", and "Show in graph". That button closes the history and selects the graph's
+  uncommitted-changes row, scrolled into view. The button is always drawn on this strip: the graph
+  has its row whenever this row exists, because both come from the same state.
+- **The automatic refresh.** When the work tree changes while the history is open, the row appears
+  or goes, or its diff is read again, without moving the list, the selection or the scroll
+  position. If the row goes while it is selected, the first commit row is selected. A refresh
+  that finds nothing new leaves the diff view as it is.
+- **Known limits.**
+  - A file that is staged and then edited back to `HEAD`'s content still has a row, because the
+    status does differ, and its diff says that nothing differs.
+  - The same holds for a file taken out of the index with `git rm --cached` and left on disk with
+    the content `HEAD` has: the status lists a deletion and an untracked file, the row is kept,
+    and its diff says that nothing differs.
+  - A file whose only change a clean filter hides (the filter rewrites the edit away, so the
+    status does not list the file as changed) has no row. A file that the status does list and
+    that uses a filter has a row, and its diff says that the file uses a filter.
+  - A file past the first 1,000 entries of the staged or the unstaged list (the panel keeps no
+    more) has no row.
+  - Once package 6's File side is shown, the row's diff is still read in the background while
+    the File side is on screen. It is a small cost (one read of one file on each refresh while
+    the row is selected), and it is accepted.
+
+### The right-click menu on a file as built (iteration 5, package 8)
+
+What was built against the "Ways in" and "Which view opens first" rows above and the mockup
+[Menus.dc.html](mockup/Menus.dc.html). The first part is decided; the second part is the working
+choices of the package's author, none of which was asked of the maintainer, and each can be changed.
+
+**Decided** (the table above, maintainer's decision of 2026-12-11):
+
+- A right-click on a changed file opens a small menu with exactly three items, in this order:
+  "File history", "File blame" and "Copy file path". There are no other items.
+- "File history" opens the file's history in Diff view, from the commit the row belongs to, with
+  blame off. "File blame" opens it in File view with "Show blame" switched on: the text is shown
+  first, then the blame is read, with "Detect moved lines" and "Detect copied lines" off. Neither
+  is saved: a screen opened later with "File history", the History button or the row icon starts
+  on Diff view with blame off.
+- "Copy file path" puts the path on the clipboard.
+
+**Where the menu opens.**
+
+- On the files of a commit, in the details panel on the right.
+- On the files of a stash, in the same panel.
+- On the rows of the uncommitted-changes lists (staged, unstaged and untracked), in the Path and in
+  the Tree layout. Folder rows and the "N more" rows have no menu.
+- It also opens while a file history is on screen, because the right panel stays on screen and
+  usable. A choice then replaces the open history, as a left click on those rows does.
+- It opens at the pointer and flips to the other side of the pointer at the right and bottom edges
+  of the window. The row it is about is marked while it is open; the selection and the open diff
+  do not change.
+- It closes on Escape, on a click outside it, on the wheel, on choosing an item, and when the window
+  loses the keyboard. Up and down move over the items that can be chosen, and Enter chooses. A
+  right-click on another row moves the menu there. There is one menu at a time, and it belongs to
+  the tab.
+
+**The rule for the uncommitted rows** (a working file has no commit of its own):
+
+- History and blame start at the commit `HEAD` names, and ask under the name `HEAD` knows the file
+  by. It is the one rule of the History button and the row icon (`history_path`).
+- Both items are off when `HEAD` does not have the file: an untracked file, a file new to the index
+  (also when it was edited afterwards: "AM"), and a conflict where our side lacks it. They are also
+  off before the first commit.
+- A renamed file asks under its old name, also when it was edited after the rename ("RM", whose
+  unstaged row takes the name from its staged twin). Blame is also off for a submodule.
+- "Copy file path" always copies the path the row has now (the new name of a rename), whatever the
+  other two items do.
+
+**Working choices of the package's author** (not asked, not decisions):
+
+- Conflicts: "added by us" (AU), "both added" (AA) and "deleted by them" (UD) have the file at
+  `HEAD`, so the items are on. "Deleted by us" (DU), "added by them" (UA) and "both deleted" (DD)
+  do not, so the items are off.
+- A staged copy asks the history of the file it was copied from, as a rename asks the old name.
+- A file of a commit: history is always on. Blame is off for a file the commit deleted and for a
+  submodule.
+- A file of a stash: history and blame are off, because a stash file has no history of its own.
+  Only "Copy file path" works.
+- "Copy file path" copies the path relative to the top of the work tree, with forward slashes, as
+  Git shows it, and for a rename the new path. A name that is not valid text (not UTF-8) cannot be
+  copied faithfully, so that item is off. A name with quotes, spaces or letters outside ASCII is
+  copied as it is, not quoted as Git would quote it.
+- An item that cannot work is shown dim, cannot be highlighted or chosen, and the keys skip it.
+  Nothing is highlighted when the menu opens. The pointer highlights the item under it.
+- A separator line sits between "File blame" and "Copy file path", as in the mockup. The keys and
+  the pointer pass over it.
+- Differences from the mockup: no icons on the items, and no "⌥⌘C" hint on "Copy file path",
+  because no such shortcut exists. The text inset is the mockup's without the icon column.
+- There is no keyboard way to open the menu. The mouse opens it. Ctrl-click on a Mac opens it too,
+  because the toolkit turns it into a right press (read in its source, not tried).
+- The menu closes when the tab is switched or closed, and when the page is loaded again. It is not
+  kept for when the user comes back. Opening the finder or the About dialog closes it.
+- The row the menu is about is shown as the mockup shows a menu's target row: the accent colour at
+  0.14 as a fill, inside a 1 px ring of the accent at 0.7.
+- A left or middle click outside the menu only closes it (it does not also press what is under
+  it). A right click outside closes it and opens the menu on the row under the pointer.
+- The look of the menu itself (colours, shadow, radius, sizes) is built from the mockup and has not
+  been looked at on a screen.
 
 ## After iteration 5: code review and documentation
 

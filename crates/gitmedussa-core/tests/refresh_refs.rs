@@ -97,7 +97,13 @@ fn the_stash_record_is_read_as_the_load_reads_it() {
         git(&repo, ["add", "file.txt"]);
         git(&repo, ["stash", "push", "-q", "-m", text]);
     }
-    let loaded = load(&repo, LoadOptions::default());
+    // The load waits 250 ms for the refs before it gives the stashes up (and then announces none);
+    // a slow runner can need longer, so this test waits as long as it takes.
+    let options = LoadOptions {
+        stash_wait: std::time::Duration::from_secs(120),
+        ..LoadOptions::default()
+    };
+    let loaded = load(&repo, options);
     let stashes = loaded.stashes().expect("the load announced its stashes");
     assert_eq!(stashes.len(), 2);
     let record = read_stash_record(&opened).unwrap();

@@ -125,6 +125,7 @@ impl MainView {
         if self.about_is_open() {
             return;
         }
+        self.close_file_menu(window, cx);
         if let Some(open) = &self.finder.open {
             let same = open.view.read(cx).mode() == mode;
             self.close_finder(window, cx);

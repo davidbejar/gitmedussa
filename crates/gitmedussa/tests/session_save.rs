@@ -160,11 +160,12 @@ fn a_file_of_a_newer_version_is_never_written_over(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_damaged_file_starts_with_the_defaults_and_is_replaced_by_the_next_save(
+fn a_damaged_file_starts_with_the_defaults_is_kept_aside_and_the_next_save_makes_a_new_one(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("damaged");
-    std::fs::write(dir.file(), b"\xff\xfe not a settings file \x00\x01").unwrap();
+    let damaged = b"\xff\xfe not a settings file \x00\x01";
+    std::fs::write(dir.file(), damaged).unwrap();
     let store = dir.store();
     let mut rig = open_start(cx, false, start_from(&store));
     assert!(rig.titles().is_empty(), "the welcome screen");
@@ -173,6 +174,13 @@ fn a_damaged_file_starts_with_the_defaults_and_is_replaced_by_the_next_save(
     pass_the_pause(&mut rig);
     assert_eq!(writes(&writes_made), 1);
     assert_eq!(saved(&dir).tabs.tabs(), [folder("a")]);
+    let kept: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| path != &dir.file())
+        .collect();
+    assert_eq!(kept.len(), 1, "the damaged file is kept");
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), damaged);
 }
 
 #[gpui::test]

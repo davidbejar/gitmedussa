@@ -1,0 +1,54 @@
+======================================================================
+gitmedussa [41003]: 64-bit    Footprint: 61100000 B (16384 bytes per page)
+======================================================================
+
+      Dirty         Clean   Reclaimable    Regions    Category
+        ---           ---           ---        ---    ---
+262324224 B           0 B           0 B        249    Malloc Small
+ 59457536 B           0 B           0 B         57    Foundation
+ 27443200 B           0 B           0 B        757    CoreAnimation
+ 13680640 B           0 B           0 B         57    Untagged
+  7782400 B           0 B           0 B        142    OS Alloc Once
+  6225920 B           0 B           0 B        250    CG Image
+  3379586 B           0 B           0 B       1158    __DATA
+  3061540 B           0 B           0 B       1117    __DATA_DIRTY
+  3014656 B           0 B           0 B         19    CoreUI Image Data
+  2670592 B           0 B           0 B         17    Malloc Metadata
+  1084765 B           0 B           0 B        628    __AUTH
+   787560 B           0 B           0 B          1    page table
+   674813 B           0 B           0 B       2877    unused dyld shared cache area
+   409600 B           0 B           0 B         12    Stack
+   393216 B           0 B           0 B          4    IOAccelerator (graphics)
+   245760 B           0 B           0 B          5    Owned physical footprint (unmapped)
+   229376 B           0 B           0 B          1    Malloc Tiny
+   147456 B      458752 B           0 B       1206    __DATA_CONST
+   147456 B           0 B           0 B          1    CoreData
+   131072 B           0 B           0 B          1    Accelerate Framework
+    98304 B           0 B           0 B          6    CoreImage
+    85944 B           0 B           0 B          4    __TPRO_CONST
+    65536 B           0 B           0 B          2    IOAccelerator
+    65536 B           0 B           0 B          1    CG Raster Data
+    52808 B           0 B           0 B          1    __OBJC_RW
+    49152 B           0 B           0 B          1    Activity Tracing
+    49152 B           0 B           0 B          2    Malloc Nano
+    49152 B           0 B           0 B          3    CoreGraphics
+    49152 B           0 B           0 B         11    IOKit
+    32768 B     6537216 B           0 B        229    mapped file
+    16384 B           0 B           0 B          1    Deferred Reclaim
+    16384 B           0 B           0 B          2    CoreData Object IDs
+    16384 B           0 B           0 B          1    ColorSync
+        0 B           0 B       16384 B          2    Image IO
+        0 B     3112960 B           0 B       1294    __TEXT
+        0 B           0 B           0 B          1    __OBJC_RO
+        0 B           0 B           0 B          9    __LINKEDIT
+        0 B           0 B           0 B          1    __FONT_DATA
+        0 B           0 B           0 B          1    Dyld Private Memory
+        0 B           0 B           0 B          1    __CTF
+        0 B           0 B           0 B       1194    __AUTH_CONST
+        ---           ---           ---        ---    ---
+   61100000 B    10108928 B       16384 B      11378    TOTAL
+
+Auxiliary data:
+    phys_footprint: 61100000 B
+    phys_footprint_peak: 454608000 B
+
