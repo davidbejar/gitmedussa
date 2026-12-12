@@ -1,12 +1,7 @@
-//! The side panels: their widths, how far they may be dragged, and the drag handles.
+//! The side panels: their widths, how far they may be dragged, and how they fit a window.
 
 use super::divider::{model, Limits, Pane, Spec};
-use crate::theme;
 use gitmedussa_core::settings::LayoutKey;
-use gpui::{
-    div, px, AppContext, EmptyView, InteractiveElement, IntoElement, Pixels,
-    StatefulInteractiveElement, Styled,
-};
 
 /// The left panel's width when the window opens (the mockup's 240 px).
 pub const LEFT_DEFAULT: f32 = 240.;
@@ -32,7 +27,7 @@ pub const LEFT_PANEL: Spec = Spec {
         max: LEFT_MAX,
     },
 };
-/// The right panel's limits (its edge is not drawn by the shared divider yet).
+/// The right panel's divider: the saved size and its limits.
 pub const RIGHT_PANEL: Spec = Spec {
     key: LayoutKey::RightPanel,
     limits: Limits {
@@ -41,14 +36,6 @@ pub const RIGHT_PANEL: Spec = Spec {
         max: RIGHT_MAX,
     },
 };
-
-/// The right panel width for a drag that asks for `desired`: at least [`RIGHT_MIN`], at most
-/// [`RIGHT_MAX`] and at most what leaves the centre [`CENTRE_MIN`] next to a left panel `left`
-/// wide, in a row `total` wide. The minimum wins when the row is too narrow for all three.
-/// (The left panel's drag is the shared divider's: [`super::divider::model::dragged`].)
-pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
-    clamp(desired, RIGHT_MIN, RIGHT_MAX, total - left - CENTRE_MIN)
-}
 
 /// The widths to draw for the stored `left` and `right` widths in a row `total` wide: unchanged
 /// when the centre keeps [`CENTRE_MIN`], otherwise the right panel gives way first, down to
@@ -117,45 +104,16 @@ pub fn open_centre(left: f32, right: f32, total: f32) -> f32 {
     total - left - right
 }
 
-/// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
-fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
-    desired.min(max.min(room)).max(min)
-}
-
-/// Which edge of the row a drag handle sits on, and how far in (the width of that panel). The
-/// left panel's edge is the shared divider (see [`super::divider`]); only the right panel's is
-/// drawn by [`handle`] for now.
-#[derive(Clone, Copy)]
-pub enum Edge {
-    /// The left edge of the right panel.
-    Right(Pixels),
-}
-
-/// How wide the area is that grabs a panel edge (the same as the shared divider's).
-const HANDLE_WIDTH: f32 = super::divider::HANDLE_WIDTH;
-
-/// A drag handle on the edge of a panel: a thin strip inside the panel along its inner border,
-/// with the resize cursor. It never lies on the centre, which belongs to the graph view.
-/// Dragging it starts a drag with `payload`, which the row's `on_drag_move` listener follows.
-pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> impl IntoElement {
-    let strip = div()
-        .id(selector)
-        .debug_selector(move || selector.into())
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .w(px(HANDLE_WIDTH))
-        .cursor_col_resize()
-        .hover(|style| style.bg(theme::border()))
-        .on_drag(payload, |_, _, _, cx| cx.new(|_| EmptyView));
-    match edge {
-        Edge::Right(width) => strip.right(width - px(HANDLE_WIDTH)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a drag of the right panel to `desired` gives in a row `total` wide with `left` on the
+    /// left: the shared divider's rule.
+    fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
+        let room = model::room(total, CENTRE_MIN, left);
+        model::dragged(RIGHT_PANEL.limits, desired, room, RIGHT_DEFAULT)
+    }
 
     /// What a drag of the left panel to `desired` gives in a row `total` wide with `right` on
     /// the right: the shared divider's rule, in the numbers the left panel always had.

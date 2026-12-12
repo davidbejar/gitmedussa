@@ -104,7 +104,7 @@ fn the_window_starts_with_the_panel_collapsed_to_the_strip(cx: &mut TestAppConte
     assert_eq!(w(bounds(cx, "centre-slot")), 1012.);
     // The width the panel opens at is untouched.
     assert_eq!(
-        rig.main.read_with(cx, |m, _| m.right_panel_width()),
+        rig.main.read_with(cx, |m, cx| m.right_panel_width(cx)),
         px(380.)
     );
 }
@@ -352,7 +352,9 @@ fn the_panel_opens_again_at_the_width_the_user_dragged(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!((w(bounds(cx, "right-panel")) - 450.).abs() < 1.5);
     click(cx, "right-panel-close");
-    assert!((f32::from(rig.main.read_with(cx, |m, _| m.right_panel_width())) - 450.).abs() < 1.5);
+    assert!(
+        (f32::from(rig.main.read_with(cx, |m, cx| m.right_panel_width(cx))) - 450.).abs() < 1.5
+    );
     click(cx, "right-panel-strip");
     assert!((w(bounds(cx, "right-panel")) - 450.).abs() < 1.5);
 }

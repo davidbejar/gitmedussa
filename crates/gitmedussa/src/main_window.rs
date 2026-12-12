@@ -23,7 +23,6 @@ use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::divider::{self, Divider, Settled, Side, Sizes};
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
-use crate::shell::panels::Edge;
 use crate::shell::search_box::SearchBox;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
@@ -39,10 +38,9 @@ use gitmedussa_core::settings::LayoutSettings;
 use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
-    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result,
-    ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
-    WindowOptions,
+    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, Entity,
+    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle,
+    SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -285,12 +283,6 @@ impl StartState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequested(pub PathBuf, pub PageId);
 
-/// Which panel handle is being dragged. The payload of the drag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PanelHandle {
-    Right,
-}
-
 /// The window's root view: the Main window of the mockup (tab bar, toolbar, left panel, centre,
 /// right panel, status bar) and, in the centre, the welcome screen or a message.
 ///
@@ -338,12 +330,11 @@ pub struct MainView {
     /// The column widths the user chose in the graph: one choice for the window, shared by the
     /// graph views of its pages.
     columns: SharedColumns,
-    /// The wanted sizes of the dividers and the collapsed flags, one set for all tabs; the left
-    /// panel's edge is the first divider that uses them. Saved when it says so (see `session`).
+    /// The wanted sizes of the dividers and the collapsed flags, one set for all tabs; the two
+    /// panels' edges use them. Saved when it says so (see `session`).
     sizes: Entity<Sizes>,
-    right_width: f32,
-    /// Whether the right panel is open or collapsed to the strip; `right_width` is kept while it
-    /// is collapsed.
+    /// Whether the right panel is open or collapsed to the strip; its wanted width is kept in
+    /// `sizes` while it is collapsed.
     collapse: Collapse,
     /// A folder picker is open: another click does not open a second one.
     picker_open: bool,
@@ -424,7 +415,6 @@ impl MainView {
             starters: None,
             columns: SharedColumns::default(),
             sizes: sizes.clone(),
-            right_width: panels::RIGHT_DEFAULT,
             collapse: Collapse::default(),
             picker_open: false,
             focus: cx.focus_handle(),
@@ -628,8 +618,8 @@ impl MainView {
     }
 
     /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
-    pub fn right_panel_width(&self) -> Pixels {
-        px(self.right_width)
+    pub fn right_panel_width(&self, cx: &App) -> Pixels {
+        px(self.sizes.read(cx).wanted(&panels::RIGHT_PANEL))
     }
 
     /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
@@ -1250,25 +1240,6 @@ impl MainView {
         })
         .detach();
     }
-
-    /// Resizes the right panel being dragged so that its edge follows the pointer at `pointer_x`,
-    /// in a row with these `row` bounds. (The left panel's edge is the shared divider.)
-    fn drag_panel(
-        &mut self,
-        _handle: PanelHandle,
-        pointer_x: Pixels,
-        row: Bounds<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let total = f32::from(row.size.width);
-        let left = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
-        let width = panels::clamp_right(f32::from(row.right() - pointer_x), total, left);
-        if self.right_width != width {
-            self.right_width = width;
-            cx.notify();
-            self.request_save(cx);
-        }
-    }
 }
 
 /// How the user's answer reaches the watchdog: the answer and the commands the strip named.
@@ -1286,10 +1257,11 @@ impl Render for MainView {
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
         let left_wanted = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
-        let (left, right) = panels::drawn_widths(left_wanted, self.right_width, open, total);
+        let right_wanted = self.sizes.read(cx).wanted(&panels::RIGHT_PANEL);
+        let (left, right) = panels::drawn_widths(left_wanted, right_wanted, open, total);
         // The centre the open panel leaves: the graph chooses its layout from it, and so does the
         // toolbar's count (the short form wherever the graph is in its compact layout).
-        let layout = panels::open_centre(left_wanted, self.right_width, total);
+        let layout = panels::open_centre(left_wanted, right_wanted, total);
         if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
@@ -1303,7 +1275,13 @@ impl Render for MainView {
         let left_room = divider::model::room(
             total,
             panels::CENTRE_MIN,
-            panels::right_edge(open, self.right_width),
+            panels::right_edge(open, right_wanted),
+        );
+        // The right panel's divider: how wide the panel is drawn, and what it may take (the left
+        // panel as the user set it, as the left panel's room reads the right one).
+        let (right_shown, right_room) = (
+            right,
+            divider::model::room(total, panels::CENTRE_MIN, left_wanted),
         );
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {
@@ -1429,12 +1407,6 @@ impl Render for MainView {
             .flex()
             .flex_1()
             .min_h_0()
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<PanelHandle>, _window, cx| {
-                    let handle = *event.drag(cx);
-                    this.drag_panel(handle, event.event.position.x, event.bounds, cx);
-                }),
-            )
             .child(left_panel::left_panel(left, left_body))
             .child(centre)
             .map(|row| {
@@ -1459,11 +1431,16 @@ impl Render for MainView {
                     },
                     cx.listener(|this, _, window, cx| this.toggle_by_hand(false, window, cx)),
                 ))
-                .child(panels::handle(
-                    "right-panel-resize",
-                    PanelHandle::Right,
-                    Edge::Right(right),
-                ))
+                .child(
+                    Divider::new(
+                        "right-panel-resize",
+                        &self.sizes,
+                        panels::RIGHT_PANEL,
+                        Side::Right,
+                        right_shown,
+                    )
+                    .room(right_room),
+                )
             })
             .child(
                 Divider::new(

@@ -6,7 +6,8 @@ use gitmedussa_core::settings::LayoutKey;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     div, px, App, AppContext as _, DragMoveEvent, EmptyView, Entity, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, RenderOnce, Rgba, StatefulInteractiveElement, Styled, Window,
+    IntoElement, MouseButton, ParentElement, RenderOnce, Rgba, StatefulInteractiveElement, Styled,
+    Window,
 };
 
 /// How wide the area is that grabs a divider: wider than the one-pixel line it sits on. It is
