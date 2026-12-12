@@ -8,10 +8,11 @@
 //! pixels wide, in the middle of the 6 px strip, over the full height of the view: the accent
 //! colour at 60 %; at full opacity while the edge is dragged; nothing at rest), and registers one
 //! mouse listener for the view (and two more: one that asks for a frame when the pointer enters or
-//! leaves an edge, which nothing else would, and one that notes which strip a press was on). The release listener ends a drag on a release anywhere, and puts the
-//! columns back on a double-click on a strip. One canvas and one listener replace what a child
-//! element and three listeners on each strip would cost in allocations in every frame (the graph
-//! is the product's hot path; `tests/graph_alloc.rs` holds the bound).
+//! leaves an edge, which nothing else would, and one that notes which strip a press was on). The
+//! release listener ends a drag on a release anywhere, and puts the columns back on a double-click
+//! whose press and release are on the same strip. One canvas and three listeners replace what a
+//! child element and three listeners on each strip would cost in allocations in every frame (the
+//! graph is the product's hot path; `tests/graph_alloc.rs` holds the bound).
 //!
 //! Only the held edge and the edge last painted as hovered are fields of the view, so that nothing
 //! runs while nothing is dragged.
