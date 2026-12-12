@@ -147,8 +147,6 @@ pub struct Run {
     /// The file a history scenario opens the history of, from the top of the work tree, with `/`
     /// between folders. Written to the result: it is a path inside the repository, never a folder
     /// of the machine.
-    // Read from the next commit on by the history scenario.
-    #[allow(dead_code)]
     pub file: Option<String>,
 }
 

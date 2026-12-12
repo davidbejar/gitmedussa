@@ -1,10 +1,38 @@
-//! Scenario `history`: the file history screen and the blame, timed. Recorded, never gated.
-//! (Stub: the run is written test-first, see the commits that follow.)
+//! Scenario `history`: the file history screen and the blame, timed, and the memory with the
+//! screen open. Recorded, never gated.
+//!
+//! After the repository is loaded and its first rows are presented (the same gateway as the
+//! gates), the run does three things in the real window, with the real `git`:
+//!
+//! 1. It opens the file history of the file given with `--file`, at the commit `HEAD` names,
+//!    on the Diff side, as the History button does (`MainView::open_file_history`). Times: from
+//!    that request to the first entry of the list shown, and to the end of the list shown.
+//! 2. Then it asks for the File side with the blame on and both switches off, as the menu's
+//!    "File blame" does (`FileView::set_blame`, `HistoryView::set_view_kind`). Times: from that
+//!    request to the text of the file shown, to the first blame result shown and to the blame
+//!    complete and shown. The first blame result includes the product's own settle time of a
+//!    selection (`SELECTION_SETTLE`, 200 ms), which the result names.
+//! 3. Then it is idle for `--seconds`, with the History open, the File side shown and the blame
+//!    complete. The script reads the memory from outside at a fixed time, as for the idle gate.
+//!
+//! The clock is `std::time::Instant`, the one the first-rows figure uses (`Run::t0`), and a point is
+//! "shown" in the same sense: the screens tell their timing points from a deferred effect of the
+//! frame that drew them, which runs after `present()` returned (GPUI rules A6). The moments are
+//! stored by two sinks that exist only in this scenario: with no scenario nothing is armed and the
+//! screens read no clock. Each launch gives one figure of each time; the launches are repeated by
+//! the script.
 
-use super::{Exit, RepoUse, Run, ScenarioDef};
+use super::repo::{fail, finish_ok, gateway, poll_until, ready_report, Failure};
+use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use crate::history::file_view::points::{FilePoint, FileSink};
+use crate::history::file_view::view::{BlameStatus, Shown, SELECTION_SETTLE};
+use crate::history::model::Status;
+use crate::history::{HistoryPoint, PointSink, ViewKind};
 use crate::MainView;
 use gpui::{App, WindowHandle};
-use std::time::Duration;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "history",
@@ -13,16 +41,247 @@ pub const DEF: ScenarioDef = ScenarioDef {
     run: run_history,
 };
 
-/// How long the two phases (the list, then the text and the blame) may take. Under the 60 s the
-/// script's killer allows on top of the nominal time.
-#[allow(dead_code)] // Red: the run reads it in the next commit.
+/// How long the two phases (the list, then the text and the blame) may take, together. Under the
+/// 60 s the script's killer allows on top of the nominal time.
 pub const HISTORY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The file history did not open, or its list has no entry or did not end well.
+const HISTORY_NOT_SHOWN: Failure = Failure {
+    status: "history-not-shown",
+    error: "the file history did not open, or it has no entries, or its list failed",
+    code: EXIT_LOAD_FAILED,
+};
+
+/// The File side showed a notice or failed instead of the text and the whole blame.
+const FILE_NOT_SHOWN: Failure = Failure {
+    status: "file-view-failed",
+    error: "the File side did not show the text of the file and its blame",
+    code: EXIT_LOAD_FAILED,
+};
+
+/// The moments the screens told, each once.
+#[derive(Default)]
+struct Moments {
+    first_entry: Cell<Option<Instant>>,
+    list_complete: Cell<Option<Instant>>,
+    text: Cell<Option<Instant>>,
+    first_blame: Cell<Option<Instant>>,
+    blame_complete: Cell<Option<Instant>>,
+}
+
+fn keep(cell: &Cell<Option<Instant>>, at: Instant) {
+    if cell.get().is_none() {
+        cell.set(Some(at));
+    }
+}
+
+impl Moments {
+    fn history_sink(self: &Rc<Self>) -> PointSink {
+        let moments = Rc::clone(self);
+        Rc::new(move |point, at| match point {
+            HistoryPoint::Opened => {}
+            HistoryPoint::FirstEntryShown => keep(&moments.first_entry, at),
+            HistoryPoint::ListComplete => keep(&moments.list_complete, at),
+        })
+    }
+
+    fn file_sink(self: &Rc<Self>) -> FileSink {
+        let moments = Rc::clone(self);
+        Rc::new(move |point, at| match point {
+            FilePoint::TextShown => keep(&moments.text, at),
+            FilePoint::FirstBlameShown => keep(&moments.first_blame, at),
+            FilePoint::BlameComplete => keep(&moments.blame_complete, at),
+        })
+    }
+}
 
 fn run_history(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
     history_with(run, window, cx, super::real_exit());
 }
 
-pub(super) fn history_with(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App, _exit: Exit) {
+/// Milliseconds from `from` to `to`; zero when the moment is missing (the run checks first).
+fn between(from: Instant, to: Option<Instant>) -> f64 {
+    to.map_or(0.0, |to| {
+        to.saturating_duration_since(from).as_secs_f64() * 1000.0
+    })
+}
+
+pub(super) fn history_with(run: Run, window: WindowHandle<MainView>, cx: &mut App, exit: Exit) {
+    let done_exit = exit.clone();
+    gateway(run, window, cx, exit, move |ready, cx| {
+        let seconds = ready
+            .run
+            .seconds
+            .expect("the history scenario takes --seconds");
+        let file = ready
+            .run
+            .file
+            .clone()
+            .expect("the history scenario takes --file");
+        let done = Rc::new(Cell::new(false));
+        deadline(
+            &ready.run,
+            HISTORY_TIMEOUT,
+            done.clone(),
+            "timeout",
+            format!(
+                "the list, the text and the blame were not all shown within {} s of the load",
+                HISTORY_TIMEOUT.as_secs()
+            ),
+            EXIT_NO_FRAME,
+            done_exit.clone(),
+            cx,
+        );
+        let moments = Rc::new(Moments::default());
+        cx.spawn(async move |cx| {
+            // Phase 1: the list. The sinks are armed before the screen is made, which reads its
+            // sink once; the clock starts at the request.
+            let opened = cx.update(|app| {
+                window
+                    .update(app, |main, window, cx| {
+                        main.set_history_points(Some(moments.history_sink()));
+                        main.set_file_view_points(Some(moments.file_sink()));
+                        let id = main.active_page()?;
+                        let start = main.head_of_page(id, cx)?;
+                        let asked = Instant::now();
+                        main.open_file_history(file.as_bytes(), start, ViewKind::Diff, window, cx)
+                            .then_some(asked)
+                    })
+                    .ok()
+                    .flatten()
+            });
+            let Some(asked_list) = opened else {
+                done.set(true);
+                fail(&ready.run, &done_exit, HISTORY_NOT_SHOWN);
+                return;
+            };
+            let list_over = poll_until(cx, asked_list, &done, |_| {
+                moments.list_complete.get().is_some()
+            })
+            .await;
+            if list_over.is_none() {
+                return;
+            }
+            let entries = cx.update(|app| {
+                let history = window.read(app).ok().and_then(|main| main.history_view())?;
+                let model = history.read(app).model();
+                (matches!(model.status(), Status::Complete)
+                    && model.row_count() > 0
+                    && moments.first_entry.get().is_some())
+                .then(|| model.row_count() as u64)
+            });
+            let Some(entries) = entries else {
+                done.set(true);
+                fail(&ready.run, &done_exit, HISTORY_NOT_SHOWN);
+                return;
+            };
+
+            // Phase 2: the File side with the blame on, both switches off.
+            let asked_file = cx.update(|app| {
+                window
+                    .update(app, |main, _, cx| {
+                        let history = main.history_view()?;
+                        let file_view = main.history_file_view()?;
+                        let asked = Instant::now();
+                        file_view.update(cx, |view, cx| view.set_blame(true, cx));
+                        history.update(cx, |history, cx| history.set_view_kind(ViewKind::File, cx));
+                        Some(asked)
+                    })
+                    .ok()
+                    .flatten()
+            });
+            let Some(asked_file) = asked_file else {
+                done.set(true);
+                fail(&ready.run, &done_exit, FILE_NOT_SHOWN);
+                return;
+            };
+            let file_failed = Cell::new(false);
+            let shown = poll_until(cx, asked_file, &done, |app| {
+                if moments.blame_complete.get().is_some() {
+                    return true;
+                }
+                let Some(view) = window
+                    .read(app)
+                    .ok()
+                    .and_then(|main| main.history_file_view())
+                else {
+                    file_failed.set(true);
+                    return true;
+                };
+                let view = view.read(app);
+                if matches!(view.shown(), Shown::Notice(_))
+                    || matches!(
+                        view.blame_status(),
+                        BlameStatus::Failed(_) | BlameStatus::Stopped
+                    )
+                {
+                    file_failed.set(true);
+                    return true;
+                }
+                false
+            })
+            .await;
+            if shown.is_none() {
+                return;
+            }
+            done.set(true);
+            let figures = cx.update(|app| {
+                let view = window
+                    .read(app)
+                    .ok()
+                    .and_then(|main| main.history_file_view())?;
+                let view = view.read(app);
+                let Shown::Text { lines } = view.shown() else {
+                    return None;
+                };
+                let blamed = view.gutter().map_or(0, |gutter| gutter.attributed_lines());
+                Some((lines, blamed))
+            });
+            let (Some((lines, blamed)), false) = (figures, file_failed.get()) else {
+                fail(&ready.run, &done_exit, FILE_NOT_SHOWN);
+                return;
+            };
+
+            // Phase 3: idle, with everything shown.
+            let idle_started = Instant::now();
+            cx.background_executor()
+                .timer(Duration::from_secs(seconds))
+                .await;
+            let report = ready_report(&ready)
+                .with("idle_seconds", seconds)
+                .with("history_file", file)
+                .with(
+                    "history_first_entry_ms",
+                    between(asked_list, moments.first_entry.get()),
+                )
+                .with(
+                    "history_list_complete_ms",
+                    between(asked_list, moments.list_complete.get()),
+                )
+                .with("history_entries", entries)
+                .with("history_text_ms", between(asked_file, moments.text.get()))
+                .with(
+                    "history_first_blame_ms",
+                    between(asked_file, moments.first_blame.get()),
+                )
+                .with(
+                    "history_blame_complete_ms",
+                    between(asked_file, moments.blame_complete.get()),
+                )
+                .with("history_file_lines", u64::from(lines))
+                .with("history_blamed_lines", u64::from(blamed))
+                .with(
+                    "history_blame_settle_ms",
+                    SELECTION_SETTLE.as_millis() as u64,
+                )
+                .with(
+                    "history_idle_started_ms",
+                    between(ready.run.t0, Some(idle_started)),
+                );
+            cx.update(|app| finish_ok(&ready, report, &done_exit, app));
+        })
+        .detach();
+    });
 }
 
 #[cfg(test)]
@@ -218,14 +477,53 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_window_that_draws_nothing_ends_the_run_with_a_timeout(cx: &mut TestAppContext) {
+    fn a_file_that_is_gone_at_head_ends_the_run_with_a_failure_at_the_file_side(
+        cx: &mut TestAppContext,
+    ) {
+        let folder = long_file_repo("gone");
+        git(&folder, &["rm", "-q", FILE]);
+        git(&folder, &["commit", "-q", "-m", "remove the file"]);
+        let out = temp_path("history-gone");
+        let exits = Exits::default();
+        let window = open_real_window(&folder, cx);
+        cx.update(|cx| history_with(run_on(&folder, FILE, &out), window, cx, exits.exit()));
+        run_frames(cx, window, Duration::from_secs(60), "the result", |_| {
+            out.exists()
+        });
+        let json = read(&out);
+        assert_eq!(field(&json, "status"), "\"file-view-failed\"");
+        assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A source that never answers: the list never ends.
+    struct Silent;
+
+    impl crate::history::HistorySource for Silent {
+        fn start_log(&mut self, _: gitmedussa_core::FileLogRequest, _: crate::history::Sender) {}
+        fn start_later(
+            &mut self,
+            _: gitmedussa_core::LaterCommitsRequest,
+            _: crate::history::Sender,
+        ) {
+        }
+        fn start_sides(&mut self, _: crate::history::SidesJob, _: crate::history::Sender) {}
+        fn stop(&mut self) {}
+    }
+
+    #[gpui::test]
+    fn a_list_that_never_ends_ends_the_run_with_a_timeout(cx: &mut TestAppContext) {
         let folder = long_file_repo("timeout");
         let out = temp_path("history-timeout");
         let exits = Exits::default();
         let window = open_real_window(&folder, cx);
+        window
+            .update(cx, |main, _, _| {
+                main.set_history_source(std::rc::Rc::new(|_| Box::new(Silent)))
+            })
+            .unwrap();
         cx.update(|cx| history_with(run_on(&folder, FILE, &out), window, cx, exits.exit()));
-        // Frames until the screen is open (the load and the first rows come first), then none:
-        // the points of the screen, told after a presented frame, never come.
+        // Until the screen is open (the load and the first rows come first); then the time passes.
         run_frames(cx, window, Duration::from_secs(60), "the screen", |cx| {
             cx.update(|app| window.read(app).is_ok_and(|main| main.has_history()))
         });
@@ -234,6 +532,7 @@ mod tests {
         cx.run_until_parked();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");
+        assert!(field(&json, "error").contains("60 s"), "{json}");
         assert_eq!(exits.codes(), vec![EXIT_NO_FRAME]);
         let _ = std::fs::remove_dir_all(folder);
     }
