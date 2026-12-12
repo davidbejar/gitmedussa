@@ -278,3 +278,23 @@ fn the_windows_binding_fires_outside_a_text_box_and_not_in_one(cx: &mut TestAppC
     rig.cx.simulate_keystrokes("ctrl-alt-shift-b");
     assert!(right_open(&mut rig), "in a text box it does nothing");
 }
+
+/// The same binding on the welcome screen, where nothing inside the window has the keyboard: the
+/// window's own element must carry a context, or `!TextInput` is false on an empty stack and the
+/// key does nothing there (found by the Windows build of CI).
+#[gpui::test]
+fn the_windows_binding_fires_on_the_welcome_screen_too(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-alt-shift-b",
+            ToggleDetailsPanel,
+            gitmedussa::toggle_details_context(false),
+        )]);
+    });
+    let mut rig = open_start(cx, false, StartState::Welcome);
+    assert!(!right_open(&mut rig));
+    rig.cx.simulate_keystrokes("ctrl-alt-shift-b");
+    assert!(right_open(&mut rig));
+    rig.cx.simulate_keystrokes("ctrl-alt-shift-b");
+    assert!(!right_open(&mut rig));
+}
