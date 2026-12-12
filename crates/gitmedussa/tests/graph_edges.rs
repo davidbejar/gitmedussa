@@ -517,6 +517,95 @@ fn a_drag_of_the_lanes_that_ends_where_it_began_leaves_the_lanes_automatic(
 }
 
 #[gpui::test]
+fn a_drag_that_really_moves_an_edge_and_back_to_its_start_ends_with_defaults_and_no_write(
+    cx: &mut TestAppContext,
+) {
+    for edge in WIDE_EDGES {
+        let dir = TempDir::new("edges-there-and-back");
+        let (view, cx, count) = open_saving(cx, WIDE, &dir);
+        let start = widths(cx, &WIDE_CELLS);
+        let from = on_strip(cx, edge.strip);
+        hold_and_move(cx, from, from.x + px(push(edge.strip)));
+        assert_ne!(
+            widths(cx, &WIDE_CELLS),
+            start,
+            "{}: the edge really moved",
+            edge.strip
+        );
+        // Back to where it started, in two moves, and release there.
+        let none = Modifiers::none();
+        cx.simulate_mouse_move(
+            point(from.x + px(push(edge.strip) / 2.), from.y),
+            MouseButton::Left,
+            none,
+        );
+        cx.simulate_mouse_move(from, MouseButton::Left, none);
+        release(cx, from);
+        pass_the_pause(cx);
+        for (a, s) in widths(cx, &WIDE_CELLS).iter().zip(&start) {
+            assert!((a - s).abs() < 0.6, "{}", edge.strip);
+        }
+        assert_eq!(
+            saved_columns(&view, cx),
+            ColumnWidths::default(),
+            "{}",
+            edge.strip
+        );
+        assert_eq!(writes(&count), 0, "{}", edge.strip);
+        assert!(!dir.file().exists(), "{}", edge.strip);
+    }
+}
+
+/// Where a release can be, to end a drag: over the strip that was dragged, over a row, over the
+/// header, and outside the window.
+fn release_places(
+    cx: &mut VisualTestContext,
+    strip: &'static str,
+) -> Vec<(&'static str, Point<Pixels>)> {
+    let strip = bounds(cx, strip);
+    let row = bounds(cx, "graph-row-6");
+    let window = bounds(cx, "graph-view");
+    vec![
+        ("over the strip", point(strip.center().x, row.center().y)),
+        ("over a row", point(row.left() + px(200.), row.center().y)),
+        (
+            "over the header",
+            point(window.left() + px(300.), window.top() + px(10.)),
+        ),
+        (
+            "outside the window",
+            point(window.right() + px(500.), window.bottom() + px(500.)),
+        ),
+    ]
+}
+
+#[gpui::test]
+fn a_release_anywhere_ends_the_drag_and_writes_once(cx: &mut TestAppContext) {
+    for place in 0..4 {
+        let dir = TempDir::new("edges-release");
+        let (_view, cx, count) = open_saving(cx, WIDE, &dir);
+        let from = on_strip(cx, AUTHOR_DATE.strip);
+        hold_and_move(cx, from, from.x + px(30.));
+        let (why, at) = release_places(cx, AUTHOR_DATE.strip)[place];
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        release(cx, at);
+        assert_eq!(writes(&count), 0, "{why}: the pause comes first");
+        pass_the_pause(cx);
+        assert_eq!(writes(&count), 1, "{why}");
+        assert!(file_columns(&dir).author.is_some(), "{why}");
+        // Held no more: no full-opacity line is left.
+        cx.simulate_mouse_move(point(px(2.), px(2.)), None, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(edge_lines(cx), 0, "{why}");
+        // And the next drag, of another edge, starts clean and ends with one more write.
+        let from = on_strip(cx, DATE_SHA.strip);
+        drag_to(cx, from, from.x + px(8.));
+        pass_the_pause(cx);
+        assert_eq!(writes(&count), 2, "{why}");
+    }
+}
+
+#[gpui::test]
 fn a_double_click_saves_the_defaults_once(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-reset");
     let (view, cx, count) = open_saving(cx, WIDE, &dir);
