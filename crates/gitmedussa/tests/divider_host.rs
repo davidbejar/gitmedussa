@@ -354,3 +354,114 @@ fn a_single_click_on_the_strip_changes_nothing_and_settles_nothing(cx: &mut Test
         assert_eq!(settled.get(), 0, "{side:?}");
     }
 }
+
+// ---- the look: a line under the pointer and while held -----------------------------------------
+
+mod look {
+    use super::*;
+    use gitmedussa::divider::{held_line, hover_line, HANDLE_WIDTH, LINE_WIDTH};
+    use gpui::{Hsla, Modifiers, Pixels, VisualTestContext};
+
+    /// The painted quads of the last frame that are `colour` and lie inside the strip of the
+    /// divider, as `(left, width)` in logical pixels.
+    fn lines(cx: &mut VisualTestContext, colour: gpui::Rgba) -> Vec<(f32, f32)> {
+        let strip = bounds(cx, "divider");
+        let want = Hsla::from(colour);
+        cx.update(|window, _| {
+            let scale = window.scale_factor();
+            window
+                .painted_quads()
+                .iter()
+                .filter(|quad| quad.background.as_solid() == Some(want))
+                .map(|quad| {
+                    (
+                        quad.bounds.origin.x.0 / scale,
+                        quad.bounds.size.width.0 / scale,
+                    )
+                })
+                .filter(|(left, _)| {
+                    *left >= f32::from(strip.left()) - 0.01
+                        && *left <= f32::from(strip.right()) + 0.01
+                })
+                .collect()
+        })
+    }
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn the_colours_and_the_width_are_the_rule_of_the_round() {
+        assert_eq!(LINE_WIDTH, 2.);
+        assert_eq!(HANDLE_WIDTH, 6.);
+        let accent = gpui::rgb(0x35d39a);
+        let hover = hover_line();
+        assert_eq!((hover.r, hover.g, hover.b), (accent.r, accent.g, accent.b));
+        assert_eq!(hover.a, 0.6);
+        let held = held_line();
+        assert_eq!((held.r, held.g, held.b), (accent.r, accent.g, accent.b));
+        assert_eq!(held.a, 1.);
+    }
+
+    #[gpui::test]
+    fn at_rest_no_line_shows(cx: &mut TestAppContext) {
+        for side in [Side::Left, Side::Right] {
+            let (_, _, cx) = host(cx, side, LayoutSettings::default());
+            draw(cx);
+            assert!(lines(cx, hover_line()).is_empty(), "{side:?}");
+            assert!(lines(cx, held_line()).is_empty(), "{side:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn under_the_pointer_a_line_of_the_hover_colour_shows_centred_in_the_strip(
+        cx: &mut TestAppContext,
+    ) {
+        for side in [Side::Left, Side::Right] {
+            let (_, _, cx) = host(cx, side, LayoutSettings::default());
+            let strip = bounds(cx, "divider");
+            cx.simulate_mouse_move(strip.center(), None, Modifiers::none());
+            cx.run_until_parked();
+            draw(cx);
+            let shown = lines(cx, hover_line());
+            assert_eq!(shown.len(), 1, "{side:?}: {shown:?}");
+            let (left, width) = shown[0];
+            assert!((width - LINE_WIDTH).abs() < 0.01, "{side:?}: {width}");
+            let centre = left + width / 2.;
+            assert!(
+                (centre - f32::from(strip.center().x)).abs() < 0.01,
+                "{side:?}: {centre}"
+            );
+            assert!(lines(cx, held_line()).is_empty());
+            // The pointer leaves: back to rest.
+            cx.simulate_mouse_move(
+                gpui::point(strip.center().x - Pixels::from(100.), strip.center().y),
+                None,
+                Modifiers::none(),
+            );
+            cx.run_until_parked();
+            draw(cx);
+            assert!(lines(cx, hover_line()).is_empty(), "{side:?} after leaving");
+        }
+    }
+
+    #[gpui::test]
+    fn while_dragged_the_line_is_the_full_accent_wherever_the_pointer_is(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx, Side::Right, LayoutSettings::default());
+        let from = bounds(cx, "divider").center();
+        // The pointer has left the strip, far away: the line stays, solid.
+        press_and_move(cx, from, &[point(from.x - px(60.), from.y)]);
+        draw(cx);
+        let strip = bounds(cx, "divider");
+        let held = lines(cx, held_line());
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!((held[0].1 - LINE_WIDTH).abs() < 0.01);
+        assert!(f32::from(strip.left()) <= held[0].0);
+        assert!(lines(cx, hover_line()).is_empty(), "not both at once");
+        release(cx, point(from.x - px(60.), from.y));
+        draw(cx);
+        assert!(lines(cx, held_line()).is_empty(), "the release ends it");
+    }
+}

@@ -6,12 +6,28 @@ use gitmedussa_core::settings::LayoutKey;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     div, px, App, AppContext as _, DragMoveEvent, EmptyView, Entity, InteractiveElement,
-    IntoElement, MouseButton, RenderOnce, StatefulInteractiveElement, Styled, Window,
+    IntoElement, MouseButton, ParentElement, RenderOnce, Rgba, StatefulInteractiveElement, Styled,
+    Window,
 };
 
 /// How wide the area is that grabs a divider: wider than the one-pixel line it sits on. It is
-/// the width the left panel's edge has always had.
+/// the width the left panel's edge has always had. The area is invisible at rest (the borders
+/// that panels have stay as they are); the line of [`LINE_WIDTH`] shows inside it under the
+/// pointer and while the divider is dragged.
 pub const HANDLE_WIDTH: f32 = 6.;
+
+/// How wide the line is that shows under the pointer and while the divider is dragged.
+pub const LINE_WIDTH: f32 = 2.;
+
+/// The colour of the line while the pointer rests on a divider: the accent at 60 %.
+pub fn hover_line() -> Rgba {
+    theme::with_alpha(theme::accent(), 0.6)
+}
+
+/// The colour of the line while the divider is dragged: the accent, solid.
+pub fn held_line() -> Rgba {
+    theme::accent()
+}
 
 /// The payload of a drag of a divider: which one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +110,8 @@ impl RenderOnce for Divider {
             .cursor_col_resize()
             // The strip is not see-through: a press on it does not reach the row under it. The
             // wheel does, so a scroll over the strip still scrolls.
-            .block_mouse_except_scroll();
+            .block_mouse_except_scroll()
+            .group(id);
         let strip = match side {
             Side::Left => strip.left(edge),
             Side::Right => strip.right(edge),
@@ -104,9 +121,19 @@ impl RenderOnce for Divider {
         let released = sizes.clone();
         let released_outside = sizes.clone();
         let clicked = sizes;
+        // The line: centred in the strip, nothing at rest, the hover colour while the pointer is on
+        // the strip, the full accent while the divider is held (a drag hides the hover state, so
+        // the held colour is set from the drag itself).
+        let line = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px((HANDLE_WIDTH - LINE_WIDTH) / 2.))
+            .w(px(LINE_WIDTH))
+            .group_hover(id, |style| style.bg(hover_line()))
+            .when(held, |line| line.bg(held_line()));
         strip
-            .hover(|style| style.bg(theme::border()))
-            .when(held, |strip| strip.bg(theme::border()))
+            .child(line)
             .on_drag(DividerDrag(key), move |_, _, _, cx| {
                 started.update(cx, |sizes, cx| sizes.begin_drag(key, cx));
                 cx.new(|_| EmptyView)

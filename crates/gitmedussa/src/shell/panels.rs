@@ -1,12 +1,8 @@
-//! The side panels: their widths, how far they may be dragged, and the drag handles.
+//! The side panels: their widths, how far they may be dragged, and how they fit a window.
 
 use super::divider::{model, Limits, Pane, Spec};
-use crate::theme;
 use gitmedussa_core::settings::LayoutKey;
-use gpui::{
-    div, px, AppContext, EmptyView, InteractiveElement, IntoElement, Pixels,
-    StatefulInteractiveElement, Styled,
-};
+use gpui::SharedString;
 
 /// The left panel's width when the window opens (the mockup's 240 px).
 pub const LEFT_DEFAULT: f32 = 240.;
@@ -32,7 +28,7 @@ pub const LEFT_PANEL: Spec = Spec {
         max: LEFT_MAX,
     },
 };
-/// The right panel's limits (its edge is not drawn by the shared divider yet).
+/// The right panel's divider: the saved size and its limits.
 pub const RIGHT_PANEL: Spec = Spec {
     key: LayoutKey::RightPanel,
     limits: Limits {
@@ -41,14 +37,6 @@ pub const RIGHT_PANEL: Spec = Spec {
         max: RIGHT_MAX,
     },
 };
-
-/// The right panel width for a drag that asks for `desired`: at least [`RIGHT_MIN`], at most
-/// [`RIGHT_MAX`] and at most what leaves the centre [`CENTRE_MIN`] next to a left panel `left`
-/// wide, in a row `total` wide. The minimum wins when the row is too narrow for all three.
-/// (The left panel's drag is the shared divider's: [`super::divider::model::dragged`].)
-pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
-    clamp(desired, RIGHT_MIN, RIGHT_MAX, total - left - CENTRE_MIN)
-}
 
 /// The widths to draw for the stored `left` and `right` widths in a row `total` wide: unchanged
 /// when the centre keeps [`CENTRE_MIN`], otherwise the right panel gives way first, down to
@@ -85,29 +73,57 @@ pub fn right_edge(open: bool, right: f32) -> f32 {
     }
 }
 
-/// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
-/// [`STRIP_W`], which never gives way, and only the left panel is cut.
-pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32) {
-    if open {
+/// [`fit_to_window`] with each panel open or collapsed: a collapsed panel is [`STRIP_W`], which
+/// never gives way, and only an open one is cut (the right one first).
+pub fn drawn_widths(left: f32, right: f32, left_open: bool, open: bool, total: f32) -> (f32, f32) {
+    if open && left_open {
         return fit_to_window(left, right, total);
     }
-    let strip = Limits {
-        default: STRIP_W,
-        min: STRIP_W,
-        max: STRIP_W,
+    let strip = Pane {
+        limits: Limits {
+            default: STRIP_W,
+            min: STRIP_W,
+            max: STRIP_W,
+        },
+        wanted: STRIP_W,
     };
+    let pane = |open: bool, spec: Spec, wanted: f32| {
+        if open {
+            Pane {
+                limits: spec.limits,
+                wanted,
+            }
+        } else {
+            strip
+        }
+    };
+    // The right panel gives way first, then the left one; a strip never does.
     let panes = [
-        Pane {
-            limits: strip,
-            wanted: STRIP_W,
-        },
-        Pane {
-            limits: LEFT_PANEL.limits,
-            wanted: left,
-        },
+        pane(open, RIGHT_PANEL, right),
+        pane(left_open, LEFT_PANEL, left),
     ];
-    let [strip, left] = model::shown(&panes, total, CENTRE_MIN);
-    (left, strip)
+    let [right, left] = model::shown(&panes, total, CENTRE_MIN);
+    (left, right)
+}
+
+/// How wide the left side of the row is for the layout: the stored left panel width `left` while
+/// the panel is open, the strip's width while it is collapsed. The mirror of [`right_edge`].
+pub fn left_edge(open: bool, left: f32) -> f32 {
+    if open {
+        LEFT_PANEL.limits.clamp(left)
+    } else {
+        STRIP_W
+    }
+}
+
+/// `text` followed by the shortcut `binding` (as `KeyBinding::new` is given it) in brackets, as
+/// a tooltip shows it: on macOS `Hide details (⌥⌘B)`, elsewhere `Hide details (Ctrl+Alt+B)`.
+pub fn tooltip_with_key(text: &str, binding: &str, mac: bool) -> SharedString {
+    let chips = crate::finder::commands::hint(binding, mac);
+    let keys = chips.iter().map(|chip| chip.as_ref()).collect::<Vec<_>>();
+    // macOS writes the symbols one after the other, Windows joins the names with a plus.
+    let keys = keys.join(if mac { "" } else { "+" });
+    SharedString::from(format!("{text} ({keys})"))
 }
 
 /// The width the centre has while the right panel is open, in a row `total` wide with the stored
@@ -117,45 +133,16 @@ pub fn open_centre(left: f32, right: f32, total: f32) -> f32 {
     total - left - right
 }
 
-/// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
-fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
-    desired.min(max.min(room)).max(min)
-}
-
-/// Which edge of the row a drag handle sits on, and how far in (the width of that panel). The
-/// left panel's edge is the shared divider (see [`super::divider`]); only the right panel's is
-/// drawn by [`handle`] for now.
-#[derive(Clone, Copy)]
-pub enum Edge {
-    /// The left edge of the right panel.
-    Right(Pixels),
-}
-
-/// How wide the area is that grabs a panel edge (the same as the shared divider's).
-const HANDLE_WIDTH: f32 = super::divider::HANDLE_WIDTH;
-
-/// A drag handle on the edge of a panel: a thin strip inside the panel along its inner border,
-/// with the resize cursor. It never lies on the centre, which belongs to the graph view.
-/// Dragging it starts a drag with `payload`, which the row's `on_drag_move` listener follows.
-pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> impl IntoElement {
-    let strip = div()
-        .id(selector)
-        .debug_selector(move || selector.into())
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .w(px(HANDLE_WIDTH))
-        .cursor_col_resize()
-        .hover(|style| style.bg(theme::border()))
-        .on_drag(payload, |_, _, _, cx| cx.new(|_| EmptyView));
-    match edge {
-        Edge::Right(width) => strip.right(width - px(HANDLE_WIDTH)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a drag of the right panel to `desired` gives in a row `total` wide with `left` on the
+    /// left: the shared divider's rule.
+    fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
+        let room = model::room(total, CENTRE_MIN, left);
+        model::dragged(RIGHT_PANEL.limits, desired, room, RIGHT_DEFAULT)
+    }
 
     /// What a drag of the left panel to `desired` gives in a row `total` wide with `right` on
     /// the right: the shared divider's rule, in the numbers the left panel always had.
@@ -254,17 +241,20 @@ mod tests {
 
     #[test]
     fn collapsed_the_centre_gets_the_panel_width_less_the_strip() {
-        let (left, right) = drawn_widths(240., 380., false, 1280.);
+        let (left, right) = drawn_widths(240., 380., true, false, 1280.);
         assert_eq!((left, right), (240., STRIP_W));
         assert_eq!(1280. - left - right, 1280. - 240. - 380. + (380. - STRIP_W));
-        assert_eq!(drawn_widths(240., 380., true, 1280.), (240., 380.));
+        assert_eq!(drawn_widths(240., 380., true, true, 1280.), (240., 380.));
     }
 
     #[test]
     fn collapsed_in_a_narrow_window_only_the_left_panel_gives_way() {
         // 480 + 28 + 360 = 868: in 800 the left panel gives the 68.
-        assert_eq!(drawn_widths(480., 380., false, 800.), (412., STRIP_W));
-        assert_eq!(drawn_widths(240., 380., false, 300.), (LEFT_MIN, STRIP_W));
+        assert_eq!(drawn_widths(480., 380., true, false, 800.), (412., STRIP_W));
+        assert_eq!(
+            drawn_widths(240., 380., true, false, 300.),
+            (LEFT_MIN, STRIP_W)
+        );
     }
 
     #[test]
@@ -281,6 +271,62 @@ mod tests {
         assert_eq!(open_centre(240., 380., 1280.), 660.);
         // 240 + 380 + 360 = 980: in 900 the right panel gives 80, the centre keeps its 360.
         assert_eq!(open_centre(240., 380., 900.), 360.);
+    }
+
+    #[test]
+    fn collapsed_the_left_side_is_the_strip_and_open_it_is_the_stored_width() {
+        assert_eq!(left_edge(false, 240.), STRIP_W);
+        assert_eq!(left_edge(false, 480.), STRIP_W);
+        assert_eq!(left_edge(true, 240.), 240.);
+        assert_eq!(left_edge(true, 9000.), LEFT_MAX);
+    }
+
+    #[test]
+    fn with_the_left_panel_collapsed_the_centre_gets_its_room() {
+        assert_eq!(
+            drawn_widths(240., 380., false, true, 1280.),
+            (STRIP_W, 380.)
+        );
+        assert_eq!(
+            drawn_widths(240., 380., false, false, 1280.),
+            (STRIP_W, STRIP_W)
+        );
+        assert_eq!(1280. - STRIP_W - STRIP_W, 1224.);
+    }
+
+    #[test]
+    fn with_the_left_panel_collapsed_only_the_right_panel_gives_way() {
+        // 28 + 380 + 360 = 768: in 700 the right panel gives 68.
+        assert_eq!(drawn_widths(240., 380., false, true, 700.), (STRIP_W, 312.));
+        // Under its minimum nothing more is taken, and the strip never gives way.
+        assert_eq!(
+            drawn_widths(240., 380., false, true, 300.),
+            (STRIP_W, RIGHT_MIN)
+        );
+        assert_eq!(
+            drawn_widths(240., 380., false, false, 300.),
+            (STRIP_W, STRIP_W)
+        );
+    }
+
+    #[test]
+    fn a_tooltip_names_its_shortcut() {
+        assert_eq!(
+            tooltip_with_key("Hide details", "cmd-alt-b", true),
+            "Hide details (\u{2325}\u{2318}B)"
+        );
+        assert_eq!(
+            tooltip_with_key("Hide details", "ctrl-alt-b", false),
+            "Hide details (Ctrl+Alt+B)"
+        );
+        assert_eq!(
+            tooltip_with_key("Show branches", "cmd-b", true),
+            "Show branches (\u{2318}B)"
+        );
+        assert_eq!(
+            tooltip_with_key("Show branches", "ctrl-b", false),
+            "Show branches (Ctrl+B)"
+        );
     }
 
     #[test]

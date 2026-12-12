@@ -9,8 +9,9 @@
 //! # The pieces
 //!
 //! - [`Spec`]: a [`LayoutKey`] (the name of the saved size: left panel, right panel, history
-//!   list, blame gutter, graph labels, graph lanes, graph date) and its [`Limits`] (default,
-//!   minimum, maximum, in logical pixels). A `const` per divider is the way to write it.
+//!   list, blame gutter) and its [`Limits`] (default, minimum, maximum, in logical pixels). A
+//!   `const` per divider is the way to write it. (The graph's columns keep their own keys and
+//!   their own code in `graph/columns.rs`.)
 //! - [`Sizes`]: one entity per window that holds every wanted size and the collapsed flags. The
 //!   main window makes it, fills it from the settings file, saves when it sends [`Settled`], and
 //!   hands a clone of the `Entity<Sizes>` to every view that has a divider.
@@ -81,6 +82,9 @@
 //!   Do not put anything clickable over the strip.
 //! - The limits must be finite with `min <= default <= max`. A debug build panics in
 //!   [`Divider::new`] when they are not.
+//! - A divider with no fixed default (one whose size is worked out from the content) must not use
+//!   [`Sizes::wanted`]: it returns the default of the spec when nothing is saved, and a made-up
+//!   default would be saved or shown as if the user had chosen it.
 //!
 //! # Tests for a new divider
 //!
@@ -105,7 +109,11 @@
 //! # Working choices (fix round 0.5.1)
 //!
 //! The hit area is 6 pixels wide ([`HANDLE_WIDTH`]), inside the pane, so it never lies on
-//! the flexible part. The cursor is the column-resize cursor, and it stays so while dragging.
+//! the flexible part. It is invisible at rest. Under the pointer a line of [`LINE_WIDTH`] (2
+//! pixels) shows in the middle of it in the accent colour at 60 % ([`hover_line`]); while the
+//! divider is dragged the line is the accent, solid ([`held_line`]), wherever the pointer is. Code
+//! that draws its own dividers (the graph) uses the same two colours. The cursor is the
+//! column-resize cursor, and it stays so while dragging.
 //! A saved size over the maximum is drawn at the maximum and kept in the file as it was, until
 //! the user drags. A size that is the default is saved as nothing.
 
@@ -113,7 +121,7 @@ mod handle;
 pub mod model;
 mod sizes;
 
-pub use handle::{Divider, HANDLE_WIDTH};
+pub use handle::{held_line, hover_line, Divider, HANDLE_WIDTH, LINE_WIDTH};
 pub use model::{Limits, Pane};
 pub use sizes::{Settled, Sizes};
 
