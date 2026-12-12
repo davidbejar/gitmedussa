@@ -27,6 +27,7 @@
 
 use super::chunk::Row;
 use super::diff_pane::DiffPane;
+use super::layout;
 use super::list::{self, TextCache, ROW_H};
 use super::model::{Extra, Item, Model, Selected, Status};
 use super::points::{HistoryPoint, PointSink};
@@ -38,6 +39,7 @@ use crate::diff::{
 };
 use crate::graph::scrollbar_view::{scrollbar, ScrollbarState};
 use crate::graph::DetailsPort;
+use crate::shell::divider::{Divider, Side, Sizes};
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::shell::messages::{error_text, ErrorText};
 use crate::theme;
@@ -52,6 +54,7 @@ use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyBinding, Render,
     ScrollStrategy, SharedString, Subscription, Task, UniformListScrollHandle, Window,
 };
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
@@ -78,9 +81,6 @@ actions!(
 
 /// The key context of the screen.
 pub const KEY_CONTEXT: &str = "FileHistory";
-
-/// The width of the list, in logical pixels (the mockup's).
-pub const LIST_W: f32 = 304.;
 
 /// Binds the keys of the screen: up and down move the selection, Escape closes the screen. Call
 /// once at start-up (and in tests).
@@ -171,6 +171,8 @@ pub struct HistoryEnv {
     pub worker: Option<DiffWorker>,
     /// The benchmark's sink, if armed.
     pub points: Option<PointSink>,
+    /// The window's wanted sizes: the list's width and the blame gutter's are in it.
+    pub sizes: Entity<Sizes>,
 }
 
 /// The selected commit, for the views beside the list.
@@ -222,11 +224,17 @@ pub struct HistoryView {
     scroll: UniformListScrollHandle,
     scrollbar: Rc<ScrollbarState>,
     focus: FocusHandle,
+    /// The wanted sizes of the window, one set for all tabs.
+    sizes: Entity<Sizes>,
+    /// The width of the centre this frame, from the window (`0` until it says).
+    centre_w: Cell<f32>,
+    /// The width the Diff / File view has this frame (`0` until the screen is drawn).
+    right_w: Cell<f32>,
     points: Option<PointSink>,
     first_reported: bool,
     complete_reported: bool,
     /// How many times the screen was drawn (tests of how often it is updated).
-    draws: std::cell::Cell<u64>,
+    draws: Cell<u64>,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -270,6 +278,7 @@ impl HistoryView {
             mut source,
             worker,
             points,
+            sizes,
         } = env;
         let (out, inbox) = unbounded::<Message>();
         let diff_view = cx.new(|cx| {
@@ -309,32 +318,36 @@ impl HistoryView {
             }));
             port
         });
-        let subscriptions = vec![cx.subscribe(
-            &diff_view,
-            |this: &mut HistoryView, _, event: &DiffEvent, cx| match event {
-                DiffEvent::CloseRequested => cx.emit(HistoryEvent::Close),
-                DiffEvent::ModeChanged(_)
-                | DiffEvent::WordDiffChanged(_)
-                | DiffEvent::WholeFileChanged(_) => cx.emit(HistoryEvent::ChoicesChanged),
-                DiffEvent::IgnoreWhitespaceChanged(_) => {
-                    if this.owner_document {
-                        cx.emit(HistoryEvent::ExtraDiff(event.clone()));
-                    } else {
-                        this.pane.diff_event(event, cx);
+        let subscriptions = vec![
+            cx.subscribe(
+                &diff_view,
+                |this: &mut HistoryView, _, event: &DiffEvent, cx| match event {
+                    DiffEvent::CloseRequested => cx.emit(HistoryEvent::Close),
+                    DiffEvent::ModeChanged(_)
+                    | DiffEvent::WordDiffChanged(_)
+                    | DiffEvent::WholeFileChanged(_) => cx.emit(HistoryEvent::ChoicesChanged),
+                    DiffEvent::IgnoreWhitespaceChanged(_) => {
+                        if this.owner_document {
+                            cx.emit(HistoryEvent::ExtraDiff(event.clone()));
+                        } else {
+                            this.pane.diff_event(event, cx);
+                        }
+                        cx.emit(HistoryEvent::ChoicesChanged);
                     }
-                    cx.emit(HistoryEvent::ChoicesChanged);
-                }
-                DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => {
-                    if this.owner_document {
-                        cx.emit(HistoryEvent::ExtraDiff(event.clone()));
-                    } else {
-                        this.pane.diff_event(event, cx);
+                    DiffEvent::LoadAnyway | DiffEvent::ComputeMd5(_) => {
+                        if this.owner_document {
+                            cx.emit(HistoryEvent::ExtraDiff(event.clone()));
+                        } else {
+                            this.pane.diff_event(event, cx);
+                        }
                     }
-                }
-                // The history's own diff has no such button.
-                DiffEvent::HistoryRequested => {}
-            },
-        )];
+                    // The history's own diff has no such button.
+                    DiffEvent::HistoryRequested => {}
+                },
+            ),
+            // A reset or a load of the saved sizes redraws the screen; a drag does by itself.
+            cx.observe(&sizes, |_, _, cx| cx.notify()),
+        ];
         source.start_log(
             FileLogRequest {
                 start,
@@ -383,13 +396,33 @@ impl HistoryView {
             scroll: UniformListScrollHandle::new(),
             scrollbar: Rc::default(),
             focus: cx.focus_handle(),
+            sizes,
+            centre_w: Cell::new(0.),
+            right_w: Cell::new(0.),
             points,
             first_reported: false,
             complete_reported: false,
-            draws: std::cell::Cell::new(0),
+            draws: Cell::new(0),
             _tasks: tasks,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The window's wanted sizes (tests and the File view read the widths through it).
+    pub fn sizes(&self) -> &Entity<Sizes> {
+        &self.sizes
+    }
+
+    /// The width the centre is about to be drawn at, from the window that lays it out: this frame
+    /// shares the row out with it, not with a width measured in the last one (the graph gets its
+    /// width the same way, see `GraphView::expect_width`).
+    pub(crate) fn expect_width(&self, width: f32) {
+        self.centre_w.set(width);
+    }
+
+    /// The width the Diff / File view has in the frame being drawn: `0` before the first draw.
+    pub fn right_width(&self) -> f32 {
+        self.right_w.get()
     }
 
     // ---- What the runs send -----------------------------------------------------------------
@@ -1032,13 +1065,13 @@ impl HistoryView {
             .child(line)
     }
 
-    fn list_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+    fn list_pane(&mut self, list_w: f32, cx: &mut Context<Self>) -> gpui::Div {
         let pane = div()
             .debug_selector(|| "history-list".into())
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(LIST_W))
+            .w(px(list_w))
             .h_full()
             .border_r_1()
             .border_color(theme::border());
@@ -1120,7 +1153,23 @@ impl Render for HistoryView {
         self.draws.set(self.draws.get() + 1);
         self.report_points(cx);
         let header = self.header(cx);
-        let list = self.list_pane(cx);
+        // The list's width in the row the window gave the screen; what is left is the view's.
+        let wanted = self.sizes.read(cx).wanted(&layout::HISTORY_LIST);
+        let width = layout::list_width(wanted, self.centre_w.get());
+        self.right_w
+            .set((self.centre_w.get() - width.shown).max(0.));
+        let divider = Divider::new(
+            "history-divider",
+            &self.sizes,
+            layout::HISTORY_LIST,
+            Side::Left,
+            width.shown,
+        );
+        let divider = match width.room {
+            Some(room) => divider.room(room),
+            None => divider,
+        };
+        let list = self.list_pane(width.shown, cx);
         let right = self.right_pane(cx);
         div()
             .debug_selector(|| "history-view".into())
@@ -1157,6 +1206,15 @@ impl Render for HistoryView {
             }))
             .on_action(cx.listener(|_, _: &CloseHistory, _, cx| cx.emit(HistoryEvent::Close)))
             .child(header)
-            .child(div().flex().flex_1().min_h_0().child(list).child(right))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .child(right)
+                    .child(divider),
+            )
     }
 }
