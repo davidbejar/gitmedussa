@@ -905,3 +905,18 @@ fn the_wheel_over_the_pinned_entry_still_scrolls_the_body(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(fv.view.read_with(cx, |v, _| v.scroll_top()) - before, 100.);
 }
+
+#[gpui::test]
+fn the_pin_looks_like_the_first_line_of_a_block_without_a_boundary_mark(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 40)]));
+    send_blame(&fv.files, cx, feed.commit(6, "Bob", "a.rs", &[(40, 60)]));
+    scroll_to(&fv, cx, 41);
+    let pin = pinned(&fv, cx).expect("the entry of Bob is pinned");
+    assert_eq!(pin.line, 40, "a block that does not start the file");
+    assert_eq!(pin.gutter.author, "Bob", "the entry is shown");
+    assert!(
+        !pin.boundary,
+        "no mark above the pin: it sits at the very top of the body"
+    );
+}

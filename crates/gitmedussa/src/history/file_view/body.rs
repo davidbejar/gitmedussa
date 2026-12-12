@@ -233,13 +233,14 @@ impl FileView {
         if record {
             self.set_painted(painted);
             self.set_painted_pin(pin.and_then(|pin| {
-                gutter_info(self, pin.start, true)
-                    .and_then(|i| i.painted)
-                    .map(|gutter| PaintedPin {
+                gutter_info(self, pin.start, true).and_then(|i| {
+                    i.painted.map(|gutter| PaintedPin {
                         line: pin.start,
                         top: pin.top,
                         gutter,
+                        boundary: i.boundary,
                     })
+                })
             }));
         }
 

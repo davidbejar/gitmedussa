@@ -173,6 +173,9 @@ pub struct PaintedPin {
     pub top: f32,
     /// What it says.
     pub gutter: PaintedGutter,
+    /// Whether it draws the mark that a block's first line has above it. The pin sits at the top
+    /// of the body, so it never does.
+    pub boundary: bool,
 }
 
 /// What the gutter says at the first line of a run.
