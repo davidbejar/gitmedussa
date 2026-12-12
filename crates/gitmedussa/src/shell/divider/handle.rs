@@ -6,12 +6,25 @@ use gitmedussa_core::settings::LayoutKey;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     div, px, App, AppContext as _, DragMoveEvent, EmptyView, Entity, InteractiveElement,
-    IntoElement, MouseButton, RenderOnce, StatefulInteractiveElement, Styled, Window,
+    IntoElement, MouseButton, RenderOnce, Rgba, StatefulInteractiveElement, Styled, Window,
 };
 
 /// How wide the area is that grabs a divider: wider than the one-pixel line it sits on. It is
 /// the width the left panel's edge has always had.
 pub const HANDLE_WIDTH: f32 = 6.;
+
+/// How wide the line is that shows under the pointer and while the divider is dragged.
+pub const LINE_WIDTH: f32 = 0.;
+
+/// The colour of the line while the pointer rests on a divider: the accent at 60 %.
+pub fn hover_line() -> Rgba {
+    theme::with_alpha(theme::accent(), 0.)
+}
+
+/// The colour of the line while the divider is dragged: the accent, solid.
+pub fn held_line() -> Rgba {
+    theme::with_alpha(theme::accent(), 0.)
+}
 
 /// The payload of a drag of a divider: which one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
