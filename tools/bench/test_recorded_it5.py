@@ -173,7 +173,7 @@ class Section(Rig):
         section = self.run_analysis()["recorded"]["history"]
         self.assertEqual(section["status"], NOT_YET)
         self.assertIn("blamed", section["skipped"][0])
-        self.assertIn("4,000" if False else "4000", section["skipped"][0])
+        self.assertIn("4000", section["skipped"][0])
 
     def test_a_run_on_another_file_than_the_datasets_long_file_is_not_counted(self):
         self.long_file()

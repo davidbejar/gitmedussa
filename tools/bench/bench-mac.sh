@@ -343,7 +343,7 @@ else
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
   AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
   SEARCH_RUNS=3; TABS_RUNS=3; TABS_SECONDS=35; TABS_SAMPLE=30; RESTORED_RUNS=10
-  # The history launch: idle starts when the list, the text and the blame are all shown (about 10 s after
+  # The history launch: idle starts when the list, the text and the blame are all shown (estimated at 5 to 10 s after
   # launch on the dataset; the analysis checks that the sample was inside the stretch), so 25 s of 30 s.
   HISTORY_RUNS=3; HISTORY_SECONDS=30; HISTORY_SAMPLE=25
 fi

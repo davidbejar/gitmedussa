@@ -318,9 +318,9 @@ first rows are presented (the gates' gateway):
 
 | Figure | Result field | From | To |
 |---|---|---|---|
-| First history entry | `history_first_entry_ms` | the request to open the file history of the file at the commit `HEAD` names (`MainView::open_file_history`, Diff side, as the History button does it) | the end of the frame that shows the first entry of the list (`HistoryPoint::FirstEntryShown`) |
+| First history entry | `history_first_entry_ms` | the request to open the file history of the file at the commit `HEAD` names (`MainView::open_file_history`, Diff side, the call the History button makes) | the end of the frame that shows the first entry of the list (`HistoryPoint::FirstEntryShown`) |
 | Full history list | `history_list_complete_ms` | the same request | the end of the frame that shows the list complete, the earlier history ended (`HistoryPoint::ListComplete`) |
-| Text of the file (extra, same run) | `history_text_ms` | the request for the File side with "Show blame" on and both switches off (`FileView::set_blame(true)` and `HistoryView::set_view_kind(File)`, as the menu's "File blame" does) | the end of the frame that shows the text of the file (`FilePoint::TextShown`) |
+| Text of the file (extra, same run) | `history_text_ms` | the request for the File side with "Show blame" on and both switches off (`FileView::set_blame(true)` and `HistoryView::set_view_kind(File)`: the product's own calls, not a menu) | the end of the frame that shows the text of the file (`FilePoint::TextShown`) |
 | First blame result | `history_first_blame_ms` | the File side request | the end of the frame that shows the first blame result (`FilePoint::FirstBlameShown`) |
 | Complete blame | `history_blame_complete_ms` | the File side request | the end of the frame that shows every line blamed (`FilePoint::BlameComplete`) |
 | Idle memory with the history open | the `idle` sample of the launch | | the physical footprint from `/usr/bin/footprint` and the resident size from `ps`, read from outside 25 s after launch, with the History open, **File side shown and the blame complete**, nothing happening |
@@ -336,11 +336,11 @@ the product: no clock of the script and no launcher epoch is involved. A point i
 figures: the screen tells its sink from a deferred effect of the frame that drew it, which runs after the platform's
 `present()` returned (rule A6 of the GPUI rules). The two sinks are armed only by this scenario; in a normal start nothing is
 armed, no clock is read and nothing is allocated for them. Each launch gives one figure of each time and the summary pools the
-launches (median, min, max). The cached dataset is warm from the launches before, so `git` reads the repository from the file
-cache; the first blame of a cold repository would be slower.
+launches (median, min, max). There is no discarded warm-up launch: the dataset's files have been read by the gate launches before, which is
+an expectation, not a checked fact, so the first of the three launches may be the coldest.
 
 **The memory sample must be inside the idle stretch.** The idle stretch starts when the list, the text and the blame are all
-shown, which depends on the machine. The result says when it began (`history_idle_started_ms`, from the first statement of
+shown, which depends on the machine (a shell run of `git log --follow` and `git blame --incremental` on the cached dataset took about 0.7 s and 1.0 s, so an estimate is 5 to 10 s after launch). The result says when it began (`history_idle_started_ms`, from the first statement of
 `main`; the analysis adds `main_start_after_launch_ms`), and the analysis counts a memory sample only if it lies inside the
 stretch with one second of room at each end. A sample outside it is listed ("Not counted") and the times of the launch still
 count. Planned: 3 launches of 30 s, a nominal time of 50 s each (the killer allows 60 s more), the sample at 25 s.
@@ -355,9 +355,10 @@ of the load (`timeout`, exit 3, for example when the window is hidden and GPUI d
 `history_idle_started_ms` and `idle_seconds`. The analysis checks the file against `dataset.long_file` and warns when the list has
 another number of entries than the file has commits.
 
-**Older results.** A result of an earlier iteration has no history launch and no `history` plan: its `summary.md` and its
-`summary.json` are the same, byte for byte, as before (a test re-renders the committed results of 0.4.0 and 0.4.1 and compares).
-A `summary.md` of this iteration or later has the section "File history and blame (RECORDED, NOT GATED)" after the iteration 4
+**Older results.** A result of an earlier iteration has no history launch and no `history` plan, so it has no such section: re-rendering
+the committed results of iterations 3 and 4 (0.4.0 and 0.4.1 among them) with this analysis gives the same `summary.md` and `summary.json`
+as before, byte for byte (checked by hand for both files of every committed result of iterations 3 and 4; a test compares the `summary.md`
+of 0.4.0 and 0.4.1). A `summary.md` of this iteration or later has the section "File history and blame (RECORDED, NOT GATED)" after the iteration 4
 figures.
 
 ## The refs dataset (recorded, not gated)
@@ -518,7 +519,7 @@ measurements"), recorded and not gated, and then, with a dataset, the three spee
 automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view` launch; see "The speed
 measurements of the automatic refresh"), recorded and not gated too, and then, from iteration 4, 3 `search`, 3
 `idle-tabs` and 10 `first-rows-restored` launches (see "Search, tabs and restored tabs"), recorded and not gated as well, and then,
-from iteration 5, 3 `history` launches of 30 s on the dataset's long file (see "File history and blame"), recorded and not gated, about
+from iteration 5, 3 `history` launches of 30 s on the dataset's long file (see "File history and blame"), recorded and not gated, an estimated
 3 minutes more.
 
 Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see

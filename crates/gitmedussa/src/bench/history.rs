@@ -41,8 +41,9 @@ pub const DEF: ScenarioDef = ScenarioDef {
     run: run_history,
 };
 
-/// How long the two phases (the list, then the text and the blame) may take, together. Under the
-/// 60 s the script's killer allows on top of the nominal time.
+/// How long the two phases (the list, then the text and the blame) may take, together. The script's
+/// killer ends a launch 60 s after its nominal time (the idle seconds plus 20), so the load, these 60 s and
+/// the idle time fit.
 pub const HISTORY_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The file history did not open, or its list has no entry or did not end well.
