@@ -10,6 +10,7 @@
 //! [`FileView::painted`] when recording is on. The look (colours, sizes, the band) is the part
 //! that is not tested; it follows docs/design/mockup/History.dc.html.
 
+use super::gutter::{self, EntryShape, BLAME_GUTTER};
 use super::pin::{self, Pin};
 use super::view::{
     BlameStatus, Content, FileView, LineDown, LineUp, PageDown, PageUp, PaintedGutter, PaintedLine,
@@ -21,12 +22,13 @@ use crate::diff::{
     truncation_marker, Axis, LINE_H,
 };
 use crate::shell::commit_details::tooltip::text_tip;
+use crate::shell::divider::{Divider, Side, Sizes};
 use crate::theme;
 use gitmedussa_core::blame::{Attribution, BlameModel};
 use gitmedussa_core::ObjectId;
 use gpui::{
-    canvas, div, prelude::*, px, rgb, AnyElement, ClickEvent, Context, FontWeight, MouseMoveEvent,
-    Rgba, ScrollEvent, SharedString, Window,
+    canvas, div, prelude::*, px, rgb, AnyElement, App, ClickEvent, Context, Entity, FontWeight,
+    MouseMoveEvent, Rgba, ScrollEvent, SharedString, Window,
 };
 use std::rc::Rc;
 
@@ -35,11 +37,9 @@ pub const PAD_TOP: f64 = 6.;
 /// The room under the last line.
 const PAD_BOTTOM: f64 = 24.;
 /// The width of the column of line numbers.
-const NUM_W: f32 = 48.;
-/// The width of the blame gutter.
-pub const GUTTER_W: f32 = 216.;
+pub(super) const NUM_W: f32 = 48.;
 /// The space between the numbers and the text.
-const TEXT_PAD_L: f32 = 6.;
+pub(super) const TEXT_PAD_L: f32 = 6.;
 /// The space after the longest line, at the end of the horizontal scroll.
 const TEXT_PAD_R: f32 = 24.;
 /// The size of the code font.
@@ -182,7 +182,13 @@ impl FileView {
             Some((_, indexed)) => (indexed.lines(), indexed.widest()),
             None => (0, 0),
         };
-        let gutter_w = if self.blame_on() { GUTTER_W } else { 0. };
+        // The gutter's width and its divider, once per frame: the rows only read the result.
+        let (draw, strip) = if self.blame_on() {
+            self.gutter_draw(cx)
+        } else {
+            (GutterDraw::OFF, None)
+        };
+        let gutter_w = draw.w;
         let geometry = Rc::clone(&self.geometry);
         geometry.lines.set(data_lines);
         geometry.widest.set(widest);
@@ -220,7 +226,7 @@ impl FileView {
         let mut rows = Vec::with_capacity((last.saturating_sub(first)) as usize);
         for n in first..last {
             let y = (PAD_TOP + f64::from(n) * LINE_H - top) as f32;
-            rows.push(self.row(n, y, text_x, gutter_w, record.then_some(&mut painted), cx));
+            rows.push(self.row(n, y, text_x, draw, record.then_some(&mut painted), cx));
         }
         let pin = if gutter_w > 0. {
             self.gutter().and_then(|model| {
@@ -229,7 +235,7 @@ impl FileView {
         } else {
             None
         };
-        let pinned = pin.and_then(|pin| self.pinned_entry(pin, gutter_w, cx));
+        let pinned = pin.and_then(|pin| self.pinned_entry(pin, draw, cx));
         if record {
             self.set_painted(painted);
             self.set_painted_pin(pin.and_then(|pin| {
@@ -277,6 +283,16 @@ impl FileView {
             )
             .children(rows)
             .children(pinned)
+            // One strip for the whole gutter, over the body that does not scroll: never one per
+            // row, and not inside the lines that do.
+            .children(strip.map(|StripInputs { sizes, room }| {
+                let divider =
+                    Divider::new("blame-divider", &sizes, BLAME_GUTTER, Side::Left, gutter_w);
+                match room {
+                    Some(room) => divider.room(room),
+                    None => divider,
+                }
+            }))
             .child(scrollbar(Axis::Vertical, Rc::clone(&scroll)))
             .child(scrollbar(Axis::Horizontal, scroll))
             .into_any_element()
@@ -289,7 +305,7 @@ impl FileView {
         n: u32,
         y: f32,
         text_x: f32,
-        gutter_w: f32,
+        draw: GutterDraw,
         painted: Option<&mut Vec<PaintedLine>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -338,8 +354,8 @@ impl FileView {
             .flex()
             .flex_none()
             .bg(bg)
-            .when(gutter_w > 0., |d| {
-                d.child(self.gutter_cell(n, info, false, cx))
+            .when(draw.w > 0., |d| {
+                d.child(self.gutter_cell(n, info, false, draw, cx))
             })
             .child(number);
 
@@ -383,7 +399,12 @@ impl FileView {
 
     /// The pinned entry: the entry of the run at the top, drawn over the gutter's top line, with
     /// the run's own background and band. It is the normal entry's element.
-    fn pinned_entry(&self, pin: Pin, gutter_w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn pinned_entry(
+        &self,
+        pin: Pin,
+        draw: GutterDraw,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let info = gutter_info(self, pin.start, true)?;
         let bg = info.bg;
         Some(
@@ -393,12 +414,12 @@ impl FileView {
                 .block_mouse_except_scroll()
                 .top(px(pin.top))
                 .left(px(0.))
-                .w(px(gutter_w))
+                .w(px(draw.w))
                 .h(px(LINE_H as f32))
                 .bg(bg)
                 .border_b_1()
                 .border_color(theme::border())
-                .child(self.gutter_cell(pin.start, Some(info), true, cx))
+                .child(self.gutter_cell(pin.start, Some(info), true, draw, cx))
                 .into_any_element(),
         )
     }
@@ -408,8 +429,10 @@ impl FileView {
         n: u32,
         info: Option<GutterInfo>,
         pinned: bool,
+        draw: GutterDraw,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let shape = draw.shape;
         let base = div()
             .id(if pinned {
                 ("file-gutter-pin", 0)
@@ -426,7 +449,7 @@ impl FileView {
             .flex()
             .flex_none()
             .items_center()
-            .w(px(GUTTER_W))
+            .w(px(draw.w))
             .h(px(LINE_H as f32))
             .text_size(px(SMALL_SIZE));
         let Some(info) = info else {
@@ -444,6 +467,7 @@ impl FileView {
                 .pr(px(8.))
                 .children(entry.avatar.map(|(initials, colour)| {
                     div()
+                        .debug_selector(part_selector("avatar", n, pinned))
                         .flex()
                         .flex_none()
                         .items_center()
@@ -458,19 +482,24 @@ impl FileView {
                 }))
                 .child(
                     div()
+                        .debug_selector(part_selector("author", n, pinned))
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .when(entry.muted, |d| d.text_color(theme::muted()))
                         .child(entry.author),
                 )
-                .children(
-                    entry
-                        .ago
-                        .map(|ago| div().flex_none().text_color(theme::muted()).child(ago)),
-                )
+                // The age is the first part to go when the gutter is narrow.
+                .children(entry.ago.filter(|_| shape.age).map(|ago| {
+                    div()
+                        .debug_selector(part_selector("age", n, pinned))
+                        .flex_none()
+                        .text_color(theme::muted())
+                        .child(ago)
+                }))
                 .children(entry.short.map(|short| {
                     div()
+                        .debug_selector(part_selector("short", n, pinned))
                         .flex_none()
                         .text_color(theme::muted())
                         .font_family(theme::MONO)
@@ -501,6 +530,66 @@ impl FileView {
                 .bg(rgb(info.band)),
         )
         .into_any_element()
+    }
+}
+
+/// How the gutter is drawn in this frame: its width, and what an entry shows at that width.
+#[derive(Clone, Copy)]
+struct GutterDraw {
+    w: f32,
+    shape: EntryShape,
+}
+
+impl GutterDraw {
+    /// Blame is off: no gutter.
+    const OFF: GutterDraw = GutterDraw {
+        w: 0.,
+        shape: EntryShape { age: false },
+    };
+}
+
+/// What the gutter's strip is made from: the window's sizes and the room a drag may take.
+struct StripInputs {
+    sizes: Entity<Sizes>,
+    room: Option<f32>,
+}
+
+/// The test selector of one part of an entry (only called in a test build).
+fn part_selector(part: &'static str, n: u32, pinned: bool) -> impl Fn() -> String + 'static {
+    move || {
+        if pinned {
+            format!("file-gutter-{part}-pin")
+        } else {
+            format!("file-gutter-{part}-{n}")
+        }
+    }
+}
+
+impl FileView {
+    /// The gutter's width for this frame, and what its divider needs: the window's sizes and the
+    /// room a drag may take. Read once per frame, from the screen the view lives in. A view
+    /// without a screen (gone) has the default width and no divider.
+    fn gutter_draw(&self, cx: &App) -> (GutterDraw, Option<StripInputs>) {
+        let Some(history) = self.history_entity() else {
+            let w = BLAME_GUTTER.limits.default;
+            let shape = gutter::entry_shape(w);
+            return (GutterDraw { w, shape }, None);
+        };
+        let history = history.read(cx);
+        let sizes = history.sizes();
+        let wanted = sizes.read(cx).wanted(&BLAME_GUTTER);
+        let width = gutter::gutter_width(wanted, history.right_width());
+        let draw = GutterDraw {
+            w: width.shown,
+            shape: gutter::entry_shape(width.shown),
+        };
+        // No check of the side or of a notice here: the body is not drawn at all on the Diff side or
+        // over a notice, so this is only reached with the text shown.
+        let strip = Some(StripInputs {
+            sizes: sizes.clone(),
+            room: width.room,
+        });
+        (draw, strip)
     }
 }
 

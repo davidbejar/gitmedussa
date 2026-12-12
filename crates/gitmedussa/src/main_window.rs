@@ -1351,6 +1351,11 @@ impl Render for MainView {
             // layout follows the centre the open panel leaves, so collapsing switches no layout.
             graph.read(cx).expect_width(total - left - right, layout);
         }
+        // The file history takes the whole centre: it shares its row out at the width it gets in
+        // this frame (package 5 of fix round 0.5.1; the same hand-over as the graph's).
+        if let Some((history, _)) = self.shown().and_then(|page| page.history.as_ref()) {
+            history.read(cx).expect_width(total - left - right);
+        }
         // What the left panel's divider needs: how wide the panel is drawn, and what it may take.
         let left_shown = left;
         // The room is what the right side takes as the user set it, not as a short row shows it,

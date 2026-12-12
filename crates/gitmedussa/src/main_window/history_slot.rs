@@ -170,6 +170,7 @@ impl MainView {
             source: (self.history.source)(&folder),
             worker,
             points: self.history.points.clone(),
+            sizes: self.sizes.clone(),
         };
         // One screen at a time: the one that was open ends its runs first.
         self.drop_page_history(id, cx);
