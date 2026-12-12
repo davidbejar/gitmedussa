@@ -67,10 +67,7 @@ pub enum CliError {
     MissingOut,
     MissingSeconds(&'static str),
     SecondsNotAllowed(&'static str),
-    BadNumber {
-        flag: &'static str,
-        value: String,
-    },
+    BadNumber { flag: &'static str, value: String },
     WithoutBench(&'static str),
     Repeated(&'static str),
     VersionAlone,
@@ -82,12 +79,8 @@ pub enum CliError {
     RepoScenariosNotReady,
     TabNotAllowed(&'static str),
     TabsRequired(&'static str),
-    // Red: the parser makes these in the next commit.
-    #[allow(dead_code)]
     FileNotAllowed(&'static str),
-    #[allow(dead_code)]
     FileRequired(&'static str),
-    #[allow(dead_code)]
     BadFile(String),
 }
 
@@ -175,7 +168,7 @@ impl fmt::Display for CliError {
 }
 
 /// The usage text, printed after an error.
-pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name> [--tab <folder>]...]]";
+pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name> [--tab <folder>]... [--file <path>]]]";
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
@@ -220,6 +213,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     let mut repo: Option<PathBuf> = None;
     let mut dataset: Option<OsString> = None;
     let mut tabs: Vec<PathBuf> = Vec::new();
+    let mut file: Option<String> = None;
     let mut rest = args.into_iter();
     while let Some(arg) = rest.next() {
         let flag = match arg.to_str() {
@@ -230,6 +224,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             Some("--repo") => "--repo",
             Some("--dataset") => "--dataset",
             Some("--tab") => "--tab",
+            Some("--file") => "--file",
             _ => {
                 return Err(CliError::UnknownArgument(
                     arg.to_string_lossy().into_owned(),
@@ -247,6 +242,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
                 tabs.push(PathBuf::from(value));
                 false
             }
+            "--file" => file.replace(file_path(&value)?).is_some(),
             _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
         };
         if repeated {
@@ -262,6 +258,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             ("--repo", repo.is_some()),
             ("--dataset", dataset.is_some()),
             ("--tab", !tabs.is_empty()),
+            ("--file", file.is_some()),
         ];
         let (flag, _) = stray
             .iter()
@@ -287,7 +284,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     }
     match (scenario.repo, repo.is_some()) {
         (RepoUse::Never, true) => return Err(CliError::RepoNotAllowed(scenario.name)),
-        (RepoUse::Required | RepoUse::Tabs, false) => {
+        (RepoUse::Required | RepoUse::Tabs | RepoUse::File, false) => {
             return Err(CliError::RepoRequired(scenario.name))
         }
         _ => {}
@@ -296,6 +293,11 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
         (RepoUse::Tabs, true) => return Err(CliError::TabsRequired(scenario.name)),
         (RepoUse::Tabs, false) | (_, true) => {}
         (_, false) => return Err(CliError::TabNotAllowed(scenario.name)),
+    }
+    match (scenario.repo, file.is_some()) {
+        (RepoUse::File, false) => return Err(CliError::FileRequired(scenario.name)),
+        (RepoUse::File, true) | (_, false) => {}
+        (_, true) => return Err(CliError::FileNotAllowed(scenario.name)),
     }
     if repo.is_some() && !repo_ready {
         return Err(CliError::RepoScenariosNotReady);
@@ -308,7 +310,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
         repo,
         dataset,
         tabs,
-        file: None,
+        file,
     }))
 }
 
@@ -326,6 +328,21 @@ fn dataset_name(value: OsString) -> Result<String, CliError> {
             Ok(name.to_owned())
         }
         _ => Err(CliError::BadDataset(value.to_string_lossy().into_owned())),
+    }
+}
+
+/// A path inside the repository, from the top of the work tree: not empty, not absolute, no line
+/// break (the run writes it into its result, and a path that left the work tree is no file of it).
+fn file_path(value: &OsString) -> Result<String, CliError> {
+    match value.to_str() {
+        Some(path)
+            if !path.is_empty()
+                && !path.starts_with(['/', '\\'])
+                && !path.contains(['\n', '\r']) =>
+        {
+            Ok(path.to_owned())
+        }
+        _ => Err(CliError::BadFile(value.to_string_lossy().into_owned())),
     }
 }
 
