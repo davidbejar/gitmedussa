@@ -881,7 +881,7 @@ count and the icon painter 257 even in 0.5.0. Looks and behaviour are unchanged.
   and in the left panel; no longer. The tooltips were already built lazily (only the closure is
   registered) from texts built once, and the strip's labels are static slices already. Not
   changed, working choices: the stacked letters stay one element per letter (the tests, and the
-  look, are per letter; one multi-line text would save about 30 allocations but changes the
+  look, are per letter; one multi-line text would save an estimated 30 allocations (not measured) but changes the
   elements the tests read), and the `debug_selector` strings (a `String` per call) exist only in
   test builds, so they are in the counts here but not in the application.
 - **Figures** (500 commits, one redraw, after four warm-up redraws), wide / compact, left panel
