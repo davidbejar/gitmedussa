@@ -1065,28 +1065,81 @@ fn after_the_finder_closes_the_history_has_the_keyboard_and_escape_closes_it(
     assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
 }
 
+/// The query of the page's graph, which is what the search box sets.
+fn query(rig: &Rig, cx: &mut VisualTestContext) -> String {
+    rig.main.read_with(cx, |main, cx| {
+        main.graph()
+            .expect("a graph")
+            .read(cx)
+            .search_query()
+            .to_string()
+    })
+}
+
 #[gpui::test]
-fn after_the_search_box_is_left_the_history_has_the_keyboard_and_escape_closes_it(
+fn the_search_shortcut_closes_the_history_and_the_typed_text_is_the_search(
     cx: &mut TestAppContext,
 ) {
     let (rig, cx) = ready(cx);
     let calls = arm(&rig, cx);
-    let history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    let _history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
     send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    let stops = calls.borrow().stops;
     cx.dispatch_action(gitmedussa::FocusSearch);
     cx.run_until_parked();
-    assert!(!focused(&history, cx), "the search box has the keyboard");
-    cx.simulate_input("abc");
-    // Escape clears the text, a second one leaves the box.
-    cx.simulate_keystrokes("escape");
-    cx.simulate_keystrokes("escape");
     assert!(
-        rig.main.read_with(cx, |m, _| m.has_history()),
-        "the history is still open"
+        !rig.main.read_with(cx, |m, _| m.has_history()),
+        "focusing the search closes the history"
     );
-    assert!(focused(&history, cx), "the keyboard is back on the history");
-    cx.simulate_keystrokes("escape");
+    assert!(calls.borrow().stops > stops, "its runs were stopped");
+    cx.simulate_input("abc");
+    assert_eq!(query(&rig, cx), "abc", "the text went into the search box");
+    let input = rig.main.read_with(cx, |m, _| m.search_input());
+    assert_eq!(
+        input.read_with(cx, |input, _| input.text().to_string()),
+        "abc"
+    );
+}
+
+#[gpui::test]
+fn a_click_in_the_search_box_closes_the_history_and_the_search_works(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let _history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    let stops = calls.borrow().stops;
+    click(cx, "toolbar-search");
+    assert!(
+        !rig.main.read_with(cx, |m, _| m.has_history()),
+        "a click in the search box closes the history"
+    );
+    assert!(calls.borrow().stops > stops, "its runs were stopped");
+    cx.simulate_input("xy");
+    assert_eq!(query(&rig, cx), "xy");
+}
+
+#[gpui::test]
+fn the_search_shortcut_with_no_history_open_changes_nothing_else(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    cx.dispatch_action(gitmedussa::FocusSearch);
+    cx.run_until_parked();
+    cx.simulate_input("abc");
+    assert_eq!(query(&rig, cx), "abc");
+    assert_eq!(calls.borrow().stops, 0);
     assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
+}
+
+#[gpui::test]
+fn a_history_opened_while_the_search_box_has_the_keyboard_stays_open(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    cx.dispatch_action(gitmedussa::FocusSearch);
+    cx.run_until_parked();
+    let _history = open_history(&rig, cx, "a.rs", 10, ViewKind::Diff);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(10, 5)));
+    cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
 }
 
 #[gpui::test]
