@@ -1,6 +1,9 @@
 //! The sizes of the history list and of the blame gutter survive a restart: one window writes
 //! them to a temporary settings folder, a new window started on that folder has them.
 
+// The history rig and the tabs rig each bring in the shared `common` module.
+#![allow(clippy::duplicate_mod)]
+
 mod common;
 mod divider_common;
 mod file_view_common;
