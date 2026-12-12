@@ -137,11 +137,11 @@ impl Owner {
 
     /// The state of the work tree is what the panel holds now: the row follows it.
     fn sync(&mut self, origin: RunOrigin, cx: &mut Context<Self>) {
-        let file = self
-            .panel
-            .read(cx)
-            .snapshot()
-            .and_then(|snapshot| file_of(snapshot, &self.path));
+        // The panel holds a state once its first read of the work tree has been applied.
+        let (answered, file) = match self.panel.read(cx).snapshot() {
+            Some(snapshot) => (true, file_of(snapshot, &self.path)),
+            None => (false, None),
+        };
         let appears = file.is_some() != self.file.is_some();
         let detail = file.as_ref().and_then(|file| {
             file.renamed_to
@@ -164,6 +164,12 @@ impl Owner {
             });
         }
         history.update(cx, |history, cx| history.set_extra_detail(detail, cx));
+        if answered {
+            // A screen opened to show the row selected (File blame of a changed file) waits for
+            // this: the row is selected if it is there, else the first commit.
+            let has_row = self.file.is_some();
+            history.update(cx, |history, cx| history.uncommitted_answered(has_row, cx));
+        }
         if self.file.is_some() && self.selected {
             self.load(false, origin, cx);
         }

@@ -486,6 +486,7 @@ fn a_stop_hook_runs_once_when_the_screen_is_dropped_without_being_closed(cx: &mu
         app.new(|cx| {
             HistoryView::new(
                 gitmedussa::HistoryEnv {
+                    uncommitted_first: false,
                     path: b"a.rs".to_vec(),
                     start: oid(30),
                     head: None,

@@ -85,7 +85,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.open_history(path, start, initial, false, window, cx)
+        self.open_history(path, start, initial, false, false, window, cx)
     }
 
     /// [`MainView::open_file_history`] for the menu's "File blame": the File side is asked for
@@ -99,7 +99,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.open_history(path, start, ViewKind::File, true, window, cx)
+        self.open_history(path, start, ViewKind::File, true, false, window, cx)
     }
 
     /// [`MainView::open_file_blame`] for a file of the work tree that differs from `HEAD`: the
@@ -115,15 +115,17 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.open_history(path, start, ViewKind::File, true, window, cx)
+        self.open_history(path, start, ViewKind::File, true, true, window, cx)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn open_history(
         &mut self,
         path: &[u8],
         start: ObjectId,
         initial: ViewKind,
         blame: bool,
+        uncommitted_first: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -163,6 +165,7 @@ impl MainView {
             head,
             initial,
             blame,
+            uncommitted_first,
             choices: self.diff_choices(),
             source: (self.history.source)(&folder),
             worker,
@@ -204,7 +207,11 @@ impl MainView {
         // The "Uncommitted changes" row follows the page's work tree while the screen is open.
         let subscription = match super::history_uncommitted::attach(self, id, &view, cx) {
             Some(attached) => Subscription::join(subscription, attached),
-            None => subscription,
+            None => {
+                // No work-tree port: nothing will say whether the row exists. It does not.
+                view.update(cx, |history, cx| history.uncommitted_answered(false, cx));
+                subscription
+            }
         };
         let active = self.is_active(id);
         let Some(page) = self.page_mut(id) else {

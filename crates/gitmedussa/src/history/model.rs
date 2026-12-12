@@ -170,6 +170,9 @@ pub struct Model {
     /// Where the selected commit is among the rows, when it is one; kept up to date.
     selected_row: Option<usize>,
     status: Status,
+    /// True while the first selection is held back: the screen waits to learn whether the
+    /// "Uncommitted changes" row exists, and selects it if it does.
+    held: bool,
     /// Counts what changed the list, for tests of how often it is updated.
     revision: u64,
 }
@@ -185,8 +188,30 @@ impl Model {
             selected: None,
             selected_row: None,
             status: Status::Loading,
+            held: false,
             revision: 0,
         }
+    }
+
+    /// Holds back (or no longer holds back) the first selection: while held, the first rows
+    /// select nothing.
+    pub fn hold_selection(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    /// Whether the first selection is held back.
+    pub fn is_held(&self) -> bool {
+        self.held
+    }
+
+    /// Ends the hold. When nothing is selected and there are rows, the first row is selected as
+    /// the rows would have done. True when the selection changed.
+    pub fn release_selection(&mut self) -> bool {
+        self.held = false;
+        if self.selected.is_none() && !self.rows.is_empty() {
+            return self.select_row(0);
+        }
+        false
     }
 
     /// The commit the user came from.
@@ -315,7 +340,7 @@ impl Model {
         self.rows.push(chunk);
         self.revision += 1;
         let mut selection_changed = false;
-        if first && self.selected.is_none() {
+        if first && self.selected.is_none() && !self.held {
             // The start is the first entry or it is not a row at all: the newest entry is the
             // newest commit at or before the start that changed the file.
             selection_changed = self.select_row(0);
@@ -524,6 +549,27 @@ mod tests {
         assert!(model.row(603).is_none());
         assert_eq!(model.item(5), Some(Item::Row(5)));
         assert_eq!(model.item(603), None);
+    }
+
+    #[test]
+    fn a_held_selection_waits_and_is_released_to_the_first_row() {
+        let mut model = Model::new(id(1000));
+        model.hold_selection(true);
+        let pushed = model.push(chunk(1000, 3));
+        assert!(pushed.first && !pushed.selection_changed);
+        assert_eq!(model.selected(), None);
+        assert!(model.release_selection());
+        assert_eq!(model.selected(), Some(Selected::Commit(id(1000))));
+        assert!(!model.is_held());
+    }
+
+    #[test]
+    fn rows_that_arrive_after_a_hold_ended_select_as_usual() {
+        let mut model = Model::new(id(1000));
+        model.hold_selection(true);
+        assert!(!model.release_selection(), "no rows yet, nothing to select");
+        assert!(model.push(chunk(1000, 2)).selection_changed);
+        assert_eq!(model.selected(), Some(Selected::Commit(id(1000))));
     }
 
     #[test]

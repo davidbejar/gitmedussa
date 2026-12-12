@@ -36,6 +36,8 @@ fn ready_unborn<'a>(
     cx: &'a mut TestAppContext,
     repo: &Repo,
 ) -> (Rig, Rc<RefCell<Calls>>, &'a mut VisualTestContext) {
+    // The uncommitted row's diff is read on a thread of its own, which wakes the scheduler.
+    cx.executor().allow_parking();
     cx.update(|app| {
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
@@ -452,7 +454,9 @@ fn before_the_first_commit_nothing_has_a_history(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn file_blame_of_a_work_tree_file_shows_the_file_side_at_heads_commit(cx: &mut TestAppContext) {
+fn file_blame_of_a_work_tree_file_shows_the_file_side_with_blame_of_the_file_on_disk(
+    cx: &mut TestAppContext,
+) {
     let repo = messy("menu-wip-blame-side");
     let (rig, calls, cx) = ready(cx, &repo);
     let files = arm_files(&rig, cx);
@@ -473,12 +477,21 @@ fn file_blame_of_a_work_tree_file_shows_the_file_side_at_heads_commit(cx: &mut T
     {
         let calls = files.borrow();
         assert_eq!(calls.loads.len(), 1);
-        assert_eq!(calls.loads[0].0.wanted, wanted_commit(0), "HEAD's commit");
+        assert_eq!(
+            calls.loads[0].0.wanted,
+            FileWanted::WorkTree,
+            "the file on disk"
+        );
         assert!(calls.blames.is_empty());
     }
     answer(&files, cx, numbered_text(4));
     settle(cx, gitmedussa::SELECTION_SETTLE);
-    assert_eq!(files.borrow().blames.len(), 1);
+    let calls = files.borrow();
+    assert_eq!(calls.blames.len(), 1);
+    assert_eq!(
+        calls.blames[0].0.source,
+        gitmedussa_core::blame::BlameSource::WorkTree
+    );
 }
 
 // ---- "File blame" of a changed file opens on the "Uncommitted changes" row ----------------
@@ -565,37 +578,49 @@ fn file_blame_of_a_staged_deletion_selects_the_uncommitted_row(cx: &mut TestAppC
     }
 }
 
-#[gpui::test]
-fn file_blame_of_a_file_staged_and_edited_again_is_the_same_from_either_row(
-    cx: &mut TestAppContext,
-) {
-    let repo = uncommitted_common::base("menu-wip-blame-both");
+fn blame_of_staged_and_edited(cx: &mut TestAppContext, list: List, label: &str) {
+    let repo = uncommitted_common::base(label);
     repo.write("keep.txt", "staged edit\n");
     repo.git(&["add", "keep.txt"]);
     repo.write("keep.txt", "staged edit\nand more\n");
-    for list in [List::Staged, List::Unstaged] {
-        let (rig, calls, cx) = ready(cx, &repo);
-        let (history, files) = blame_from(&rig, &calls, cx, list, "keep.txt");
-        assert_on_the_uncommitted_row(&rig, &history, &files, cx);
-        assert_eq!(calls.borrow().logs.last().unwrap().0.path, b"keep.txt");
-    }
+    let (rig, calls, cx) = ready(cx, &repo);
+    let (history, files) = blame_from(&rig, &calls, cx, list, "keep.txt");
+    assert_on_the_uncommitted_row(&rig, &history, &files, cx);
+    assert_eq!(calls.borrow().logs.last().unwrap().0.path, b"keep.txt");
 }
 
 #[gpui::test]
-fn file_blame_of_a_renamed_and_edited_file_selects_the_uncommitted_row(cx: &mut TestAppContext) {
-    let repo = uncommitted_common::base("menu-wip-blame-rm");
+fn file_blame_of_a_file_staged_and_edited_again_from_its_staged_row(cx: &mut TestAppContext) {
+    blame_of_staged_and_edited(cx, List::Staged, "menu-wip-blame-both-staged");
+}
+
+#[gpui::test]
+fn file_blame_of_a_file_staged_and_edited_again_from_its_unstaged_row(cx: &mut TestAppContext) {
+    blame_of_staged_and_edited(cx, List::Unstaged, "menu-wip-blame-both-unstaged");
+}
+
+fn blame_of_renamed_and_edited(cx: &mut TestAppContext, list: List, label: &str) {
+    let repo = uncommitted_common::base(label);
     repo.git(&["mv", "keep.txt", "moved.txt"]);
     repo.write("moved.txt", "edited after the move\n");
-    for list in [List::Staged, List::Unstaged] {
-        let (rig, calls, cx) = ready(cx, &repo);
-        let (history, files) = blame_from(&rig, &calls, cx, list, "moved.txt");
-        assert_on_the_uncommitted_row(&rig, &history, &files, cx);
-        assert_eq!(
-            calls.borrow().logs.last().unwrap().0.path,
-            b"keep.txt",
-            "the history is asked under the old name"
-        );
-    }
+    let (rig, calls, cx) = ready(cx, &repo);
+    let (history, files) = blame_from(&rig, &calls, cx, list, "moved.txt");
+    assert_on_the_uncommitted_row(&rig, &history, &files, cx);
+    assert_eq!(
+        calls.borrow().logs.last().unwrap().0.path,
+        b"keep.txt",
+        "the history is asked under the old name"
+    );
+}
+
+#[gpui::test]
+fn file_blame_of_a_renamed_and_edited_file_from_its_staged_row(cx: &mut TestAppContext) {
+    blame_of_renamed_and_edited(cx, List::Staged, "menu-wip-blame-rm-staged");
+}
+
+#[gpui::test]
+fn file_blame_of_a_renamed_and_edited_file_from_its_unstaged_row(cx: &mut TestAppContext) {
+    blame_of_renamed_and_edited(cx, List::Unstaged, "menu-wip-blame-rm-unstaged");
 }
 
 #[gpui::test]

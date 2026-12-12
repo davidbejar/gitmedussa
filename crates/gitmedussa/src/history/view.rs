@@ -159,6 +159,10 @@ pub struct HistoryEnv {
     /// The File side is asked for with blame on (the menu's "File blame"). The screen only keeps
     /// the wish ([`HistoryView::blame_wanted`]); the File view acts on it.
     pub blame: bool,
+    /// Select the "Uncommitted changes" row, when the file has one, instead of a commit: the
+    /// first selection is held back until the owner of the row says whether it exists
+    /// ([`HistoryView::uncommitted_answered`]). Used with `blame`.
+    pub uncommitted_first: bool,
     /// The window's diff choices.
     pub choices: SharedChoices,
     /// Where the rows come from.
@@ -261,6 +265,7 @@ impl HistoryView {
             head,
             initial,
             blame,
+            uncommitted_first,
             choices,
             mut source,
             worker,
@@ -351,12 +356,14 @@ impl HistoryView {
         if let Some(sink) = &points {
             sink(HistoryPoint::Opened, Instant::now());
         }
+        let mut model = Model::new(start);
+        model.hold_selection(uncommitted_first);
         HistoryView {
             title: split_title(&path),
             start,
             waiting_for_head: head.is_none(),
             path,
-            model: Model::new(start),
+            model,
             source,
             out,
             pane: DiffPane::new(diff_view, port),
@@ -411,7 +418,32 @@ impl HistoryView {
                 }
             }
         }
+        // The run is over and the row's owner never answered: stop waiting for it.
+        if self.model.is_held() && *self.model.status() != Status::Loading {
+            moved |= self.model.release_selection();
+        }
         self.keep_place(above);
+        if moved {
+            self.selection_moved(cx);
+        }
+        cx.notify();
+    }
+
+    /// The owner of the "Uncommitted changes" row has the answer to whether the file has one
+    /// (`has_row`; the row itself is set with [`HistoryView::set_extra_row`] first). For a
+    /// screen opened with [`HistoryEnv::uncommitted_first`] this ends the hold on the first
+    /// selection: the row is selected when it exists, else the first commit as usual. Any other
+    /// screen, and a second answer, change nothing.
+    pub fn uncommitted_answered(&mut self, has_row: bool, cx: &mut Context<Self>) {
+        if !self.model.is_held() {
+            return;
+        }
+        let moved = if has_row && self.model.select_extra() {
+            self.model.hold_selection(false);
+            true
+        } else {
+            self.model.release_selection()
+        };
         if moved {
             self.selection_moved(cx);
         }
