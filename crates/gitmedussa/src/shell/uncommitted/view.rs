@@ -426,6 +426,7 @@ impl UncommittedPanel {
         } else {
             lossy(dir).into_owned()
         };
+        let shell = self.with_tracked_file_menu(shell, list, n, entry.path(), cx);
         shell
             .when(tree, |d| d.pl(px(PAD + INDENT)))
             .cursor_pointer()
@@ -486,6 +487,7 @@ impl UncommittedPanel {
         let (dir, name) = (lossy(dir).into_owned(), lossy(name).into_owned());
         let nested = indent > 0.;
         let click_path = path.clone();
+        let shell = self.with_file_menu(shell, list, &path, cx);
         shell
             .when(tree || nested, |d| d.pl(px(PAD + INDENT + indent)))
             .cursor_pointer()

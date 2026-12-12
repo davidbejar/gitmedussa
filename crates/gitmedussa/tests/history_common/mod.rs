@@ -173,3 +173,47 @@ pub fn failure() -> gitmedussa_core::Error {
         stderr: "fatal: bad object".into(),
     }
 }
+
+/// Checks that the element `selector` is painted as the mockup paints the target row of a menu
+/// (`Menus.dc.html`, `fileRow`): the accent at 0.14 alpha, inside a 1 px ring of the accent at
+/// 0.7 alpha.
+pub fn assert_target_look(cx: &mut VisualTestContext, selector: &'static str) {
+    let element = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is drawn"));
+    // The mockup's accent, rgb(53, 211, 154).
+    let accent = |alpha: f32| {
+        gpui::Hsla::from(gpui::Rgba {
+            a: alpha,
+            ..gpui::rgb(0x35d39a)
+        })
+    };
+    let (fill, ring) = (accent(0.14), accent(0.7));
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let want = element.scale(scale);
+        let quads = window.painted_quads();
+        let found = quads.iter().find(|quad| {
+            (quad.bounds.origin.x - want.origin.x).0.abs() <= 1.
+                && (quad.bounds.origin.y - want.origin.y).0.abs() <= 1.
+                && (quad.bounds.size.width - want.size.width).0.abs() <= 1.
+                && (quad.bounds.size.height - want.size.height).0.abs() <= 1.
+                && quad.background.as_solid() == Some(fill)
+        });
+        assert!(
+            found.is_some(),
+            "`{selector}` is filled with the accent at 0.14"
+        );
+        // The ring is drawn as four copies of the quad of the ring colour, each masked to one
+        // strip: the top one is as wide as the element and 1 px high.
+        let top = quads.iter().any(|quad| {
+            let strip = quad.content_mask.bounds;
+            quad.background.as_solid() == Some(ring)
+                && (quad.bounds.size.width - want.size.width).0.abs() <= 1.
+                && (strip.origin.y - want.origin.y).0.abs() <= 1.
+                && (strip.size.width - want.size.width).0.abs() <= 1.
+                && (strip.size.height.0 - scale).abs() <= 0.01
+        });
+        assert!(top, "`{selector}` has a 1 px ring of the accent at 0.7");
+    });
+}

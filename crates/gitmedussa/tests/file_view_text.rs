@@ -486,3 +486,31 @@ fn a_wheel_and_a_drag_of_the_scrollbar_move_the_text(cx: &mut TestAppContext) {
     assert!(drawn(cx, "diff-scrollbar-vertical"));
     assert!(fv.view.read_with(cx, |v, _| v.scroll_top()) > 0.);
 }
+
+#[gpui::test]
+fn the_list_keeps_the_keyboard_while_the_selection_moves_through_arrivals_and_a_refresh(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(100));
+    // A click in the list gives it the keyboard; it keeps it from then on.
+    click_row(cx, 30);
+    let selected = |cx: &mut VisualTestContext| {
+        fv.history
+            .read_with(cx, |h, _| h.selected_commit())
+            .unwrap()
+            .id
+    };
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(cx), oid(29));
+    // The text of the new row arrives, and the next key still moves the selection.
+    answer(&fv.files, cx, numbered_text(100));
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(cx), oid(28));
+    // So does a refresh of the work tree, and the arrival of what it asks for.
+    fv.view.update(cx, |v, cx| v.work_tree_changed(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("up");
+    assert_eq!(selected(cx), oid(29));
+    assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 0);
+}

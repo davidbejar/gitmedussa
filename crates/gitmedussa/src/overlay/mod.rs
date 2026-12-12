@@ -1,5 +1,7 @@
 //! The overlay layer: something drawn over the whole window that takes the keyboard while it is
-//! open and gives it back when it closes. The finder uses it; menus will too.
+//! open and gives it back when it closes. The finder and the About dialog use it. The pop-up
+//! menu ([`menu_view`]) does not use [`Layer`], which blocks the whole window's mouse: a right
+//! press outside the menu must reach the row under it. It shares [`Restore`] and [`keep_focus`].
 //!
 //! # The pattern
 //!
@@ -19,6 +21,9 @@
 //!
 //! Painting the layer is not observable on the test platform beyond its quads; what it does with
 //! the mouse and the keyboard is.
+
+pub mod menu;
+pub mod menu_view;
 
 use crate::theme;
 use gpui::prelude::FluentBuilder as _;

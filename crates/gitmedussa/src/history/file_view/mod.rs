@@ -36,5 +36,10 @@ pub fn attach(history: &Entity<HistoryView>, env: FileViewEnv, cx: &mut App) -> 
         history.add_stop_hook(stopper);
     });
     view.update(cx, |view, cx| view.sync_with_history(cx));
+    // Opened for blame (the menu's "File blame"): "Show blame" is on from the start; the run waits
+    // for the text. It is not saved: the next screen starts with blame off.
+    if history.read(cx).blame_wanted() {
+        view.update(cx, |view, cx| view.set_blame(true, cx));
+    }
     view
 }

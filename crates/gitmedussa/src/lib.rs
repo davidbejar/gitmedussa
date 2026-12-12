@@ -76,6 +76,8 @@ pub use main_window::{
     TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
     STASH_UNPLACED_NOTE,
 };
+pub use overlay::menu::{MenuItem, MenuState};
+pub use overlay::menu_view::{bind_menu_keys, ContextMenu, MenuEvent};
 pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
