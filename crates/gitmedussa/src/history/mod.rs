@@ -3,6 +3,7 @@
 
 pub mod chunk;
 pub mod diff_pane;
+pub mod file_view;
 pub mod list;
 pub mod model;
 pub mod points;

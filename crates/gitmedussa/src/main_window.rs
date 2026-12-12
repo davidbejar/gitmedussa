@@ -3,6 +3,7 @@
 mod about_slot;
 mod finder_slot;
 mod history_entry;
+mod history_file_view;
 mod history_slot;
 mod history_uncommitted;
 mod session;
