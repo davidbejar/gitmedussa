@@ -2357,14 +2357,21 @@ list items and the header is a row of two halves; in package 6, the system's mon
 4,096 bytes with a marker, and the delays of 200 ms and 1 s before a blame starts. **Nothing here was asked of the maintainer**, except where a decision is named: every point
 is a working choice of a package author, or a fact found on the way, and each can be changed.
 
-*1. Nothing of this iteration was seen on screen by anyone.* Every look was checked from code and
-tests; no screenshot was taken. A list to try by eye:
+*1. Almost nothing of this iteration was seen on screen.* Every look was checked from code and
+tests. The history screen on the File side, with the blame gutter and the two switches, was first seen in
+a README screenshot of 2026-12-12 (taken by a subagent, and looked at by it and by a reviewer, not
+by the maintainer); the main window was retaken in the same round. Still unseen by anyone: the Diff side of the history, "Show N later commits", "Renamed to
+...", the right-click menu, the hover icon, the History button, and everything on Windows. A list to
+try by eye:
 
 - The history screen: the list, the strip, the two stacked headers (the strip and the diff view's
   own file header), "Show N later commits", the "Uncommitted changes" row and its strip text, and
-  "Renamed to ...".
+  "Renamed to ...". What the reviewer of the screenshot noticed in the History list: the "Uncommitted
+  changes" row reads as a bare heading with much padding and no detail.
 - The File view: the gutter widths, the band colours, the 1 px line between blocks, the strip with
-  the two switches above the text, and the hover.
+  the two switches above the text, and the hover. What the reviewer noticed in the screenshot: the
+  gutter's ages ("6y ago") read differently from the graph's wording ("5 years ago") for the same
+  dates (a rounding difference); and author names are cut in the gutter ("Ines Marqu...").
 - The menu: its look, the highlighted row, no icons and no "⌥⌘C" hint against the mockup.
 - The row icon covering the line-count badge on hover, and the clock icon, which is drawn in code.
 - On Windows: the dark title bar (any white flash at start; the colours), `~\` in the finder,
@@ -2486,7 +2493,7 @@ decisions documents, so not checked again by the close-out except where noted):
   the Windows title bar.
 
 *8. Not verified.* Anything on Windows beyond CI (CI builds and tests x64 and ARM64). The history
-and the blame on git 2.31.0 (see 3). Everything seen by eye (see 1).
+and the blame on git 2.31.0 (see 3). Most of it by eye (see 1: only the File side with blame was seen, in a screenshot).
 
 *9. Housekeeping left to the maintainer* (found by the main agent, not in the repository): old
 iteration 4 worktrees and their build output (about 55 GB) under `.worktrees/`; old dataset cache
