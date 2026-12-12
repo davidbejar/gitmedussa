@@ -2324,9 +2324,13 @@ Read honestly from the comparison table of the summary:
 
 - The single scroll launch's first rows were 280.6 ms against 209.2 ms in 0.4.1. That is one
   launch and not a gate. The ten gated first-rows launches are unchanged (median 250.9 ms against
-  250.2 ms). The load average at the start of the run was 5.76. I did not find the cause of the
-  difference of the scroll launch; it is not shown to be a change in the program.
+  250.2 ms). The run was not repeated.
 - The scroll frame p95 is 12.5 ms against 10.6 ms. Frame timing is recorded and never gated.
+- The machine was loaded while the run went: the load average was 5.76 at the start (it is in the
+  run conditions). A leftover test run of the benchmark's own analysis script (a Python job of a
+  review, not a Rust build, so the script's wait for quiet conditions did not see it) was probably
+  still running during the benchmark. No cause is claimed for the slower scroll launch or the higher
+  p95.
 - The idle memory on the dataset is 80.8 MB against 94.5 MB in 0.4.1. This is consistent with the
   window-buffer level: every idle run of this result was on the low level. The 0.4.1 result did not
   record the level; the fix round outcome above reads its idle runs as the high level, which is an
@@ -2440,6 +2444,9 @@ decisions documents, so not checked again by the close-out except where noted):
 
 *6. The benchmark* ([benchmark document](benchmarks/README.md#file-history-and-blame-recorded-not-gated)):
 
+- The scroll start may be worth watching in the next official run: its first rows were 280.6 ms
+  against 209.2 ms in 0.4.1 and its frame p95 12.5 ms against 10.6 ms, in a run made on a loaded
+  machine and not repeated (see above).
 - There is no warm-up launch for the history scenario, so the first of its three launches may be
   the coldest.
 - The first blame figure includes the product's 200 ms settle.
