@@ -5,7 +5,7 @@ use super::source::{Entry, EntryIcon, Group};
 use crate::diff::{DiffChoices, DiffMode};
 use crate::main_window::{
     refresh_keys, CLOSE_TAB_KEY, FOCUS_SEARCH_KEY, NEXT_TAB_KEY, OPEN_KEY, PREVIOUS_TAB_KEY,
-    QUIT_KEY,
+    QUIT_KEY, TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY,
 };
 use crate::shell::commit_details::FileLayout;
 use crate::shell::left_panel::icons::Icon;
@@ -167,7 +167,7 @@ impl Command {
             Command::SearchCommits => state.can_search,
             Command::CloseTab | Command::ToggleDetails => state.tabs > 0,
             Command::NextTab | Command::PreviousTab => state.tabs > 1,
-            Command::ToggleBranches => false,
+            Command::ToggleBranches => true,
             Command::CopyHash => state.commit_selected,
             Command::Undo
             | Command::Redo
@@ -239,13 +239,13 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
             ),
             Command::ToggleBranches => (
                 s(if state.branches_open {
-                    "Branches panel"
+                    "Hide branches panel"
                 } else {
-                    "Branches panel."
+                    "Show branches panel"
                 }),
-                "The panel at the left of the window",
-                plain(Icon::ChevronLeft),
-                Vec::new(),
+                "Branches, remotes, stashes and tags, at the left of the window",
+                plain(Icon::SidebarLeft),
+                hint(TOGGLE_BRANCHES_KEY, mac),
             ),
             Command::ToggleDetails => (
                 s(if state.details_open {
@@ -254,8 +254,8 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
                     "Show details panel"
                 }),
                 "The panel at the right of the window",
-                plain(Icon::ChevronLeft),
-                Vec::new(),
+                plain(Icon::SidebarRight),
+                hint(TOGGLE_DETAILS_KEY, mac),
             ),
             Command::DiffUnified => (
                 s("Diff layout: unified"),

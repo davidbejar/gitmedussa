@@ -166,6 +166,15 @@ pub const TOGGLE_DETAILS_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-alt-b"
 };
 
+/// The key context the right panel's key is bound in. On Windows Ctrl+Alt is also how AltGr
+/// arrives, and on some keyboards (Czech, Slovak) AltGr+B types a character: a text box keeps the
+/// key there. On macOS Cmd+Alt+B types nothing, so it works everywhere.
+const TOGGLE_DETAILS_CONTEXT: Option<&str> = if cfg!(target_os = "macos") {
+    None
+} else {
+    Some("!TextInput")
+};
+
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
@@ -184,6 +193,14 @@ pub fn bind_main_keys(cx: &mut App) {
             .enumerate()
             .map(|(n, key)| KeyBinding::new(key, SelectTab(n), None)),
     );
+    cx.bind_keys([
+        KeyBinding::new(TOGGLE_BRANCHES_KEY, ToggleBranchesPanel, None),
+        KeyBinding::new(
+            TOGGLE_DETAILS_KEY,
+            ToggleDetailsPanel,
+            TOGGLE_DETAILS_CONTEXT,
+        ),
+    ]);
     cx.bind_keys([KeyBinding::new(FOCUS_SEARCH_KEY, FocusSearch, None)]);
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
@@ -215,6 +232,9 @@ pub fn install_app_menus(cx: &mut App) {
         Menu::new("View").items([
             MenuItem::action("Refresh", Refresh),
             MenuItem::action("Search Commits", FocusSearch),
+            MenuItem::separator(),
+            MenuItem::action("Toggle Branches Panel", ToggleBranchesPanel),
+            MenuItem::action("Toggle Details Panel", ToggleDetailsPanel),
             MenuItem::separator(),
             MenuItem::action("Next Tab", NextTab),
             MenuItem::action("Previous Tab", PreviousTab),
@@ -1582,6 +1602,14 @@ impl Render for MainView {
             )
             .on_action(cx.listener(|this, tab: &SelectTab, window, cx| {
                 this.select_tab_at(tab.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBranchesPanel, _window, cx| {
+                let open = this.left_panel_open(cx);
+                this.set_left_panel_open(!open, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDetailsPanel, _window, cx| {
+                let open = this.right_panel_open();
+                this.set_right_panel_open(!open, cx);
             }))
             .when(searched.is_some(), |root| {
                 root.on_action(

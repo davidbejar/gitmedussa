@@ -560,6 +560,14 @@ fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
         ("Next tab", Box::new(NextTab)),
         ("Previous tab", Box::new(PreviousTab)),
         ("Quit gitMedussa", Box::new(Quit)),
+        (
+            "Hide branches panel",
+            Box::new(gitmedussa::ToggleBranchesPanel),
+        ),
+        (
+            "Show details panel",
+            Box::new(gitmedussa::ToggleDetailsPanel),
+        ),
     ];
     for (label, chips) in &hints {
         let (_, action) = actions

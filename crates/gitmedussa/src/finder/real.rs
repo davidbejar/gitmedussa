@@ -16,6 +16,7 @@ use super::sources::{
 use crate::diff::DiffMode;
 use crate::main_window::{
     About, CloseTab, FocusSearch, MainView, NextTab, OpenRepository, PreviousTab, Quit, Refresh,
+    ToggleBranchesPanel, ToggleDetailsPanel,
 };
 use crate::shell::commit_details::format::lossy;
 use crate::shell::commit_details::model::Files;
@@ -332,11 +333,8 @@ fn run_command(
         Command::PreviousTab => window.dispatch_action(Box::new(PreviousTab), cx),
         Command::Quit => window.dispatch_action(Box::new(Quit), cx),
         Command::About => window.dispatch_action(Box::new(About), cx),
-        Command::ToggleBranches => {}
-        Command::ToggleDetails => {
-            let open = main.right_panel_open();
-            main.set_right_panel_open(!open, cx);
-        }
+        Command::ToggleBranches => window.dispatch_action(Box::new(ToggleBranchesPanel), cx),
+        Command::ToggleDetails => window.dispatch_action(Box::new(ToggleDetailsPanel), cx),
         Command::DiffUnified => choose_diff_mode(main, DiffMode::Unified, cx),
         Command::DiffSplit => choose_diff_mode(main, DiffMode::Split, cx),
         Command::DiffInline => choose_diff_mode(main, DiffMode::Inline, cx),
