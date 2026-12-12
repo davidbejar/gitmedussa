@@ -172,6 +172,72 @@ class Script(unittest.TestCase):
             self.assertIn(key, body)
         self.assertIn('"long_file"', body)
 
+    # ---- iteration 5: the file history and blame figures (decision 13) -----------------------------
+
+    def test_the_header_names_the_history_launch_as_recorded_and_not_gated(self):
+        header = text().split("set -u")[0].lower()
+        for needle in ("history", "--file", "blame", "not gated", "long file"):
+            self.assertIn(needle, header)
+
+    def plan_run(self, **env):
+        """The plan lines plan_main prints, with the variables of a run set to `env` (the function body is
+        run by itself: the script is not)."""
+        body = "plan_main() {" + text().split("plan_main() {")[1].split("\n}\n")[0] + "\n}\n"
+        values = dict(RECORDED_ONLY="0", HAVE_DATASET="1", HAVE_DIFF="0", DATASET_ARGS="--repo /data/set --dataset synthetic-100k",
+                      DS_LONG="src/graph/layout.rs", STARTUPS="10", IDLE_SECONDS="30", IDLES="3", FIRST_ROWS_RUNS="10",
+                      IDLE_REPO_RUNS="3", IDLE_SAMPLE="25", SCROLL_SECONDS="300", SCROLL_RUNS="1", GROWTH_START="15",
+                      GROWTH_END="285", AHEAD_RUNS="3", CPU_RUNS="2", CPU_SECONDS="50", CPU_START="12", CPU_END="42",
+                      CHANGE_COPY="/w/c", DATASET_NAME="synthetic-100k", SEARCH_RUNS="3", TABS_RUNS="3", TABS_SECONDS="35",
+                      TABS_SAMPLE="30", TAB_B="/w/b", TAB_C="/w/c2", RESTORED_RUNS="10", DIFF_RUNS="1", DIFF_ARGS="",
+                      HISTORY_RUNS="3", HISTORY_SECONDS="30", HISTORY_SAMPLE="25")
+        values.update(env)
+        done = subprocess.run(["bash", "-c", body + "\nplan_main"], capture_output=True, text=True, env=values)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_the_history_launch_is_planned_last_with_the_long_file_and_the_idle_sample(self):
+        lines = self.plan_run()
+        self.assertEqual(lines[-1], "history|history|--repo /data/set --dataset synthetic-100k --file src/graph/layout.rs --seconds 30|3|50|idle:25")
+        self.assertEqual(lines[-2].split("|")[0], "first-rows-restored")
+
+    def test_a_dataset_without_the_long_file_plans_no_history_launch(self):
+        names = [l.split("|")[0] for l in self.plan_run(DS_LONG="")]
+        self.assertNotIn("history", names)
+        self.assertIn("first-rows-restored", names)
+
+    def test_a_run_without_a_dataset_plans_no_history_launch(self):
+        names = [l.split("|")[0] for l in self.plan_run(HAVE_DATASET="0")]
+        self.assertNotIn("history", names)
+
+    def test_the_other_plan_lines_are_the_same_with_and_without_the_history_launch(self):
+        with_history = self.plan_run()
+        without = self.plan_run(DS_LONG="")
+        self.assertEqual(with_history[:-1], without)
+
+    def test_a_recorded_only_run_plans_the_history_launch_too(self):
+        lines = self.plan_run(RECORDED_ONLY="1")
+        self.assertEqual([l.split("|")[0] for l in lines][-1], "history")
+        self.assertNotIn("first-rows", [l.split("|")[0] for l in lines])
+
+    def test_the_memory_sample_of_the_history_launch_is_inside_its_idle_stretch(self):
+        body = text()
+        self.assertIn("HISTORY_RUNS=3; HISTORY_SECONDS=30; HISTORY_SAMPLE=25", body)
+        self.assertIn("HISTORY_RUNS=1; HISTORY_SECONDS=20; HISTORY_SAMPLE=16", body)
+
+    def test_a_long_file_path_that_would_break_the_plan_is_not_used(self):
+        body = text().split("prepare_dataset() {")[1].split("\n}\n")[0]
+        self.assertIn("DS_LONG", body)
+        self.assertRegex(body, r"\*\[\[:space:\]\\\|\]\*\)\s*DS_LONG=")
+
+    def test_the_history_launch_is_planned_under_the_recorded_plan_when_the_dataset_has_the_long_file(self):
+        body = text()
+        machine = body.split("write_machine() {")[1].split("PYEOF")[1]
+        recorded = machine.split('"recorded_plan"')[1].split("\n        \"scroll_seconds\"")[0]
+        self.assertIn('"history": int(os.environ["HISTORY_RUNS"])', recorded)
+        self.assertIn('os.environ.get("DS_LONG")', recorded)
+        plan = machine.split("plan = {")[1].split("}")[0]
+        self.assertNotIn("history", plan)
+
     def test_the_diff_dataset_has_its_own_default_folder_unless_a_dataset_folder_was_given(self):
         body = text()
         # The folder the plain dataset was found in (prepare_dataset sets DATASET_DIR from its answer) is
