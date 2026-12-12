@@ -363,6 +363,12 @@ on, has the two switches and the progress of the run.
 - A line of more than 4,096 bytes shows its first 4,096 and "... N more bytes not shown"; the width
   for the horizontal scroll counts the marker.
 - Showing the File side of a screen opened in the Diff view reads the text then, not at open.
+- "Show blame" is enabled on the Diff side too (changed on the maintainer's report of 2026-12-12: the
+  first build followed the mockup and drew it dimmed there, which looked like a dead control). There
+  it is drawn unchecked, whatever the state of blame, and a click shows the File side with blame on
+  (the text is read, then blame starts as usual; the two switches stay off). On the File side it
+  toggles blame as before. The box and the label are one hit area, as in the diff view's options.
+  This is a working choice of the package author, not a decision of the maintainer.
 
 **Differences from the mockup.**
 

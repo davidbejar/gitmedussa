@@ -25,21 +25,28 @@ impl BlameControls {
 
 impl Render for BlameControls {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // On the Diff side nothing is shown with blame, so the box is unchecked there, and a click
+        // always means "show me the blame": the File side with blame on.
         let (side, on) = {
             let view = self.view.read(cx);
             (view.side_shown(), view.blame_on())
         };
+        let shown_on = side && on;
         let view = self.view.clone();
-        let toggle = side.then_some(
-            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                view.update(cx, |v, cx| v.set_blame(!on, cx))
-            },
-        );
+        let toggle = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+            view.update(cx, |v, cx| {
+                if side {
+                    v.set_blame(!on, cx)
+                } else {
+                    v.show_blame(cx)
+                }
+            })
+        };
         div().flex().flex_none().items_center().child(checkbox(
             "file-blame-switch",
             "Show blame",
-            on,
-            toggle,
+            shown_on,
+            Some(toggle),
         ))
     }
 }

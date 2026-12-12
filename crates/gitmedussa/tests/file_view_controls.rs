@@ -55,6 +55,7 @@ fn a_click_on_the_box_in_diff_view_shows_the_file_side_with_blame_on(cx: &mut Te
         "blame waits for the text"
     );
     answer(&fv.files, cx, numbered_text(10));
+    settle(cx, SELECTION_SETTLE);
     assert_eq!(fv.files.borrow().blames.len(), 1);
 }
 
@@ -65,6 +66,7 @@ fn a_click_on_the_label_in_diff_view_does_the_same(cx: &mut TestAppContext) {
     assert_eq!(kind_of(&fv, cx), ViewKind::File);
     assert_eq!(blame_state(&fv, cx), (true, false, false));
     answer(&fv.files, cx, numbered_text(10));
+    settle(cx, SELECTION_SETTLE);
     assert_eq!(fv.files.borrow().blames.len(), 1);
 }
 
@@ -151,6 +153,7 @@ fn a_click_on_the_uncommitted_changes_row_reads_the_file_on_disk(cx: &mut TestAp
     assert_eq!(kind_of(&fv, cx), ViewKind::File);
     assert_eq!(fv.files.borrow().loads.len(), 1);
     answer(&fv.files, cx, numbered_text(5));
+    settle(cx, SELECTION_SETTLE);
     assert_eq!(fv.files.borrow().blames.len(), 1);
 }
 
