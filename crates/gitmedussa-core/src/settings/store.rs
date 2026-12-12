@@ -490,7 +490,9 @@ mod tests {
             s.tabs.open(p("a"), id);
             s.tabs.open(p("b"), id);
             s.view.diff.mode = DiffModeSetting::Inline;
-            s.view.panels.left_width = Some(300.);
+            s.view
+                .layout
+                .set_size(crate::settings::LayoutKey::LeftPanel, Some(300.));
         });
         assert_eq!(store.save().unwrap(), SaveOutcome::Written);
         assert!(!store.is_changed());
@@ -1248,7 +1250,9 @@ mod tests {
                 s.tabs.open(p(&format!("a{n}")), id);
             });
             b.update(|s| {
-                s.view.panels.left_width = Some(200. + n as f32);
+                s.view
+                    .layout
+                    .set_size(crate::settings::LayoutKey::LeftPanel, Some(200. + n as f32));
             });
             let (first, second) = if n % 2 == 0 {
                 (&mut a, &mut b)

@@ -80,17 +80,6 @@ pub struct ColumnWidths {
     pub meta: Option<f32>,
 }
 
-/// The side panels.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PanelSettings {
-    /// The left panel's width, `None` for the default.
-    pub left_width: Option<f32>,
-    /// The right (details) panel's width, `None` for the default.
-    pub right_width: Option<f32>,
-    /// Whether the details panel is collapsed to its strip.
-    pub details_collapsed: bool,
-}
-
 /// The dividers whose size is saved, by name. The name is the key in the settings file
 /// (see [`LayoutKey::key`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -126,12 +115,26 @@ impl LayoutKey {
     /// The key of this size in the settings file. The two panels keep the keys they have had
     /// since version 0.5.0 (`panel.left`, `panel.right`); the others are `layout.<name>`.
     pub const fn key(self) -> &'static str {
-        ""
+        match self {
+            LayoutKey::LeftPanel => "panel.left",
+            LayoutKey::RightPanel => "panel.right",
+            LayoutKey::HistoryList => "layout.history_list",
+            LayoutKey::BlameGutter => "layout.blame_gutter",
+            LayoutKey::GraphLabels => "layout.graph_labels",
+            LayoutKey::GraphLanes => "layout.graph_lanes",
+            LayoutKey::GraphDate => "layout.graph_date",
+        }
+    }
+
+    const fn index(self) -> usize {
+        self as usize
     }
 }
 
 /// The sizes of the dividers and the collapsed side panels: one set for the whole application
-/// (every tab). Sizes are in logical pixels; `None` is "the program's own default".
+/// (every tab). Sizes are in logical pixels; `None` is "the program's own default". The left and
+/// right panel widths and the right panel's collapsed flag are the `panel.*` settings that
+/// version 0.5.0 already wrote (`panel.details_collapsed` is the right panel's flag).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LayoutSettings {
     sizes: [Option<f32>; 7],
@@ -144,14 +147,14 @@ pub struct LayoutSettings {
 impl LayoutSettings {
     /// The saved size of `key`; `None` for the default.
     pub fn size(&self, key: LayoutKey) -> Option<f32> {
-        let _ = key;
-        None
+        self.sizes[key.index()]
     }
 
     /// Keeps `size` for `key`. A size that is not a number, not over zero or over
     /// [`MAX_WIDTH`] is kept as `None`: the default.
     pub fn set_size(&mut self, key: LayoutKey, size: Option<f32>) {
-        let _ = (key, size);
+        self.sizes[key.index()] =
+            size.filter(|size| size.is_finite() && *size > 0. && *size <= MAX_WIDTH);
     }
 }
 
@@ -168,8 +171,6 @@ pub struct ViewSettings {
     pub stash_layout: FileLayoutSetting,
     /// The graph's column widths.
     pub columns: ColumnWidths,
-    /// The side panels.
-    pub panels: PanelSettings,
     /// The sizes of the dividers and the collapsed side panels.
     pub layout: LayoutSettings,
 }
@@ -314,7 +315,7 @@ mod tests {
         assert_eq!(s.view.uncommitted_layout, FileLayoutSetting::Path);
         assert_eq!(s.view.stash_layout, FileLayoutSetting::Path);
         assert_eq!(s.view.columns, ColumnWidths::default());
-        assert_eq!(s.view.panels, PanelSettings::default());
+        assert_eq!(s.view.layout, LayoutSettings::default());
         assert!(s.fold_repos().is_empty());
     }
 

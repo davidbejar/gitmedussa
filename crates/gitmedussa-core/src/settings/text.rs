@@ -26,7 +26,13 @@
 //! | `uncommitted.layout`, `stash.layout` | `tree`; written only when it is `tree` |
 //! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
-//! | `panel.details_collapsed` | `on` or `off` |
+//! | `layout.history_list`, `layout.blame_gutter`, `layout.graph_labels`, `layout.graph_lanes`, `layout.graph_date` | a width in pixels; absent for "the default" |
+//! | `panel.details_collapsed` | `on` or `off`: the right panel is collapsed |
+//! | `layout.left_collapsed` | `on`; written only when the left panel is collapsed |
+//!
+//! The sizes of the dividers and the collapsed panels are one set for the whole application (every
+//! tab), in logical pixels. Version 0.5.1 added the `layout.*` keys and no format version: a
+//! reader that does not know them skips them (see below), so the file is still read by 0.5.0.
 //!
 //! A fold choice names what it is about: `section local|remote|stashes|tags`, `remote <name>`,
 //! `folder <path>` (a branch folder of the Local section) or `remote-folder <remote> <path>`.
@@ -70,8 +76,8 @@ use std::path::{Path, PathBuf};
 
 use super::escape::{escape_os, escape_str, unescape_os, unescape_str, Place};
 use super::model::{
-    canonical_folds, DiffModeSetting, FileLayoutSetting, RepoFolds, Settings, MAX_FOLDS_PER_REPO,
-    MAX_WIDTH,
+    canonical_folds, DiffModeSetting, FileLayoutSetting, LayoutKey, RepoFolds, Settings,
+    MAX_FOLDS_PER_REPO, MAX_WIDTH,
 };
 use super::tabs::{lexical_id, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
 use crate::panel::{FoldKey, Section};
@@ -165,18 +171,24 @@ impl Settings {
             ("columns.date", columns.date),
             ("columns.sha", columns.sha),
             ("columns.meta", columns.meta),
-            ("panel.left", view.panels.left_width),
-            ("panel.right", view.panels.right_width),
         ] {
             if let Some(width) = width {
                 let _ = writeln!(out, "{key} = {width}");
             }
         }
+        for key in LayoutKey::ALL {
+            if let Some(width) = view.layout.size(key) {
+                let _ = writeln!(out, "{} = {width}", key.key());
+            }
+        }
         line_flag(
             &mut out,
             "panel.details_collapsed",
-            view.panels.details_collapsed,
+            view.layout.right_collapsed,
         );
+        if view.layout.left_collapsed {
+            out.push_str("layout.left_collapsed = on\n");
+        }
         let kept: Vec<PathBuf> = self
             .tabs
             .tabs()
@@ -441,13 +453,15 @@ impl Reader {
             "columns.date" => width(value).map(|w| view.columns.date = Some(w)),
             "columns.sha" => width(value).map(|w| view.columns.sha = Some(w)),
             "columns.meta" => width(value).map(|w| view.columns.meta = Some(w)),
-            "panel.left" => width(value).map(|w| view.panels.left_width = Some(w)),
-            "panel.right" => width(value).map(|w| view.panels.right_width = Some(w)),
-            "panel.details_collapsed" => flag(value).map(|on| view.panels.details_collapsed = on),
-            _ => {
-                self.unknown += 1;
-                return;
-            }
+            "panel.details_collapsed" => flag(value).map(|on| view.layout.right_collapsed = on),
+            "layout.left_collapsed" => flag(value).map(|on| view.layout.left_collapsed = on),
+            other => match LayoutKey::ALL.into_iter().find(|key| key.key() == other) {
+                Some(key) => width(value).map(|w| view.layout.set_size(key, Some(w))),
+                None => {
+                    self.unknown += 1;
+                    return;
+                }
+            },
         };
         if ok.is_none() {
             self.malformed += 1;
@@ -574,13 +588,10 @@ mod tests {
                 graph: Some(300.5),
                 ..ColumnWidths::default()
             },
-            panels: PanelSettings {
-                left_width: Some(260.),
-                right_width: None,
-                details_collapsed: true,
-            },
             ..ViewSettings::default()
         };
+        s.view.layout.set_size(LayoutKey::LeftPanel, Some(260.));
+        s.view.layout.right_collapsed = true;
         s.set_folds(
             &p("other"),
             vec![
@@ -1021,9 +1032,9 @@ layout.left_collapsed = on
         assert_eq!(view.diff, DiffSettings::default());
         assert_eq!(view.file_layout, FileLayoutSetting::Path);
         assert_eq!(view.columns, ColumnWidths::default());
-        assert_eq!(view.panels.left_width, None);
-        assert_eq!(view.panels.right_width, Some(4096.));
-        assert!(!view.panels.details_collapsed);
+        assert_eq!(view.layout.size(LayoutKey::LeftPanel), None);
+        assert_eq!(view.layout.size(LayoutKey::RightPanel), Some(4096.));
+        assert!(!view.layout.right_collapsed);
         assert_eq!(parsed.settings.tabs.active(), Some(0));
         assert_eq!(parsed.malformed_lines, 12);
     }
@@ -1417,8 +1428,8 @@ layout.left_collapsed = on
         s.tabs.close(0, id);
         s.tabs.set_active(2);
         s.view.columns.author = Some(123.5);
-        s.view.panels.left_width = Some(260.);
-        s.view.panels.details_collapsed = true;
+        s.view.layout.set_size(LayoutKey::LeftPanel, Some(260.));
+        s.view.layout.right_collapsed = true;
         s.view.diff.mode = DiffModeSetting::Split;
         s.set_folds(
             &p("100%41"),
