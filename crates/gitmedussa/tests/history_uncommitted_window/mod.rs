@@ -197,17 +197,21 @@ impl Rig {
     /// Opens the history of `path` from the newest commit of `main`, with the status read first.
     /// The rows are not waited for: the row of the uncommitted changes needs only the status.
     pub fn show_path(&self, cx: &mut VisualTestContext, path: &str) -> Entity<HistoryView> {
+        self.show_path_as(cx, path, gitmedussa::ViewKind::Diff)
+    }
+
+    /// [`Rig::show_path`], on the Diff side or the File side.
+    pub fn show_path_as(
+        &self,
+        cx: &mut VisualTestContext,
+        path: &str,
+        kind: gitmedussa::ViewKind,
+    ) -> Entity<HistoryView> {
         self.wait_for_status(cx);
         let start = self.world.commits.main[0];
         let opened = cx.update(|window, app| {
             self.world.main.update(app, |main, cx| {
-                main.open_file_history(
-                    path.as_bytes(),
-                    start,
-                    gitmedussa::ViewKind::Diff,
-                    window,
-                    cx,
-                )
+                main.open_file_history(path.as_bytes(), start, kind, window, cx)
             })
         });
         assert!(opened);

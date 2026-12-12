@@ -427,6 +427,9 @@ by the package's author; none was asked of the maintainer.
   - The same holds for a file taken out of the index with `git rm --cached` and left on disk with
     the content `HEAD` has: the status lists a deletion and an untracked file, the row is kept,
     and its diff says that nothing differs.
+  - A file whose only change a clean filter hides (the filter rewrites the edit away, so the
+    status does not list the file as changed) has no row. A file that the status does list and
+    that uses a filter has a row, and its diff says that the file uses a filter.
   - A file past the first 1,000 entries of the staged or the unstaged list (the panel keeps no
     more) has no row.
   - Once package 6's File side is shown, the row's diff is still read in the background while

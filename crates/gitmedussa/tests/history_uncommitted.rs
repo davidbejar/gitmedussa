@@ -162,6 +162,38 @@ fn a_file_renamed_in_the_index_says_where_it_went_and_is_read_there(cx: &mut Tes
 }
 
 #[gpui::test]
+fn the_strip_goes_back_to_its_usual_words_when_the_row_stops_being_a_rename(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = rig(cx, "rename-undone", |dir| {
+        git(dir, &["mv", "notes.txt", "moved.txt"]);
+    });
+    let history = open_row(&rig, cx);
+    let detail = |cx: &mut VisualTestContext| history.read_with(cx, |h, _| h.extra_detail());
+    assert_eq!(detail(cx).as_ref(), "Renamed to moved.txt");
+    // Unstaged again: the file is deleted on disk under this name, not renamed.
+    git(&rig.folder(), &["reset", "-q"]);
+    rig.refresh(cx);
+    until(cx, "the usual words", |cx| {
+        detail(cx).as_ref() == "The file on disk against HEAD"
+    });
+    assert!(
+        has_row(&history, cx),
+        "the row stays: the file is gone from disk"
+    );
+    // Renamed again, then undone: the row goes, and its words are the usual ones.
+    git(&rig.folder(), &["add", "-A"]);
+    rig.refresh(cx);
+    until(cx, "the rename", |cx| {
+        detail(cx).as_ref() == "Renamed to moved.txt"
+    });
+    git(&rig.folder(), &["mv", "moved.txt", "notes.txt"]);
+    rig.refresh(cx);
+    until(cx, "the row gone", |cx| !has_row(&history, cx));
+    assert_eq!(detail(cx).as_ref(), "The file on disk against HEAD");
+}
+
+#[gpui::test]
 fn a_file_renamed_without_a_change_says_so_and_shows_nothing_differs(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, "staged-rename-same", |dir| {
         git(dir, &["mv", "notes.txt", "moved.txt"]);
@@ -394,11 +426,13 @@ fn a_file_replaced_by_a_symlink_makes_a_row_and_the_link_is_not_followed(cx: &mu
         std::os::unix::fs::symlink(&target, dir.join("notes.txt")).unwrap();
     });
     let history = open_row(&rig, cx);
-    until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
-    eprintln!(
-        "LINK {:?} {}",
-        body(&history, cx),
-        unavailable_line(&history, cx)
+    // As Git has a link: the text of the link, which is where it points, not the file there.
+    let (old, new) = shown(&history, cx, "text");
+    assert_eq!(old, HEAD_TEXT);
+    assert!(new.ends_with("elsewhere.txt"), "{new:?}");
+    assert!(
+        !new.contains("outside the repository"),
+        "the link was followed"
     );
 }
 
@@ -456,10 +490,10 @@ fn a_file_with_a_clean_filter_says_so_and_the_filter_program_never_runs(cx: &mut
     let marker = marker.into_inner();
     let history = open_row(&rig, cx);
     until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
-    eprintln!(
-        "FILTER {:?} {}",
-        body(&history, cx),
-        unavailable_line(&history, cx)
+    assert_eq!(body(&history, cx).0, "unavailable");
+    assert_eq!(
+        unavailable_line(&history, cx),
+        "This diff is not available because the file uses a filter."
     );
     rig.refresh(cx);
     settle(cx, 300);
@@ -484,10 +518,10 @@ fn a_file_with_a_custom_encoding_says_so(cx: &mut TestAppContext) {
     });
     let history = open_row(&rig, cx);
     until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
-    eprintln!(
-        "ENC {:?} {}",
-        body(&history, cx),
-        unavailable_line(&history, cx)
+    assert_eq!(body(&history, cx).0, "unavailable");
+    assert_eq!(
+        unavailable_line(&history, cx),
+        "This diff is not available because the file uses a custom encoding."
     );
 }
 
@@ -498,11 +532,12 @@ fn a_file_with_windows_line_ends_shows_only_the_lines_that_changed(cx: &mut Test
         write(dir, "notes.txt", "version 4\r\nand a line\r\n");
     });
     let history = open_row(&rig, cx);
-    until(cx, "a diff", |cx| body(&history, cx).0 != "loading");
-    eprintln!(
-        "CRLF {:?} {}",
-        body(&history, cx),
-        unavailable_line(&history, cx)
+    // With `core.autocrlf` the disk's line ends are Git's to convert: the diff is of the lines, as
+    // `git diff` shows them, not of every line for its line end.
+    let (old, new) = shown(&history, cx, "text");
+    assert_eq!(
+        (old.as_str(), new.as_str()),
+        (HEAD_TEXT, "version 4\nand a line\n")
     );
 }
 
@@ -577,6 +612,82 @@ fn the_row_appearing_over_a_scrolled_list_moves_nothing_that_is_in_view(cx: &mut
             .read_with(cx, |h, _| h.selected_commit())
             .map(|c| c.id),
         Some(selected)
+    );
+}
+
+#[gpui::test]
+fn with_the_file_side_shown_one_refresh_moves_nothing_in_the_row_or_the_file_view(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = rig(cx, "file-side", |dir| {
+        write(dir, "notes.txt", "edited\nline two\nline three\n")
+    });
+    let history = rig.show_path_as(cx, "notes.txt", gitmedussa::ViewKind::File);
+    until(cx, "the row", |cx| has_row(&history, cx));
+    select_row(&history, cx);
+    let file_view = rig
+        .world
+        .main
+        .read_with(cx, |m, _| m.history_file_view())
+        .expect("the File view of the screen");
+    file_view.update(cx, |v, _| v.record_painted(true));
+    let lines = |cx: &mut VisualTestContext| -> Vec<String> {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        file_view.read_with(cx, |v, _| {
+            v.painted().iter().map(|l| l.text.to_string()).collect()
+        })
+    };
+    until(cx, "the file on disk", |cx| {
+        lines(cx) == ["edited", "line two", "line three"]
+    });
+    assert!(file_view.read_with(cx, |v, _| v.side_shown()));
+    // The diff behind it is the row's, read by the row's owner.
+    let (old, new) = shown(&history, cx, "text");
+    assert_eq!(
+        (old.as_str(), new.as_str()),
+        (HEAD_TEXT, "edited\nline two\nline three\n")
+    );
+
+    let state = |cx: &mut VisualTestContext| {
+        let focused = cx.update(|window, app| window.focused(app));
+        (
+            history.read_with(cx, |h, _| {
+                (h.selected_commit().map(|c| c.id), h.scroll_top())
+            }),
+            file_view.read_with(cx, |v, _| (v.scroll_top(), v.top_line())),
+            focused,
+            has_row(&history, cx),
+        )
+    };
+    let before = state(cx);
+    let diffs = rig.spy.diffs().len();
+    write(
+        &rig.folder(),
+        "notes.txt",
+        "edited\nline two\nline three\nline four\n",
+    );
+    rig.refresh(cx);
+    until(cx, "the file view to read the file again", |cx| {
+        lines(cx) == ["edited", "line two", "line three", "line four"]
+    });
+    until(cx, "the row's diff to be read again", |cx| {
+        body(&history, cx).2 == "edited\nline two\nline three\nline four\n"
+    });
+    settle(cx, 300);
+    assert_eq!(
+        state(cx),
+        before,
+        "selection, scroll, focus and the row stay"
+    );
+    assert_eq!(
+        rig.spy.diffs().len(),
+        diffs + 1,
+        "the owner read once for the one refresh"
+    );
+    assert!(
+        file_view.read_with(cx, |v, _| v.side_shown()),
+        "the File side is still shown"
     );
 }
 
