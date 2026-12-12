@@ -712,12 +712,18 @@ of the orchestrator (none was asked, each can be changed).
   holds only until the selection changes (`shell/collapse.rs`). At a restart nothing is selected,
   so the panel is collapsed whatever was saved; a saved choice could only matter by keeping the
   panel closed when a commit is selected, which would change the rule. The rule was kept and the
-  existing key is carried through unchanged. Open question for the maintainer: should a panel
-  closed by hand stay closed across selections?
+  existing key is carried through unchanged.
+
+  **Open question for the maintainer** (not decided): should a details panel the user closed by
+  hand stay closed (and one opened by hand stay open) across selection changes, and across
+  restarts? Today's rule (2026-12-10) ends the manual choice at the next selection change, so
+  nothing is saved for the right panel.
 - While the left panel is collapsed its content is not built: no list, no filter box, no
   scrollbar. The panel's entity stays, so the filter text, the scroll position and the folds are
-  there when it opens. A refresh or a load that changes the refs is taken in when the panel is
-  drawn again, not while it is away.
+  there when it opens. Refs that change while the panel is away (a checkout, a new branch) are
+  not built while it is away; they are read at the moment it opens, before its first frame, so
+  that no frame shows the old tick or a missing row. The ahead and behind step still starts only
+  after a frame that draws the panel.
 - Keyboard focus. If the filter box had the keyboard when the left panel collapses (by key,
   click or finder), the keyboard goes to the page's graph, diff or history, at the next frame.
   If something else had it (the search box), it stays there.

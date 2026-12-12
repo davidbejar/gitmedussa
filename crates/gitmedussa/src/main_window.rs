@@ -169,11 +169,16 @@ pub const TOGGLE_DETAILS_KEY: &str = if cfg!(target_os = "macos") {
 /// The key context the right panel's key is bound in. On Windows Ctrl+Alt is also how AltGr
 /// arrives, and on some keyboards (Czech, Slovak) AltGr+B types a character: a text box keeps the
 /// key there. On macOS Cmd+Alt+B types nothing, so it works everywhere.
-const TOGGLE_DETAILS_CONTEXT: Option<&str> = if cfg!(target_os = "macos") {
-    None
-} else {
-    Some("!TextInput")
-};
+///
+/// The predicate is true only when a context is on the stack that has no `TextInput` in it: with
+/// nothing focused (an empty stack) it is false, as GPUI evaluates it.
+pub const fn toggle_details_context(mac: bool) -> Option<&'static str> {
+    if mac {
+        None
+    } else {
+        Some("!TextInput")
+    }
+}
 
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
@@ -198,7 +203,7 @@ pub fn bind_main_keys(cx: &mut App) {
         KeyBinding::new(
             TOGGLE_DETAILS_KEY,
             ToggleDetailsPanel,
-            TOGGLE_DETAILS_CONTEXT,
+            toggle_details_context(cfg!(target_os = "macos")),
         ),
     ]);
     cx.bind_keys([KeyBinding::new(FOCUS_SEARCH_KEY, FocusSearch, None)]);
@@ -672,6 +677,14 @@ impl MainView {
     /// the panel's header does. The panel's content is not drawn while it is collapsed, and what
     /// it holds (the filter text, the scroll position, the folds) is kept.
     pub fn set_left_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open && !self.left_panel_open(cx) {
+            // Refs that came while the panel was away are read now, not after its first frame.
+            if let Some(page) = self.shown() {
+                page.panels
+                    .left
+                    .update(cx, |panel, cx| panel.read_refs_now(cx));
+            }
+        }
         // The change is saved (one write after the pause) and redraws the window.
         self.sizes
             .update(cx, |sizes, cx| sizes.set_collapsed(Side::Left, !open, cx));

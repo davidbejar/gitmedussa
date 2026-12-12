@@ -230,3 +230,51 @@ fn the_actions_do_the_same_as_the_keys(cx: &mut TestAppContext) {
     rig.cx.run_until_parked();
     assert!(right_open(&mut rig));
 }
+
+// ---- the Windows rule, tried on any system ---------------------------------------------------------
+
+#[test]
+fn the_right_key_has_no_context_on_macos_and_not_in_a_text_box_on_windows() {
+    assert_eq!(gitmedussa::toggle_details_context(true), None);
+    assert_eq!(
+        gitmedussa::toggle_details_context(false),
+        Some("!TextInput")
+    );
+}
+
+#[test]
+fn the_text_box_free_predicate_is_true_in_the_window_and_false_in_a_text_box() {
+    let predicate = gpui::KeyBindingContextPredicate::parse("!TextInput").unwrap();
+    let ctx = |s: &str| gpui::KeyContext::parse(s).unwrap();
+    assert!(predicate.eval(&[ctx("Shell")]));
+    assert!(predicate.eval(&[ctx("Shell"), ctx("Graph")]));
+    assert!(!predicate.eval(&[ctx("Shell"), ctx("TextInput")]));
+    // GPUI's own rule, the reason a lookup through the window finds nothing while nothing is
+    // focused: with an empty stack the negation is false too.
+    assert!(!predicate.eval(&[]));
+}
+
+/// The Windows binding, bound here under another name on any host: it fires in the window and
+/// does not in a text box. (The product binds `Ctrl+Alt+B` this way on Windows only.)
+#[gpui::test]
+fn the_windows_binding_fires_outside_a_text_box_and_not_in_one(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-alt-shift-b",
+            ToggleDetailsPanel,
+            gitmedussa::toggle_details_context(false),
+        )]);
+    });
+    let mut rig = open_start(cx, false, StartState::Welcome);
+    rig.open_and_load(&folder("one"), 5);
+    rig.cx.simulate_keystrokes("ctrl-alt-shift-b");
+    assert!(right_open(&mut rig), "outside a text box it fires");
+    let search = rig.main.read_with(rig.cx, |m, _| m.search_input());
+    rig.cx.update(|window, app| {
+        let focus = search.focus_handle(app);
+        window.focus(&focus, app);
+    });
+    rig.cx.run_until_parked();
+    rig.cx.simulate_keystrokes("ctrl-alt-shift-b");
+    assert!(right_open(&mut rig), "in a text box it does nothing");
+}

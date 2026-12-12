@@ -574,9 +574,17 @@ fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
             .iter()
             .find(|(name, _)| name == label)
             .unwrap_or_else(|| panic!("{label} shows a key but has no action here"));
-        let bindings = rig
-            .cx
-            .update(|window, _| window.bindings_for_action(action.as_ref()));
+        // The keymap itself, whatever the context: a binding under `!TextInput` (the right panel's
+        // key on Windows) is not found through the window while nothing is focused, because GPUI
+        // evaluates a negated predicate as false on an empty context stack.
+        let bindings: Vec<gpui::KeyBinding> = rig.cx.update(|_, app| {
+            let keymap = app.key_bindings();
+            let keymap = keymap.borrow();
+            keymap
+                .bindings_for_action(action.as_ref())
+                .cloned()
+                .collect()
+        });
         assert!(
             bindings.iter().any(|binding| &chips_of(binding) == chips),
             "{label} shows {chips:?} but its bindings are {:?}",

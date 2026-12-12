@@ -1803,3 +1803,10 @@ built once (`OnceLock`).
 `_diff` and `_history`, which need their own common module), the new cases of
 `tests/divider_host.rs`, `tests/left_panel_window.rs` and `tests/finder_sources_tabs.rs`, and
 unit tests in `panels.rs`, `icons.rs` and `finder/commands.rs`.
+
+**Added after review.** `PanelView::read_refs_now` takes in refs that were announced while the
+panel was collapsed; `MainView::set_left_panel_open(true)` calls it before the change that
+redraws, so the first frame after opening shows the current refs. `toggle_details_context(mac)`
+gives the right panel key's context (none on macOS, `!TextInput` elsewhere). GPUI evaluates a
+negated predicate as false on an empty context stack, so a lookup through the window finds that
+binding only with something focused; the finder's key-hint test therefore reads the keymap itself.

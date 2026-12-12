@@ -71,11 +71,11 @@ pub use history::{
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, About, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
-    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
-    TabEvent, TabInfo, ToggleBranchesPanel, ToggleDetailsPanel, AUTOMATIC_REFRESH_OFF_NOTE,
-    FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE, STASH_UNPLACED_NOTE, TOGGLE_BRANCHES_KEY,
-    TOGGLE_DETAILS_KEY,
+    open_main_window, refresh_keys, toggle_details_context, About, CloseTab, ClosedTab,
+    FocusSearch, MainView, NextTab, OpenRepository, OpenRequested, PreviousTab, Quit, Refresh,
+    SaveWriter, SelectTab, StartState, TabEvent, TabInfo, ToggleBranchesPanel, ToggleDetailsPanel,
+    AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE, STASH_UNPLACED_NOTE,
+    TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY,
 };
 pub use overlay::menu::{MenuItem, MenuState};
 pub use overlay::menu_view::{bind_menu_keys, ContextMenu, MenuEvent};
