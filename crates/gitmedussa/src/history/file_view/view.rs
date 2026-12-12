@@ -164,6 +164,17 @@ pub struct PaintedLine {
     pub boundary: bool,
 }
 
+/// The entry pinned at the top of the gutter in the last frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedPin {
+    /// The first line of the run it belongs to.
+    pub line: u32,
+    /// Its top, in pixels from the top of the body: `0`, or negative while it is pushed out.
+    pub top: f32,
+    /// What it says.
+    pub gutter: PaintedGutter,
+}
+
 /// What the gutter says at the first line of a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaintedGutter {
@@ -295,6 +306,7 @@ pub struct FileView {
     tips_built: Cell<u64>,
     record: bool,
     painted: RefCell<Vec<PaintedLine>>,
+    painted_pin: RefCell<Option<PaintedPin>>,
 }
 
 impl Focusable for FileView {
@@ -382,6 +394,7 @@ impl FileView {
             tips_built: Cell::new(0),
             record: false,
             painted: RefCell::default(),
+            painted_pin: RefCell::default(),
         }
     }
 
@@ -1079,6 +1092,16 @@ impl FileView {
     /// The lines of the last frame, while recording is on.
     pub fn painted(&self) -> Ref<'_, Vec<PaintedLine>> {
         self.painted.borrow()
+    }
+
+    /// The entry pinned at the top of the gutter in the last frame, while recording is on.
+    pub fn painted_pin(&self) -> Option<PaintedPin> {
+        self.painted_pin.borrow().clone()
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn set_painted_pin(&self, pin: Option<PaintedPin>) {
+        *self.painted_pin.borrow_mut() = pin;
     }
 
     pub(super) fn set_painted(&self, lines: Vec<PaintedLine>) {
