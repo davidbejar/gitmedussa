@@ -283,3 +283,106 @@ fn rows_that_arrive_after_the_answer_do_not_take_the_selection(cx: &mut TestAppC
         .iter()
         .all(|(job, _)| job.wanted == FileWanted::WorkTree));
 }
+
+/// While the answer is awaited, the user picks a row: the answer adds the row and leaves the
+/// pick alone, and the File side with blame follows the picked row.
+fn assert_the_pick_stays(
+    rig: &Rig,
+    files: &Rc<RefCell<FileCalls>>,
+    cx: &mut VisualTestContext,
+    picked: gitmedussa_core::ObjectId,
+) {
+    let history = history(rig, cx);
+    assert_eq!(
+        history.read_with(cx, |h, _| h.selected_commit().map(|c| c.id)),
+        Some(picked)
+    );
+    let_go_now(rig, cx);
+    until(cx, "the row", |cx| {
+        history.read_with(cx, |h, _| h.model().extra().is_some())
+    });
+    settle(cx, gitmedussa::SELECTION_SETTLE);
+    assert_eq!(
+        history.read_with(cx, |h, _| h.selected_commit().map(|c| c.id)),
+        Some(picked),
+        "the user's row was not taken over by the Uncommitted changes row"
+    );
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view");
+    assert!(view.read_with(cx, |v, _| v.blame_on()), "blame stays on");
+    let files = files.borrow();
+    assert!(!files.loads.is_empty());
+    assert!(files
+        .loads
+        .iter()
+        .all(|(job, _)| job.wanted == FileWanted::Commit(picked)));
+}
+
+fn let_go_now(rig: &Rig, cx: &mut VisualTestContext) {
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
+    PICK_GATE.with(|gate| {
+        gate.borrow()
+            .as_ref()
+            .unwrap()
+            .store(true, Ordering::SeqCst)
+    });
+    panel.update(cx, |panel, cx| panel.refresh(cx));
+}
+
+thread_local! {
+    static PICK_GATE: RefCell<Option<Gate>> = const { RefCell::new(None) };
+}
+
+#[gpui::test]
+fn a_click_while_the_answer_is_awaited_is_not_overridden(cx: &mut TestAppContext) {
+    let repo = base("blame-entry-click");
+    repo.write("edit.txt", "edited\n");
+    let (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    ) = shut(cx, &repo);
+    PICK_GATE.with(|g| *g.borrow_mut() = Some(gate));
+    open_blame(&rig, cx, "edit.txt");
+    send_log(&calls, cx, HistoryMessage::Rows(rows(1, 2)));
+    let history_view = history(&rig, cx);
+    cx.update(|window, app| history_view.update(app, |h, cx| h.select_commit(oid(0), window, cx)));
+    cx.run_until_parked();
+    settle(cx, gitmedussa::SELECTION_SETTLE);
+    assert_the_pick_stays(&rig, &files, cx, oid(0));
+}
+
+#[gpui::test]
+fn the_arrow_keys_while_the_answer_is_awaited_are_not_overridden(cx: &mut TestAppContext) {
+    let repo = base("blame-entry-keys");
+    repo.write("edit.txt", "edited\n");
+    let (
+        Shut {
+            rig,
+            calls,
+            files,
+            gate,
+        },
+        cx,
+    ) = shut(cx, &repo);
+    PICK_GATE.with(|g| *g.borrow_mut() = Some(gate));
+    open_blame(&rig, cx, "edit.txt");
+    send_log(&calls, cx, HistoryMessage::Rows(rows(1, 2)));
+    // The list has the keyboard (the user is on it; the File view may have taken it on open).
+    let list = history(&rig, cx);
+    cx.update(|window, app| {
+        use gpui::Focusable as _;
+        let handle = list.focus_handle(app);
+        window.focus(&handle, app);
+    });
+    cx.simulate_keystrokes("down down");
+    settle(cx, gitmedussa::SELECTION_SETTLE);
+    assert_the_pick_stays(&rig, &files, cx, oid(0));
+}
