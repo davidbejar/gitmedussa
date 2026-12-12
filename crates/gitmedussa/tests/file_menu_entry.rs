@@ -69,9 +69,10 @@ fn file_blame_opens_the_file_side_with_show_blame_on_and_asks_for_blame_after_th
     cx: &mut TestAppContext,
 ) {
     let (rig, cx) = open(cx);
-    arm(&rig, cx);
+    let calls = arm(&rig, cx);
     let files = arm_files(&rig, cx);
     let history = blame(&rig, cx, "src/a.rs", 3);
+    send_log(&calls, cx, HistoryMessage::Rows(rows(3, 3)));
     let view = rig
         .main
         .read_with(cx, |main, _| main.history_file_view())
@@ -82,6 +83,7 @@ fn file_blame_opens_the_file_side_with_show_blame_on_and_asks_for_blame_after_th
     assert_eq!(files.borrow().loads.len(), 1, "the text is asked for");
     assert!(files.borrow().blames.is_empty(), "blame waits for the text");
     answer(&files, cx, numbered_text(10));
+    settle(cx, gitmedussa::SELECTION_SETTLE);
     let calls = files.borrow();
     assert_eq!(calls.blames.len(), 1, "blame is asked for after the text");
     assert_eq!(

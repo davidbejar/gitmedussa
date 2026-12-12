@@ -1593,18 +1593,23 @@ The choices below are the package author's working choices unless a decision is 
 The commit `HEAD` names comes from `MainView::head_of_page`, the one helper, in `open_file_menu`.
 There is no second rule in the menu.
 
-**The seam for blame.** The File view with blame is another package's. The menu's "File blame"
-calls `MainView::open_file_blame(path, start, ..)`, which opens the screen through the same
-private `open_history` as `open_file_history` (whose signature did not change) with the File side
-wanted and `HistoryEnv.blame` set. The screen only keeps the wish: `HistoryView::blame_wanted()`.
-When no File view is registered the screen stays on the Diff side, which a test pins. The File view
-registers itself with `set_file_view` and reads `blame_wanted()`.
+**How "File blame" opens.** The menu's "File blame" calls `MainView::open_file_blame(path, start, ..)`.
+It opens the screen through the same private `open_history` as `open_file_history` (whose signature
+did not change), with the File side wanted and `HistoryEnv.blame` set; the screen keeps the wish
+as `HistoryView::blame_wanted()`. The File view reads it in `history::file_view::attach`: after it
+has synced with the screen, `if history.blame_wanted()` it calls `set_blame(true)`. So the screen
+opens on the File side with "Show blame" on; the blame run is asked for after the text is shown,
+with "Detect moved lines" and "Detect copied lines" off. Blame on at open is not saved: each screen
+has its own File view, so the next screen opened with "File history" has blame off. "File history"
+(the menu, the History button and the row icon) opens the Diff side with blame off.
 
 **Tests.** The state and the rules are plain unit tests. The menu on the test platform
 (`tests/context_menu.rs`) and each panel's menu (`tests/file_menu_commit.rs`, `file_menu_wip.rs`,
 `file_menu_stash.rs`) run in a window; the work tree ones use real repositories, among them a
 staged rename, a rename edited afterwards, a file added then edited, two conflicts and an unborn
-branch. The target mark's colours are read back from the painted quads.
+branch. The target mark's colours are read back from the painted quads. The File view is given a hand in
+place of Git, so the tests check that "File blame" opens the File side with blame on and that a
+blame run is asked for after the text.
 
 **Limits.**
 

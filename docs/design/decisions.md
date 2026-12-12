@@ -399,8 +399,11 @@ choices of the package's author, none of which was asked of the maintainer, and 
 
 - A right-click on a changed file opens a small menu with exactly three items, in this order:
   "File history", "File blame" and "Copy file path". There are no other items.
-- "File history" opens the file's history in Diff view, from the commit the row belongs to.
-  "File blame" opens it in File view with blame on. Neither is saved.
+- "File history" opens the file's history in Diff view, from the commit the row belongs to, with
+  blame off. "File blame" opens it in File view with "Show blame" switched on: the text is shown
+  first, then the blame is read, with "Detect moved lines" and "Detect copied lines" off. Neither
+  is saved: a screen opened later with "File history", the History button or the row icon starts
+  on Diff view with blame off.
 - "Copy file path" puts the path on the clipboard.
 
 **Where the menu opens.**
