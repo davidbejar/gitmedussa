@@ -590,13 +590,14 @@ fn paint(which: Icon, bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: 
 /// (unlike the stash head's shape, which has to be built per scale). A size or a stroke that
 /// changes, or an icon that moves (the branch list scrolls), is simply another key.
 ///
-/// Two generations of at most [`GENERATION`] paths each, so at most `2 * GENERATION` are held (a path is 40 bytes a curve and an icon has 8 to 60 curves,
-/// so under 2.5 KB; at most about 600 KB if the cache were full of the largest icons, a frame of
-/// ordinary icons holds a fraction of that):
-/// when the young one is full it becomes the old one and the old one is dropped. A path that is
+/// Two generations of at most [`GENERATION`] paths each, so at most `2 * GENERATION` are held.
+/// When the young one is full it becomes the old one and the old one is dropped. A path that is
 /// used again while it is in the old generation moves back to the young one, so what a window
 /// draws every frame stays; what scrolled away goes within two generations. Both maps are made
 /// with their full room, so a lookup or an insert allocates nothing.
+///
+/// The memory: a path is 40 bytes a curve and an icon has 8 to 60 curves, so under 2.5 KB. A full
+/// cache of the largest icons is about 600 KB; a frame of ordinary icons holds a fraction of that.
 const GENERATION: usize = 128;
 
 type Key = (Icon, u32, u32, u32, u32);
@@ -670,7 +671,9 @@ pub(crate) mod stats {
     pub(crate) fn held() -> usize {
         super::CACHE.with_borrow(|cache| cache.young.len() + cache.old.len())
     }
-    pub(crate) const BOUND: usize = 2 * super::GENERATION;
+    /// The most paths the cache may hold, written out (not computed from `GENERATION`, so that a
+    /// change of `GENERATION` or of the rule that rotates the generations is caught by a test).
+    pub(crate) const BOUND: usize = 256;
 }
 
 fn build_path(ops: &[Op], bounds: Bounds<Pixels>, stroke: f32) -> Option<Path> {
@@ -868,11 +871,52 @@ mod tests {
     #[test]
     fn the_cache_holds_a_bounded_number_of_paths_however_many_places_are_drawn() {
         stats::reset();
+        let mut most = 0;
         for i in 0..1000 {
             icon_path(Icon::Branch, bounds_at(i as f32, 0., 14.), 1.8);
+            most = most.max(stats::held());
+            assert!(stats::held() <= stats::BOUND, "{} after {i}", stats::held());
         }
-        assert!(stats::held() > 0);
-        assert!(stats::held() <= stats::BOUND, "{}", stats::held());
+        // It does fill up to its bound: the bound is not met by caching nothing.
+        assert_eq!(most, stats::BOUND);
+    }
+
+    /// The place `i` of a branch icon, for the generation tests.
+    fn nth(i: usize) -> Bounds<Pixels> {
+        bounds_at(i as f32, 0., 14.)
+    }
+
+    #[test]
+    fn a_path_found_in_the_old_generation_is_moved_back_and_survives_the_next_swap() {
+        stats::reset();
+        let draw = |i| icon_path(Icon::Branch, nth(i), 1.8);
+        // The young generation is full, one more path makes it the old one.
+        for i in 0..GENERATION {
+            draw(i);
+        }
+        draw(GENERATION);
+        // Path 0 is only in the old generation now, and is found there, not built again.
+        let built = stats::builds();
+        draw(0);
+        assert_eq!(
+            stats::builds(),
+            built,
+            "not looked for in the old generation"
+        );
+        // Enough new paths to swap again: the old generation (that held 0 before) is dropped.
+        for i in 10_000..10_000 + GENERATION {
+            draw(i);
+        }
+        let built = stats::builds();
+        draw(0);
+        assert_eq!(
+            stats::builds(),
+            built,
+            "not moved back to the young generation"
+        );
+        // A path nobody asked for since the first swap is gone.
+        draw(1);
+        assert_eq!(stats::builds(), built + 1);
     }
 
     #[test]

@@ -891,6 +891,19 @@ count and the icon painter 257 even in 0.5.0. Looks and behaviour are unchanged.
   about 3 allocations an icon for GPUI's binning of the painted path (36 of the 2459 wide, with
   the left panel open) and one box an icon for the element; the rest is GPUI's own work for the
   rows in view and the panels, my reading, not itemised.
+- Measured by the reviewer (not by me): a frame with up to 129 icons rebuilds none; 150 rebuild
+  26, 200 rebuild 106, 256 or more rebuild all of them. A frame in which every icon misses (a
+  scroll step, a resize) is still about 120 allocations cheaper than before this job (300 branches,
+  1800 by 900: 4285 to 4368 before, 4167 to 4249 now). Memory: a full cache of the largest paths is
+  about 590 KB, a normal session holds about 50 to 150 KB, and nothing frees the cache when
+  scrolling stops. A key without the origin is not possible with the pinned GPUI: a built `Path`
+  cannot be translated.
+- Method, said plainly: the bounds in `graph_alloc.rs` were set from measurement after the code,
+  not as a failing test first. The cache itself and the icon equality test were written test
+  first (a `Red:` commit). The tests of the generations (the bound reached and never passed during
+  the drawing, a path found in the old generation and moved back) were added after review; the
+  mutations `>=` to `>` on the full-generation test, a `GENERATION` of 100000, no move-back and
+  no look in the old generation each fail a test now.
 - Working choices, left as they are: the key has the icon's place in it because GPUI cannot move a
   built path, so while the branch list scrolls every frame misses for the icons that moved (the
   cost is what it was before the cache, plus one insert); `IconElement` saves 16 allocations
