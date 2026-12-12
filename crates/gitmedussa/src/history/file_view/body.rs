@@ -35,11 +35,11 @@ pub const PAD_TOP: f64 = 6.;
 /// The room under the last line.
 const PAD_BOTTOM: f64 = 24.;
 /// The width of the column of line numbers.
-const NUM_W: f32 = 48.;
+pub(super) const NUM_W: f32 = 48.;
 /// The width of the blame gutter.
 pub const GUTTER_W: f32 = 216.;
 /// The space between the numbers and the text.
-const TEXT_PAD_L: f32 = 6.;
+pub(super) const TEXT_PAD_L: f32 = 6.;
 /// The space after the longest line, at the end of the horizontal scroll.
 const TEXT_PAD_R: f32 = 24.;
 /// The size of the code font.

@@ -38,6 +38,7 @@ use crate::diff::{
 };
 use crate::graph::scrollbar_view::{scrollbar, ScrollbarState};
 use crate::graph::DetailsPort;
+use crate::shell::divider::Sizes;
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::shell::messages::{error_text, ErrorText};
 use crate::theme;
@@ -52,6 +53,7 @@ use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyBinding, Render,
     ScrollStrategy, SharedString, Subscription, Task, UniformListScrollHandle, Window,
 };
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
@@ -171,6 +173,8 @@ pub struct HistoryEnv {
     pub worker: Option<DiffWorker>,
     /// The benchmark's sink, if armed.
     pub points: Option<PointSink>,
+    /// The window's wanted sizes: the list's width and the blame gutter's are in it.
+    pub sizes: Entity<Sizes>,
 }
 
 /// The selected commit, for the views beside the list.
@@ -222,11 +226,17 @@ pub struct HistoryView {
     scroll: UniformListScrollHandle,
     scrollbar: Rc<ScrollbarState>,
     focus: FocusHandle,
+    /// The wanted sizes of the window, one set for all tabs.
+    sizes: Entity<Sizes>,
+    /// The width of the centre this frame, from the window (`0` until it says).
+    centre_w: Cell<f32>,
+    /// The width the Diff / File view has this frame (`0` until the screen is drawn).
+    right_w: Cell<f32>,
     points: Option<PointSink>,
     first_reported: bool,
     complete_reported: bool,
     /// How many times the screen was drawn (tests of how often it is updated).
-    draws: std::cell::Cell<u64>,
+    draws: Cell<u64>,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -270,6 +280,7 @@ impl HistoryView {
             mut source,
             worker,
             points,
+            sizes,
         } = env;
         let (out, inbox) = unbounded::<Message>();
         let diff_view = cx.new(|cx| {
@@ -383,13 +394,33 @@ impl HistoryView {
             scroll: UniformListScrollHandle::new(),
             scrollbar: Rc::default(),
             focus: cx.focus_handle(),
+            sizes,
+            centre_w: Cell::new(0.),
+            right_w: Cell::new(0.),
             points,
             first_reported: false,
             complete_reported: false,
-            draws: std::cell::Cell::new(0),
+            draws: Cell::new(0),
             _tasks: tasks,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The window's wanted sizes (tests and the File view read the widths through it).
+    pub fn sizes(&self) -> &Entity<Sizes> {
+        &self.sizes
+    }
+
+    /// The width the centre is about to be drawn at, from the window that lays it out: this frame
+    /// shares the row out with it, not with a width measured in the last one (the graph gets its
+    /// width the same way, see `GraphView::expect_width`).
+    pub(crate) fn expect_width(&self, width: f32) {
+        self.centre_w.set(width);
+    }
+
+    /// The width the Diff / File view has in the frame being drawn: `0` before the first draw.
+    pub fn right_width(&self) -> f32 {
+        self.right_w.get()
     }
 
     // ---- What the runs send -----------------------------------------------------------------
