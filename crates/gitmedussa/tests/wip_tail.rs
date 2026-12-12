@@ -253,7 +253,7 @@ fn the_snake_has_two_round_eyes_in_the_background_colour(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn a_stash_row_keeps_its_dashed_square(cx: &mut TestAppContext) {
+fn a_stash_row_has_its_snake_head_with_two_eyes_and_no_dashed_square(cx: &mut TestAppContext) {
     let mut events = history();
     events.push(gitmedussa_core::LoadEvent::RefsKnown(vec![
         gitmedussa_core::GitRef {
@@ -265,16 +265,28 @@ fn a_stash_row_keeps_its_dashed_square(cx: &mut TestAppContext) {
     ]));
     let (rig, cx) = open_with(cx, events);
     set_head(&rig, cx, 3);
-    let square = bounds(cx, "graph-row-1-stash");
+    let head = bounds(cx, "graph-row-1-stash");
     let (all, _) = quads(cx);
-    let (left, top) = (num(square.left()), num(square.top()));
-    assert!(
-        all.iter().any(|q| q.dashed
-            && q.x >= left - 1.
+    let (left, top) = (num(head.left()), num(head.top()));
+    let inside = |q: &Q| {
+        q.x >= left - 1.
             && q.y >= top - 1.
-            && q.x + q.w <= left + num(square.size.width) + 1.),
-        "the stash keeps its dashed border"
+            && q.x + q.w <= left + num(head.size.width) + 1.
+            && q.y + q.h <= top + num(head.size.height) + 1.
+    };
+    assert!(
+        !all.iter().any(|q| q.dashed && inside(q)),
+        "the dashed square is gone: the head is painted with paths"
     );
+    // The painted quads list each quad more than once: count each place once.
+    let mut eyes: Vec<(i32, i32)> = all
+        .iter()
+        .filter(|q| inside(q) && q.radius > 0. && (q.w - 2.).abs() < 0.6 && (q.h - 2.).abs() < 0.6)
+        .map(|q| (q.x as i32, (q.y * 2.) as i32))
+        .collect();
+    eyes.sort_unstable();
+    eyes.dedup();
+    assert_eq!(eyes.len(), 2, "the head's two eyes are quads");
 }
 
 #[gpui::test]
