@@ -855,6 +855,43 @@ not decisions.
 - Not done: the look of the strip (its hover line) is package 4's; nothing was looked at on a
   screen.
 
+## Fix round 0.5.1 (allocation trim): the icons and the panel controls, as built
+
+Not a maintainer decision: a job of the round, from an independent count of the allocations of
+one full-window redraw (`tests/graph_alloc.rs`). The side panels (package 4) had added 72 to the
+count and the icon painter 257 even in 0.5.0. Looks and behaviour are unchanged.
+
+- **Icons.** Every icon is drawn through `shell/left_panel/icons.rs`. Its path was built (the
+  stroke outline, the curves, the boxed result) on every frame. It is now built once per place
+  and kept: a thread-local cache keyed by the icon, its size, its stroke and its origin, each as
+  the exact bits of the number, so a size or stroke change or a moved icon is just another key and
+  nothing can be stale. The scale factor is not in the key, unlike the stash head's shape: the
+  path is in logical pixels and GPUI bins it for the display's scale when it is painted. The cache
+  is two generations of at most 128 paths (at most 256 held, a path is 40 bytes a curve and an icon
+  has 8 to 60 curves, so at most about 600 KB, normally far less); the young generation becomes the old
+  one when it is full, a path used while old moves back. Both maps are made with their room, so a
+  hit or an insert allocates nothing. Working choice: 128 is what a tall branch list with chevrons
+  needs (about 90 icons); a frame with more than 128 different icons would rebuild some each frame,
+  as before the cache. A test builds every icon at every size and stroke in use, at scale 1 and 2
+  positions, and checks the cached path is the same (compared by its debug form) as the one the
+  old painter built.
+- **An icon is its own element** (`IconElement`), not a canvas with two boxed closures. A test
+  checks it is as wide as asked in a wide and in a narrow row, as before.
+- **Panel strips and controls.** The click listener was boxed a second time in `panel_strip.rs`
+  and in the left panel; no longer. The tooltips were already built lazily (only the closure is
+  registered) from texts built once, and the strip's labels are static slices already. Not
+  changed, working choices: the stacked letters stay one element per letter (the tests, and the
+  look, are per letter; one multi-line text would save about 30 allocations but changes the
+  elements the tests read), and the `debug_selector` strings (a `String` per call) exist only in
+  test builds, so they are in the counts here but not in the application.
+- **Figures** (500 commits, one redraw, after four warm-up redraws), wide / compact, left panel
+  open: 2641 / 1965 in 0.5.0; 2715 / 2039 before this job; 2459 / 1784 after. Left panel
+  collapsed: about 2298 / 1622 before (the reviewer's figure), 2230 / 1555 after. The target, below
+  the 0.5.0 base, is met by 182 / 181. What is left is GPUI's own work for the rows in view and the
+  per-frame binning of each painted path.
+- Painted under the standing exception (not observable by tests): `paint_path` of the cached path
+  in `icons.rs`; its geometry is tested through the path's debug form.
+
 ## After iteration 5: code review and documentation
 
 | Topic | Decision | Date |
