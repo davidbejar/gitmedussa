@@ -45,6 +45,51 @@ fn the_head_is_in_the_row_with_its_tongue_uncut_and_centred_on_the_lane(cx: &mut
     assert!(mid.abs() < 3.5, "about the middle of the row: {mid}");
 }
 
+/// Commit 0 merges 1 and 2, so commit 2 is on lane 1; the stash is commit 2.
+fn with_stash_on_lane_one() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let mut events = history_from(&[&[1, 2], &[3], &[3], &[]], true);
+    events.push(LoadEvent::StashesKnown(vec![stash(
+        2,
+        3,
+        0,
+        "WIP on main: half done",
+    )]));
+    events
+}
+
+/// The head box is centred on its lane line, to within one device pixel (the test window is
+/// drawn at scale 2, so half a point).
+fn centred_on_lane(
+    cx: &mut TestAppContext,
+    events: Vec<LoadEvent<gitmedussa_core::CommitBatch>>,
+    row: u32,
+    lane: u16,
+) {
+    let (_rig, cx) = open_with(cx, events);
+    let cell = cx
+        .debug_bounds(leak(format!("graph-row-{row}-graph")))
+        .expect("graph cell");
+    let head = cx
+        .debug_bounds(leak(format!("graph-row-{row}-stash")))
+        .expect("head box");
+    let lane_x = f32::from(cell.left()) + 6. + 30. * f32::from(lane) + 15.;
+    let centre = f32::from(head.left() + head.right()) / 2.;
+    assert!(
+        (centre - lane_x).abs() <= 0.5 + 1e-3,
+        "lane {lane}: head centre {centre}, lane centre {lane_x}"
+    );
+}
+
+#[gpui::test]
+fn the_head_is_centred_on_its_lane_line_on_lane_zero(cx: &mut TestAppContext) {
+    centred_on_lane(cx, with_stash(), 1, 0);
+}
+
+#[gpui::test]
+fn the_head_is_centred_on_its_lane_line_on_a_lane_further_right(cx: &mut TestAppContext) {
+    centred_on_lane(cx, with_stash_on_lane_one(), 2, 1);
+}
+
 #[gpui::test]
 fn the_uncommitted_row_keeps_its_own_head(cx: &mut TestAppContext) {
     let (_rig, cx) = open_with(cx, with_stash());
