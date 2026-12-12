@@ -166,7 +166,13 @@ impl MainView {
             }
             FileMenuAction::Blame => {
                 if let Some(place) = target.place(action) {
-                    self.open_file_blame(&place.path, place.start, window, cx);
+                    // A file of the work tree that differs from HEAD opens on the "Uncommitted
+                    // changes" row; a file of a commit on that commit.
+                    if target.is_work_tree_file() {
+                        self.open_file_blame_uncommitted(&place.path, place.start, window, cx);
+                    } else {
+                        self.open_file_blame(&place.path, place.start, window, cx);
+                    }
                 }
             }
             FileMenuAction::CopyPath => {

@@ -83,6 +83,8 @@ pub struct FileMenuTarget {
     /// A file of the work tree: the name `HEAD` knows it by and whether it is a submodule, until
     /// [`FileMenuTarget::with_head`] turns them into places.
     at_head: Option<(Box<[u8]>, bool)>,
+    /// A file of the work tree (the uncommitted-changes panel).
+    work_tree: bool,
 }
 
 impl FileMenuTarget {
@@ -104,6 +106,7 @@ impl FileMenuTarget {
             blame: (status != ChangeStatus::Deleted && !submodule).then(|| place.clone()),
             history: Some(place),
             at_head: None,
+            work_tree: false,
         }
     }
 
@@ -121,6 +124,7 @@ impl FileMenuTarget {
             history: None,
             blame: None,
             at_head: at_head.map(|name| (name, submodule)),
+            work_tree: true,
         }
     }
 
@@ -144,7 +148,14 @@ impl FileMenuTarget {
             history: None,
             blame: None,
             at_head: None,
+            work_tree: false,
         }
+    }
+
+    /// Whether the file is one of the work tree (the uncommitted-changes panel): its blame opens
+    /// on the "Uncommitted changes" row.
+    pub fn is_work_tree_file(&self) -> bool {
+        self.work_tree
     }
 
     /// The three items, in order, with the ones that cannot work disabled.
@@ -364,6 +375,21 @@ mod tests {
         let target = FileMenuTarget::stash_file(b"src/a.rs");
         assert_eq!(enabled(&target), all([false, false, true]));
         assert_eq!(target.copy_text(), Some("src/a.rs"));
+    }
+
+    #[test]
+    fn only_a_work_tree_file_opens_blame_on_the_uncommitted_row() {
+        let work = FileMenuTarget::work_tree_file(Some(b"a.txt"[..].into()), false, b"a.txt")
+            .with_head(Some(id(7)));
+        assert!(work.is_work_tree_file());
+        let commit = FileMenuTarget::commit_file(
+            id(3),
+            ChangeStatus::Modified,
+            b"a.rs",
+            (0o100644, 0o100644),
+        );
+        assert!(!commit.is_work_tree_file());
+        assert!(!FileMenuTarget::stash_file(b"a.rs").is_work_tree_file());
     }
 
     #[test]

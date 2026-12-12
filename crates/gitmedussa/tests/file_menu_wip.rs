@@ -7,11 +7,11 @@ mod file_view_common;
 mod uncommitted_common;
 
 use file_view_common::*;
-use gitmedussa::ViewKind;
 use gitmedussa::{
     ContextMenu, FileLayout, RealWorkTree, StartWorkTree, UncommittedList as List,
     UncommittedPanel, UncommittedRow as Row, WorkTreePort,
 };
+use gitmedussa::{FileWanted, ViewKind};
 use gitmedussa_core::ObjectId;
 use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
@@ -36,6 +36,8 @@ fn ready_unborn<'a>(
     cx: &'a mut TestAppContext,
     repo: &Repo,
 ) -> (Rig, Rc<RefCell<Calls>>, &'a mut VisualTestContext) {
+    // The uncommitted row's diff is read on a thread of its own, which wakes the scheduler.
+    cx.executor().allow_parking();
     cx.update(|app| {
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
@@ -452,7 +454,9 @@ fn before_the_first_commit_nothing_has_a_history(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn file_blame_of_a_work_tree_file_shows_the_file_side_at_heads_commit(cx: &mut TestAppContext) {
+fn file_blame_of_a_work_tree_file_shows_the_file_side_with_blame_of_the_file_on_disk(
+    cx: &mut TestAppContext,
+) {
     let repo = messy("menu-wip-blame-side");
     let (rig, calls, cx) = ready(cx, &repo);
     let files = arm_files(&rig, cx);
@@ -473,45 +477,182 @@ fn file_blame_of_a_work_tree_file_shows_the_file_side_at_heads_commit(cx: &mut T
     {
         let calls = files.borrow();
         assert_eq!(calls.loads.len(), 1);
-        assert_eq!(calls.loads[0].0.wanted, wanted_commit(0), "HEAD's commit");
+        assert_eq!(
+            calls.loads[0].0.wanted,
+            FileWanted::WorkTree,
+            "the file on disk"
+        );
         assert!(calls.blames.is_empty());
     }
     answer(&files, cx, numbered_text(4));
     settle(cx, gitmedussa::SELECTION_SETTLE);
-    assert_eq!(files.borrow().blames.len(), 1);
+    let calls = files.borrow();
+    assert_eq!(calls.blames.len(), 1);
+    assert_eq!(
+        calls.blames[0].0.source,
+        gitmedussa_core::blame::BlameSource::WorkTree
+    );
+}
+
+// ---- "File blame" of a changed file opens on the "Uncommitted changes" row ----------------
+
+/// Chooses "File blame" on the row of `path` in `list`, sends HEAD's row of the history, lets the
+/// File view settle, and gives the screen and what the File view asked of Git.
+fn blame_from(
+    rig: &Rig,
+    calls: &Rc<RefCell<Calls>>,
+    cx: &mut VisualTestContext,
+    list: List,
+    path: &str,
+) -> (Entity<gitmedussa::HistoryView>, Rc<RefCell<FileCalls>>) {
+    let files = arm_files(rig, cx);
+    let row = row_of(rig, cx, list, path);
+    right_click(cx, row);
+    choose(cx, 1);
+    send_log(calls, cx, HistoryMessage::Rows(rows(0, 1)));
+    settle(cx, gitmedussa::SELECTION_SETTLE);
+    let history = rig
+        .main
+        .read_with(cx, |m, _| m.history_view())
+        .expect("open");
+    (history, files)
+}
+
+/// The screen shows the uncommitted row selected, on the File side with blame on, and the File
+/// view never asked for a commit's text or a commit's blame.
+fn assert_on_the_uncommitted_row(
+    rig: &Rig,
+    history: &Entity<gitmedussa::HistoryView>,
+    files: &Rc<RefCell<FileCalls>>,
+    cx: &mut VisualTestContext,
+) {
+    assert!(history.read_with(cx, |h, _| h.model().extra().is_some()));
+    assert_eq!(
+        history.read_with(cx, |h, _| h.selected_commit()),
+        None,
+        "the Uncommitted changes row is selected, not a commit"
+    );
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    assert!(view.read_with(cx, |v, _| v.blame_on()), "Show blame is on");
+    let calls = files.borrow();
+    assert!(!calls.loads.is_empty(), "the file on disk was asked for");
+    for (job, _) in &calls.loads {
+        assert_eq!(job.wanted, FileWanted::WorkTree, "no commit's text is read");
+    }
 }
 
 #[gpui::test]
-fn file_blame_of_a_changed_file_shows_the_uncommitted_row_and_selects_the_start_commit(
-    cx: &mut TestAppContext,
-) {
-    let repo = messy("menu-wip-blame-row");
+fn file_blame_of_a_modified_file_selects_the_uncommitted_row(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-blame-modified");
     let (rig, calls, cx) = ready(cx, &repo);
-    let files = arm_files(&rig, cx);
+    let (history, files) = blame_from(&rig, &calls, cx, List::Unstaged, "edit.txt");
+    assert_on_the_uncommitted_row(&rig, &history, &files, cx);
+    // HEAD's own row is in the list, and it was the start of the log.
+    assert_eq!(calls.borrow().logs[0].0.start, oid(0));
+    assert_eq!(history.read_with(cx, |h, _| h.model().row_count()), 1);
+}
+
+#[gpui::test]
+fn file_blame_of_a_staged_only_change_selects_the_uncommitted_row(cx: &mut TestAppContext) {
+    let repo = uncommitted_common::base("menu-wip-blame-staged");
+    repo.write("keep.txt", "staged edit\n");
+    repo.git(&["add", "keep.txt"]);
+    let (rig, calls, cx) = ready(cx, &repo);
+    let (history, files) = blame_from(&rig, &calls, cx, List::Staged, "keep.txt");
+    assert_on_the_uncommitted_row(&rig, &history, &files, cx);
+}
+
+#[gpui::test]
+fn file_blame_of_a_staged_deletion_selects_the_uncommitted_row(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-blame-staged-gone");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let (history, files) = blame_from(&rig, &calls, cx, List::Staged, "staged-gone.txt");
+    assert!(history.read_with(cx, |h, _| h.model().extra().is_some()));
+    assert_eq!(history.read_with(cx, |h, _| h.selected_commit()), None);
+    for (job, _) in &files.borrow().loads {
+        assert_eq!(job.wanted, FileWanted::WorkTree);
+    }
+}
+
+fn blame_of_staged_and_edited(cx: &mut TestAppContext, list: List, label: &str) {
+    let repo = uncommitted_common::base(label);
+    repo.write("keep.txt", "staged edit\n");
+    repo.git(&["add", "keep.txt"]);
+    repo.write("keep.txt", "staged edit\nand more\n");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let (history, files) = blame_from(&rig, &calls, cx, list, "keep.txt");
+    assert_on_the_uncommitted_row(&rig, &history, &files, cx);
+    assert_eq!(calls.borrow().logs.last().unwrap().0.path, b"keep.txt");
+}
+
+#[gpui::test]
+fn file_blame_of_a_file_staged_and_edited_again_from_its_staged_row(cx: &mut TestAppContext) {
+    blame_of_staged_and_edited(cx, List::Staged, "menu-wip-blame-both-staged");
+}
+
+#[gpui::test]
+fn file_blame_of_a_file_staged_and_edited_again_from_its_unstaged_row(cx: &mut TestAppContext) {
+    blame_of_staged_and_edited(cx, List::Unstaged, "menu-wip-blame-both-unstaged");
+}
+
+fn blame_of_renamed_and_edited(cx: &mut TestAppContext, list: List, label: &str) {
+    let repo = uncommitted_common::base(label);
+    repo.git(&["mv", "keep.txt", "moved.txt"]);
+    repo.write("moved.txt", "edited after the move\n");
+    let (rig, calls, cx) = ready(cx, &repo);
+    let (history, files) = blame_from(&rig, &calls, cx, list, "moved.txt");
+    assert_on_the_uncommitted_row(&rig, &history, &files, cx);
+    assert_eq!(
+        calls.borrow().logs.last().unwrap().0.path,
+        b"keep.txt",
+        "the history is asked under the old name"
+    );
+}
+
+#[gpui::test]
+fn file_blame_of_a_renamed_and_edited_file_from_its_staged_row(cx: &mut TestAppContext) {
+    blame_of_renamed_and_edited(cx, List::Staged, "menu-wip-blame-rm-staged");
+}
+
+#[gpui::test]
+fn file_blame_of_a_renamed_and_edited_file_from_its_unstaged_row(cx: &mut TestAppContext) {
+    blame_of_renamed_and_edited(cx, List::Unstaged, "menu-wip-blame-rm-unstaged");
+}
+
+#[gpui::test]
+fn file_history_of_a_changed_file_still_selects_the_start_commit(cx: &mut TestAppContext) {
+    // Not changed by "File blame": "File history" keeps HEAD's commit selected, with the
+    // Uncommitted changes row above it.
+    let repo = messy("menu-wip-history-row");
+    let (rig, calls, cx) = ready(cx, &repo);
     let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
     right_click(cx, row);
-    choose(cx, 1);
+    choose(cx, 0);
     send_log(&calls, cx, HistoryMessage::Rows(rows(0, 1)));
     let history = rig
         .main
         .read_with(cx, |m, _| m.history_view())
         .expect("open");
-    let view = rig
-        .main
-        .read_with(cx, |main, _| main.history_file_view())
-        .expect("the File view is registered");
-    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
-    assert!(view.read_with(cx, |v, _| v.blame_on()), "Show blame is on");
-    assert!(
-        history.read_with(cx, |h, _| h.model().extra().is_some()),
-        "the Uncommitted changes row is there: the file differs from HEAD"
-    );
-    // The rule of the screen, not changed: the commit the user came from stays selected (here
-    // HEAD's commit), so the File side shows that commit's text and not the file on disk.
+    assert!(history.read_with(cx, |h, _| h.model().extra().is_some()));
     assert_eq!(
         history.read_with(cx, |h, _| h.selected_commit().map(|c| c.id)),
         Some(oid(0))
     );
-    settle(cx, gitmedussa::SELECTION_SETTLE);
-    assert_eq!(files.borrow().loads[0].0.wanted, wanted_commit(0));
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::Diff);
+}
+
+#[gpui::test]
+fn a_file_with_no_history_keeps_file_blame_off_and_opens_nothing(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-blame-off");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let row = row_of(&rig, cx, List::Untracked, "loose.txt");
+    right_click(cx, row);
+    assert_eq!(enabled(&rig, cx), [false, false, true]);
+    choose(cx, 1);
+    assert!(menu(&rig, cx).is_some(), "a disabled item cannot be chosen");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_history()));
 }
