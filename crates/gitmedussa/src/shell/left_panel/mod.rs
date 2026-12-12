@@ -22,6 +22,13 @@ use super::{dimmed, section_count_chip};
 use crate::theme;
 use gpui::{div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Styled};
 
+/// The tooltip of the strip the left panel collapses to.
+pub const SHOW_BRANCHES: &str = "Show branches";
+/// The tooltip of the control in the open panel's header that collapses it.
+pub const HIDE_BRANCHES: &str = "Hide branches";
+/// The label of the strip, written vertically.
+pub const STRIP_LABEL: &str = "Branches";
+
 /// The mockup's section titles, in order.
 const SECTIONS: [&str; 4] = ["LOCAL", "REMOTE", "STASHES", "TAGS"];
 

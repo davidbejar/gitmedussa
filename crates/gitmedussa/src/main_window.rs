@@ -66,6 +66,12 @@ actions!(
         /// View > Refresh: read the open repository again now. Without a repository nothing
         /// handles it, so the menu item is disabled.
         Refresh,
+        /// Show or hide the left panel (branches, remotes, stashes, tags): Cmd+B on macOS, Ctrl+B
+        /// elsewhere.
+        ToggleBranchesPanel,
+        /// Show or hide the right panel (commit details): Cmd+Alt+B on macOS, Ctrl+Alt+B
+        /// elsewhere.
+        ToggleDetailsPanel,
         /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
         /// repository shown nothing handles it, so the menu item is disabled.
         FocusSearch,
@@ -144,6 +150,20 @@ pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-f"
 } else {
     "ctrl-f"
+};
+
+/// The key that shows or hides the left panel: Cmd+B on macOS, Ctrl+B elsewhere.
+pub const TOGGLE_BRANCHES_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-b"
+} else {
+    "ctrl-b"
+};
+
+/// The key that shows or hides the right panel: Cmd+Alt+B on macOS, Ctrl+Alt+B elsewhere.
+pub const TOGGLE_DETAILS_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-alt-b"
+} else {
+    "ctrl-alt-b"
 };
 
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
@@ -621,6 +641,17 @@ impl MainView {
     pub fn right_panel_width(&self, cx: &App) -> Pixels {
         px(self.sizes.read(cx).wanted(&panels::RIGHT_PANEL))
     }
+
+    /// Whether the left panel is open; collapsed, only the strip at the left edge is drawn. One
+    /// state for all tabs, saved in the settings file.
+    pub fn left_panel_open(&self, _cx: &App) -> bool {
+        true
+    }
+
+    /// Opens (`true`) or collapses the left panel, as a click on the strip or on the control in
+    /// the panel's header does. The panel's content is not drawn while it is collapsed, and what
+    /// it holds (the filter text, the scroll position, the folds) is kept.
+    pub fn set_left_panel_open(&mut self, _open: bool, _cx: &mut Context<Self>) {}
 
     /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
     pub fn right_panel_open(&self) -> bool {
@@ -1255,10 +1286,11 @@ impl Render for MainView {
         // The panels as drawn: the stored widths, cut when the window is too small for them, and
         // the strip in place of the right panel while it is collapsed.
         let open = self.collapse.is_open();
+        let left_open = self.left_panel_open(cx);
         let total = f32::from(window.viewport_size().width);
         let left_wanted = self.sizes.read(cx).wanted(&panels::LEFT_PANEL);
         let right_wanted = self.sizes.read(cx).wanted(&panels::RIGHT_PANEL);
-        let (left, right) = panels::drawn_widths(left_wanted, right_wanted, open, total);
+        let (left, right) = panels::drawn_widths(left_wanted, right_wanted, left_open, open, total);
         // The centre the open panel leaves: the graph chooses its layout from it, and so does the
         // toolbar's count (the short form wherever the graph is in its compact layout).
         let layout = panels::open_centre(left_wanted, right_wanted, total);
@@ -1281,7 +1313,11 @@ impl Render for MainView {
         // panel as the user set it, as the left panel's room reads the right one).
         let (right_shown, right_room) = (
             right,
-            divider::model::room(total, panels::CENTRE_MIN, left_wanted),
+            divider::model::room(
+                total,
+                panels::CENTRE_MIN,
+                panels::left_edge(left_open, left_wanted),
+            ),
         );
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {

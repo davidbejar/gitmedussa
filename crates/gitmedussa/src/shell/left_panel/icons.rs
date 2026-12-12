@@ -300,6 +300,9 @@ const RENAME: &[Op] = &[
     L(12.9, 15.4),
 ];
 
+const SIDEBAR_LEFT: &[Op] = &[];
+const SIDEBAR_RIGHT: &[Op] = &[];
+
 const HISTORY: &[Op] = &[
     M(14., 3.),
     L(6.5, 3.),
@@ -389,6 +392,10 @@ pub enum Icon {
     Clock,
     /// A rounded square with an arrow: "this commit renamed the file".
     Rename,
+    /// A window with a side bar near its left edge: the left panel's collapse control.
+    SidebarLeft,
+    /// A window with a side bar near its right edge: the right panel's collapse control.
+    SidebarRight,
 }
 
 impl Icon {
@@ -422,6 +429,8 @@ impl Icon {
             Icon::Repo => REPO,
             Icon::Clock => CLOCK,
             Icon::Rename => RENAME,
+            Icon::SidebarLeft => SIDEBAR_LEFT,
+            Icon::SidebarRight => SIDEBAR_RIGHT,
         }
     }
 }
@@ -468,5 +477,70 @@ pub(crate) fn trace(path: &mut PathBuilder, ops: &[Op], at: impl Fn(f32, f32) ->
                 path.close();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The numbers of a point at the end of each step of `ops`.
+    fn ends(ops: &[Op]) -> Vec<(f32, f32)> {
+        ops.iter()
+            .filter_map(|op| match *op {
+                M(x, y) | L(x, y) | Q(_, _, x, y) | C(_, _, _, _, x, y) => Some((x, y)),
+                Z | Circle(..) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_side_bar_glyphs_are_a_rounded_window_with_a_bar_near_one_side() {
+        for (icon, near_left) in [(Icon::SidebarLeft, true), (Icon::SidebarRight, false)] {
+            let ops = icon.ops();
+            assert!(!ops.is_empty(), "{icon:?}");
+            let points = ends(ops);
+            assert!(
+                points
+                    .iter()
+                    .all(|(x, y)| (0.0..=24.).contains(x) && (0.0..=24.).contains(y)),
+                "{icon:?} stays on the grid"
+            );
+            // The frame is closed and has rounded corners (four curves).
+            assert!(ops.contains(&Z), "{icon:?} is closed");
+            assert_eq!(
+                ops.iter().filter(|op| matches!(op, Q(..))).count(),
+                4,
+                "{icon:?} has four rounded corners"
+            );
+            // The bar: a vertical line that is the last stroke, after the frame.
+            let n = ops.len();
+            let (M(bx, top), L(bx2, bottom)) = (ops[n - 2], ops[n - 1]) else {
+                panic!("{icon:?} ends with the bar");
+            };
+            assert_eq!(bx, bx2, "{icon:?}: the bar is vertical");
+            assert!(bottom > top);
+            let (left, right) = points.iter().fold((f32::MAX, f32::MIN), |(l, r), (x, _)| {
+                (l.min(*x), r.max(*x))
+            });
+            let (to_left, to_right) = (bx - left, right - bx);
+            if near_left {
+                assert!(to_left < to_right / 2., "{icon:?}: {to_left} {to_right}");
+            } else {
+                assert!(to_right < to_left / 2., "{icon:?}: {to_left} {to_right}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_glyphs_are_mirror_images() {
+        let mirror = |op: &Op| match *op {
+            M(x, y) => M(24. - x, y),
+            L(x, y) => L(24. - x, y),
+            Q(a, b, x, y) => Q(24. - a, b, 24. - x, y),
+            other => other,
+        };
+        let left: Vec<Op> = SIDEBAR_LEFT.iter().map(mirror).collect();
+        assert_eq!(left, SIDEBAR_RIGHT);
     }
 }

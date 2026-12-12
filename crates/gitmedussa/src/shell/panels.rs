@@ -2,6 +2,7 @@
 
 use super::divider::{model, Limits, Pane, Spec};
 use gitmedussa_core::settings::LayoutKey;
+use gpui::SharedString;
 
 /// The left panel's width when the window opens (the mockup's 240 px).
 pub const LEFT_DEFAULT: f32 = 240.;
@@ -74,7 +75,7 @@ pub fn right_edge(open: bool, right: f32) -> f32 {
 
 /// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
 /// [`STRIP_W`], which never gives way, and only the left panel is cut.
-pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32) {
+pub fn drawn_widths(left: f32, right: f32, _left_open: bool, open: bool, total: f32) -> (f32, f32) {
     if open {
         return fit_to_window(left, right, total);
     }
@@ -95,6 +96,22 @@ pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32)
     ];
     let [strip, left] = model::shown(&panes, total, CENTRE_MIN);
     (left, strip)
+}
+
+/// How wide the left side of the row is for the layout: the stored left panel width `left` while
+/// the panel is open, the strip's width while it is collapsed. The mirror of [`right_edge`].
+pub fn left_edge(open: bool, left: f32) -> f32 {
+    if open {
+        LEFT_PANEL.limits.clamp(left)
+    } else {
+        STRIP_W
+    }
+}
+
+/// `text` followed by the shortcut `binding` (as `KeyBinding::new` is given it) in brackets, as
+/// a tooltip shows it: on macOS `Hide details (⌥⌘B)`, elsewhere `Hide details (Ctrl+Alt+B)`.
+pub fn tooltip_with_key(text: &str, _binding: &str, _mac: bool) -> SharedString {
+    SharedString::from(text.to_string())
 }
 
 /// The width the centre has while the right panel is open, in a row `total` wide with the stored
@@ -212,17 +229,20 @@ mod tests {
 
     #[test]
     fn collapsed_the_centre_gets_the_panel_width_less_the_strip() {
-        let (left, right) = drawn_widths(240., 380., false, 1280.);
+        let (left, right) = drawn_widths(240., 380., true, false, 1280.);
         assert_eq!((left, right), (240., STRIP_W));
         assert_eq!(1280. - left - right, 1280. - 240. - 380. + (380. - STRIP_W));
-        assert_eq!(drawn_widths(240., 380., true, 1280.), (240., 380.));
+        assert_eq!(drawn_widths(240., 380., true, true, 1280.), (240., 380.));
     }
 
     #[test]
     fn collapsed_in_a_narrow_window_only_the_left_panel_gives_way() {
         // 480 + 28 + 360 = 868: in 800 the left panel gives the 68.
-        assert_eq!(drawn_widths(480., 380., false, 800.), (412., STRIP_W));
-        assert_eq!(drawn_widths(240., 380., false, 300.), (LEFT_MIN, STRIP_W));
+        assert_eq!(drawn_widths(480., 380., true, false, 800.), (412., STRIP_W));
+        assert_eq!(
+            drawn_widths(240., 380., true, false, 300.),
+            (LEFT_MIN, STRIP_W)
+        );
     }
 
     #[test]
@@ -239,6 +259,62 @@ mod tests {
         assert_eq!(open_centre(240., 380., 1280.), 660.);
         // 240 + 380 + 360 = 980: in 900 the right panel gives 80, the centre keeps its 360.
         assert_eq!(open_centre(240., 380., 900.), 360.);
+    }
+
+    #[test]
+    fn collapsed_the_left_side_is_the_strip_and_open_it_is_the_stored_width() {
+        assert_eq!(left_edge(false, 240.), STRIP_W);
+        assert_eq!(left_edge(false, 480.), STRIP_W);
+        assert_eq!(left_edge(true, 240.), 240.);
+        assert_eq!(left_edge(true, 9000.), LEFT_MAX);
+    }
+
+    #[test]
+    fn with_the_left_panel_collapsed_the_centre_gets_its_room() {
+        assert_eq!(
+            drawn_widths(240., 380., false, true, 1280.),
+            (STRIP_W, 380.)
+        );
+        assert_eq!(
+            drawn_widths(240., 380., false, false, 1280.),
+            (STRIP_W, STRIP_W)
+        );
+        assert_eq!(1280. - STRIP_W - STRIP_W, 1224.);
+    }
+
+    #[test]
+    fn with_the_left_panel_collapsed_only_the_right_panel_gives_way() {
+        // 28 + 380 + 360 = 768: in 700 the right panel gives 68.
+        assert_eq!(drawn_widths(240., 380., false, true, 700.), (STRIP_W, 312.));
+        // Under its minimum nothing more is taken, and the strip never gives way.
+        assert_eq!(
+            drawn_widths(240., 380., false, true, 300.),
+            (STRIP_W, RIGHT_MIN)
+        );
+        assert_eq!(
+            drawn_widths(240., 380., false, false, 300.),
+            (STRIP_W, STRIP_W)
+        );
+    }
+
+    #[test]
+    fn a_tooltip_names_its_shortcut() {
+        assert_eq!(
+            tooltip_with_key("Hide details", "cmd-alt-b", true),
+            "Hide details (\u{2325}\u{2318}B)"
+        );
+        assert_eq!(
+            tooltip_with_key("Hide details", "ctrl-alt-b", false),
+            "Hide details (Ctrl+Alt+B)"
+        );
+        assert_eq!(
+            tooltip_with_key("Show branches", "cmd-b", true),
+            "Show branches (\u{2318}B)"
+        );
+        assert_eq!(
+            tooltip_with_key("Show branches", "ctrl-b", false),
+            "Show branches (Ctrl+B)"
+        );
     }
 
     #[test]
