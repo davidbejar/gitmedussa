@@ -512,6 +512,43 @@ fn a_double_click_that_began_beside_the_strip_or_on_another_one_resets_nothing(
 }
 
 #[gpui::test]
+fn with_the_left_panel_collapsed_the_edges_sit_on_their_strips_and_a_drag_saves_once(
+    cx: &mut TestAppContext,
+) {
+    for window_size in [WIDE, COMPACT] {
+        let dir = TempDir::new("edges-left-collapsed");
+        let (view, cx, count) = open_saving(cx, window_size, &dir);
+        let before = bounds(cx, "graph-view");
+        view.update(cx, |m, cx| m.set_left_panel_open(false, cx));
+        cx.run_until_parked();
+        let after = bounds(cx, "graph-view");
+        assert!(
+            after.size.width > before.size.width,
+            "{window_size:?}: the centre got the room"
+        );
+        let edges: &[Edge] = if window_size == WIDE {
+            &WIDE_EDGES
+        } else {
+            &COMPACT_EDGES
+        };
+        // The collapse itself is saved: count from there.
+        pass_the_pause(cx);
+        let base = writes(&count);
+        // The hover line is at each strip's own x, in the wider view.
+        check_look(cx, edges, "left panel collapsed");
+        // And a drag still saves once, when it ends.
+        let at = on_strip(cx, edges[1].strip);
+        hold_and_move(cx, at, at.x + px(20.));
+        pass_the_pause(cx);
+        assert_eq!(writes(&count), base, "{window_size:?}: not while it moves");
+        release(cx, point(at.x + px(20.), at.y));
+        pass_the_pause(cx);
+        assert_eq!(writes(&count), base + 1, "{window_size:?}");
+        assert!(file_columns(&dir).graph.is_some(), "{window_size:?}");
+    }
+}
+
+#[gpui::test]
 fn a_single_click_on_an_edge_changes_nothing(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-single");
     let (view, cx, count) = open_saving(cx, WIDE, &dir);

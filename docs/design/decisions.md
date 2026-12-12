@@ -684,8 +684,9 @@ Compact layout: labels|graph, graph|message, message|date (the single date colum
 - Findable. Under the pointer an edge shows a line 2 points wide in the middle of its 6 point
   strip, over the full height of the graph view, in the accent colour at 60 % opacity; while it is
   dragged the line is the accent colour at full opacity. At rest nothing is drawn. The old faint
-  shade is gone. The colours are two small functions in `graph/view/edges.rs` that mirror
-  `hover_line()` and `held_line()` of the shared divider; the graph keeps its own copy.
+  shade is gone. The colours, the 2 point line and the 6 point strip are the shared divider's
+  (`hover_line()`, `held_line()`, `LINE_WIDTH`, `HANDLE_WIDTH` of `shell/divider/handle.rs`, used by
+  `graph/view/edges.rs`), so there is one source for the look.
 - Cost per frame. The graph is the hot path, so the edges add almost nothing to a frame: a strip
   is a bare element (cursor, mouse block, drag start), and one canvas laid over the view, for all
   the strips, puts a hitbox on each strip, paints the line of the edge under the pointer, and
@@ -694,7 +695,9 @@ Compact layout: labels|graph, graph|message, message|date (the single date colum
   which ends a drag and handles the double-click). Counted with a counting allocator for one redraw of the full window
   (`tests/graph_alloc.rs`): before the edges had a line, 2641 allocations wide and 1965 compact;
   with a child element and three listeners on each strip, 2697 and 1999; now 2643 and 1968, and the
-  test holds both to 5 over the first figures. Only the held edge and the edge last painted as hovered are fields of the view.
+  test holds both to 5 over the first figures. After the side panels were merged the same redraw
+  without the edges' line is 2713 and 2036 (the panels' strips and controls), with the edges 2715 and 2039;
+  the bounds follow the new base. Only the held edge and the edge last painted as hovered are fields of the view.
 - Double-click. A double-click (a click count of two) on an edge puts back the columns that edge
   moves: labels|graph resets the labels (184) and the lanes; graph|message the lanes;
   message|author the author column (132); message|date in the compact layout the date column

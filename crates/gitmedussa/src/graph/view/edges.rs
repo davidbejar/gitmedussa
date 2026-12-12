@@ -4,7 +4,7 @@
 //! There is one strip per edge, never one per row, over the header and the list. A strip is a bare
 //! element that takes the mouse, shows the resize cursor and starts the drag. How an edge looks and
 //! what a release does are done by one canvas for all the strips ([`edges_layer`]), laid over the
-//! view: it puts a hitbox on every strip, paints the line of the edge under the pointer ([`LINE_W`]
+//! view: it puts a hitbox on every strip, paints the line of the edge under the pointer (`LINE_WIDTH`
 //! pixels wide, in the middle of the 6 px strip, over the full height of the view: the accent
 //! colour at 60 %; at full opacity while the edge is dragged; nothing at rest), and registers one
 //! mouse listener for the view (and two more: one that asks for a frame when the pointer enters or
@@ -24,11 +24,15 @@
 
 use super::{ColumnsSettled, GraphView};
 use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode};
-use crate::theme;
+// The look and the width of a strip are the shared divider's (`shell/divider/handle.rs`): one source
+// for the line under the pointer, its two colours and the strip it sits in.
+use crate::shell::divider::{
+    held_line, hover_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
+};
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
     Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Rgba, WeakEntity, Window,
+    WeakEntity, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -36,26 +40,6 @@ use std::rc::Rc;
 /// The payload of a drag of a divider between two columns.
 #[derive(Clone, Copy)]
 pub(super) struct DividerDrag(pub(super) Divider);
-
-/// The width of the strip that grabs a divider: a few pixels each side of the line. It is the
-/// width of every other divider (`HANDLE_WIDTH` in `shell/divider/handle.rs`).
-const HANDLE_W: f32 = 6.;
-
-/// The width of the line a strip shows under the pointer (`LINE_WIDTH` of the shared divider).
-const LINE_W: f32 = 2.;
-
-/// The colour of a strip's line under the pointer: the accent at 60 %. It mirrors `hover_line()`
-/// of `shell/divider/handle.rs`, which is the rule of every divider; the graph keeps its own copy
-/// so that the row path does not depend on the shared piece.
-fn hover_line() -> Rgba {
-    theme::with_alpha(theme::accent(), 0.6)
-}
-
-/// The colour of a strip's line while it is dragged: the accent at full opacity. It mirrors
-/// `held_line()` of `shell/divider/handle.rs`.
-fn held_line() -> Rgba {
-    theme::accent()
-}
 
 /// Every divider, left to right.
 pub(super) const ALL_DIVIDERS: [Divider; 5] = [

@@ -115,11 +115,13 @@ fn one_redraw_of_the_compact_graph_stays_within_its_bound(cx: &mut TestAppContex
     );
 }
 
-/// The allocations of a redraw of the graph before the column edges got their visible line (`43bf659e`,
-/// measured by this test) were 2641 wide and 1965 compact. The bounds are what the edges may add
-/// to that: 5. (With a child element and three listeners on each strip it was 56 more wide and 34 more compact.)
-const WIDE_BOUND: u64 = 2641 + 5;
-const COMPACT_BOUND: u64 = 1965 + 5;
+/// The allocations of a redraw of the graph without the column edges' line, as this test measures
+/// them on the fix branch at `c1a84306` (the side panels in): 2713 wide and 2036 compact (they were
+/// 2641 and 1965 at `43bf659e`, before the side panels got their strips and collapse controls).
+/// The bounds are what the edges may add to that: 5. (With a child element and three listeners on
+/// each strip it was 56 more wide and 34 more compact.)
+const WIDE_BOUND: u64 = 2713 + 5;
+const COMPACT_BOUND: u64 = 2036 + 5;
 
 // ---- the pointer on an edge does not redraw the graph ----------------------------------------------
 
