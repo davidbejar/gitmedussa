@@ -130,6 +130,41 @@ pub enum Divider {
     DateSha,
 }
 
+impl Chosen {
+    /// The widths with every one that equals its column's default taken out, so that a default is
+    /// saved as nothing. The graph column has no fixed default (it is chosen from the history
+    /// until the user drags it), so it is never taken out here.
+    pub fn without_defaults(&self) -> Chosen {
+        let apart = |width: Option<f32>, default: f32| width.filter(|w| (w - default).abs() > 0.01);
+        Chosen {
+            labels: apart(self.labels, LABEL_W),
+            graph: self.graph,
+            author: apart(self.author, AUTHOR_W),
+            date: apart(self.date, DATE_W),
+            sha: apart(self.sha, SHA_W),
+            meta: apart(self.meta, META_W),
+        }
+    }
+}
+
+/// The widths after a double-click on `divider`, in the layout `mode`: the columns the divider
+/// moves go back to their defaults. The graph column goes back to being chosen from the history,
+/// not to a width. Every other width stays as it was.
+pub fn reset(chosen: &Chosen, divider: Divider, mode: Mode) -> Chosen {
+    let mut out = *chosen;
+    match (divider, mode) {
+        (Divider::LabelsGraph, _) => (out.labels, out.graph) = (None, None),
+        (Divider::GraphMessage, _) => out.graph = None,
+        (Divider::MessageRight, Mode::Wide) => out.author = None,
+        (Divider::MessageRight, Mode::Compact) => out.meta = None,
+        (Divider::AuthorDate, Mode::Wide) => (out.author, out.date) = (None, None),
+        (Divider::DateSha, Mode::Wide) => (out.date, out.sha) = (None, None),
+        // The layout has no such divider.
+        (Divider::AuthorDate | Divider::DateSha, Mode::Compact) => {}
+    }
+    out
+}
+
 /// How many lanes the graph column has to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Lanes {
@@ -1142,5 +1177,159 @@ mod tests {
         }
         let width = auto_graph_width(lanes(85, 12));
         assert_eq!(visible_lanes(width), 11, "lane 11 does not fit in {width}");
+    }
+
+    // ---- the double-click on a divider and the defaults ----------------------------------------
+
+    fn all_dragged() -> Chosen {
+        Chosen {
+            labels: Some(150.),
+            graph: Some(300.),
+            author: Some(100.),
+            date: Some(90.),
+            sha: Some(80.),
+            meta: Some(120.),
+        }
+    }
+
+    #[test]
+    fn a_double_click_puts_back_the_columns_the_divider_moves_and_no_other() {
+        let all = all_dragged();
+        let cases = [
+            (
+                Divider::LabelsGraph,
+                Mode::Wide,
+                Chosen {
+                    labels: None,
+                    graph: None,
+                    ..all
+                },
+            ),
+            (
+                Divider::GraphMessage,
+                Mode::Wide,
+                Chosen { graph: None, ..all },
+            ),
+            (
+                Divider::MessageRight,
+                Mode::Wide,
+                Chosen {
+                    author: None,
+                    ..all
+                },
+            ),
+            (
+                Divider::AuthorDate,
+                Mode::Wide,
+                Chosen {
+                    author: None,
+                    date: None,
+                    ..all
+                },
+            ),
+            (
+                Divider::DateSha,
+                Mode::Wide,
+                Chosen {
+                    date: None,
+                    sha: None,
+                    ..all
+                },
+            ),
+            (
+                Divider::LabelsGraph,
+                Mode::Compact,
+                Chosen {
+                    labels: None,
+                    graph: None,
+                    ..all
+                },
+            ),
+            (
+                Divider::GraphMessage,
+                Mode::Compact,
+                Chosen { graph: None, ..all },
+            ),
+            (
+                Divider::MessageRight,
+                Mode::Compact,
+                Chosen { meta: None, ..all },
+            ),
+        ];
+        for (divider, mode, want) in cases {
+            assert_eq!(reset(&all, divider, mode), want, "{divider:?} in {mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_graph_column_goes_back_to_the_history_not_to_a_width() {
+        let out = reset(&all_dragged(), Divider::GraphMessage, Mode::Wide);
+        assert_eq!(out.graph, None);
+        // With nothing chosen the column is the one the lanes need.
+        let b = budget(1800., 5, &out);
+        assert_eq!(b.graph, auto_graph_width(5));
+        let b = budget(1800., 40, &out);
+        assert_eq!(b.graph, auto_graph_width(40));
+        assert_ne!(auto_graph_width(5), auto_graph_width(40));
+    }
+
+    #[test]
+    fn a_double_click_on_a_divider_the_layout_lacks_changes_nothing() {
+        let all = all_dragged();
+        assert_eq!(reset(&all, Divider::AuthorDate, Mode::Compact), all);
+        assert_eq!(reset(&all, Divider::DateSha, Mode::Compact), all);
+    }
+
+    #[test]
+    fn a_reset_of_nothing_changes_nothing() {
+        for divider in [
+            Divider::LabelsGraph,
+            Divider::GraphMessage,
+            Divider::MessageRight,
+            Divider::AuthorDate,
+            Divider::DateSha,
+        ] {
+            assert_eq!(reset(&none(), divider, Mode::Wide), none());
+        }
+    }
+
+    #[test]
+    fn a_width_that_is_the_default_is_saved_as_nothing() {
+        let at_default = Chosen {
+            labels: Some(LABEL_W),
+            graph: Some(300.),
+            author: Some(AUTHOR_W + 0.004),
+            date: Some(DATE_W),
+            sha: Some(SHA_W),
+            meta: Some(META_W),
+        };
+        assert_eq!(
+            at_default.without_defaults(),
+            Chosen {
+                graph: Some(300.),
+                ..none()
+            }
+        );
+    }
+
+    #[test]
+    fn a_width_that_is_not_the_default_is_kept() {
+        let all = all_dragged();
+        assert_eq!(all.without_defaults(), all);
+        let close = Chosen {
+            labels: Some(LABEL_W + 0.5),
+            ..none()
+        };
+        assert_eq!(close.without_defaults(), close);
+    }
+
+    #[test]
+    fn the_graph_width_is_kept_even_when_it_equals_the_one_the_history_gives() {
+        // It was dragged: only a reset makes it follow the history again.
+        let drawn = Chosen {
+            graph: Some(auto_graph_width(3)),
+            ..none()
+        };
+        assert_eq!(drawn.without_defaults(), drawn);
     }
 }

@@ -588,7 +588,12 @@ to 720, author 72 to 400, date 56 to 240, SHA 56 to 160, compact date 56 to 240.
 widths (`columns::Chosen`) live in the window, shared by the graph views of all
 its repositories (`SharedColumns`, read once per frame), and are saved with the other view
 choices (the settings file, iteration 4); a column that was
-not dragged keeps its own width (the graph its automatic one). Which layout is used depends on
+not dragged keeps its own width (the graph its automatic one). The strips and the drag code are in
+`graph/view/edges.rs`: under the pointer an edge shows a 2 px accent line (60 %; full while it is
+dragged; one canvas for all strips paints it, `tests/graph_alloc.rs` bounds the allocations of a
+redraw), a double-click puts back the columns the divider moves (`columns::reset`), and a release
+or a reset sends one `ColumnsSettled`, which the window saves on (a width equal to its default is
+saved as nothing). Which layout is used depends on
 the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is
 given back graph first, then branch/tag, then author, date and SHA.
 
@@ -751,7 +756,7 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
 - **Saving.** `MainView::attach_settings(store, window, cx)` (the program does it in `wire`, once
   the window has drawn; tests use `attach_settings_with(store, writer, window, cx)` with a
   `SaveWriter` that counts). A tab event, a change of window focus, a drag of a panel
-  divider, a change of Path or Tree (`set_panel_choices`) or a choice in the diff view
+  divider, the end of a drag or a reset of a graph column edge (`ColumnsSettled`), a change of Path or Tree (`set_panel_choices`) or a choice in the diff view
   (mode, word diff, ignore whitespace, whole file) asks for a save; a pause of `SAVE_PAUSE` (0.4 s) follows; then the snapshot is taken
   on the main thread (`settings_snapshot(cx)`, the tabs, view choices and folds of the live window
   over the store's settings) and `begin_save` / `PendingSave::write` / `finish_save` run, the write on

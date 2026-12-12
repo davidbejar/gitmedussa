@@ -240,8 +240,9 @@ impl MainView {
     }
 
     /// Something worth saving changed: one write follows after a pause, whatever else changes
-    /// meanwhile. Does nothing without a store, or with a store that never writes.
-    pub(super) fn request_save(&mut self, cx: &mut Context<Self>) {
+    /// meanwhile. Does nothing without a store, or with a store that never writes. `pub(crate)`
+    /// for the graph, which asks when its column widths are final.
+    pub(crate) fn request_save(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.as_mut() else {
             return;
         };
