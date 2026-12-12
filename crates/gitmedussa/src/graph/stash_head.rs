@@ -587,18 +587,41 @@ mod tests {
         worst
     }
 
+    /// The largest turn, in degrees, between two consecutive segments of the flattened outline
+    /// at `scale`, the join of the last and the first segment included.
+    fn largest_turn(steps: usize, scale: f32) -> f32 {
+        let k = (HEAD_H - snapped(STROKE, scale)) / HEAD_H;
+        let pts = flatten(&shield_curves(k), steps);
+        // The outline is closed: the last point is the first.
+        let n = pts.len() - 1;
+        let dir = |i: usize| {
+            let (a, b) = (pts[i % n], pts[(i + 1) % n]);
+            (b.1 - a.1).atan2(b.0 - a.0)
+        };
+        (0..n)
+            .map(|i| {
+                let mut d = (dir(i + 1) - dir(i)).abs();
+                if d > std::f32::consts::PI {
+                    d = 2. * std::f32::consts::PI - d;
+                }
+                d.to_degrees()
+            })
+            .fold(0., f32::max)
+    }
+
     #[test]
-    fn the_outline_is_flattened_within_a_quarter_of_a_device_pixel_with_the_fewest_pieces() {
+    fn the_outline_stays_within_a_quarter_of_a_device_pixel_and_turns_at_most_18_degrees_a_corner()
+    {
         // A quarter of a device pixel at scale 2, in points: the finest scale tested.
         let bound = 0.25 / 2.;
         for scale in SCALES {
             let worst = deviation(STEPS, scale);
             assert!(worst <= bound, "{scale}: {STEPS} pieces are {worst} off");
+            let turn = largest_turn(STEPS, scale);
+            assert!(
+                turn <= 18.,
+                "{scale}: a corner of {turn} degrees is a facet"
+            );
         }
-        assert!(
-            deviation(STEPS - 1, 2.) > bound,
-            "one piece fewer would be too coarse: {} pieces are enough",
-            STEPS - 1
-        );
     }
 }
