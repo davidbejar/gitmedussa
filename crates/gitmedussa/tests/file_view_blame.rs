@@ -867,3 +867,41 @@ fn the_pinned_entry_builds_no_more_lines_than_before(cx: &mut TestAppContext) {
     assert!(pinned(&fv, cx).is_some());
     assert!(drawn_lines(&fv, cx).len() <= before + 2);
 }
+
+#[gpui::test]
+fn the_pinned_entry_takes_the_mouse_one_hover_builds_one_tooltip(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 100);
+    send_blame(&fv.files, cx, feed.commit(29, "Ada", "a.rs", &[(0, 100)]));
+    scroll_to(&fv, cx, 10);
+    let at = bounds_of(cx, "file-gutter-pin".to_string())
+        .unwrap()
+        .center();
+    let before = fv.view.read_with(cx, |v, _| v.tip_builds());
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert_eq!(
+        fv.view.read_with(cx, |v, _| v.tip_builds()) - before,
+        1,
+        "only the pin is under the pointer, not the gutter cell behind it"
+    );
+}
+
+#[gpui::test]
+fn the_wheel_over_the_pinned_entry_still_scrolls_the_body(cx: &mut TestAppContext) {
+    let (fv, cx, mut feed) = blaming(cx, 5_000);
+    send_blame(&fv.files, cx, feed.commit(5, "Ada", "a.rs", &[(0, 5_000)]));
+    scroll_to(&fv, cx, 10);
+    let at = bounds_of(cx, "file-gutter-pin".to_string())
+        .unwrap()
+        .center();
+    let before = fv.view.read_with(cx, |v, _| v.scroll_top());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-100.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert_eq!(fv.view.read_with(cx, |v, _| v.scroll_top()) - before, 100.);
+}
