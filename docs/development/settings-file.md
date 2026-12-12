@@ -54,15 +54,16 @@ open = section tags
   when they are `tree` (a file written before they existed reads as `path`, and an older version
   skips them as unknown keys).
 - `panel.details_collapsed` is read and written by the file code, but the application does not use
-  it: the right panel follows the selection.
+  it: the right panel follows the selection. It is the one key of the right panel's collapsed flag.
 - `panel.left` and `panel.right` are the widths of the two side panels, and since 0.5.1 they are
-  two of the seven saved sizes of the layout (one set for all tabs, in logical pixels). The other
-  five are `layout.history_list`, `layout.blame_gutter`, `layout.graph_labels`,
-  `layout.graph_lanes` and `layout.graph_date`; `layout.left_collapsed = on` is written only when
-  the left panel is collapsed. A file written by 0.5.0 has none of them and reads with the
-  defaults. Version 0.5.0 skips the `layout.*` lines as unknown keys (no notice) and drops them
-  at its next save. A size that is not a number, not over zero or over 4096 is read as "not set"
-  for that key.
+  two of the four saved sizes of the layout (one set for all tabs, in logical pixels). A saved
+  size has exactly one key: a divider that exists in 0.5.0 keeps its 0.5.0 key (the two panels
+  here, the graph's columns as `columns.*`), and only a new divider gets a `layout.*` key. The
+  two others are `layout.history_list` and `layout.blame_gutter`; `layout.left_collapsed = on` is
+  written only when the left panel is collapsed. A file written by 0.5.0 has none of them and
+  reads with the defaults. Version 0.5.0 skips the `layout.*` lines as unknown keys (no notice)
+  and drops them at its next save. A size that is not a number, not over zero or over 4096 is
+  read as "not set" for that key.
 - `tab` and `recent` name a repository by the top of its work tree once the tab's load has found
   it (the load learns it at no extra Git run), so a restored tab has the repository's name before
   it loads. Until a tab has loaded, and for a repository with no work tree (a bare one), the

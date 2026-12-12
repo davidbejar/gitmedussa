@@ -1714,14 +1714,22 @@ The choices below are the package author's working choices unless a decision is 
 
 **The settings key and its compatibility rule** (`crates/gitmedussa-core/src/settings/`).
 
-- `LayoutKey` names the saved sizes: left panel, right panel, history list, blame gutter, graph
-  labels, graph lanes, graph date. `LayoutSettings` holds an `Option<f32>` per key (`None` is the
+- `LayoutKey` names the saved sizes: left panel, right panel, history list, blame gutter.
+  `LayoutSettings` holds an `Option<f32>` per key (`None` is the
   default; a size that is not a number, not over zero or over 4096 is `None`) and the two collapsed
   flags. It replaces `PanelSettings`. Sizes are in logical pixels. One set for the application.
 - File keys: the panels keep the keys of 0.5.0 (`panel.left`, `panel.right`,
   `panel.details_collapsed`, the last one written always), the new ones are `layout.history_list`,
-  `layout.blame_gutter`, `layout.graph_labels`, `layout.graph_lanes`, `layout.graph_date`, and
-  `layout.left_collapsed` (written only when it is on). The format version stays 1.
+  `layout.blame_gutter`, and `layout.left_collapsed` (written only when it is on). The format
+  version stays 1.
+- **Storage rule** (the orchestrator's instruction, a working choice, not a decision of the
+  maintainer): a saved size has exactly one key. A divider that exists in 0.5.0 keeps its 0.5.0
+  key (`panel.left`, `panel.right`, and the graph's `columns.*`); only a new divider gets a
+  `layout.*` key. So there are no `layout.graph_*` keys: nothing released writes them, and the
+  graph package wires the save of its own columns. The right panel's collapsed flag has one key,
+  `panel.details_collapsed`, and one field in the model (`right_collapsed`). Today the right
+  panel's collapse follows the selection and the window does not use the stored flag; the
+  side-panels package decides its use.
 - A file of 0.5.0 loads with its panel widths and the defaults for the rest. A file of 0.5.1 is
   read by 0.5.0 without trouble: that reader counts a key it does not know as an unknown line,
   and only a damaged line makes a notice; an unknown line gives no notice and no backup. This was

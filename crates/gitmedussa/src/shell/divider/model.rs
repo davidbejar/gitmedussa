@@ -30,7 +30,11 @@ impl Limits {
     /// Whether the limits make sense: all three are finite numbers and `min <= default <= max`.
     /// A divider with limits that do not is a mistake of the program, not of the user.
     pub fn is_valid(self) -> bool {
-        true
+        self.default.is_finite()
+            && self.min.is_finite()
+            && self.max.is_finite()
+            && self.min <= self.default
+            && self.default <= self.max
     }
 
     /// The wanted size cut to `min..=max`; a size that is not a number (`NaN`) is the default

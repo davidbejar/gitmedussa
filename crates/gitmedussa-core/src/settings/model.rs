@@ -92,37 +92,27 @@ pub enum LayoutKey {
     HistoryList,
     /// The file view: the blame gutter (its width).
     BlameGutter,
-    /// The graph: the column of branch labels (its width).
-    GraphLabels,
-    /// The graph: the lanes column (its width).
-    GraphLanes,
-    /// The graph: the date column (its width).
-    GraphDate,
 }
 
 impl LayoutKey {
     /// Every divider, in the order they are written.
-    pub const ALL: [LayoutKey; 7] = [
+    pub const ALL: [LayoutKey; 4] = [
         LayoutKey::LeftPanel,
         LayoutKey::RightPanel,
         LayoutKey::HistoryList,
         LayoutKey::BlameGutter,
-        LayoutKey::GraphLabels,
-        LayoutKey::GraphLanes,
-        LayoutKey::GraphDate,
     ];
 
-    /// The key of this size in the settings file. The two panels keep the keys they have had
-    /// since version 0.5.0 (`panel.left`, `panel.right`); the others are `layout.<name>`.
+    /// The key of this size in the settings file. A saved size has exactly one key: a divider that
+    /// exists in 0.5.0 keeps its 0.5.0 key (the two panels: `panel.left`, `panel.right`; the
+    /// graph's columns are `columns.*` and are not here), and only a new divider is
+    /// `layout.<name>`.
     pub const fn key(self) -> &'static str {
         match self {
             LayoutKey::LeftPanel => "panel.left",
             LayoutKey::RightPanel => "panel.right",
             LayoutKey::HistoryList => "layout.history_list",
             LayoutKey::BlameGutter => "layout.blame_gutter",
-            LayoutKey::GraphLabels => "layout.graph_labels",
-            LayoutKey::GraphLanes => "layout.graph_lanes",
-            LayoutKey::GraphDate => "layout.graph_date",
         }
     }
 
@@ -137,10 +127,12 @@ impl LayoutKey {
 /// version 0.5.0 already wrote (`panel.details_collapsed` is the right panel's flag).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LayoutSettings {
-    sizes: [Option<f32>; 7],
-    /// Whether the left panel is collapsed to its strip.
+    sizes: [Option<f32>; 4],
+    /// Whether the left panel is collapsed to its strip. Saved as `layout.left_collapsed`.
     pub left_collapsed: bool,
-    /// Whether the right panel is collapsed to its strip.
+    /// Whether the right panel is collapsed to its strip: the one field of the one key
+    /// `panel.details_collapsed`. Today the right panel's collapse follows the selection, and the
+    /// window does not use this stored flag; the side-panels package decides its use.
     pub right_collapsed: bool,
 }
 

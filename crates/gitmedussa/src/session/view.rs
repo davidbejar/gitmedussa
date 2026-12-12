@@ -233,7 +233,20 @@ mod tests {
         let layout = with_right_width(layout, 500.);
         assert_eq!(layout.size(LayoutKey::RightPanel), Some(500.));
         assert_eq!(right_width(&layout), 500.);
-        assert!(!layout.right_collapsed, "the panel follows the selection");
+    }
+
+    #[test]
+    fn setting_the_right_width_keeps_the_other_sizes_and_the_collapsed_flags() {
+        let mut layout = LayoutSettings::default();
+        layout.set_size(LayoutKey::LeftPanel, Some(300.));
+        layout.set_size(LayoutKey::HistoryList, Some(250.));
+        layout.left_collapsed = true;
+        layout.right_collapsed = true;
+        let after = with_right_width(layout, 500.);
+        assert_eq!(after.size(LayoutKey::RightPanel), Some(500.));
+        assert_eq!(after.size(LayoutKey::LeftPanel), Some(300.));
+        assert_eq!(after.size(LayoutKey::HistoryList), Some(250.));
+        assert!(after.left_collapsed && after.right_collapsed);
     }
 
     #[test]

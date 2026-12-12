@@ -40,6 +40,11 @@ impl Divider {
         side: Side,
         shown: f32,
     ) -> Divider {
+        debug_assert!(
+            spec.limits.is_valid(),
+            "the limits of divider `{id}` must be finite with min <= default <= max: {:?}",
+            spec.limits
+        );
         Divider {
             id,
             sizes: sizes.clone(),
@@ -86,7 +91,10 @@ impl RenderOnce for Divider {
             .top_0()
             .bottom_0()
             .w(px(HANDLE_WIDTH))
-            .cursor_col_resize();
+            .cursor_col_resize()
+            // The strip is not see-through: a press on it does not reach the row under it. The
+            // wheel does, so a scroll over the strip still scrolls.
+            .block_mouse_except_scroll();
         let strip = match side {
             Side::Left => strip.left(edge),
             Side::Right => strip.right(edge),

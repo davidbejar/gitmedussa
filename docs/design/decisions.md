@@ -619,9 +619,9 @@ the one divider that existed in the way it is told here: the left panel's edge.
   decisions: history list default 304 (its width today), minimum 220, maximum 560; blame gutter
   default 216 (its width today), minimum 140, maximum 400; graph labels default 184, minimum 40,
   maximum 420; graph lanes minimum 72, maximum 720, with no saved default (the graph chooses it
-  from the history); graph date default 104, minimum 56, maximum 240. The graph already saves its
-  column widths under `columns.*`; whether those move to the layout keys is left to the package
-  that does the graph.
+  from the history); graph date default 104, minimum 56, maximum 240. The graph keeps saving its
+  column widths under `columns.*` (a saved size has one key, and a divider that exists in 0.5.0
+  keeps its 0.5.0 key); the graph package wires that save to the shared divider.
 - Not done here: the right panel's edge and its collapse, the left panel's collapse, the strips
   and their glyph, the shortcuts, the dividers of the history and the graph.
 

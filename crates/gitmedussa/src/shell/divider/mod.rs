@@ -70,6 +70,31 @@
 //! - With no length at all, give `f32::INFINITY`: nothing is cut, the drag is held by the limits
 //!   only, and there is no shrinking to fit. That is a limit of the piece, not a feature.
 //!
+//! # Rules for the parent and the owner
+//!
+//! - The strip is a child of a `.relative()` parent that does not scroll. If the parent scrolls,
+//!   the strip scrolls with it.
+//! - One strip per divider, never one per row. A column header or the pane's own frame holds it.
+//! - The owner passes the available width down. Do not measure it in the child when the owner
+//!   knows it; `f32::INFINITY` only where no owner knows.
+//! - The strip blocks the mouse (not the wheel): a click on it never reaches the row under it.
+//!   Do not put anything clickable over the strip.
+//! - The limits must be finite with `min <= default <= max`. A debug build panics in
+//!   [`Divider::new`] when they are not.
+//!
+//! # Tests for a new divider
+//!
+//! The host in `tests/divider_common/mod.rs` and the tests in `tests/divider_host.rs` show how.
+//! A new divider has tests for:
+//!
+//! - a drag with the pane on each side of the strip (if it can be on either);
+//! - the limits, both ends, and a drag past them;
+//! - a single click changes nothing and writes nothing;
+//! - a double-click resets, and settles once;
+//! - a narrow window shows less and keeps the saved size;
+//! - nothing is written while the pointer moves (advance past the save pause mid-drag);
+//! - a click on the strip does not click the row under it, and the wheel still scrolls.
+//!
 //! # What the window does with it
 //!
 //! [`Sizes`] sends [`Settled`] when a drag ends (the pointer is released, over the strip or
