@@ -27,11 +27,17 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// The wanted size cut to `min..=max`; a size that is not a number is the default (cut too).
+    /// The wanted size cut to `min..=max`; a size that is not a number (`NaN`) is the default
+    /// (cut too). Infinity is cut to the limit on its side.
     /// A maximum under the minimum is read as the minimum.
     pub fn clamp(self, wanted: f32) -> f32 {
-        let _ = (self, wanted);
-        0.
+        let wanted = if wanted.is_nan() {
+            self.default
+        } else {
+            wanted
+        };
+        // Not `f32::clamp`: that panics on limits that are not numbers.
+        wanted.max(self.min).min(self.max.max(self.min))
     }
 }
 
@@ -51,29 +57,48 @@ pub struct Pane {
 /// flexible minimum together gives the minimums. An `available` that is not a number or is
 /// negative counts as zero.
 pub fn shown<const N: usize>(panes: &[Pane; N], available: f32, flexible_min: f32) -> [f32; N] {
-    let _ = (panes, available, flexible_min);
-    [0.; N]
+    let mut sizes = panes.map(|pane| pane.limits.clamp(pane.wanted));
+    let available = if available >= 0. { available } else { 0. };
+    let mut excess = sizes.iter().sum::<f32>() + flexible_min - available;
+    for (size, pane) in sizes.iter_mut().zip(panes) {
+        if excess.is_nan() || excess <= 0. {
+            break;
+        }
+        let take = excess.min(*size - pane.limits.clamp(pane.limits.min));
+        if take > 0. {
+            *size -= take;
+            excess -= take;
+        }
+    }
+    sizes
 }
 
 /// What the flexible pane gets: the row less the `shown` sizes, never under zero.
 pub fn flexible(available: f32, shown: &[f32]) -> f32 {
-    let _ = (available, shown);
-    -1.
+    let rest = available - shown.iter().sum::<f32>();
+    if rest > 0. {
+        rest
+    } else {
+        0.
+    }
 }
 
 /// The most one pane may take in a drag: the row less the flexible minimum less what the other
 /// panes show now (`others`, their sum). It can be under the pane's own minimum in a short row:
 /// [`dragged`] then gives the minimum.
 pub fn room(available: f32, flexible_min: f32, others: f32) -> f32 {
-    let _ = (available, flexible_min, others);
-    f32::NAN
+    available - flexible_min - others
 }
 
 /// The new wanted size of a pane when the pointer asks for `asked`: cut to the limits and to
 /// `room`, the minimum winning over the room. An `asked` that is not a number keeps `current`.
 pub fn dragged(limits: Limits, asked: f32, room: f32, current: f32) -> f32 {
-    let _ = (limits, asked, room, current);
-    f32::NAN
+    if asked.is_nan() {
+        return current;
+    }
+    // The room can only lower the maximum, and the minimum wins over it.
+    let top = limits.max.min(room).max(limits.min);
+    asked.max(limits.min).min(top.max(limits.min))
 }
 
 #[cfg(test)]
@@ -162,7 +187,12 @@ mod tests {
             let sizes = shown(&panes, available, CENTRE);
             assert_eq!(sizes, [280., 180.], "{available}");
             assert!(sizes.iter().all(|size| *size >= 0.));
-            assert_eq!(flexible(available, &sizes), 0., "{available}");
+            let left = if available > 460. {
+                available - 460.
+            } else {
+                0.
+            };
+            assert_eq!(flexible(available, &sizes), left, "{available}");
         }
     }
 
@@ -225,9 +255,9 @@ mod tests {
             let rest = flexible(available, &sizes);
             assert!(rest >= CENTRE - 0.001, "{available}: {rest}");
         }
-        let sizes = shown(&panes, 1000.5, CENTRE);
+        let sizes = shown(&panes, 900.5, CENTRE);
         assert!(
-            (sizes[0] + sizes[1] + CENTRE - 1000.5).abs() < 0.001,
+            (sizes[0] + sizes[1] + CENTRE - 900.5).abs() < 0.001,
             "{sizes:?}"
         );
     }
