@@ -96,6 +96,14 @@ colours! {
     rename_banner = 0x1b2333;
     /// The text of that strip, `#c3d4ff`.
     rename_banner_text = 0xc3d4ff;
+    /// One of the two backgrounds the runs of the blame alternate between, `#1d2026`.
+    blame_odd = 0x1d2026;
+    /// The other, `#1a1d23`.
+    blame_even = 0x1a1d23;
+    /// The lines of the commit that is selected in the list, `#1c2a2b`.
+    blame_selected = 0x1c2a2b;
+    /// The run under the pointer, `#242830`.
+    blame_hot = 0x242830;
 }
 
 /// The dimming layer over the window behind an overlay, `rgba(8, 10, 14, 0.62)`.
