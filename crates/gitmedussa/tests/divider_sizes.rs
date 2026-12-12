@@ -1,6 +1,6 @@
 //! The wanted sizes and when they are saved: the entity, without a window.
 
-use gitmedussa::divider::{Limits, Settled, Side, Sizes, Spec};
+use gitmedussa::divider::{Divider, Limits, Settled, Side, Sizes, Spec};
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use std::cell::Cell;
@@ -182,7 +182,7 @@ fn loading_takes_in_the_saved_layout_without_an_event(cx: &mut TestAppContext) {
 fn the_size_of_each_divider_is_kept_apart(cx: &mut TestAppContext) {
     let (sizes, _) = make(cx, LayoutSettings::default());
     let other = Spec {
-        key: LayoutKey::GraphDate,
+        key: LayoutKey::BlameGutter,
         limits: Limits {
             default: 120.,
             min: 60.,
@@ -194,4 +194,20 @@ fn the_size_of_each_divider_is_kept_apart(cx: &mut TestAppContext) {
     });
     assert_eq!(wanted(cx, &sizes), 240., "the left panel did not move");
     assert_eq!(sizes.read_with(cx, |sizes, _| sizes.wanted(&other)), 150.);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+#[should_panic(expected = "limits")]
+fn a_divider_with_limits_out_of_order_is_refused_in_a_debug_build(cx: &mut TestAppContext) {
+    let (sizes, _) = make(cx, LayoutSettings::default());
+    let bad = Spec {
+        key: LayoutKey::HistoryList,
+        limits: Limits {
+            default: 100.,
+            min: 200.,
+            max: 300.,
+        },
+    };
+    let _ = Divider::new("bad", &sizes, bad, Side::Left, 200.);
 }

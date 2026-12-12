@@ -7,7 +7,7 @@ mod divider_common;
 mod session_common;
 mod tabs_common;
 
-use divider_common::{double_click, press_and_move, release};
+use divider_common::{double_click, press_and_move, release, single_click};
 use gitmedussa::{Remembered, StartState, SAVE_PAUSE};
 use gitmedussa_core::settings::{LayoutKey, Settings, SettingsStore};
 use gpui::{point, px, size, Pixels, TestAppContext, VisualTestContext};
@@ -175,4 +175,19 @@ fn with_the_right_panel_open_a_narrow_window_leaves_the_left_panel_only_its_mini
     assert_eq!(width(rig.cx, "left-panel"), px(180.));
     let right = rig.main.read_with(rig.cx, |m, _| m.right_panel_width());
     assert_eq!(right, px(380.));
+}
+
+#[gpui::test]
+fn a_single_click_on_the_edge_changes_nothing_and_writes_nothing(cx: &mut TestAppContext) {
+    let dir = TempDir::new("left-click");
+    std::fs::write(dir.file(), "gitmedussa-settings 1\npanel.left = 310\n").unwrap();
+    let mut rig = open_start(cx, false, start_from(&dir.store()));
+    let count = attach(&mut rig, dir.store());
+    let at = handle(rig.cx);
+    single_click(rig.cx, at);
+    single_click(rig.cx, at);
+    pass_the_pause(&mut rig);
+    assert_eq!(width(rig.cx, "left-panel"), px(310.));
+    assert_eq!(left_in_snapshot(&mut rig), Some(310.));
+    assert_eq!(writes(&count), 0);
 }

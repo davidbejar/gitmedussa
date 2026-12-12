@@ -291,3 +291,66 @@ fn a_pane_that_starts_away_from_the_edge_has_its_divider_on_its_own_edge(cx: &mu
         release(cx, to);
     }
 }
+
+// ---- the strip is not see-through ------------------------------------------------------------
+
+#[gpui::test]
+fn a_click_on_the_strip_does_not_click_what_lies_under_it(cx: &mut TestAppContext) {
+    for side in [Side::Left, Side::Right] {
+        let (_, under, cx) = host_over_a_row(cx, side, LayoutSettings::default());
+        let at = bounds(cx, "divider").center();
+        single_click(cx, at);
+        assert_eq!(under.clicks.get(), 0, "{side:?}: a plain click");
+        double_click(cx, at);
+        assert_eq!(under.clicks.get(), 0, "{side:?}: a double-click");
+        // Control: the same row, away from the strip, is clicked.
+        let pane = bounds(cx, "pane");
+        let away = match side {
+            Side::Left => point(pane.left() + px(20.), at.y),
+            Side::Right => point(pane.right() - px(20.), at.y),
+        };
+        single_click(cx, away);
+        assert_eq!(under.clicks.get(), 1, "{side:?}: the row is clickable");
+    }
+}
+
+#[gpui::test]
+fn the_wheel_over_the_strip_still_scrolls_what_lies_under_it(cx: &mut TestAppContext) {
+    for side in [Side::Left, Side::Right] {
+        let (_, under, cx) = host_over_a_row(cx, side, LayoutSettings::default());
+        let at = bounds(cx, "divider").center();
+        wheel(cx, at, 100.);
+        assert!(
+            under.scroll.offset().y < px(0.),
+            "{side:?}: {:?}",
+            under.scroll.offset()
+        );
+    }
+}
+
+// ---- a single click changes nothing ----------------------------------------------------------
+
+#[gpui::test]
+fn a_single_click_on_the_strip_changes_nothing_and_settles_nothing(cx: &mut TestAppContext) {
+    for side in [Side::Left, Side::Right] {
+        let mut saved = LayoutSettings::default();
+        saved.set_size(LayoutKey::HistoryList, Some(260.));
+        let (_, sizes, cx) = host(cx, side, saved);
+        let settled = count_settled(cx, &sizes);
+        let at = bounds(cx, "divider").center();
+        single_click(cx, at);
+        assert_eq!(wanted(&sizes, cx), 260., "{side:?}");
+        assert_eq!(settled.get(), 0, "{side:?}");
+        assert_eq!(
+            sizes.read_with(cx, |sizes, _| sizes
+                .to_settings()
+                .size(LayoutKey::HistoryList)),
+            Some(260.),
+            "{side:?}"
+        );
+        // And two single clicks in a row are still not a double-click.
+        single_click(cx, at);
+        assert_eq!(wanted(&sizes, cx), 260., "{side:?}");
+        assert_eq!(settled.get(), 0, "{side:?}");
+    }
+}

@@ -6,8 +6,8 @@ use gitmedussa::divider::{model, Divider, Limits, Pane, Settled, Side, Sizes, Sp
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
 use gpui::{
     div, point, px, AppContext as _, Bounds, Context, Entity, InteractiveElement, IntoElement,
-    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Render, Styled,
-    TestAppContext, VisualTestContext, Window,
+    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Render,
+    ScrollHandle, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -31,13 +31,30 @@ pub struct Host {
     pub side: Side,
     /// How far the pane starts from its edge of the row.
     pub inset: f32,
+    /// What lies under the divider's strip, when the test asks for it.
+    pub under: Option<Under>,
+}
+
+/// A scroller with one tall, clickable row in the pane, so that a test can see whether a press
+/// or the wheel over the divider's strip reaches what lies under it.
+#[derive(Clone)]
+pub struct Under {
+    /// How many clicks the row got.
+    pub clicks: Rc<Cell<usize>>,
+    /// The scroller's handle: its offset moves when the wheel reaches it.
+    pub scroll: ScrollHandle,
 }
 
 impl Host {
     pub fn new(sizes: Entity<Sizes>, side: Side, inset: f32, cx: &mut Context<Self>) -> Host {
         // The owner redraws when a size changes (a reset, a collapse); a drag redraws anyway.
         cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
-        Host { sizes, side, inset }
+        Host {
+            sizes,
+            side,
+            inset,
+            under: None,
+        }
     }
 
     /// What the pane is drawn at in a row `total` wide.
@@ -60,6 +77,25 @@ impl Render for Host {
             .flex_none()
             .w(px(shown))
             .h_full();
+        let pane =
+            match &self.under {
+                Some(under) => {
+                    let clicks = under.clicks.clone();
+                    pane.child(
+                        div()
+                            .id("scroller")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&under.scroll)
+                            .child(div().id("row").w_full().h(px(3000.)).on_click(
+                                move |_, _, _| {
+                                    clicks.set(clicks.get() + 1);
+                                },
+                            )),
+                    )
+                }
+                None => pane,
+            };
         let rest = div()
             .debug_selector(|| "rest".into())
             .flex_1()
@@ -155,5 +191,42 @@ pub fn double_click(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
         button: MouseButton::Left,
         click_count: 2,
     });
+    cx.run_until_parked();
+}
+
+/// [`host`] with a clickable, scrolling row under the divider's strip.
+pub fn host_over_a_row(
+    cx: &mut TestAppContext,
+    side: Side,
+    saved: LayoutSettings,
+) -> (Entity<Sizes>, Under, &mut VisualTestContext) {
+    let sizes = cx.new(|_| Sizes::new(saved));
+    let for_host = sizes.clone();
+    let under = Under {
+        clicks: Rc::new(Cell::new(0)),
+        scroll: ScrollHandle::new(),
+    };
+    let given = under.clone();
+    let (_, cx) = cx.add_window_view(move |_, cx| {
+        let mut host = Host::new(for_host, side, 0., cx);
+        host.under = Some(given);
+        host
+    });
+    (sizes, under, cx)
+}
+
+/// A turn of the wheel over `at`, `by` pixels down.
+pub fn wheel(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, by: f32) {
+    cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-by))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+/// One plain click: press and release with a click count of one.
+pub fn single_click(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
+    cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
 }

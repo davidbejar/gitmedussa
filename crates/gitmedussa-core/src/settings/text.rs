@@ -26,7 +26,7 @@
 //! | `uncommitted.layout`, `stash.layout` | `tree`; written only when it is `tree` |
 //! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
-//! | `layout.history_list`, `layout.blame_gutter`, `layout.graph_labels`, `layout.graph_lanes`, `layout.graph_date` | a width in pixels; absent for "the default" |
+//! | `layout.history_list`, `layout.blame_gutter` | a width in pixels; absent for "the default" |
 //! | `panel.details_collapsed` | `on` or `off`: the right panel is collapsed |
 //! | `layout.left_collapsed` | `on`; written only when the left panel is collapsed |
 //!
@@ -638,9 +638,6 @@ open = section tags
         layout.set_size(LayoutKey::RightPanel, Some(410.5));
         layout.set_size(LayoutKey::HistoryList, Some(300.));
         layout.set_size(LayoutKey::BlameGutter, Some(170.));
-        layout.set_size(LayoutKey::GraphLabels, Some(200.));
-        layout.set_size(LayoutKey::GraphLanes, Some(120.));
-        layout.set_size(LayoutKey::GraphDate, Some(140.));
         layout.left_collapsed = true;
         layout.right_collapsed = true;
         s
@@ -651,9 +648,6 @@ panel.left = 260
 panel.right = 410.5
 layout.history_list = 300
 layout.blame_gutter = 170
-layout.graph_labels = 200
-layout.graph_lanes = 120
-layout.graph_date = 140
 panel.details_collapsed = on
 layout.left_collapsed = on
 ";
@@ -677,10 +671,7 @@ layout.left_collapsed = on
                 "panel.left",
                 "panel.right",
                 "layout.history_list",
-                "layout.blame_gutter",
-                "layout.graph_labels",
-                "layout.graph_lanes",
-                "layout.graph_date"
+                "layout.blame_gutter"
             ]
         );
     }
@@ -728,18 +719,37 @@ layout.left_collapsed = on
              panel.right = -5\n\
              layout.history_list = inf\n\
              layout.blame_gutter = 0\n\
-             layout.graph_labels = 1e9\n\
-             layout.graph_lanes = wide\n\
-             layout.graph_date = 140\n\
              layout.left_collapsed = maybe\n",
         );
         let layout = parsed.settings.view.layout;
-        for key in &LayoutKey::ALL[..6] {
-            assert_eq!(layout.size(*key), None, "{key:?}");
+        for key in LayoutKey::ALL {
+            assert_eq!(layout.size(key), None, "{key:?}");
         }
-        assert_eq!(layout.size(LayoutKey::GraphDate), Some(140.));
         assert!(!layout.left_collapsed);
-        assert_eq!(parsed.malformed_lines, 7);
+        assert_eq!(parsed.malformed_lines, 5);
+        // One bad line does not take a good one with it.
+        let parsed = parse("gitmedussa-settings 1\npanel.left = NaN\nlayout.blame_gutter = 170\n");
+        assert_eq!(
+            parsed.settings.view.layout.size(LayoutKey::BlameGutter),
+            Some(170.)
+        );
+        assert_eq!(parsed.malformed_lines, 1);
+    }
+
+    #[test]
+    fn the_graph_columns_have_one_key_each_and_no_layout_key() {
+        // A saved size has exactly one key: the graph's widths stay `columns.*`, as in 0.5.0.
+        // A `layout.graph_*` line is nothing this version writes: it is an unknown line.
+        let parsed = parse(
+            "gitmedussa-settings 1\ncolumns.date = 120\nlayout.graph_labels = 200\n\
+             layout.graph_lanes = 120\nlayout.graph_date = 140\n",
+        );
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 3));
+        assert_eq!(parsed.settings.view.columns.date, Some(120.));
+        assert_eq!(parsed.settings.view.layout, LayoutSettings::default());
+        let text = parsed.settings.to_text();
+        assert!(text.contains("columns.date = 120\n"), "{text}");
+        assert!(!text.contains("layout."), "{text}");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! with no repository or after an error it is the empty panel.
 
 mod common;
+mod divider_common;
 
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
@@ -447,4 +448,60 @@ fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
     // The refs did not change, so nothing was built again and no second step started.
     assert_eq!(rig.panel().read_with(cx, |p, _| p.tracking_log().len()), 1);
     assert_eq!(rig.panel().read_with(cx, |p, _| p.model_builds()), builds);
+}
+
+// ---- the left edge's strip is not see-through ----------------------------------------------
+
+/// The middle of the row `label` at the x of the left edge's strip.
+fn on_the_strip_over_row(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+    label: &str,
+) -> gpui::Point<gpui::Pixels> {
+    let ix = rig.panel().read_with(cx, |p, _| {
+        p.rows()
+            .iter()
+            .position(|r| r.label == label)
+            .expect("a row")
+    });
+    let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+    let row = cx.debug_bounds(selector).expect("the row is drawn");
+    let strip = cx
+        .debug_bounds("left-panel-resize")
+        .expect("the strip is drawn");
+    assert!(
+        row.left() < strip.center().x && strip.center().x < row.right(),
+        "the row lies under the strip: {row:?} {strip:?}"
+    );
+    gpui::point(strip.center().x, row.center().y)
+}
+
+#[gpui::test]
+fn a_click_on_the_left_edge_does_not_click_the_row_under_it(cx: &mut TestAppContext) {
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::Tag, "v1", 25, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(refs));
+    let at = on_the_strip_over_row(&rig, cx, "main");
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        rig.graph().read_with(cx, |g, _| g.selection()),
+        None,
+        "a plain click"
+    );
+    divider_common::double_click(cx, at);
+    assert_eq!(
+        rig.graph().read_with(cx, |g, _| g.selection()),
+        None,
+        "a double-click"
+    );
+    assert!(!rig.main.read_with(cx, |m, _| m.right_panel_open()));
+    // Control: the same row, away from the strip, is clickable.
+    click_row(&rig, cx, "main");
+    assert_eq!(
+        rig.graph().read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(0))
+    );
 }

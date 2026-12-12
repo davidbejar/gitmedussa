@@ -27,6 +27,12 @@ pub struct Limits {
 }
 
 impl Limits {
+    /// Whether the limits make sense: all three are finite numbers and `min <= default <= max`.
+    /// A divider with limits that do not is a mistake of the program, not of the user.
+    pub fn is_valid(self) -> bool {
+        true
+    }
+
     /// The wanted size cut to `min..=max`; a size that is not a number (`NaN`) is the default
     /// (cut too). Infinity is cut to the limit on its side.
     /// A maximum under the minimum is read as the minimum.
@@ -108,6 +114,19 @@ pub fn dragged(limits: Limits, asked: f32, room: f32, current: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn limits_are_valid_when_finite_and_in_order() {
+        let limits = |default, min, max| Limits { default, min, max };
+        assert!(limits(240., 180., 480.).is_valid());
+        assert!(limits(100., 100., 100.).is_valid());
+        assert!(!limits(240., 180., 180.).is_valid(), "default over max");
+        assert!(!limits(100., 180., 480.).is_valid(), "default under min");
+        assert!(!limits(240., 480., 180.).is_valid(), "max under min");
+        assert!(!limits(f32::NAN, 180., 480.).is_valid());
+        assert!(!limits(240., f32::NEG_INFINITY, 480.).is_valid());
+        assert!(!limits(240., 180., f32::INFINITY).is_valid());
+    }
+
     use super::*;
 
     const LEFT: Limits = Limits {

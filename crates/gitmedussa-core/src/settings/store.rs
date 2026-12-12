@@ -797,7 +797,7 @@ mod tests {
         let text = "gitmedussa-settings 1\n\
                     tab = ~/code/a\n\
                     layout.history_list = 300\n\
-                    layout.graph_date = 140\n\
+                    layout.blame_gutter = 170\n\
                     layout.left_collapsed = on\n\
                     somewhere.else = 1\n";
         std::fs::write(file(&dir), text).unwrap();
