@@ -2,16 +2,16 @@
 //! item does, and everything that closes or moves the menu. The window is the diff wiring's rig
 //! (a hand in place of the details worker) with a hand in place of the history's source.
 
-#[path = "history_common/mod.rs"]
-mod history_common;
+#[path = "file_view_common/mod.rs"]
+mod file_view_common;
 
+use file_view_common::*;
 use gitmedussa::{ChangeStatus, CommitDetailsPanel, ContextMenu, HistoryView, MenuEvent, ViewKind};
 use gitmedussa_core::{changed_files_from_output, DetailsReply, FileListing};
 use gpui::{
     point, px, Entity, Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext,
     VisualTestContext,
 };
-use history_common::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -20,7 +20,9 @@ fn ready(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
     });
-    let (rig, cx) = history_common::open(cx);
+    let (rig, cx) = open(cx);
+    // The File view reads through a hand, never through Git.
+    arm_files(&rig, cx);
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     (rig, cx)
@@ -233,6 +235,52 @@ fn file_blame_opens_the_history_with_blame_wanted(cx: &mut TestAppContext) {
     let history = history(&rig, cx).expect("the history is open");
     assert!(history.read_with(cx, |h, _| h.blame_wanted()));
     assert_eq!(calls.borrow().logs[0].0.path, b"src/new.rs");
+}
+
+#[gpui::test]
+fn file_blame_shows_the_file_side_with_show_blame_on_and_asks_for_blame_after_the_text(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = ready(cx);
+    let files = arm_files(&rig, cx);
+    commit_selected(&rig, cx);
+    let at = row_centre(cx, "details-row-0");
+    right_click(cx, at);
+    choose(cx, 1);
+    let history = history(&rig, cx).expect("the history is open");
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    assert!(view.read_with(cx, |v, _| v.blame_on()));
+    {
+        let calls = files.borrow();
+        assert_eq!(calls.loads.len(), 1);
+        assert_eq!(calls.loads[0].0.path, b"src/lib.rs");
+        assert_eq!(calls.loads[0].0.wanted, wanted_commit(3));
+        assert!(calls.blames.is_empty(), "blame waits for the text");
+    }
+    answer(&files, cx, numbered_text(10));
+    assert_eq!(files.borrow().blames.len(), 1);
+}
+
+#[gpui::test]
+fn file_history_from_the_menu_stays_on_the_diff_side_with_blame_off(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let files = arm_files(&rig, cx);
+    commit_selected(&rig, cx);
+    let at = row_centre(cx, "details-row-0");
+    right_click(cx, at);
+    choose(cx, 0);
+    let history = history(&rig, cx).expect("the history is open");
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::Diff);
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    assert!(!view.read_with(cx, |v, _| v.blame_on()));
+    assert!(files.borrow().loads.is_empty());
 }
 
 #[gpui::test]

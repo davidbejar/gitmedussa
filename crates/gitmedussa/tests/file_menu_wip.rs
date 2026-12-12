@@ -1,18 +1,19 @@
 //! The right-click menu on a file of the work tree (the uncommitted-changes panel): the lists
 //! are read from a real repository, the history is a hand.
 
-#[path = "history_common/mod.rs"]
-mod history_common;
+#[path = "file_view_common/mod.rs"]
+mod file_view_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
 
+use file_view_common::*;
+use gitmedussa::ViewKind;
 use gitmedussa::{
     ContextMenu, FileLayout, RealWorkTree, StartWorkTree, UncommittedList as List,
     UncommittedPanel, UncommittedRow as Row, WorkTreePort,
 };
 use gitmedussa_core::ObjectId;
 use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
-use history_common::*;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -43,6 +44,8 @@ fn ready_unborn<'a>(
     let start: StartWorkTree =
         Rc::new(move |_: &Path| Arc::new(RealWorkTree::new(&root)) as Arc<dyn WorkTreePort>);
     let (rig, cx) = open_full(cx, chain(30, 30), Some(start));
+    // The File view reads through a hand, never through Git.
+    arm_files(&rig, cx);
     cx.update(|window, _| window.activate_window());
     let calls = arm(&rig, cx);
     click(cx, "wip-row");
@@ -448,4 +451,33 @@ fn before_the_first_commit_nothing_has_a_history(cx: &mut TestAppContext) {
         items_of(&rig, cx, List::Unstaged, "edit.txt"),
         [false, false, true]
     );
+}
+
+#[gpui::test]
+fn file_blame_of_a_work_tree_file_shows_the_file_side_of_the_file_on_disk(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-blame-side");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let files = arm_files(&rig, cx);
+    let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
+    right_click(cx, row);
+    choose(cx, 1);
+    let history = rig
+        .main
+        .read_with(cx, |m, _| m.history_view())
+        .expect("open");
+    assert_eq!(history.read_with(cx, |h, _| h.view_kind()), ViewKind::File);
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    assert!(view.read_with(cx, |v, _| v.blame_on()));
+    {
+        let calls = files.borrow();
+        assert_eq!(calls.loads.len(), 1);
+        assert_eq!(calls.loads[0].0.path, b"edit.txt");
+        assert_eq!(calls.loads[0].0.wanted, gitmedussa::FileWanted::WorkTree);
+        assert!(calls.blames.is_empty());
+    }
+    answer(&files, cx, numbered_text(4));
+    assert_eq!(files.borrow().blames.len(), 1);
 }
