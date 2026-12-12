@@ -10,7 +10,8 @@
 pub mod common;
 
 use gitmedussa::{
-    open_main_window_with_loader, source_with_git, MainView, Session, StartLoad, StartState,
+    open_main_window_with_loader, source_with_git, source_with_git_and_stall, MainView, Session,
+    StartLoad, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, ObjectId, RefKind};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -160,6 +161,17 @@ pub fn open<'a>(
     mode: &str,
     head: Head,
 ) -> (World, &'a mut VisualTestContext) {
+    open_with_stall(cx, test, mode, head, None)
+}
+
+/// Like [`open`], with the time after which a read of the sides counts as stalled.
+pub fn open_with_stall<'a>(
+    cx: &'a mut TestAppContext,
+    test: &str,
+    mode: &str,
+    head: Head,
+    stalled_after: Option<Duration>,
+) -> (World, &'a mut VisualTestContext) {
     // The history's worker threads wake the test scheduler from outside: allow it.
     cx.executor().allow_parking();
     let dir = Dir(std::env::temp_dir().join(format!(
@@ -204,7 +216,10 @@ pub fn open<'a>(
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     main.update(cx, |main, _| {
-        main.set_history_source(source_with_git(program))
+        main.set_history_source(match stalled_after {
+            Some(after) => source_with_git_and_stall(program, after),
+            None => source_with_git(program),
+        })
     });
     (
         World {

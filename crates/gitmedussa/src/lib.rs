@@ -62,6 +62,8 @@ pub use history::file_view::view::{
 };
 pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
+#[doc(hidden)]
+pub use history::source_with_git_and_stall;
 pub use history::{
     bind_history_keys, real_source, source_with_git, DiffWorker, HistoryEnv, HistoryEvent,
     HistoryPoint, HistorySelection, HistorySource, HistoryView, Message as HistoryMessage,

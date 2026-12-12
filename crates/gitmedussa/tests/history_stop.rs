@@ -11,6 +11,7 @@ mod history_window;
 use gitmedussa::CloseTab;
 use gpui::{Modifiers, TestAppContext};
 use history_window::*;
+use std::time::Duration;
 
 #[gpui::test]
 fn closing_the_history_kills_the_log_run(cx: &mut TestAppContext) {
@@ -96,33 +97,75 @@ fn closing_the_history_during_the_ancestor_check_kills_it(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
-fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppContext) {
-    // Each read takes 30 ms in this stand-in. A new selection every 10 ms must leave a read that
-    // is still healthy alone (as the details worker does): killing it would start a new
-    // `cat-file` for every selection. The old read's answer is still never shown.
-    let (world, cx) = open(cx, "quick", "slow-cat-file", Head::Unknown);
+/// Selects the four rows in turn, 30 times, 10 ms apart, with the stand-in answering each read
+/// after 30 ms; returns how many `cat-file` processes were started.
+fn quick_selections(
+    cx: &mut TestAppContext,
+    test: &str,
+    stalled_after: Duration,
+    enough: impl Fn(usize) -> bool,
+) -> usize {
+    let (world, cx) = open_with_stall(
+        cx,
+        test,
+        "slow-cat-file",
+        Head::Unknown,
+        Some(stalled_after),
+    );
     show(&world, cx, world.commits.main[0]);
     let history = world.main.read_with(cx, |m, _| m.history_view()).unwrap();
     let mut rows = 0;
     while rows < 4 {
         wait_for(cx, "a row", || true);
         rows = history.read_with(cx, |h, _| h.model().row_count());
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     wait_for(cx, "the first read to start", || spawns(&world) >= 1);
-    for n in 0..30usize {
+    // At least 30 selections; then, if `enough` is not true yet, more (up to a minute): a slow
+    // machine starts a new process late, and the count must not depend on how late.
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    let mut n = 0usize;
+    while n < 30 || (!enough(spawns(&world)) && std::time::Instant::now() < end) {
         let id = world.commits.main[n % 4];
         cx.update(|window, app| history.update(app, |h, cx| h.select_commit(id, window, cx)));
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
         cx.run_until_parked();
+        n += 1;
     }
-    // About one on a quiet machine (30 before the change). A loaded machine delays a read past
-    // the 100 ms limit now and then, and that one is cut short; a third of the selections is far
-    // from "one process each".
-    assert!(
-        spawns(&world) <= 10,
-        "{} cat-file processes for 30 selections",
-        spawns(&world)
+    spawns(&world)
+}
+
+#[gpui::test]
+fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppContext) {
+    // No read can count as stalled with this limit, however loaded the machine is, so the one
+    // `cat-file` must serve all 30 selections (30 before the change). The old read's answer is
+    // still never shown.
+    let spawned = quick_selections(cx, "quick", Duration::from_secs(3600), |_| true);
+    assert_eq!(spawned, 1, "{spawned} cat-file processes for 30 selections");
+}
+
+#[gpui::test]
+fn a_stalled_read_is_cut_short_and_replaced(cx: &mut TestAppContext) {
+    // The stand-in never answers, so the first read hangs. The limit is above the time a
+    // process takes to start on Windows, so a process is never cut short before it is running
+    // (with no time allowed, the next selection killed each new `cat-file` before the stand-in
+    // had written anything, on a slow start). Once the limit has passed, the next selection cuts
+    // the hung read short and a second process starts: two beat files have then existed.
+    let (world, cx) = open_with_stall(
+        cx,
+        "stalled",
+        "hang-cat-file",
+        Head::Unknown,
+        Some(Duration::from_millis(300)),
     );
+    show(&world, cx, world.commits.main[0]);
+    wait_until_beating(cx, &world, "cat-file", 1);
+    let history = world.main.read_with(cx, |m, _| m.history_view()).unwrap();
+    let mut n = 0usize;
+    poll(cx, "the hung read to be cut short and replaced", |cx| {
+        n += 1;
+        let id = world.commits.main[n % 4];
+        cx.update(|window, app| history.update(app, |h, cx| h.select_commit(id, window, cx)));
+        beat_files(&world.dir, "cat-file").len() >= 2
+    });
 }
