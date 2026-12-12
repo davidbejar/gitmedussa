@@ -153,7 +153,7 @@ fn one_redraw_of_the_compact_graph_with_the_left_panel_collapsed_stays_within_it
 /// the graph's column edges (`721b0bf4`); 2459 / 1784 once an icon's path is built once per place
 /// and kept (a cache of two generations of 128), an icon is its own small element instead of a
 /// canvas with two boxed closures, and the panels' click listeners are not boxed a second time.
-/// With the left panel collapsed: 2230 / 1555 (about 2298 / 1622 before the job, by the reviewer's figure: 417 fewer than with the panel open).
+/// With the left panel collapsed: 2230 / 1555 (2298 / 1622 at `721b0bf4`, measured with this test).
 ///
 /// What is left is GPUI's own work for the 30 or so rows in view (elements, their children and
 /// styles, text shaping, the painted paths binned for the display), the labels and the

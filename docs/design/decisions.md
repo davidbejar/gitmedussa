@@ -872,8 +872,8 @@ count and the icon painter 257 even in 0.5.0. Looks and behaviour are unchanged.
   one when it is full, a path used while old moves back. Both maps are made with their room, so a
   hit or an insert allocates nothing. Working choice: 128 is what a tall branch list with chevrons
   needs (about 90 icons); a frame with more than 128 different icons would rebuild some each frame,
-  as before the cache. A test builds every icon at every size and stroke in use, at scale 1 and 2
-  positions, and checks the cached path is the same (compared by its debug form) as the one the
+  as before the cache. A test builds every icon at every size and stroke in use (the 12 pairs of the
+  `icon(..)` calls), at positions of scale 1 and of scale 2, and checks the cached path is the same (compared by its debug form) as the one the
   old painter built.
 - **An icon is its own element** (`IconElement`), not a canvas with two boxed closures. A test
   checks it is as wide as asked in a wide and in a narrow row, as before.
@@ -886,9 +886,17 @@ count and the icon painter 257 even in 0.5.0. Looks and behaviour are unchanged.
   test builds, so they are in the counts here but not in the application.
 - **Figures** (500 commits, one redraw, after four warm-up redraws), wide / compact, left panel
   open: 2641 / 1965 in 0.5.0; 2715 / 2039 before this job; 2459 / 1784 after. Left panel
-  collapsed: about 2298 / 1622 before (the reviewer's figure), 2230 / 1555 after. The target, below
-  the 0.5.0 base, is met by 182 / 181. What is left is GPUI's own work for the rows in view and the
-  per-frame binning of each painted path.
+  collapsed: 2298 / 1622 before (measured with the same test on `721b0bf4`), 2230 / 1555 after. The target, below
+  the 0.5.0 base, is met by 182 / 181. Measured with painting switched off for a run: what is left of the icons is
+  about 3 allocations an icon for GPUI's binning of the painted path (36 of the 2459 wide, with
+  the left panel open) and one box an icon for the element; the rest is GPUI's own work for the
+  rows in view and the panels, my reading, not itemised.
+- Working choices, left as they are: the key has the icon's place in it because GPUI cannot move a
+  built path, so while the branch list scrolls every frame misses for the icons that moved (the
+  cost is what it was before the cache, plus one insert); `IconElement` saves 16 allocations
+  (3 with the left panel collapsed) and the target was met without it, kept because it is a small
+  element with the same layout and a test for it; the logo (`logo.rs`) still builds its paths
+  per frame, but it is drawn only in the About card, not in the window's redraw.
 - Painted under the standing exception (not observable by tests): `paint_path` of the cached path
   in `icons.rs`; its geometry is tested through the path's debug form.
 

@@ -659,6 +659,11 @@ pub(crate) mod stats {
     thread_local! {
         pub(crate) static BUILDS: Cell<usize> = const { Cell::new(0) };
     }
+    /// Empties the cache and the count, so that a test starts from nothing on its thread.
+    pub(crate) fn reset() {
+        BUILDS.with(|n| n.set(0));
+        super::CACHE.with_borrow_mut(|cache| *cache = super::Cache::new());
+    }
     pub(crate) fn builds() -> usize {
         BUILDS.with(Cell::get)
     }
@@ -776,20 +781,23 @@ mod tests {
         format!("{:?}", path.build().ok())
     }
 
-    /// The sizes and strokes the product draws icons with (`icon(.., size, stroke, ..)`).
+    /// The sizes and strokes the product draws icons with, one pair for each `icon(..)` call:
+    /// the left panel's sections, rows, chevrons and tick (`left_panel/draw.rs`), the steppers,
+    /// the text input's icon, the finder's rows and box, the history's rename mark and clock, and
+    /// the panels' strips and controls.
     const USED: [(f32, f32); 12] = [
-        (11., 2.6),
-        (13., 2.),
-        (14., 1.8),
-        (14., 2.4),
-        (14., 2.8),
         (15., 1.8),
-        (15., 1.9),
+        (14., 1.8),
+        (13., 2.),
+        (14., 2.8),
+        (12., 2.4),
+        (11., 2.6),
+        (12., 2.2),
+        (14., 2.),
         (16., 1.8),
         (18., 2.),
-        (16., 2.2),
-        (20., 2.),
-        (12., 1.8),
+        (14., 2.4),
+        (15., 1.9),
     ];
 
     fn bounds_at(x: f32, y: f32, size: f32) -> Bounds<Pixels> {
@@ -834,6 +842,7 @@ mod tests {
 
     #[test]
     fn the_same_icon_at_the_same_place_is_built_once() {
+        stats::reset();
         let at = bounds_at(3., 4., 16.);
         let before = stats::builds();
         for _ in 0..10 {
@@ -844,6 +853,7 @@ mod tests {
 
     #[test]
     fn a_change_of_icon_size_stroke_or_place_is_a_new_path() {
+        stats::reset();
         let at = bounds_at(3., 4., 16.);
         let before = stats::builds();
         icon_path(Icon::Cloud, at, 1.8);
@@ -857,6 +867,7 @@ mod tests {
 
     #[test]
     fn the_cache_holds_a_bounded_number_of_paths_however_many_places_are_drawn() {
+        stats::reset();
         for i in 0..1000 {
             icon_path(Icon::Branch, bounds_at(i as f32, 0., 14.), 1.8);
         }
@@ -866,6 +877,7 @@ mod tests {
 
     #[test]
     fn a_screenful_of_icons_is_built_once_and_then_served_from_the_cache() {
+        stats::reset();
         // 90 icons in view, drawn frame after frame (a tall branch list with chevrons).
         let frame = || {
             for i in 0..90 {
