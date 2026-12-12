@@ -185,6 +185,11 @@ impl MainView {
             }
             None => subscription,
         };
+        // The "Uncommitted changes" row follows the page's work tree while the screen is open.
+        let subscription = match super::history_uncommitted::attach(self, id, &view, cx) {
+            Some(attached) => Subscription::join(subscription, attached),
+            None => subscription,
+        };
         let active = self.is_active(id);
         let Some(page) = self.page_mut(id) else {
             return false;
@@ -260,6 +265,17 @@ impl MainView {
             }
             // A choice of the diff view: the settings file keeps it.
             HistoryEvent::ChoicesChanged => self.request_save(cx),
+            HistoryEvent::ShowUncommittedInGraph => {
+                self.close_page_history(id, window, cx);
+                self.clear_page_diff(id, window, cx);
+                // The row exists whenever the file has uncommitted changes (the same state feeds
+                // the graph's row); if the graph has none, the history is just closed.
+                if let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) {
+                    graph.update(cx, |graph, cx| {
+                        graph.select_wip(window, cx);
+                    });
+                }
+            }
             HistoryEvent::SelectionChanged(_) | HistoryEvent::ExtraDiff(_) => {}
         }
     }

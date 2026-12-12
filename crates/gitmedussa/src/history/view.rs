@@ -114,6 +114,9 @@ pub enum HistoryEvent {
     ShowInGraph(ObjectId),
     /// A choice of the diff view changed: the settings file keeps it.
     ChoicesChanged,
+    /// The user chose "Show in graph" on the extra row: the graph's uncommitted-changes row is
+    /// meant (the extra row is not a commit).
+    ShowUncommittedInGraph,
     /// The selection moved to another row (or the first row was selected): what is selected now.
     SelectionChanged(HistorySelection),
     /// The user used a control of the diff view ("Load anyway", "Ignore whitespace", "Compute
@@ -203,6 +206,8 @@ pub struct HistoryView {
     file_view: Option<AnyView>,
     header_extra: Option<AnyView>,
     extra_note: Option<SharedString>,
+    /// What the extra row's strip says under its title, when its owner has more to say.
+    extra_detail: Option<SharedString>,
     /// True while the extra row's owner has its own document in the diff view: the controls of
     /// the diff view then go to the owner.
     owner_document: bool,
@@ -362,6 +367,7 @@ impl HistoryView {
             file_view: None,
             header_extra: None,
             extra_note: None,
+            extra_detail: None,
             owner_document: false,
             stop_hooks: Vec::new(),
             strip: None,
@@ -502,8 +508,10 @@ impl HistoryView {
     }
 
     pub(super) fn show_in_graph(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Selected::Commit(id)) = self.model.selected() {
-            cx.emit(HistoryEvent::ShowInGraph(id));
+        match self.model.selected() {
+            Some(Selected::Commit(id)) => cx.emit(HistoryEvent::ShowInGraph(id)),
+            Some(Selected::Extra) => cx.emit(HistoryEvent::ShowUncommittedInGraph),
+            None => {}
         }
     }
 
@@ -625,12 +633,40 @@ impl HistoryView {
     ) {
         self.extra_note = note;
         let above = self.model.items_above_rows();
+        // The model moves the selection off a row that goes away: the screen must follow it.
+        let was_extra = self.model.selected() == Some(Selected::Extra);
         let changed = self.model.set_extra(label.map(|label| Extra { label }));
         if changed {
             self.keep_place(above);
-            if self.model.selected() == Some(Selected::Extra) || self.model.selected().is_none() {
+            if was_extra
+                || self.model.selected() == Some(Selected::Extra)
+                || self.model.selected().is_none()
+            {
                 self.selection_moved(cx);
             }
+            if was_extra && self.model.selected().is_none() {
+                // No commit row to move to: the diff of the row that went away must not stay.
+                self.owner_document = false;
+                self.strip = None;
+                self.pane
+                    .show_nothing(SharedString::new_static(NO_DIFF_YET), cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// What the extra row's strip says under its title: "The file on disk against HEAD" unless
+    /// the owner of the row says something else ([`HistoryView::set_extra_detail`]).
+    pub fn extra_detail(&self) -> SharedString {
+        self.extra_detail
+            .clone()
+            .unwrap_or_else(|| SharedString::new_static(EXTRA_DETAIL))
+    }
+
+    /// Sets (or, with `None`, clears) what the extra row's strip says under its title.
+    pub fn set_extra_detail(&mut self, detail: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.extra_detail != detail {
+            self.extra_detail = detail;
             cx.notify();
         }
     }
@@ -759,6 +795,9 @@ impl HistoryView {
 
 /// What the screen says in the diff pane while the extra row is selected and its owner gave no
 /// note.
+/// What the extra row's strip says by default.
+pub(crate) const EXTRA_DETAIL: &str = "The file on disk against HEAD";
+
 const NO_DIFF_YET: &str = "There is nothing to show for this row yet.";
 
 fn selected_commit_of(row: &Row<'_>) -> SelectedCommit {
@@ -1000,7 +1039,14 @@ impl HistoryView {
 
     fn right_pane(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let mut pane = div().flex().flex_col().flex_1().min_w_0().h_full();
-        if let Some(strip) = &self.strip {
+        if self.model.selected() == Some(Selected::Extra) {
+            let title = self
+                .model
+                .extra()
+                .map(|extra| SharedString::from(extra.label.clone()))
+                .unwrap_or_default();
+            pane = pane.child(strip::extra_strip(title, self.extra_detail(), cx));
+        } else if let Some(strip) = &self.strip {
             pane = pane.child(strip::strip(strip, cx));
             if let Some(banner) = &strip.banner {
                 pane = pane.child(strip::banner(banner));

@@ -17,7 +17,11 @@ mod model;
 mod port;
 mod view;
 
-pub use model::{build_rows, FolderState, Folders, List, Mark, Row, Snapshot, LIST_LIMIT};
+#[cfg(test)]
+pub use model::UntrackedItem;
+pub use model::{
+    build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, LIST_LIMIT,
+};
 pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;

@@ -6,9 +6,10 @@
 //! only [`read_status`], [`untracked_files`], [`work_tree_diff`], [`stash_files`], [`read_refs`],
 //! [`read_stash_record`] and [`ignored_folders`] are called.
 
+use crate::history::Stop;
 use gitmedussa_core::{
     ignored_folders, read_refs, read_stash_record, read_status, stash_files, untracked_files,
-    work_tree_diff, DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result,
+    work_tree_diff, DiffOutcome, Error, Git, GitRef, ObjectId, ObjectReader, Repository, Result,
     RunOrigin, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeStatus,
 };
@@ -30,6 +31,19 @@ pub trait WorkTreePort: Send + Sync {
     ) -> Result<Option<UntrackedFolder>>;
     /// [`work_tree_diff`] of one file, with Git's runs started by `origin`.
     fn diff(&self, request: &WorkTreeFileRequest, origin: RunOrigin) -> WorkTreeDiff;
+    /// [`WorkTreePort::diff`] that `stop` can end: the object reader of the diff is killed when
+    /// `stop` is called (see [`crate::history::Stop`]), so a read that waits on Git returns at
+    /// once with [`DiffOutcome::Failed`] holding [`gitmedussa_core::Error::Cancelled`]. A port
+    /// that cannot be stopped answers as `diff` does.
+    fn diff_stoppable(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: RunOrigin,
+        stop: &Stop,
+    ) -> WorkTreeDiff {
+        let _ = stop;
+        self.diff(request, origin)
+    }
     /// [`stash_files`]: what one stash holds. The stash details panel reads it through the same
     /// port as the uncommitted state, because both are reads of one repository that run in the
     /// background; a port that does not read stashes says so.
@@ -84,14 +98,23 @@ pub fn real_work_tree() -> StartWorkTree {
 /// background thread; a failed open is tried again by the next call.
 pub struct RealWorkTree {
     folder: PathBuf,
+    /// The `git` to run; `None` finds it as the application does.
+    program: Option<PathBuf>,
     repository: Mutex<Option<Repository>>,
 }
 
 impl RealWorkTree {
     /// A port for the repository at `folder`. Opens nothing yet.
     pub fn new(folder: &Path) -> RealWorkTree {
+        RealWorkTree::with_program(folder, None)
+    }
+
+    /// A port for the repository at `folder` that runs the `git` at `program` (`None`: the one the
+    /// application finds). For tests that put a stand-in in its place.
+    pub fn with_program(folder: &Path, program: Option<PathBuf>) -> RealWorkTree {
         RealWorkTree {
             folder: folder.to_path_buf(),
+            program,
             repository: Mutex::new(None),
         }
     }
@@ -101,7 +124,7 @@ impl RealWorkTree {
         if let Some(repository) = &*slot {
             return Ok(repository.clone());
         }
-        let opened = Git::start(None)?.open(&self.folder)?;
+        let opened = Git::start(self.program.as_deref())?.open(&self.folder)?;
         *slot = Some(opened.clone());
         Ok(opened)
     }
@@ -127,6 +150,32 @@ impl WorkTreePort for RealWorkTree {
             Err(error) => return WorkTreeDiff::Diff(DiffOutcome::Failed(error)),
         };
         let mut reader = ObjectReader::new(&repository);
+        work_tree_diff(&repository, &mut reader, request)
+    }
+
+    fn diff_stoppable(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: RunOrigin,
+        stop: &Stop,
+    ) -> WorkTreeDiff {
+        let repository = match self.repository() {
+            Ok(repository) => repository.with_origin(origin),
+            Err(error) => return WorkTreeDiff::Diff(DiffOutcome::Failed(error)),
+        };
+        if stop.is_stopped() {
+            return WorkTreeDiff::Diff(DiffOutcome::Failed(Error::cancelled(
+                "read a working file",
+            )));
+        }
+        let mut reader = ObjectReader::new(&repository);
+        // A stop kills the reader's process when a request is in flight. One that comes earlier,
+        // while the diff still runs `git config` and `git check-attr`, finds nothing to kill: the
+        // ticket taken here makes the reader refuse the requests that follow. A stop that comes
+        // after the request was written is a kill of its process.
+        let canceller = reader.canceller();
+        reader.set_ticket(canceller.ticket());
+        stop.register(move || canceller.cancel());
         work_tree_diff(&repository, &mut reader, request)
     }
 
