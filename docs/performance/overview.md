@@ -7,13 +7,31 @@ believing it, and needs no knowledge of the project.
 ## The promise
 
 gitMedussa is a desktop Git client. Its first priority, above how it looks, is that it stays fast and
-light on large repositories: about 100,000 commits and hundreds of branches. Opening such a
-repository should feel instant, scrolling its history should be smooth, and the application should
-not hold much memory while it sits there.
+light on large repositories: about 100,000 commits and hundreds of branches.
+
+The aim is that the first rows of a 100,000-commit history appear in under about a third of a
+second, that scrolling keeps up with the display's refresh rate, and that the application stays
+under about 120 MB while it sits idle. The rest of this part shows where it stands in 0.5.1, and
+where it does not reach the aim.
 
 The claim is not left as an adjective. At the end of every iteration, one script measures the
 release build against three fixed limits (the gates) on a generated 100,000-commit repository, and the
 figures are committed to the repository for anyone to read.
+
+## Terms used on these pages
+
+- **First rows:** the first screenful of commits drawn in the window. The clock runs from the
+  moment the program is started.
+- **Footprint:** the memory the operating system charges to the program, including compressed and
+  graphics memory. It is what macOS's `footprint` tool reports.
+- **Warm start:** a start after the program and the repository were read recently, so they are in
+  the system's file cache. A start after a reboot is "cold" and is not measured.
+- **Gate:** a fixed limit that an iteration must stay under. There are three; see [Gates](gates.md).
+- **Drawing buffer (drawable):** a block of graphics memory the window draws a frame into. A macOS
+  window holds two or three, and each is about 16.6 MB at the benchmark's window size. See
+  [Lessons](lessons.md#two-or-three-window-buffers).
+- **p95, p99:** the frame time that 95 % (or 99 %) of frames are at or under. Of 100 frames, p99 is
+  the one that is slower than 99 of them.
 
 ## The three gates, as of version 0.5.1
 
@@ -34,15 +52,19 @@ Three limits on these three figures, said up front:
 
 - **"Warm" means a repeat launch.** The first-rows time is for a start after the application and the
   repository are in the system's file cache. A cold start after a reboot is not measured.
-- **78.4 MB is the figure of a window on two drawing buffers.** A window holds two or three, and the
-  third adds about 16.6 MB; a launch reaches three by chance, and any scrolling takes it there. The two samples of the growth gate, taken
-  while the list scrolls, were 107.0 and 107.8 MB. Both are inside the limit. See
+- **78.4 MB is the idle figure of a window that has not been scrolled.** All three idle launches
+  were on two drawing buffers. A window can reach a third by chance, and in the project's tests any
+  scrolling took it there and it stayed; the third adds about 16.6 MB. The two samples of the growth
+  gate, taken while the list scrolls, were 107.0 and 107.8 MB (the summary does not record the
+  buffer level of the scroll run). Both are inside the gate's limits, but the second is the
+  figure to keep in mind for an application in use. See
   [Lessons](lessons.md#two-or-three-window-buffers).
-- **Opening several big repositories costs more.** Three 100,000-commit repositories open as tabs
-  idle at 120.5 MB. That is not a gate figure, and it is a deliberate worst case: three full-size
-  histories, not three ordinary repositories.
+- **Opening several big repositories costs more.** Three distinct 100,000-commit repositories open
+  as tabs idle at 120.5 MB (worst 120.9 MB), which is above the 120 MB idle limit; that limit is
+  set for one repository, and this figure is recorded, not gated. It is a deliberate worst case:
+  three full-size histories, not three ordinary repositories.
 
-## What you will feel
+## What the figures cover, in terms of what you do
 
 Every row is a recorded figure of the same 0.5.1 run, measured in the real window with the real
 `git` on the same data set. The first row is the first gate; the others are recorded, not gated. "Median"
@@ -57,7 +79,7 @@ is the middle of the launches or repetitions named in the last column.
 | Leave it open | Processor | 0.00 % of one core over 30 s with the file watcher on (read with `ps`, resolution 10 ms) | 2 launches |
 | Search the whole history for a common word | The count to settle | median 161 ms for "the" (28,825 matches); 33 ms for a word that matches nothing | 15 repetitions each |
 | Click a commit | Its changed files | median 14.5 ms read from Git; 2.1 ms when the worker has it cached | 5 repetitions |
-| Open a diff | The first painted lines | median 31 ms for a 300-line file; 43 ms for a 20,000-line file; 73 ms after "Load anyway" on a 200,000-line one | 5 repetitions |
+| Open a diff | The first painted lines | median 31 ms for a 300-line file; 43 ms for a 20,000-line file; 73.5 ms after "Load anyway" on a 200,000-line one | 5 repetitions |
 | Open a file's history | The first entry; the whole list | median 52 ms; 388 ms (2,040 commits, across a rename) | 3 launches |
 | Open a file's blame | First result; every line blamed | median 323 ms (includes a deliberate 200 ms wait); 1,223 ms (4,985 lines) | 3 launches |
 | Change a file on disk | The window showing it | median 316 ms, of which about 200 ms is the watcher's quiet period by design | 5 repetitions |
@@ -87,10 +109,12 @@ and the figures above were what its official run recorded.
   generator. A real repository with a large work tree, long lines or unusual history may behave
   differently. See [The test repository](dataset.md).
 - **Pass or fail is not a trend.** Staying under a limit says the application is fast enough, not that
-  each release is faster than the last. The 0.5.1 figures are lower than the 0.5.0 ones, but one run
-  against one run on a loaded machine does not show that the round caused it.
-- **Frame timing is recorded, not gated.** A clear drop is flagged in the report, but it does not fail
-  an iteration.
+  each release is faster than the last. Some 0.5.1 figures are lower than the 0.5.0 ones (first rows
+  217 against 251 ms, scroll p99 10.8 against 16.6 ms) and some are higher (three tabs idle 120.5
+  against 106.8 MB, "Load anyway" 73.5 against 59.1 ms). One run against one run on a loaded machine
+  does not show that the fix round caused either.
+- **Frame timing is recorded, not gated.** The summary shows the change from the previous run;
+  nothing flags a drop automatically, and it never fails an iteration.
 
 ## How to read the rest
 
@@ -100,7 +124,7 @@ and the figures above were what its official run recorded.
   repeat the run on your own Mac.
 - [The test repository](dataset.md): how the 100,000-commit repository is made and what it leaves
   out.
-- [Results](results.md): every official figure from iteration 0 to 0.5.1, as tables and charts, each
+- [Results](results.md): every figure of every committed run, from iteration 0 to 0.5.1, as tables and charts, each
   row linked to its raw summary.
 - [Lessons](lessons.md): what the measurements found, including the problems.
 

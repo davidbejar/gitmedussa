@@ -112,16 +112,24 @@ What the history shows, and does not:
 - **Iteration 0** was an empty window, so all three gates read NOT MEASURABLE YET (the label of
   that time; the committed files still say so). The figures recorded were the empty window's time
   to first frame and its idle memory, the baseline later runs are compared with.
-- **Nine gate runs, nine passes, no retry.** There was no failed attempt, so there is no history
-  of failed attempts to show.
+- **Up to and including 0.5.1, all nine gate runs passed, and none was a retry after a miss.** There was no failed attempt, so
+  there is no history of failed attempts to show.
 - **The iteration 2 fix round has two attempts, both PASS.** The second was not a retry after a
   miss: it was run after review to settle anomalies in the first (the window was not the active one
   in some launches of attempt 1, and two scroll launches were discarded by the product's own
   watchdog), with the same code.
-- **Two close calls are on record.** The worst first-rows launch of the 0.4.1 run was 279 ms against
-  the limit of 350 ms. In iteration 2 fix round, attempt 1, the idle memory of one launch was 93.5
-  MB against 100 MB. It was not explained then; it was later read as the high window-buffer level,
-  which the summary of that time did not record, so that reading is an inference.
+- **The closest calls on record**, against the limit in force at the time:
+    - first rows 294.7 ms of 300 ms and idle memory 97.7 MB of 100 MB, both in the 0.3.1 driver run
+      below (not an official run);
+    - then, in official runs, first rows 266 ms of 300 ms (iteration 2 fix round, attempt 1) and idle
+      memory 93.5 MB and 93.8 MB of 100 MB (attempts 1 and 2 of the same round). The idle readings
+      were not explained then; they were later read as the high window-buffer level, which the
+      summaries of that time did not record, so that reading is an inference.
+- **The lift of the limits.** The maintainer lifted the first-rows limit to 350 ms and the idle limit
+  to 120 MB on 2026-12-10, the same day as the 0.3.1 measurement below. The decision text mentions
+  the 16 ms that measurement found, so the measurement came first. The records do not say that one
+  caused the other. Every run from 0.4.0 on would also have passed the old 300 ms and 100 MB limits
+  (worst first-rows launch 279 ms in 0.4.1, worst idle launch 94.8 MB in 0.4.1).
 - **0.3.1 (the iteration 3 fix round) was measured outside the script.** The round measured the
   gates with a driver that copies the script's launch, on 2026-12-10, in three blocks: first rows
   median 246.9 ms over 30 launches with a worst of 294.7 ms against a limit then of 300 ms; idle

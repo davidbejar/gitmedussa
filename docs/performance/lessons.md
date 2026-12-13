@@ -20,9 +20,11 @@ allows a macOS window up to three drawables; a low run holds two (33.3 MB of IOS
 three (49.9 MB). `footprint` by category put the whole difference there.
 
 - A start reaches three drawables by chance in a few launches, with no input; any scrolling takes the
-  window to three, and in the tests it never went back down on its own.
+  window to three, and in the tests it never went back down on its own (that test was run on the
+  earlier GPUI version only).
 - In a probe, setting the layer's maximum to two drawables took a window from three back to two
-  within about two seconds, and the footprint fell from about 96 MB to about 79 MB.
+  within about two seconds, and the footprint fell from about 96 MB to about 79 MB. The drop was seen
+  in one run only.
 - The rate of high runs was not constant: 1 of 15 and 2 of 15 idle launches in the comparison of two
   GPUI versions, but 6 of 14 for each build in a later alternating check. Machine load did not change
   the rate in that check (3 of 6 runs were high with ten busy processes). What decides whether a run
@@ -101,9 +103,10 @@ allocations; the design was changed to one canvas for all the strips, which read
 ## The allocator does not give memory back after a large diff
 
 **What was seen.** Opening a 200,000-line diff and closing it leaves the process footprint high. In
-the iteration 2 official run, the footprint before any diff was 95.4 MB, 125.7 to 129.6 MB with the
+the iteration 2 official run, the footprint before any diff was 95.4 MB, 122.1 to 129.6 MB with the
 diff open, and 97.5, 122.2, 115.4, 122.8 and 114.0 MB after closing it five times. In 0.5.1 the
-five cycles read 136.0 to 144.9 MB open and exactly the same, 136.0 to 144.9 MB, closed
+five cycles read 136.0 to 144.9 MB open, and the first and last readings with the diff closed were
+the same (136.0 and 144.9 MB), with the middle readings within 0.1 MB of the open ones
 (`git` child processes: 3 with the diff open, 1 after closing).
 
 **What it is.** The live heap does return. Measured with a counting allocator in tests, it read 5.1,
@@ -151,7 +154,7 @@ product, and whether Microsoft Defender was active on the runners was not checke
 ## The commit-graph file
 
 The same spike showed what Git's commit-graph file is worth: streaming the whole ordered history of
-a 93,000-commit repository took about 98 ms with it and 561 ms without it, on a loaded Mac. In the
+a 93,000-commit repository took about 98 ms with it and 561 ms without it (median of 5 runs each), on a loaded Mac. In the
 iteration 2 fix round a package measured the product's first rows at 100,000 commits: 92 ms with the
 file and 567 ms without (medians of 5, generated repositories with 50 branches; the raw data was not
 kept, so these cannot be re-checked from the repository). At 1,000 commits there was no difference.

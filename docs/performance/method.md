@@ -181,7 +181,7 @@ tools/bench/bench-mac.sh --quick --label try --out-root "$TMPDIR/bench-try" --no
 tools/bench/bench-mac.sh --label try --attempt 1 --wait --out-root "$TMPDIR/bench-try" --no-index
 ```
 
-A full run is about 20 minutes. Leave the Mac alone while it runs: do not lock it, and put no other
+A full run is about 20 minutes once the release build exists; the first build from a fresh checkout takes longer. Leave the Mac alone while it runs: do not lock it, and put no other
 window over the application's. The summary is `summary.md` in the results folder it prints. Your
 figures will differ from the maintainer's: they depend on the chip, the memory, the macOS version,
 the display and the load. Without `--out-root` the script writes into `docs/benchmarks/` and

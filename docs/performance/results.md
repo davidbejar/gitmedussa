@@ -1,16 +1,19 @@
 # Results
 
-Every official benchmark figure gitMedussa has recorded, from iteration 0 (3 December 2026) to the
-0.5.1 fix round (13 December 2026), as tables and charts. It is for a reader who wants to check a
+Every figure of every committed benchmark run of gitMedussa, from iteration 0 (3 December 2026) to
+the 0.5.1 fix round (13 December 2026), as tables and charts. The two recorded-only runs of 0.3.0 are
+not official runs and say so in the index. It is for a reader who wants to check a
 claim or see how a figure moved from release to release.
 
 Read these first:
 
 - **Every point is one run on one machine.** All runs are on the maintainer's MacBook Pro (Apple
   M1 Pro, 16 GB, 120 Hz display, on mains power). Each release has one official run, so no figure
-  has a repeat to compare with. A difference between two neighbouring versions is not a proven
-  change: the same build run twice can differ by as much, and the machine was not always quiet
-  (the load average at the start of the runs is in each summary).
+  has a repeat to compare with. The only pair of runs of the same code is attempts 1 and 2 of the
+  iteration 2 fix round: first-rows median 229 and 208 ms, worst 266 and 220 ms, growth +5.0 and
+  -2.9 %. A difference between two neighbouring versions is not a proven change: the same build run
+  twice can differ by as much, and the machine was not always quiet (the load average at the start
+  of each run is in the index below).
 - **The limits changed once.** The first-rows limit was 300 ms and the idle-memory limit 100 MB
   until 10 December 2026; they are 350 ms and 120 MB since. Each table shows the limit of its own
   summary, and the charts draw it point by point.
