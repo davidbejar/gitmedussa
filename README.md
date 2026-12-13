@@ -195,7 +195,7 @@ built and, when it happened, where the rules were not kept.
 
 ## Build it yourself
 
-You need Git 2.31.0 or newer and Rust. CI uses Rust 1.100.1; on a Mac, the only setup known to
+You need Git 2.31.0 or newer and Rust. CI uses Rust 1.100.1; on a Mac, the only setup verified to
 work is macOS 27 with Xcode 27.
 
 ```sh

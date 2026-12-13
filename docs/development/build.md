@@ -38,7 +38,7 @@ rustup default 1.100.1
 
 The two `rustup` lines are the commands CI uses (without its `--target`, which is only for cross-builds). The first build fetches the pinned GPUI revision, and a few other pinned dependencies, from Zed's repository and other git repositories on GitHub over the network, so the first build needs a connection.
 
-The only macOS and Xcode combination known to work is the one CI uses: macOS 27 with Xcode 27 (the `xcode-27` runner image). The repository does not establish that any other combination works.
+The only macOS and Xcode combination verified to work is the one CI uses: macOS 27 with Xcode 27 (the `xcode-27` runner image). The repository does not establish that any other combination works.
 
 ## Build and run
 
