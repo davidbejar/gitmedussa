@@ -507,6 +507,8 @@ has "publish: the read-back of the published release says why" "$(cat "$work/std
 
 start "[]"
 FAKE_PATCH_FAIL=1 expect "publish: a failed publish step fails" 1 publish
+has "publish: and says the release is still a draft" "$(cat "$work/stderr")" "publishing the draft 101 failed; it is still a draft"
+same "publish: and the release is not read by tag" "$(tag_calls)" "0"
 same "publish: the release stays a draft" "$(state '[.[].draft]')" '[true]'
 
 # ---------------------------------------------------------------- publish: the read-backs retry
@@ -534,7 +536,7 @@ same "retry: the draft stays a draft" "$(state '[.[].draft]')" '[true]'
 # Two drafts that this run did not delete are not lag (a second run, or a draft made by hand): fail at once.
 start "[]"
 FAKE_LIST_EXTRA=9999 expect "retry: two drafts fail at once" 1 publish
-has "retry: naming both" "$(cat "$work/stderr")" "release: wanted exactly one draft for v0.4.1, found: 101 1101; two drafts are not lag"
+has "retry: naming both" "$(cat "$work/stderr")" "release: wanted exactly one draft for v0.4.1, found: 101 1101; two drafts are not lag, so there is no retry. Nothing is public: re-run the failed jobs (every draft of the tag is deleted first)."
 same "retry: after one read (1 + 1 list calls)" "$(list_calls)" "2"
 same "retry: without a pause" "$(sleeps)" "0"
 same "retry: nothing was made public (two drafts)" "$(patches)" "0"
@@ -600,10 +602,15 @@ FAKE_PATCH_BLANK=1 FAKE_TAGS_404=2 expect "patch: an answer that is not the rele
 # Another published release under the tag is a fault, not lag: no retry.
 start "[]"
 FAKE_TAGS_OTHER_ID=1 expect "other: the tag reads as another release fails at once" 1 publish
-has "other: and names both" "$(cat "$work/stderr")" "release: reading v0.4.1 by its tag gave release 601, not the draft 101 that was published; another release holds the tag. The publish step was sent: check the release page by hand."
+has "other: and names both" "$(cat "$work/stderr")" "release: reading v0.4.1 by its tag gave release 601, not the draft 101 that was published; another release holds the tag. The publish step answered that the draft was published, so the release is public: check the release page by hand."
 same "other: one read by tag" "$(tag_calls)" "1"
 same "other: without a pause" "$(sleeps)" "0"
 same "other: the publish step was sent once" "$(patches)" "1"
+start "[]"
+FAKE_PATCH_BLANK=1 FAKE_TAGS_OTHER_ID=1 expect "other: the same, when the publish answer was not the release" 1 publish
+has "other: then the message hedges" "$(cat "$work/stderr")" "release: reading v0.4.1 by its tag gave release 601, not the draft 101 that was published; another release holds the tag. The publish step was sent but its answer did not show a published release, so the release may already be public: check the release page by hand."
+same "other: one read by tag (hedged)" "$(tag_calls)" "1"
+same "other: no pause (hedged)" "$(sleeps)" "0"
 
 start "[]"
 FAKE_PATCH_DROP_ASSET=SHA256SUMS expect "retry: a published release that keeps missing a file fails" 1 publish
@@ -670,6 +677,18 @@ start "[]"
 PUB_TMPDIR=$fresh expect "temp: a publish with a logged mktemp" 0 publish
 same "temp: two temporary files were made" "$(count '^mktemp' "$FAKE_MKTEMPS")" "2"
 same "temp: both in the TMPDIR of the run" "$(count "^mktemp $fresh/" "$FAKE_MKTEMPS")" "2"
+# A path from the caller's environment is never removed: the script sets its own two names first.
+for var in ERR_FILE NOTES_FILE; do
+    for nth in 1 2; do
+        start "[]"
+        echo victim >"$work/victim"
+        export "$var=$work/victim"
+        FAKE_MKTEMP_FAIL_ON=$nth expect "temp: $var from the environment, temporary file $nth fails" 1 publish
+        unset "$var"
+        if [ -f "$work/victim" ]; then ok "temp: the file named by $var is still there"
+        else bad "temp: the file named by $var was removed"; fi
+    done
+done
 for nth in 1 2; do
     start "[]"
     FAKE_MKTEMP_FAIL_ON=$nth expect "temp: the temporary file number $nth cannot be made" 1 publish
