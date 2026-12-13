@@ -1,12 +1,27 @@
 # Install gitMedussa
 
-How to download gitMedussa, check the download, install it on macOS or Windows, open it the first
-time, update it and remove it. gitMedussa is free and open source (GPL-3.0-only), with no account
-and no paid tier.
+This page tells you how to download gitMedussa, check the download, install it on macOS or Windows,
+and update or remove it. It describes version 0.5.1 and is for anyone who has just found
+gitMedussa or is deciding whether to try it.
+
+## What gitMedussa is, and what it is not
+
+gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows PCs. It shows a
+repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
+history and blame of a file, with several repositories open in tabs.
+
+- **It cannot change a repository.** Version 0.5.1 cannot commit, stage, check out, fetch, pull or
+  push. This is its main limit today.
+- **That also makes it safe.** Nothing you do in gitMedussa can change or damage a repository, so
+  you can open any repository and explore it.
+- **Linux is not supported.**
+
+gitMedussa is free and open source (GPL-3.0-only), with no account and no paid tier. Every limit
+is listed in [What is not there yet](limits.md).
 
 ## What you need
 
-| | macOS | Windows |
+| Item | macOS | Windows |
 |---|---|---|
 | Computer | A Mac with Apple Silicon. Intel Macs are not supported. | A PC with an x64 or an ARM64 processor |
 | System | macOS 27 or later | Windows; the project has not set a minimum version |
@@ -15,29 +30,26 @@ and no paid tier.
 gitMedussa does not include Git: it uses the Git already on your computer for all its Git work. To
 see which version you have, run `git --version` in a terminal.
 
-### How gitMedussa finds Git
+!!! note "On a Mac, an app opened from the Dock uses Apple's Git"
+    A Mac app started from the Dock, Launchpad or the macOS Finder gets the system's short `PATH`.
+    gitMedussa therefore finds Apple's `/usr/bin/git`, not a Git installed with a package manager
+    such as Homebrew. Apple's `/usr/bin/git` works only once Apple's command line developer tools
+    are installed; without them gitMedussa reports that Git was not found. Started from a
+    terminal, gitMedussa uses the terminal's `PATH`.
 
-gitMedussa looks for the `git` program when it starts. There is no setting to point it elsewhere.
+If gitMedussa says that Git was not found or is too old, see
+[When Git is not found](#when-git-is-not-found) at the end of this page.
 
-1. It looks in the folders of the `PATH` environment variable, in order, and takes the first `git`
-   it finds. Relative folders in `PATH` are skipped, so a `git` inside the folder you are in is
-   never picked.
-2. On Windows, when `PATH` has none, it looks where the Git for Windows installer puts it:
-   `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, and
-   `%LOCALAPPDATA%\Programs` for a per-user install.
-
-!!! note "On a Mac, the Dock and Finder use Apple's Git"
-    An app started from the Dock, Launchpad or the Finder gets macOS's short system `PATH`, so
-    gitMedussa finds Apple's `/usr/bin/git`, not a Git installed with a package manager such as
-    Homebrew. Apple's `/usr/bin/git` works only once Apple's command line developer tools are
-    installed; without them gitMedussa reports that Git was not found. Started from a terminal,
-    gitMedussa uses the terminal's `PATH`.
-
-If Git cannot be used, gitMedussa says so in its window:
-
-- **Git was not found on this computer**: install Git, then open gitMedussa again.
-- **Git is too old**, with a line such as "Git 2.30.0 is installed, but gitMedussa needs Git
-  2.31.0 or newer. Update Git and try again."
+!!! warning "Windows has been tried less than macOS"
+    - Version 0.5.1 was built for Windows x64 and ARM64, and its automatic tests ran there.
+    - Nothing added in 0.5.0 or 0.5.1 has been tried by hand on Windows, apart from the dark title
+      bar. That includes the file history and blame, the resizable panels and their shortcuts.
+    - Earlier versions were tried by hand on Windows: on 2026-12-04 an early build installed and
+      started on Windows ARM64, and its welcome screen, its folder picker and its "Git was not
+      found" message worked; on 2026-12-10 a development build opened a repository of 1,334
+      commits; on 2026-12-11 the search and the tab names of 0.4.1 worked; on 2026-12-12 the dark
+      title bar of 0.5.0 was seen.
+    - The speed and memory figures were measured on a Mac only.
 
 ## Download
 
@@ -53,11 +65,13 @@ release's number, such as `0.5.1`:
 | `gitmedussa-<version>-windows-arm64-setup.exe` | A Windows PC with an ARM64 processor |
 | `SHA256SUMS` | The checksums of the three installers, to check your download |
 
-This guide describes version 0.5.1.
-
 ## Check the download
 
-This step is optional. It proves that the file you downloaded is the one the release published.
+This step is optional. It proves that the file you downloaded is the one the release published,
+undamaged. It does not prove who published it: `SHA256SUMS` comes from the same release page. If
+you need that assurance, build gitMedussa from its source code instead (see
+[Build](../development/build.md)).
+
 Put `SHA256SUMS` in the same folder as the installer, then:
 
 === "macOS"
@@ -74,27 +88,25 @@ Put `SHA256SUMS` in the same folder as the installer, then:
 
 === "Windows"
 
-    In PowerShell, in the folder that holds both files (usually Downloads). If you downloaded the
-    ARM64 installer, write `windows-arm64` in place of `windows-x64` in both lines:
+    In PowerShell, in the folder that holds both files (usually Downloads):
 
     ```powershell
     cd $HOME\Downloads
-    (Get-FileHash .\gitmedussa-*-windows-x64-setup.exe -Algorithm SHA256).Hash.ToLower()
-    Select-String -Path .\SHA256SUMS -Pattern "windows-x64"
+    $file = Get-ChildItem .\gitmedussa-*-windows-x64-setup.exe | Sort-Object LastWriteTime | Select-Object -Last 1
+    $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+    (Get-Content .\SHA256SUMS) -contains "$hash  $($file.Name)"
     ```
 
-    Keep only one downloaded version in the folder, so that the `*` matches one file.
-
-    The first command prints the file's checksum. The second prints the line of `SHA256SUMS` for
-    that installer. The long string of letters and digits must be the same in both. If it is not,
-    delete the file and download it again.
+    It checks the newest x64 installer in the folder and prints `True` when it matches the
+    release's checksum. For the ARM64 installer, write `windows-arm64` in place of `windows-x64`.
+    If it prints `False`, delete the installer and download it again, together with the
+    `SHA256SUMS` of the same release.
 
 ## Install and open it the first time
 
-The installers are **unsigned**. A signature from a registered publisher is what macOS and Windows
-use to recognise an app's maker; gitMedussa does not have one yet, so both systems warn the first
-time. Nothing is wrong with the file: the system simply has no publisher to check it against.
-Checking the download as shown above is how you can be sure of it.
+The installers are **unsigned**. macOS and Windows recognise an app's maker by a signature from a
+registered publisher. gitMedussa has none yet, so both systems warn you the first time. The warning
+means the system cannot tell who made the app; it does not mean the file is damaged.
 
 === "macOS"
 
@@ -107,7 +119,7 @@ Checking the download as shown above is how you can be sure of it.
     3. Open gitMedussa from Applications. macOS refuses to open it: close the message.
     4. Open **System Settings**, then **Privacy & Security**. Scroll down to the Security section
        and click **Open Anyway** next to the message about gitMedussa.
-    5. Confirm with your password, then click **Open**.
+    5. Confirm, then click **Open**.
 
     From then on gitMedussa opens normally.
 
@@ -168,4 +180,24 @@ you want it gone (see below).
 | Backups of a settings file that could not be read | `settings.txt.unreadable-` and a date, in the same folder (the five newest are kept) | the same |
 
 That is all. gitMedussa keeps no log file, no cache and no session file on disk, and writes
-nothing inside your repositories. More about the settings file is in [Settings](settings.md).
+nothing inside your repositories. What the settings file holds is in [Settings](settings.md).
+
+## When Git is not found
+
+If Git cannot be used, gitMedussa says so in its window:
+
+- **Git was not found on this computer**: install Git, then open gitMedussa again.
+- **Git is too old**, with a line such as "Git 2.30.0 is installed, but gitMedussa needs Git
+  2.31.0 or newer. Update Git and try again."
+
+gitMedussa looks for the `git` program when it starts. There is no setting to point it elsewhere.
+
+1. It looks in the folders of the `PATH` environment variable, in order, and takes the first `git`
+   it finds. Only absolute folders in `PATH` are searched, so a `git` file in the current folder
+   is never used.
+2. On Windows, when `PATH` has none, it looks where the Git for Windows installer puts it:
+   `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, and
+   `%LOCALAPPDATA%\Programs` for a per-user install.
+
+On a Mac, remember that an app opened from the Dock uses the system's short `PATH` (see the note
+under [What you need](#what-you-need)).
