@@ -1,0 +1,130 @@
+# Open points and proposals
+
+This page holds the table of open points and proposals of the original roadmap, kept whole: what was settled in each interview, what is still open, and where each point gets settled. It is for the maintainer and for anyone who wants to know why a choice was made. The terms PROPOSAL and TO VERIFY used in it are explained first.
+
+*Section names in the tables, such as "Iteration 3 outcome", refer to the pages of the [list of iterations](iterations/index.md); the [source map](roadmap-source-map.md) says where each old section went.*
+
+## How the plan speaks
+
+Written on 2026-12-03 from an interview with the maintainer. It follows the
+[architecture decisions](../decisions/index.md) and the approved
+[design](../design/decisions.md), and it says in what order the product is built and how each stretch
+of work runs.
+
+Two words are used with care. A **PROPOSAL** is something this document suggests and the maintainer
+has not confirmed. **TO VERIFY** marks a fact reported to us that nobody has checked yet. The last
+section collects both, with the place where each gets settled.
+
+## Open points and proposals
+
+Settled in iteration 0:
+
+| Point | Settled as | Where |
+|---|---|---|
+| Benchmark results location | Under `docs/benchmarks/` | [docs/benchmarks/](../benchmarks/README.md) |
+| Shared or separate cargo build cache between worktrees | Separate per worktree | [parallel-work.md](../development/parallel-work.md) |
+| The Zed GPUI test skill's licence | Allowed vendoring (GPL-3.0-or-later, inferred from the repository's statements) | [agent-tooling.md](../development/agent-tooling.md) |
+| The rust-analyzer plugin command | Confirmed by reading, not yet run. Installing it is the maintainer's step: `rustup component add rust-analyzer`, then `/plugin install rust-analyzer-lsp@claude-plugins-official` at user scope | [agent-tooling.md](../development/agent-tooling.md) |
+| `gpui-component` pins `gpui-pre =0.3.15` | Verified | `spikes/trial-gpui-component/NOTES.md` |
+| Windows ARM64 support of the installer tool | The ARM64 setup installs and uninstalls on a native ARM64 CI runner | [packaging.md](../development/packaging.md) |
+
+Settled before iteration 1 (the interview of 2026-12-04):
+
+| Point | Settled as | Where |
+|---|---|---|
+| Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) |
+| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`; moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84` (fix round after iteration 3) | [architecture decisions](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
+| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md) |
+| When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](../decisions/adr/0042-build-the-long-lived-git-process-in-iteration-2.md) |
+| Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md) |
+| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](../design/decisions.md) |
+
+Settled in the interview of 2026-12-08:
+
+| Point | Settled as | Where |
+|---|---|---|
+| Minimum Git version | Stays 2.31.0, confirmed (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](../decisions/adr/0089-require-git-2-31-0.md) |
+| Git engine environment rule | Git inherits the environment except every `GIT_*` variable and the pager and editor variables, which are removed; gitMedussa then sets its own fixed ones | [architecture decisions](../decisions/adr/0088-strip-git-variables-from-gits-environment.md) |
+| Git time-out for the user's command | Loading a large history is not cut off while rows keep arriving; only 30 seconds without any output asks the question | [architecture decisions](../decisions/adr/0068-ask-the-user-after-30-seconds-of-git-silence.md) |
+| Git time-out for an automatic refresh | Stopped after 45 seconds without output; retried once after a pause of 3 minutes; then nothing until the next change on disk or a manual Refresh | [architecture decisions](../decisions/adr/0069-stop-a-silent-refresh-after-45-seconds.md) |
+
+Still open, for the maintainer:
+
+| Point | Where it gets settled |
+|---|---|
+| Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
+| PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
+| PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` (minimum macOS is decided: 27.0, 2026-12-05) | The maintainer confirms |
+| PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
+| PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](../decisions/adr/source-map.md#proposal-in-use-graph-layout-and-benchmark-window-rules)) | The maintainer confirms |
+| The app icon's tile | The maintainer |
+| PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
+| Command palette in iteration 4: commands the app can do, plus the mockup's write commands greyed out | DECIDED 2026-12-10 ("Same, plus writes greyed out"); see Iteration 4 |
+
+Raised by the maintainer after trying iteration 1 (2026-12-04):
+
+| Point | State | Where |
+|---|---|---|
+| Copy button on the commit-graph hint | In iteration 2 (decided 2026-12-04) | Iteration 2 above |
+| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md) |
+| The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | DECIDED 2026-12-04: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). | Iteration 2 above |
+| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs come in iteration 4. | Iterations 2 and 4 above |
+| The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | DECIDED 2026-12-06: iteration 3. The row is drawn only when the repository has uncommitted changes, is joined to `HEAD` by a dashed line, and its node is a hollow ring (a solid outlined circle with an empty centre in the lane colour). BUILT in iteration 3 (packages 7 and 7b). | Iteration 3 outcome |
+| The left panel counts (local, remote, stashes, tags) show 0. | BUILT in iteration 3 (packages 4, 5 and 5b), with real counts | Iteration 3 outcome |
+| Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | DECIDED 2026-12-04: after milestone 1, not iteration 2. | After milestone 1 |
+| Lanes are wider than needed: a side branch takes a new lane when another lane ends on that same row (no lane compaction). | DECIDED 2026-12-04: after milestone 1, not iteration 2 (reuse a lane that ends on the same row). | After milestone 1 |
+
+Raised by the maintainer after trying the iteration 2 fix round (2026-12-06):
+
+| Point | State | Where |
+|---|---|---|
+| In the hash column, at the default width the seventh character wraps onto a second line | In iteration 3 (decided 2026-12-06): the cell never wraps and the default width fits seven characters. BUILT (package 6) | Iteration 3 outcome |
+| The work-in-progress row always shows | Settled and BUILT in iteration 3: it shows only when there are uncommitted changes | Iteration 3 outcome |
+| TO VERIFY: whether `git status` itself runs a repository's filters for some files | SETTLED by package 2: yes, for some files; the safe runs prevent it | Iteration 3 outcome; [architecture decisions](../decisions/adr/0076-switch-off-every-filter-driver-for-working-file-reads.md) |
+| TO VERIFY: how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today | SETTLED by package 2 (a safe `log -g`); reftable repositories and the record rule by package F | Iteration 3 outcome; [architecture decisions](../decisions/adr/0077-read-stashes-with-a-typed-log-run.md) |
+
+Raised during iteration 2 (2026-12-05), carried forward. None needs a decision before iteration 3,
+except the proposals, which the maintainer confirms or changes.
+
+| Point | State | Where |
+|---|---|---|
+| PROPOSAL, in use: the diff library, limits, Myers switch and forced-load refusal, two `diff-tree` runs, the 100 ms stall rule, and the other assumptions listed in the iteration 2 outcome | The maintainer confirms | Iteration 2 outcome; [architecture decisions](../decisions/adr/source-map.md#proposal-in-use-iteration-2-diff-and-details-choices) |
+| PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [design decisions](../design/decisions.md) |
+| The one-column graph beside the diff is not built | BUILT in iteration 3 (package 9); the diff follows the selection (accepted 2026-12-08) | Iteration 3 outcome |
+| The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
+| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | DECIDED 2026-12-09: a known issue, nothing built; about 48 MB kept on macOS after a 200,000-line diff; Windows not measured, assumed smaller | [architecture decisions](../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) |
+| A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | BUILT in iteration 3 (package 12) | Iteration 3 outcome; [architecture decisions](../decisions/adr/0068-ask-the-user-after-30-seconds-of-git-silence.md) |
+| `DRAIN_LIMIT` (1 MiB) is an estimate | Open | `git/object_reader.rs` |
+| The tests that check an old `git` process is gone run on Unix only | Open | Tests of the core |
+| Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | BUILT in iteration 3 (packages 2 and 2b) | Iteration 3 outcome |
+| The parent lookup scans the store (about 1.1 to 1.5 ms at 100,000 commits when the parent is not loaded) | Open | Iteration 2 outcome |
+| Three small test gaps in the core worker: the tests cannot tell "cancel at once" from "cancel when stalled" for large reads and MD5 streams, and `release_file` cancelling a small read at once is untested | Open | `crates/gitmedussa-core/src/details/` |
+| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Iteration 4 (package 3): the count is per thread now (hardening; no failure was ever seen); the `diff_words.rs` bounds are 100 times or more above the measured times and stay | Tests |
+| Many doc-comment lines are over 100 columns (about 50 in `crates`, among them `git/mod.rs:23` and `git/repo.rs:120`) | Comment lines in `.rs` files rewrapped in the iteration 3 close-out; some prose lines in `crates/README.md` and in other documents are still longer | `crates/` |
+| The local toolchain lacks `libLLVM.dylib` (`rust-objcopy` warns on release builds) | Open; listed as a known issue in iteration 3, not fixed | Local setup |
+| The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Fixed in iteration 4 (package 3): it counts only fixtures whose test binary is gone | `tools/` |
+| After reopening a repository, focus was seen not on the graph in a test rig. Not caused by this iteration; unresolved | Open | Iteration 2 outcome |
+| Start-up and first rows were 4.9 to 12.8 % slower than in iteration 1 in the official run, inside the gates. The run started under a load average of 24.38. The cause is not investigated. The official attempt is not re-run | The maintainer chooses: accept, an unofficial re-check on a quiet machine, or investigate in iteration 3 | Iteration 2 outcome |
+| Test-first slips of iteration 2 (packages 2, 4, 7, 8, 9, 10 and 12) | The maintainer decides whether they stand | Iteration 2 outcome |
+
+Raised during iteration 3 (2026-12-09). The full wording, with the working choice of each, is in
+the open questions of the iteration 3 outcome. None is a decision.
+
+| Point | State | Where |
+|---|---|---|
+| The official benchmark | Done: attempt 1 passed all three gates; the refs data set run is recorded, not gated. The idle memory risk (98.3 to 102.9 MB after refreshes) did not show; the maintainer on 2026-12-09: "I am currently ok with this, let's see if this becomes a problem later." | Iteration 3 outcome |
+| The recorded measurements of package 14b | Done: two recorded-only runs, recorded and not gated | Iteration 3 outcome |
+| Package I: the third window drawing buffer (about 16 MB) | DECIDED 2026-12-10: moved to iteration 5. "Postpone it to iteration 5, hopefully by then there's something in the discussion, otherwise we reconsider between options 1, 2 and 3, or others" (1: measure only; 2: measure, then patch our GPUI pin if clean; 3: drop it). Before this it was owed to iteration 4 (decided 2026-12-09: "Iteration 4."). The idle memory gate no longer waits for it: lifted to 120 MB ("Lift to 120 MB now") | [GPUI third drawable](../research/gpui-third-drawable.md); iteration 5 |
+| The open questions of iteration 3 | Answered 2026-12-09, all but the items listed as not asked and as still open. The fix round after iteration 3 was explained and run on 2026-12-10 | Iteration 3 outcome; Iteration 3 fix round outcome |
+| The snake-head idea for the work-in-progress marker | BUILT in the fix round after iteration 3 (the maintainer moved it forward on 2026-12-10); placement, size and look are in the design decisions. Open: how it looks by eye on both platforms | Iteration 3 fix round outcome |
+| The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies"), native calls picked; Windows not measured | Confirmed 2026-12-09: "Rule and pick stand" | Iteration 3 outcome; [watcher comparison](../architecture/watcher-comparison.md) |
+| The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | Decided 2026-12-09: move the pin in the fix round, with the full tests, without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after.) | Iteration 3 outcome |
+| Watcher and refresh working choices of packages B, C, D, 11, E and H, and the stash choices of package F | Answered 2026-12-09, item by item (see the answers table); some changes are candidates for the fix round | Iteration 3 outcome |
+| Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
+| `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |
+| Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | The maintainer tried it on 2026-12-10 (see Iteration 4); the rest stays open: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
+| Three flaky test candidates with no owner | Investigated in iteration 4 (package 3): two fixed with a confirmed cause, one changed on a probable cause, the Windows ARM64 fault unexplained; see the flaky test list above | Iteration 3 outcome |
+| The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
+| Recents counting the open tabs | Open; not in iteration 5 (decided 2026-12-11) | Iteration 5 interview |
+| The third window buffer (package I) | Postponed again on 2026-12-11; the upstream discussion (zed-industries/zed, discussion 68093) had no reply that day. To be looked at again when the review iterations are planned (from the text of the chosen option, "Postpone again, not in iteration 5"). The benchmark reports the window-buffer memory in iteration 5 | [GPUI third drawable](../research/gpui-third-drawable.md); iteration 5 |
+| Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Partly tried on 2026-12-11 (with 0.4.1): search, the tab name, and a look at two display scales from two screenshots. Still open: close and quit leaving no process, right-to-left and emoji text, display sleep and wake, and Stop killing `git.exe`; the rest of the list was not reported | Iteration 3 fix round outcome; Iteration 4 fix round outcome |
