@@ -242,6 +242,12 @@ def table(header, rows):
 # Tables
 # ---------------------------------------------------------------------------------------------------
 
+def load_at_start(summary):
+    """The one-minute load average at the start of the run, as the summary has it, or '-'."""
+    match = re.search(r"[\d.]+", get(summary, "conditions", "load_average_start") or "")
+    return match.group(0) if match else "-"
+
+
 def index_table(runs):
     rows = []
     for r in runs:
@@ -251,8 +257,10 @@ def index_table(runs):
         if r["kind"] == "recorded-only" and r["dataset"] == "synthetic-100k-refs":
             kind = "recorded measurements only, refs data set"
         rows.append([run_cell(r), date_of(r), "`%s`" % s["conditions"]["git_commit"][:7], kind,
-                     "yes" if s.get("official") else "no", s["verdict"], "[summary.json](%s)" % json_url(r)])
-    return table(["Run (summary)", "Date (UTC)", "Commit", "What it is", "Official", "Verdict", "Raw data"], rows)
+                     "yes" if s.get("official") else "no", load_at_start(s), s["verdict"],
+                     "[summary.json](%s)" % json_url(r)])
+    return table(["Run (summary)", "Date (UTC)", "Commit", "What it is", "Official", "Load average at start (1 min)",
+                  "Verdict", "Raw data"], rows)
 
 
 def first_rows_table(runs):
