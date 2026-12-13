@@ -98,7 +98,7 @@ showing wrong data.
 | Work | How a newer request supersedes it | How a stale result is dropped |
 |---|---|---|
 | History load | The view replaces its whole `Session`. Dropping the old `LoadHandle` kills `git` and ends the thread; its receiver is dropped and its drain task cancelled in the same step | A dropped receiver makes the sink return `false`; a load that is stopped sends no final event |
-| Commit details | Every `DetailsWorker::request` takes the next `Generation`. The inbox holds one request, the newest. The worker kills the running `diff-tree` pair through its `ChangesCancel`. It kills a commit read in flight only if `cat-file` has been answering for more than 100 ms (`STALLED_READ_AFTER`): a healthy read takes about 0.1 ms and a kill costs a process start, so killing sooner would cost more than it saves | The worker checks the generation under the inbox lock before it sends; the panel compares generations and drops an older reply. `Error::Cancelled` is never delivered |
+| Commit details | Every `DetailsWorker::request` takes the next `Generation`. The inbox holds one request, the newest. The worker kills the running `diff-tree` pair through its `ChangesCancel`. It kills a commit read in flight, through its `ObjectCancel`, only if `cat-file` has been answering for more than 100 ms (`STALLED_READ_AFTER`): a healthy read takes about 0.1 ms and a kill costs a process start, so killing sooner would cost more than it saves | The worker checks the generation under the inbox lock before it sends; the panel compares generations and drops an older reply. `Error::Cancelled` is never delivered |
 | File contents for a diff | A separate file generation, moved on by every new selection too. A large read or an MD5 stream is cancelled at once; any other read only if it is stalled, by the same 100 ms rule | As for details |
 | Diff computation | Cannot be interrupted (the diff library has no hook). One compute runs and one waits; a newer request takes the waiting one's place, and a new selection discards it | A stale result is dropped and freed when it arrives |
 | Watcher | Each started watcher is numbered; its signals carry the number | Signals of a replaced watcher are dropped |
@@ -151,7 +151,7 @@ bound sits somewhere else.
 | A refresh's comparison load | Small batches, each dropped after it is compared, so the comparison holds no rows ([Loading the history](loading-history.md#reloading-and-comparing)) |
 | Details requests | The inbox holds one request: the newest replaces any that has not started |
 | Diff computations | One running, one waiting |
-| File-log reader | A bounded channel of 4 blocks of 64 KiB: a slow consumer holds `git` back through the full pipe instead of filling memory |
+| File-log reader | A `sync_channel` of 4 blocks of 64 KiB: a slow consumer holds `git` back through the full pipe instead of filling memory |
 | Watcher | No event queue at all: each path is sorted into a class and ORed into a bitset; one signal per burst |
 | Refreshes | One at a time; signals during a refresh are merged into one more refresh |
 | Commit search | A time slice per frame on the main thread (below) |

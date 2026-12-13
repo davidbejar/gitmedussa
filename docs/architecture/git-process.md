@@ -63,12 +63,9 @@ removed and a few safe ones set. The two tables are in the
 returns an absolute path. It is found once per `Git` value and reused for every run of that value;
 each worker that opens the repository makes its own. There is no `PATH` search per run.
 
-1. The first runnable `git` in the **absolute** folders of `PATH`. Relative and empty entries are
-   skipped, so a `git` in the current folder or inside a repository is never picked. "Runnable"
-   means a regular file and, on macOS, an execute bit.
-2. On Windows only, if none: `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`,
-   `%ProgramFiles(x86)%` and `%LOCALAPPDATA%\Programs` (a per-user install).
-3. Otherwise `Error::GitNotFound`.
+It takes the first runnable `git` in the absolute folders of `PATH`, never a relative entry, so a
+`git` inside a repository is never picked. On Windows it then tries the usual install folders. The
+exact search is in the [reference](reference.md#finding-git-and-the-errors-the-user-sees).
 
 According to a comment in the code, a Mac app started from the Finder gets the short system `PATH`
 (`/usr/bin:/bin:/usr/sbin:/sbin`), so it runs Apple's `/usr/bin/git`, not a Homebrew one. The
@@ -216,7 +213,7 @@ run can reach them:
 
 - **No pager, editor or prompt.** `--no-pager`, a pipe for stdout, `GIT_TERMINAL_PROMPT=0`, and
   `PAGER`, `EDITOR`, `VISUAL`, `SSH_ASKPASS` and every `GIT_*` variable removed.
-- **No external diff and no textconv.** `--no-ext-diff` on every `log` and `diff-tree`, and
+- **No external diff and no textconv.** For `diff.external` and `diff.<driver>.command`, `--no-ext-diff` on every `log` and `diff-tree`, and
   `--no-textconv` on `log`, `diff-tree` and `blame`; no `git diff` run exists.
 - **No filter driver.** For `status`, `ls-files` and blame on disk, every driver named in the
   config gets `clean`, `smudge` and `process` emptied and `required=false` through
@@ -286,13 +283,10 @@ second, and given up after 30 s (`STUCK_LIMIT`); it is then left to the system.
 
 ## Errors and cleanup
 
-The engine's `Error` ([`error.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/error.rs))
-carries what the user must be told, in plain English: Git not found, Git too old, not a
-repository, a repository owned by another user (with the `safe.directory` path), an unsupported
-(SHA-256) repository, Git failed (exit code and a stderr excerpt), Git could not be run, unreadable
-output, and Git stopped for silence. A failure in the middle of a history stream keeps the rows
-already sent. Cancelling is not an error: a load or run the program stopped itself sends no
-failure.
+The engine's errors carry what the user must be told, in plain English (the list is in the
+[reference](reference.md#finding-git-and-the-errors-the-user-sees)). A failure in the middle of a
+history stream keeps the rows already sent. Cancelling is not an error: a load or run the program
+stopped itself sends no failure.
 
 A run is stopped in every way the program can leave it:
 

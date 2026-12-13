@@ -107,6 +107,23 @@ temporary folder, proxy variables. The user's own system and global config still
 gitMedussa shows the repository as the user's Git sees it. Because every `GIT_*` variable goes, a
 user's `GIT_CONFIG_GLOBAL` redirection is ignored.
 
+### Finding Git and the errors the user sees
+
+`find_git` in [`git/locate.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/locate.rs) looks in this order:
+
+1. The first runnable `git` in the **absolute** folders of `PATH`. Relative and empty entries are
+   skipped, so a `git` in the current folder or inside a repository is never picked. "Runnable"
+   means a regular file and, on macOS, an execute bit.
+2. On Windows only, if none: `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`,
+   `%ProgramFiles(x86)%` and `%LOCALAPPDATA%\Programs` (a per-user install).
+3. Otherwise `Error::GitNotFound`.
+
+The engine's `Error` ([`error.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/error.rs))
+carries what the user must be told, in plain English: Git not found, Git too old, not a
+repository, a repository owned by another user (with the `safe.directory` path), an unsupported
+(SHA-256) repository, Git failed (exit code and a stderr excerpt), Git could not be run, unreadable
+output, and Git stopped for silence.
+
 ### Every Git invocation
 
 The table lists each typed run with its arguments after the global options and the repository
@@ -354,6 +371,18 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `MAX_LANE` | `u16::MAX - 1` | the highest lane; extra lines fold into it |
 | `CACHE_ROWS` | 512 rows | row texts the graph keeps ([`graph/rowtext.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/rowtext.rs)) |
 
+The layout's own benchmark (`tests/layout_bench.rs`, release build, Apple M1 Pro, 2026-12-04; a seeded 100,000-commit history with about 400 branches alive; component figures, not the official benchmark; the source's KB are binary kilobytes):
+
+| Measure | Value |
+|---|---|
+| `push_commit`, all 100,000 commits | 4.8 ms (48 ns each) |
+| `fill_window`, 60 rows anywhere, mean (worst of 3,000) | 24 µs (43 to 92 µs) |
+| `fill_window`, next page while scrolling | 21 µs |
+| Encoded rows | 288 KiB (2.95 bytes a row) |
+| Persistent memory, rows plus checkpoints | 701 KiB |
+| Widest row against most lines open | 418 against 417 lanes |
+| A naive layout that never reuses a lane | 7,770 lanes wide |
+
 ### Watcher and refresh
 
 | Constant | Value | Meaning |
@@ -365,6 +394,14 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `MAX_DIRS` | 3 | the most folders one Windows watcher watches |
 | `BUFFER_BYTES` | 64 KiB | the change buffer of each Windows directory handle |
 | `STOPPED_RETRY_AFTER` | 180 s | the retry after an automatic refresh stopped for silence |
+
+The watcher on each system ([`watch/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa-core/src/watch)):
+
+| System | Mechanism | Threads | Notes |
+|---|---|---|---|
+| macOS | One FSEvents stream for all the folders, with file-level events (`kFSEventStreamCreateFlagFileEvents`), a latency of `FSEVENTS_LATENCY` (50 ms) | none of gitMedussa's own: the callback and the timer run on a serial dispatch queue | No `WatchRoot` flag (it would hold a file descriptor for every ancestor folder) and no `NoDefer`. At most 256 streams per process (`STREAM_BUDGET`, half the measured limit of 512); a start beyond it fails clearly with `TooManyWatches`. A folder on a network volume is refused (`NotLocal`) |
+| Windows | `ReadDirectoryChangesW` with overlapped I/O, one directory handle per watched folder (one for an ordinary repository), a 64 KiB buffer each (`BUFFER_BYTES`), at most `MAX_DIRS` (3) | one thread, `gitmedussa-watch`, 256 KiB stack | A buffer overflow becomes a rescan. A UNC path or a mapped network drive is refused (`NotLocal`). Folders are read in turn (`turns.rs`), because `WaitForMultipleObjects` reports only the lowest signalled handle and a busy folder would starve the others |
+| Other systems | none | | `CannotWatch::Unsupported` |
 
 ### Settings
 
@@ -378,6 +415,17 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `MAX_BACKUPS` | 5 | `settings.txt.unreadable-<UTC time>` backups kept |
 | `HELD_OPEN_RETRIES` | 3, 20 ms apart | retries of a read or rename that another program blocks for a moment |
 | `SAVE_PAUSE` | 400 ms | the pause that gathers a burst of save requests into one write |
+
+What asks for a settings save ([`main_window/session.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window/session.rs)):
+
+| Event | Source |
+|---|---|
+| A tab opened, closed, moved or shown | `tab_event` in `main_window/session.rs`, `main_window/tabs.rs` |
+| The window activated or deactivated | `observe_window_activation` |
+| A divider's size or a panel's collapsed state became final | `Sizes` emits `Settled` on the end of a drag, a reset (double-click) or a collapse change, never while a drag moves |
+| A graph column width became final | the graph emits `ColumnsSettled` at the end of a drag or a reset |
+| A diff choice (layout, word diff, ignore whitespace, whole file) | `DiffEvent` in `main_window.rs` |
+| A file history choice | `HistoryEvent::ChoicesChanged` |
 
 ### The window
 

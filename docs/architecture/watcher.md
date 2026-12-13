@@ -1,10 +1,8 @@
 # Watcher and automatic refresh
 
 This page explains how gitMedussa notices that a repository changed on disk (a commit made in a
-terminal, a file saved in an editor, a branch switched) and refreshes what it shows without a
-reload. The idea: the watcher only says which kinds of things changed; the refresh decides what to
-read again, and when. It is for an engineer working on the watcher or the refresh, or wondering why
-a change took a moment to appear.
+terminal, a file saved in an editor) and refreshes what it shows. The idea: the watcher only says
+which kinds of things changed; the refresh decides what to read again, and when.
 
 ## Overview
 
@@ -43,11 +41,12 @@ loader thread as soon as the history load has opened the repository (`OpenedHook
 [Loading the history](loading-history.md)), before the first read, so no change can fall between
 the read and the watch.
 
-| System | Mechanism | Threads | Notes |
-|---|---|---|---|
-| macOS | One FSEvents stream for all the folders, with file-level events (`kFSEventStreamCreateFlagFileEvents`), a latency of `FSEVENTS_LATENCY` (50 ms) | none of gitMedussa's own: the callback and the timer run on a serial dispatch queue | No `WatchRoot` flag (it would hold a file descriptor for every ancestor folder) and no `NoDefer`. At most 256 streams per process (`STREAM_BUDGET`, half the measured limit of 512); a start beyond it fails clearly with `TooManyWatches`. A folder on a network volume is refused (`NotLocal`) |
-| Windows | `ReadDirectoryChangesW` with overlapped I/O, one directory handle per watched folder (one for an ordinary repository), a 64 KiB buffer each (`BUFFER_BYTES`), at most `MAX_DIRS` (3) | one thread, `gitmedussa-watch`, 256 KiB stack | A buffer overflow becomes a rescan. A UNC path or a mapped network drive is refused (`NotLocal`). Folders are read in turn (`turns.rs`), because `WaitForMultipleObjects` reports only the lowest signalled handle and a busy folder would starve the others |
-| Other systems | none | | `CannotWatch::Unsupported` |
+On macOS one FSEvents stream covers the folders, with file-level events and a latency of 50 ms,
+and its callback runs on a system dispatch queue. On Windows one `gitmedussa-watch` thread reads
+`ReadDirectoryChangesW` on one handle per folder, taking the folders in turn so a busy one cannot
+starve the others. Both systems refuse a folder on a network volume (`NotLocal`); other systems
+cannot watch (`CannotWatch::Unsupported`). The details of each system are in the
+[reference](reference.md#watcher-and-refresh).
 
 ## Sorting events into classes
 

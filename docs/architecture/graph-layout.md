@@ -1,9 +1,8 @@
 # Graph layout
 
-This page explains how gitMedussa decides which lane (column) each commit and each line of the
-commit graph sits in, how that result is stored in a few bytes a row, and how the graph view turns
-a screenful of rows into pixels. It is for an engineer who wants to change the layout or the
-painting, or who wants to know why the graph looks the way it does.
+This page explains how gitMedussa places each commit and each line of the graph in a lane, how it
+stores the result in a few bytes a row, and how it paints a screenful of rows. It is for an
+engineer changing the layout or the painting.
 
 ## The problem
 
@@ -188,15 +187,10 @@ build, Apple M1 Pro, 2026-12-04). It used a seeded 100,000-commit history with a
 alive at once. These are component figures, not part of the official benchmark. The source writes
 sizes in KB; its bytes-a-row figures show that it means binary kilobytes, so this page writes KiB.
 
-| Measure | Value |
-|---|---|
-| `push_commit`, all 100,000 commits | 4.8 ms (48 ns each) |
-| `fill_window`, 60 rows anywhere, mean (worst of 3,000) | 24 µs (43 to 92 µs) |
-| `fill_window`, next page while scrolling | 21 µs |
-| Encoded rows | 288 KiB (2.95 bytes a row) |
-| Persistent memory, rows plus checkpoints | 701 KiB |
-| Widest row against most lines open | 418 against 417 lanes |
-| A naive layout that never reuses a lane | 7,770 lanes wide |
+Pushing all 100,000 commits took 4.8 ms (48 ns each), and a 60-row window anywhere took 24 µs on
+average. The rows took 288 KiB (2.95 bytes a row), and rows plus checkpoints 701 KiB. The widest
+row was 418 lanes for 417 lines open, against 7,770 lanes for a layout that never reuses a lane.
+The full table is in the [reference](reference.md#the-graph).
 
 On the project's benchmark repository the same documentation gives 85 lanes at the widest row,
 2.2 bytes a row, 310 KiB of layout, and 6.5 µs for a 60-row window. On one real repository of

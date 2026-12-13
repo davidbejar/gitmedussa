@@ -16,12 +16,12 @@ The core runs and parses Git's output: `FileLogRun` in
 [`file_log/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa-core/src/file_log)
 for the two `git log` runs, and `BlameRun` and `BlameModel` in
 [`blame/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa-core/src/blame).
-The application crate holds the screen: its workers in
+The application crate holds the screen: its workers (`HistorySource`) in
 [`history/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/source.rs),
 the view and its list as pure state in
 [`history/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/view.rs)
 and [`history/model.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/model.rs),
-and the File view in [`history/file_view/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa/src/history/file_view).
+and the File view with its source (`FileSource`) in [`history/file_view/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa/src/history/file_view).
 
 Each source sends messages over a channel that one foreground task of the view drains. The task
 applies every waiting message in one update and notifies once, so a burst of batches is one change

@@ -1,9 +1,7 @@
 # Loading the history
 
-This page follows a repository's history from the `git log` process to the rows on screen: who
-starts the load, how the output is parsed and packed, how the batches reach the window, how stashes
-and refs join in, where the time goes in the first quarter second, and how a refresh compares the
-history again. It is for an engineer who wants to change the loader or the commit store.
+This page follows a repository's history from the `git log` process to the rows on screen, for an
+engineer who wants to change the loader or the commit store.
 
 ## The pipeline at a glance
 

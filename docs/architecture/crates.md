@@ -1,10 +1,9 @@
 # Crates and dependencies
 
-This page describes the Cargo workspace of gitMedussa 0.5.1: the three crates, what each one owns,
-the rules that keep them apart, and the external crates the product depends on and why. It is
-written for an engineer who wants to find their way around the source. The idea to take away: the
-core knows nothing of the window, and only the core starts Git. That is why the history load can
-start before the window exists, and why most of the program is tested without a window.
+This page describes the Cargo workspace of gitMedussa 0.5.1: the three crates, the rules that keep
+them apart, and the external crates with the reason for each. The idea: the core knows nothing of
+the window, and only the core starts Git. So the history load can start before the window exists,
+and most of the program is tested without one.
 
 ## The workspace at a glance
 

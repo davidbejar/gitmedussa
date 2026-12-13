@@ -1,10 +1,8 @@
 # Diffs
 
-This page describes how gitMedussa produces and shows a diff: from a click on a changed file,
-through the worker that reads both versions of the file from Git, the Rust diff engine and the
-limits that protect the window from huge files, to the Diff view that draws only the rows on
-screen. It is for an engineer working on the commit details panel, the diff engine or the Diff
-view.
+This page follows a diff from a click on a changed file to the painted rows: the worker that reads
+both versions from Git, the Rust diff engine and its limits, and the Diff view. It is for an
+engineer working on any of them.
 
 ## The split of work
 
@@ -162,7 +160,8 @@ same diff engine both texts. That read runs on GPUI's background executor
 ([`graph/wip_diff.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/wip_diff.rs)).
 Working files are opened read-only and not followed through a link.
 
-A file that a filter driver rewrites (Git LFS, for example) cannot be compared exactly without
+A file that a filter driver rewrites (its `filter` attribute names a driver with a clean or process
+command; Git LFS, for example) cannot be compared exactly without
 running that driver, and gitMedussa never runs it. Such a file is listed only when Git can see a
 change without the filter: its size, mode or type changed, or it was deleted. Its diff is a
 `UsesFilter` panel, not lines. The details are in
