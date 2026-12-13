@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "scenario": "idle",
+  "product_version": "0.5.1",
+  "status": "ok",
+  "dataset": null,
+  "commits": null,
+  "first_frame_ms": 197.225,
+  "since_launch_ms": 203.757,
+  "main_start_after_launch_ms": 6.532,
+  "refresh_hz": 120.000,
+  "idle_seconds": 30
+}
