@@ -15,7 +15,7 @@ Decided 2026-12-08: one task of this iteration is a security pass. It decides th
 for reading a repository, which stays a proposal until then.
 
 Decided 2026-12-08: this documentation work includes a list of known issues and limitations, from
-the decisions of 2026-12-08 in the [architecture decisions](../../architecture/decisions.md):
+the decisions of 2026-12-08 in the [architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-08-iteration-3):
 
 - A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its
   helper commits visible (item 12).
@@ -33,7 +33,7 @@ the decisions of 2026-12-08 in the [architecture decisions](../../architecture/d
 ## Documentation push (version 0.5.1, no new version)
 
 Decided 2026-12-13 by the maintainer, in the nine decisions recorded in the
-[architecture decisions](../../architecture/decisions.md) under "Decisions of 2026-12-13: the
+[architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-13-the-documentation-push) under "Decisions of 2026-12-13: the
 documentation push". It is documentation only: a new README, a documentation site built with
 MkDocs and published on GitHub Pages, and numbered decision records. It changes no behaviour of
 the application and no version: the product stays at 0.5.1. It changes documents only; the application

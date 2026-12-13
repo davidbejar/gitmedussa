@@ -114,8 +114,157 @@ nav:
       - architecture/settings-and-state.md
       - architecture/memory.md
       - architecture/ui-gpui.md
+      - Implementation notes:
+          - architecture/notes/index.md
+          - architecture/notes/git-engine-safety.md
+          - architecture/notes/ignored-folders.md
+          - architecture/notes/stashes.md
+          - architecture/notes/windows-title-bar.md
+          - architecture/notes/blame-core.md
+          - architecture/notes/file-history-runs.md
+          - architecture/notes/file-history-screen.md
+          - architecture/notes/file-view-and-blame-gutter.md
+          - architecture/notes/uncommitted-row.md
+          - architecture/notes/file-context-menu.md
+          - architecture/notes/divider-and-saved-layout.md
+          - architecture/notes/side-panels.md
       - Decision records:
           - decisions/index.md
+          - Architecture and process:
+              - decisions/template.md
+              - decisions/adr/source-map.md
+              - Architecture:
+                  - decisions/adr/0001-put-speed-first-then-the-interface-then-one-codebase.md
+                  - decisions/adr/0018-screen-reader-support-is-not-a-goal.md
+                  - decisions/adr/0023-read-through-long-lived-git-processes.md
+                  - decisions/adr/0035-split-the-code-into-a-core-and-an-application-crate.md
+                  - decisions/adr/0038-abort-on-panic-in-release-builds.md
+                  - decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md
+                  - decisions/adr/0042-build-the-long-lived-git-process-in-iteration-2.md
+                  - decisions/adr/0044-compute-line-diffs-in-rust.md
+                  - decisions/adr/0046-serve-file-contents-through-one-cat-file-per-repository.md
+                  - decisions/adr/0047-compare-a-merge-commit-with-its-first-parent.md
+                  - decisions/adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md
+                  - decisions/adr/0056-run-each-diff-on-its-own-thread.md
+                  - decisions/adr/0059-cancel-a-git-read-only-after-it-stalls.md
+                  - decisions/adr/0060-diff-view-behaviour-of-iteration-2.md
+                  - decisions/adr/0061-parse-commit-objects-in-the-details-worker.md
+                  - decisions/adr/0062-use-the-native-menu-bar-on-macos-only.md
+                  - decisions/adr/0063-watch-the-git-folder-and-the-working-files.md
+                  - decisions/adr/0065-keep-the-users-place-across-a-refresh.md
+                  - decisions/adr/0066-fall-back-when-a-folder-cannot-be-watched.md
+                  - decisions/adr/0068-ask-the-user-after-30-seconds-of-git-silence.md
+                  - decisions/adr/0069-stop-a-silent-refresh-after-45-seconds.md
+                  - decisions/adr/0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md
+                  - decisions/adr/0083-accept-iteration-3s-stash-behaviour.md
+                  - decisions/adr/0085-accept-the-watchers-known-limits.md
+                  - decisions/adr/0086-accept-the-git-time-out-texts-and-show-the-rows-loaded.md
+                  - decisions/adr/0090-accept-the-filtered-file-count-and-interface-deviations.md
+                  - decisions/adr/0092-find-stashes-in-reftable-repositories.md
+                  - decisions/adr/0101-keep-background-tabs-loaded.md
+                  - decisions/adr/0102-save-the-session-in-one-small-text-file.md
+                  - decisions/adr/0104-search-the-subject-the-author-and-the-hash.md
+                  - decisions/adr/0108-read-a-files-history-with-git-log-follow.md
+                  - decisions/adr/0109-stream-blame-with-git-blame-incremental.md
+                  - decisions/adr/0110-keep-an-unreadable-settings-file-as-a-backup.md
+                  - decisions/adr/0111-force-the-native-windows-title-bar-dark.md
+                  - decisions/adr/0113-give-each-saved-size-exactly-one-settings-key.md
+              - Technology:
+                  - decisions/adr/0013-write-the-core-in-rust.md
+                  - decisions/adr/0014-let-the-git-program-do-the-git-work.md
+                  - decisions/adr/0015-use-the-git-installed-on-the-machine.md
+                  - decisions/adr/0016-support-apple-silicon-macs-and-windows-x64-and-arm64.md
+                  - decisions/adr/0019-choose-the-ui-toolkit-by-measured-probes.md
+                  - decisions/adr/0022-use-gpui-for-the-interface.md
+                  - decisions/adr/0030-trial-gpui-component-before-adopting-it.md
+                  - decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md
+                  - decisions/adr/0040-pin-gpui-to-one-zed-commit.md
+                  - decisions/adr/0052-require-macos-27.md
+                  - decisions/adr/0053-use-gix-imara-diff.md
+                  - decisions/adr/0067-pick-the-watcher-by-measurement.md
+                  - decisions/adr/0073-use-our-own-calls-to-the-os-for-file-watching.md
+                  - decisions/adr/0089-require-git-2-31-0.md
+                  - decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md
+                  - decisions/adr/0103-use-nucleo-matcher-without-rayon.md
+              - Performance:
+                  - decisions/adr/0002-design-for-100000-commits-and-hundreds-of-branches.md
+                  - decisions/adr/0029-gate-each-iteration-on-three-speed-figures.md
+                  - decisions/adr/0031-leave-syntax-colouring-out-of-milestone-1.md
+                  - decisions/adr/0033-record-benchmark-results-in-the-repository.md
+                  - decisions/adr/0048-do-not-load-very-large-diffs-until-asked.md
+                  - decisions/adr/0049-compute-a-binary-files-md5-only-on-request.md
+                  - decisions/adr/0051-pin-the-benchmark-window-and-flag-unofficial-runs.md
+                  - decisions/adr/0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md
+                  - decisions/adr/0055-use-myers-above-100000-lines.md
+                  - decisions/adr/0057-list-changed-files-with-two-diff-tree-runs.md
+                  - decisions/adr/0058-open-two-more-readers-while-a-diff-is-open.md
+                  - decisions/adr/0064-refresh-automatically-only-while-the-window-can-be-seen.md
+                  - decisions/adr/0071-benchmark-iteration-3-with-the-watcher-on.md
+                  - decisions/adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md
+                  - decisions/adr/0084-read-the-ignored-folder-list-when-ignore-rules-change.md
+                  - decisions/adr/0087-count-ahead-and-behind-for-all-branches-with-a-fallback.md
+                  - decisions/adr/0091-reduce-refresh-memory-at-the-source.md
+                  - decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md
+                  - decisions/adr/0097-count-ahead-and-behind-in-batches.md
+                  - decisions/adr/0099-postpone-the-third-window-drawable.md
+                  - decisions/adr/0100-lift-the-gates-to-350-ms-and-120-mb.md
+                  - decisions/adr/0112-record-file-history-and-blame-figures-without-gating.md
+                  - decisions/adr/0123-keep-or-free-the-icon-cache.md
+                  - decisions/adr/0124-stacked-letters-of-the-collapsed-strips.md
+              - Testing:
+                  - decisions/adr/0009-develop-test-first.md
+                  - decisions/adr/0021-allow-untested-interface-code-in-probes-only.md
+                  - decisions/adr/0043-allow-untested-code-the-test-platform-cannot-observe.md
+                  - decisions/adr/0072-test-the-watcher-with-injected-events.md
+                  - decisions/adr/0095-run-the-macos-ci-locally.md
+              - Release:
+                  - decisions/adr/0007-only-the-maintainer-merges-tags-and-publishes.md
+                  - decisions/adr/0017-publish-unsigned-builds.md
+                  - decisions/adr/0028-ship-installers-from-every-iteration.md
+                  - decisions/adr/0036-use-the-bundle-identifier-io-github-davidbejar-gitmedussa.md
+                  - decisions/adr/0037-build-windows-installers-with-inno-setup.md
+                  - decisions/adr/0106-version-the-product-from-0-4-0.md
+                  - decisions/adr/0107-release-by-pushing-a-version-tag.md
+              - Security:
+                  - decisions/adr/0045-never-run-external-diff-programs-or-textconv.md
+                  - decisions/adr/0070-never-run-programs-a-repository-names.md
+                  - decisions/adr/0076-switch-off-every-filter-driver-for-working-file-reads.md
+                  - decisions/adr/0077-read-stashes-with-a-typed-log-run.md
+                  - decisions/adr/0078-read-only-a-work-tree-that-belongs-to-the-repository.md
+                  - decisions/adr/0079-allow-only-typed-git-runs.md
+                  - decisions/adr/0080-threat-model-for-reading-a-repository.md
+                  - decisions/adr/0088-strip-git-variables-from-gits-environment.md
+              - Process:
+                  - decisions/adr/0003-interview-the-maintainer-first.md
+                  - decisions/adr/0004-explain-the-work-then-wait-for-a-go.md
+                  - decisions/adr/0005-the-main-session-orchestrates-subagents-make-changes.md
+                  - decisions/adr/0006-fit-each-subagent-to-its-task.md
+                  - decisions/adr/0008-name-every-subagents-model-and-effort.md
+                  - decisions/adr/0010-research-design-architecture-then-roadmap.md
+                  - decisions/adr/0011-never-commit-to-main.md
+                  - decisions/adr/0012-commits-name-the-model-that-made-them.md
+                  - decisions/adr/0020-keep-probe-code-as-frozen-reference.md
+                  - decisions/adr/0024-build-milestone-1-as-a-read-only-viewer.md
+                  - decisions/adr/0025-run-each-iteration-on-its-own-branch.md
+                  - decisions/adr/0026-review-every-piece-of-work-independently.md
+                  - decisions/adr/0027-park-questions-and-continue.md
+                  - decisions/adr/0032-give-agents-rust-analyzer-and-gpui-skills.md
+                  - decisions/adr/0034-work-in-parallel-in-separate-worktrees.md
+                  - decisions/adr/0074-interview-through-the-question-dialog.md
+                  - decisions/adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md
+                  - decisions/adr/0094-close-iteration-3-and-plan-a-fix-round.md
+                  - decisions/adr/0096-answer-iteration-3s-open-questions.md
+              - Documentation:
+                  - decisions/adr/0105-redact-the-start-of-the-path-in-published-screenshots.md
+                  - decisions/adr/0114-rewrite-the-readme-for-a-newcomer.md
+                  - decisions/adr/0115-write-in-a-confident-plain-voice.md
+                  - decisions/adr/0116-link-technical-detail-from-the-readme.md
+                  - decisions/adr/0117-show-more-pictures-of-the-application.md
+                  - decisions/adr/0118-publish-a-documentation-site-with-mkdocs.md
+                  - decisions/adr/0119-record-one-numbered-record-per-decision.md
+                  - decisions/adr/0120-draw-diagrams-in-mermaid-with-a-few-svg-pictures.md
+                  - decisions/adr/0121-move-documents-freely-and-lose-nothing.md
+                  - decisions/adr/0122-give-the-technical-pages-a-high-level-of-detail.md
           # design-records:begin (generated)
           - Design decisions:
               - decisions/design/index.md
@@ -319,7 +468,7 @@ nav:
           - project/roadmap-source-map.md
   - Records (being reorganised):
       - Old roadmap address: roadmap.md
-      - Architecture decisions: architecture/decisions.md
+      - Architecture decisions (moved): architecture/decisions.md
       - Watcher comparison: architecture/watcher-comparison.md
       - Design decisions: design/decisions.md
       - Logo: design/logo/README.md

@@ -35,7 +35,7 @@ Merges of reviewed work into the iteration branch are done by Haiku, low.
 user, the commit details and diff reading. Iteration 1 reads the history with one streaming `git`
 run per load, and it never writes into a repository: if the commit-graph file is missing, the
 history loads slower and the application shows a hint with the Git command that creates it (see the
-[architecture decisions](../../architecture/decisions.md)).
+[architecture decisions](../../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md)).
 
 **Risks.** GPUI ships few ready-made parts, so the graph rows and scrolling are built by hand. The
 lane layout is the largest piece of design work in the milestone.

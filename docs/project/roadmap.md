@@ -1,6 +1,6 @@
 # Roadmap
 
-Where gitMedussa is going, what each step brought so far, and what comes next. It is for anyone who wants to understand the project's path; the detail of every step is one link away. The plan was written on 2026-12-03 from an interview with the maintainer and follows the [architecture decisions](../architecture/decisions.md) and the approved [design](../decisions/design/index.md).
+Where gitMedussa is going, what each step brought so far, and what comes next. It is for anyone who wants to understand the project's path; the detail of every step is one link away. The plan was written on 2026-12-03 from an interview with the maintainer and follows the [architecture decisions](../decisions/index.md) and the approved [design](../decisions/design/index.md).
 
 ## In short
 

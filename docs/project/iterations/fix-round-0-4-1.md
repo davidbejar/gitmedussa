@@ -14,7 +14,7 @@ cut from main at `e7dfba7` (the merge of pull request #25, version 0.4.0). Work 
 0.4.1 follows only on the maintainer's word (see "How an iteration runs", step 11).
 
 **Decisions of 2026-12-11.** The full record is in the
-[architecture decisions](../../architecture/decisions.md) and the [design decisions](../../decisions/design/index.md).
+[architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-11-fix-round-after-iteration-4-versions-tags-and-releases) and the [design decisions](../../decisions/design/index.md).
 
 - Versions: iteration 4 is 0.4.0, this round is 0.4.1, milestone 1 will be 1.0.0. The version lives
   in the workspace version of `Cargo.toml`; the installers' file names follow it.
