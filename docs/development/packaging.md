@@ -1,5 +1,7 @@
 # Packaging: dmg and Windows installers
 
+How the installers are made, tested and published as a release, and how to open an unsigned one. It is for the maintainer and for anyone who wants to build or inspect an installer; [making a release](release.md) is the short version. A **dmg** is the macOS disk image that holds the application. **Unsigned** means the installer carries no publisher certificate, so the operating system warns before it runs. **CI** is GitHub's automatic build of every pull request.
+
 CI turns the release executable into one installer per target. All installers are unsigned. The
 work is done by `.github/workflows/package.yml` and the scripts in `packaging/`.
 
@@ -109,7 +111,7 @@ Every package job installs and starts the result, so a broken installer fails CI
 them from `docs/design/logo/` using macOS tools (a small AppKit program built with `swiftc` draws the
 SVGs on a transparent background, `iconutil`, and `python3` to write the `.ico`). Each size comes from the logo version meant for it (full mark
 from 128 px, the 64 px and 32 px versions below) on the `#20242b` tile. macOS icons keep the
-standard margin; Windows icons fill the canvas. The tile and mark placement is my choice, not part
+standard margin; Windows icons fill the canvas. The tile and mark placement is a working choice of the packaging author, not part
 of the approved logo: the designer should look at it.
 
 ### The icon inside the Windows executable
@@ -259,9 +261,9 @@ on your Mac" (support.apple.com/102445), for macOS Catalina and later with Sequo
    **Open Anyway** next to the gitMedussa message. Confirm with your password, then click **Open**.
 
 That page does not mention Control-click or right-click, and its steps carry no version caveat. The
-Control-click, Open route of older macOS versions is not described there; I could not verify that
+Control-click, Open route of older macOS versions is not described there; the author could not verify that
 Apple removed it in macOS Sequoia. Advanced alternative, not from
-Apple's page: `xattr -dr com.apple.quarantine /Applications/gitMedussa.app`. I could not test any
+Apple's page: `xattr -dr com.apple.quarantine /Applications/gitMedussa.app`. the author could not test any
 of this here (no downloaded copy was run on a Mac). The Open Anyway steps are confirmed by Apple's
 page; the exact wording on macOS 26 is not.
 
