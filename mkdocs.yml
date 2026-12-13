@@ -12,6 +12,7 @@ exclude_docs: |
   benchmarks/*/attempt-*/
   requirements*.txt
   assets/vendor/README.md
+  assets/screens/README.md
   # The mockups load web fonts from another host; the site makes no request to a third party.
   design/mockup/*.html
 
@@ -114,6 +115,7 @@ nav:
       - architecture/settings-and-state.md
       - architecture/memory.md
       - architecture/ui-gpui.md
+      - architecture/reference.md
       - Implementation notes:
           - architecture/notes/index.md
           - architecture/notes/git-engine-safety.md
@@ -431,6 +433,7 @@ nav:
   - Security:
       - security/data-handling.md
       - security/threat-model.md
+      - security/threat-model-evidence.md
       - security/releases-and-supply-chain.md
   - Development and method:
       - Development:
