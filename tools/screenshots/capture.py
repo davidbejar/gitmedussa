@@ -319,7 +319,7 @@ def about_refusal(chosen, out):
     would be written into the published pictures folder, else None."""
     if "about" not in [shot.name for shot in chosen]:
         return None
-    parts = os.path.normpath(out).replace(os.sep, "/").split("/")
+    parts = [part.lower() for part in os.path.realpath(out).replace(os.sep, "/").split("/")]
     for i in range(len(parts) - 2):
         if parts[i:i + 3] == ["docs", "assets", "screens"]:
             return ("refusing to write about.png into a folder named docs/assets/screens: the About card shows the "

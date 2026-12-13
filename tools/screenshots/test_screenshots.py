@@ -293,6 +293,28 @@ class Plans(unittest.TestCase):
             self.assertIn("about.png", stderr.getvalue())
             self.assertIn("docs/assets/screens", stderr.getvalue())
 
+    def test_about_refusal_resolves_symlinks_relative_paths_and_case(self):
+        about = [s for s in capture.spare_shots() if s.name == "about"]
+        with tempfile.TemporaryDirectory() as tmp:
+            screens = os.path.join(tmp, "docs", "assets", "screens")
+            sibling = os.path.join(tmp, "docs", "assets", "other")
+            os.makedirs(screens)
+            os.makedirs(sibling)
+            link = os.path.join(tmp, "shortcut")
+            os.symlink(screens, link)
+            self.assertIsNotNone(capture.about_refusal(about, link))
+            self.assertIsNotNone(capture.about_refusal(about, os.path.join(tmp, "docs", "assets", "Screens")))
+            self.assertIsNone(capture.about_refusal(about, sibling))
+            before = os.getcwd()
+            try:
+                os.chdir(screens)
+                self.assertIsNotNone(capture.about_refusal(about, "."))
+                os.chdir(sibling)
+                self.assertIsNotNone(capture.about_refusal(about, "../screens"))
+                self.assertIsNone(capture.about_refusal(about, "."))
+            finally:
+                os.chdir(before)
+
     def test_about_is_allowed_in_another_folder(self):
         about = [s for s in capture.spare_shots() if s.name == "about"]
         self.assertIsNone(capture.about_refusal(about, "/tmp/elsewhere"))
