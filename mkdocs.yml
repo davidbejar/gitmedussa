@@ -61,6 +61,8 @@ markdown_extensions:
   - tables
   - footnotes
   - attr_list
+  # Needed by the landing page's grid cards (`<div class="grid cards" markdown>`).
+  - md_in_html
   - toc:
       permalink: true
   - pymdownx.highlight:

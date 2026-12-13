@@ -1,232 +1,260 @@
 <p align="center">
-  <img src="docs/design/logo/gitmedussa-mark.svg" alt="gitMedussa logo: a green Medusa face with five coloured snakes rising like branch lanes" width="160">
+  <img src="docs/design/logo/gitmedussa-mark.svg" alt="The gitMedussa logo: a green Medusa face with five coloured snakes rising from it like the lanes of a commit graph" width="128">
 </p>
 
 <h1 align="center">gitMedussa</h1>
 
 <p align="center">
-  <strong>See your whole Git history, instantly.</strong><br>
-  A fast, light and beautiful Git client for macOS and Windows, built around a visual commit graph.
+  <strong>See your whole Git history, every branch at once.</strong><br>
+  A free, open-source desktop Git client for macOS and Windows, built to stay fast on very large repositories.
 </p>
 
 <p align="center">
-  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window with three repository tabs (harbor, lantern and atlas): the branch list on the left, a coloured commit graph with branch labels and avatars in the middle, an Uncommitted changes row at the top of the graph, and the right panel collapsed to a thin Details strip" width="900">
+  <a href="https://github.com/davidbejar/gitmedussa/releases">Download</a> ·
+  <a href="https://davidbejar.github.io/gitmedussa/">Documentation</a> ·
+  <a href="#how-it-is-built-one-maintainer-a-team-of-ai-agents">How it is built</a>
 </p>
 
-<p align="center">
-  <em>Version 0.5.0 (this picture was not retaken for 0.5.1), built from its source. Three synthetic sample repositories are open as tabs; the
-  one shown has 20,000 commits and 60 branches. The start of the path in the status bar is covered.</em>
-</p>
+<!-- picture: overview | The main window at 1440 x 900 points, built from 0.5.1, on the invented demo repository: three repository tabs; the branches panel open with Local folders and a tick on the checked-out branch; the graph in the wide layout with crossing coloured lanes, branch and tag labels and initials avatars; the Uncommitted changes row with its snake head at the top; nothing selected, so the details panel is the thin Details strip; the start of the status-bar path redacted | alt: The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head | caption: An invented demo repository, with two more open as tabs. The dimmed buttons in the toolbar, such as Pull, Push, Branch and Stash, belong to features that are not built yet. -->
 
-## What is gitMedussa?
+gitMedussa draws a Git repository the way you picture it: as a map. Each branch runs down its own
+coloured lane, each commit shows who made it and when, and one click shows what changed. It is for
+developers and reviewers who want to understand a project's history at a glance.
 
-Every project has a story: who changed what, on which branch, and when. Git keeps that story, but
-it hides it behind a command line. gitMedussa draws it as a map. Branches run side by side as
-coloured lanes, every commit has a face and a name, and one click shows what changed.
+- **Fast on large repositories.** Designed for 100,000 commits and hundreds of branches, and
+  measured on a test repository of that size.
+- **Light.** Low memory use, and a download of about 3 MB on a Mac.
+- **Mac and Windows.** Macs with Apple Silicon, and Windows on x64 and ARM64, from one codebase.
+- **Free forever, and open source.** No paid tier and no account. The code is under GPL-3.0.
 
-It is a desktop Git client for developers, reviewers and team leads who want to understand a
-project's history at a glance. It is inspired by the early, free versions of GitKraken. It is free
-forever, with no paid tier, it is open source, and it needs no account. It works with the Git you
-already have and with the remotes and credentials you already use.
+## Today: a fast way to read history
 
-**Today it is a viewer.** It reads a repository and never changes it. Committing, branching and
-pushing are designed but not built yet. See [What it does today](#what-it-does-today) and
-[What is not here yet](#what-is-not-here-yet).
+gitMedussa reads your repository and never changes it. It has no command that commits, switches
+branches, stashes, pulls or pushes, and [a test](crates/gitmedussa-core/src/git/run/hostile.rs)
+runs every Git command it uses against a repository and checks that not one byte of it changes.
+Its own code makes no network connections either, and it keeps Git off the network. Writing comes
+next, in the second milestone of the [roadmap](#roadmap).
 
-The technical details (architecture, security, goals, roadmap, benchmarks) are in the
-[Documentation](#documentation) section at the end.
-
-## Why it is worth a look
-
-**Fast, and small.** Speed and low memory come before every feature. gitMedussa is written in Rust,
-has no garbage collector and no browser engine, and draws its own interface on the graphics card with
-[GPUI](docs/architecture/decisions.md). Each iteration is measured against fixed limits on a
-synthetic repository of 100,000 commits and about 400 branches. The latest official run (the
-version 0.5.1 build, 2026-12-13, a MacBook Pro with an M1 Pro chip and 16 GB):
-
-| What is measured | Result | Limit |
-|---|---|---|
-| First rows of the graph, warm start | median 217 ms, worst of 10 launches 242 ms | under 350 ms |
-| Memory when idle, with the repository open | median 78.4 MB | under 120 MB |
-| Memory growth after five minutes of scrolling | 0.8 % | under 10 % |
-
-Two more figures are recorded and not limited. On a file of 4,985 lines with 2,040 commits in its
-history, the history list is complete after a median of 388 ms and the whole file is blamed after
-1.2 s. Searching the 100,000 commits for a common word settles in about 160 ms.
-
-How to read these figures:
-
-- The first-rows and memory limits were raised from 300 ms and 100 MB on 2026-12-10.
-- They come from one Mac and one synthetic repository. The product benchmark runs only on the
-  maintainer's Mac; its figures are not Windows figures.
-- The idle memory has two levels about 16 MB apart, from one launch to the next, because the window
-  sometimes holds one more graphics buffer. The last four official runs read 78.5, 94.5,
-  80.8 and 78.4 MB. See
-  [idle memory is bimodal](docs/benchmarks/README.md#idle-memory-is-bimodal).
-- The method, the machine, the dataset and every figure are in the
-  [benchmark notes](docs/benchmarks/README.md) and in the
-  [0.5.1 result](docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md).
-
-**Beautiful is a feature, not a finish.** The look is designed first and approved before it is built:
-a dark interface in the spirit of the early, much-loved Git clients, redrawn with its own palette,
-type and icons. See the [design decisions](docs/design/decisions.md) and the
-[design mockups](docs/design/mockup/README.md).
-
-**One codebase for macOS and Windows.** Apple Silicon Macs and Windows on x64 and ARM64. CI builds
-and tests all three.
-
-**It works with the Git you have.** gitMedussa uses the Git installed on your machine (version 2.31
-or newer) and bundles none. There is no sign-in, no account and no cloud.
-
-**Free forever, and open.** gitMedussa is free and will stay free: no paid tier, no account to
-create, and no feature behind a paywall. This is a promise, not a trial period. The source is released
-under the GPL-3.0 licence, so you can read it, build it, change it and share it. The copy you
-install is yours to keep.
-
-## What it does today
-
-<p align="center">
-  <img src="docs/design/screenshots/file-history-blame.png" alt="The file history screen of gitMedussa on the File view with blame on: the list of commits that changed the file, with an Uncommitted changes row at the top, and on the right the file's lines with a blame gutter showing the author, the age and the commit of each block of lines, and two switches, Detect moved lines and Detect copied lines" width="900">
-</p>
-
-<p align="center">
-  <em>The history of one file, with blame. The list on the left follows the file across renames, with the
-  file's uncommitted changes as the top row. On the right, the file with a gutter that says who last
-  changed each block of lines, when, and in which commit. The blame fills in as Git answers.</em>
-</p>
-
-- **A commit graph across all your branches.** Coloured lanes, branch and tag labels, an avatar on
-  every commit, and the message and date beside it. It is designed for histories of 100,000 commits
-  and hundreds of branches.
-- **Commit details in one click.** Author, date, message, parents and the list of changed files,
-  with lines added and removed for each file. Click a parent to jump to it.
-- **Diffs you can read.** Unified, split and inline views, word-level highlighting, and an option to
-  ignore whitespace. Very large files wait for your say-so instead of freezing the window.
-- **File history and blame (since version 0.5.0).** Open it from the History button in a diff, from an icon on a
-  changed-file row, or from a right-click menu on a file ("File history", "File blame", "Copy file
-  path"). The list follows renames. "Show N later commits" adds the newer ones. The blame has two
-  switches, "Detect moved lines" and "Detect copied lines". "Show in graph" jumps to the commit.
-- **Your uncommitted work, at a glance.** A row at the top of the graph, marked by a small snake,
-  lists what is staged, unstaged and untracked, each with its diff. A file's history has its own
-  "Uncommitted changes" row.
-- **A left panel to navigate by name.** Local branches, remotes, tags and stashes, with counts, a
-  filter box, and how far each branch is ahead of or behind its remote. It folds into a thin
-  "Branches" strip (Cmd/Ctrl+B).
-- **Panels and columns you can resize (version 0.5.1).** Drag the edge of the left or right panel,
-  of the history list, of the blame gutter or of a graph column; a double-click puts it back, and
-  the sizes are kept between launches. Cmd/Ctrl+Alt+B folds the right panel.
-- **Search commits.** Cmd/Ctrl+F lights up the matching commits and dims the others, with a match
-  count. It looks at the first line of the message, the author and the hash.
-- **A finder for everything.** Cmd/Ctrl+P opens one box for repositories, branches, tags, stashes,
-  the changed files of the selected commit, and commands.
-- **Repository tabs.** Open several repositories at once. Cmd/Ctrl+1 to 9 switches between them.
-- **It keeps itself up to date.** Edit a file or commit from another program and the view follows,
-  with no reload.
-- **It remembers.** Your open tabs, recent repositories and view choices come back at the next
-  start. They are kept in one small file in your user folder, never in a repository. See
-  [the settings file](docs/development/settings-file.md).
-
-<p align="center">
-  <img src="docs/design/screenshots/diff-view.png" alt="A file diff in gitMedussa in the unified view, with changed words highlighted inside the removed and added lines, beside the commit graph squeezed to one column" width="900">
-</p>
-
-<p align="center">
-  <em>A diff in the unified view, with word-level highlighting. The diff is the application's built-in
-  sample document, shown in the window of a sample repository.</em>
-</p>
-
-Greyed-out buttons in the pictures (Undo, Redo, Pull, Push, Branch, Stash, Pop) belong to features
-that are designed but not built yet. The right panel shows the details of a selected commit; in the
-pictures nothing is selected, so it is a thin "Details" strip.
-
-## What is not here yet
-
-gitMedussa does not write to a repository. Designed and approved, not built:
-
-- Staging, committing, branches, fetch, pull and push (milestone 2)
-- Right-click actions on commits and branches (cherry-pick, revert, reset, tags), and dragging one
-  branch onto another to merge or rebase (milestone 3)
-- A merge conflict tool and an interactive rebase (milestone 4)
-
-The [roadmap](docs/roadmap.md) says what is built and what is planned.
+So today it is for reading history: how the branches grew and merged, what each commit changed,
+and who last changed a line, and when. Keep committing from your terminal or editor as usual;
+gitMedussa notices the changes on disk and updates itself.
 
 ## Get it
 
-Version 0.4.1 is the latest release. It is on the repository's
-[Releases page](../../releases) as a pre-release, with a `.dmg` for macOS on Apple Silicon and a
-setup program for Windows on x64 and on ARM64, and a file of checksums. Releases below 1.0.0 are
-pre-releases.
+Download the installer for your computer from the
+[Releases page](https://github.com/davidbejar/gitmedussa/releases):
 
-- The installers are **unsigned**, so macOS and Windows show a warning when you open them.
-  [Installing an unsigned build](docs/development/packaging.md#installing-an-unsigned-build) says
-  what to click.
-- The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or ARM64.
-- The pictures above are of version 0.5.0. Versions 0.5.0 and 0.5.1 are built but **not released
-  yet**. 0.5.0 adds the file history and blame, the "Uncommitted changes" row of a file, the
-  right-click menu on files and a dark title bar on Windows. 0.5.1 adds resizable panels, dividers
-  and graph columns, a collapsible left panel with two keyboard shortcuts, a smaller snake head for
-  stashes and "Show blame" from a diff. They are released when the maintainer says so.
+- **Mac:** the `.dmg`, for Macs with Apple Silicon and macOS 27 or later. Drag gitMedussa to
+  Applications.
+- **Windows:** the setup program for x64 or for ARM64. It installs for your user only, without
+  administrator rights.
+
+You also need **Git 2.31.0 or newer**: gitMedussa uses your Git and bundles none. The installers
+are unsigned, so the first launch takes one extra step
+([see below](#first-launch-of-an-unsigned-build)). Releases are pre-releases until version 1.0.0.
+
+On Windows, gitMedussa is built and tested by CI but has been tried by hand less than on the Mac,
+and its speed has been measured only on the Mac.
+
+## What you can do with it
+
+Shortcuts are written for the Mac. On Windows, use Ctrl where it says Cmd.
+
+### See the whole history as one graph
+
+<!-- picture: scroll | Animation, 4 to 8 seconds, of the invented demo repository: the graph scrolled quickly down through the history and back, with lanes, labels and avatars moving smoothly; a merge commit selected | alt: The commit graph of a demo repository scrolling quickly, its coloured lanes branching and merging | caption: Scrolling the graph of an invented demo repository. -->
+
+Open a repository and its whole history appears as one graph: every local branch, remote branch
+and tag, newest first. Each branch keeps its own coloured lane, each commit shows its author's
+initials, its message and its date, and branch and tag names mark the commits they point to.
+Uncommitted changes are the top row, marked by a snake head from the logo, and each stash is a row
+attached to the commit it was made on. In the branches panel on the left, one click on a branch,
+tag or stash jumps to it in the graph, and branches that track a remote show how far ahead or
+behind they are.
+
+### Inspect a commit and read its diff
+
+<!-- picture: open-commit-diff | Animation, 4 to 8 seconds, of the invented demo repository: a commit is clicked, the details panel shows its message and its changed files with lines added and removed, a file is clicked and its diff opens beside the one-column graph, then the diff closes | alt: A commit being selected in gitMedussa, its changed files appearing in the details panel, and one file's diff opening beside a narrow column of the graph | caption: One click on a commit shows what it changed; one click on a file shows its diff. -->
+
+Click a commit to see its author, date, full message and parents, and the files it changed with
+the lines added and removed. Click a file to read its diff, unified, split or inline, with the
+changed words highlighted. The graph narrows to one column beside the diff, so you keep your place.
+Uncommitted changes open the same way, as Staged, Unstaged and Untracked lists.
+
+### Follow a file through time and see who last changed each line
+
+<!-- picture: history-blame | The file history screen for the demo repository's long file, on the File view with blame complete: on the left the list of commits that changed the file, with a Renamed from row in view if possible; on the right the file's lines with the blame gutter showing author, age and commit beside each block of lines; the Detect moved lines and Detect copied lines switches visible | alt: The file history screen of gitMedussa: a list of the commits that changed one file on the left, and on the right the file's text with a gutter naming the author, the age and the commit of each block of lines | caption: The history of one file, with blame: who last changed each block of lines, when, and in which commit. -->
+
+Right-click a changed file and choose File history: every commit that changed the file, going back
+in time and following renames, each with its diff. On the File view, Show blame adds a gutter that
+says who last changed each block of lines, when, and in which commit, filled in as Git answers.
+Show in graph takes you to that commit in the full history.
+
+### Find commits, branches and commands
+
+<!-- picture: finder | The finder (Cmd+P) open over the window with a short query that hits a branch, a changed file and a command, so that several groups show (BRANCHES, FILES, COMMANDS, REPOSITORIES); any home-folder part of a repository path in it redacted like the status bar | alt: The gitMedussa finder: one search box over the window, with matching branches, files, commands and repositories listed in groups below it | caption: The finder: one box for repositories, branches, tags, stashes, changed files and commands. -->
+
+Search commits (Cmd+F) lights up the matching commits and dims the rest, so each match stays in the
+shape of the history. It looks at the first line of each message, the author's name and email, and
+the start of each commit hash. The finder (Cmd+P) is one box, with fuzzy matching, for
+repositories, branches, tags, stashes, the selected commit's files, and commands.
+
+### Keep several repositories open
+
+Each repository opens in its own tab, as in the picture at the top, and Cmd+1 to Cmd+9 jump
+straight to one. A tab in the background stays loaded, so switching back does not reload it. Your
+tabs, view choices and panel sizes come back the next time you start gitMedussa.
+
+### Arrange the window
+
+<!-- picture: panels-collapsed | Both side panels folded into their thin Branches and Details strips, the graph using the full width; if possible, a divider under the pointer showing its accent line | alt: The gitMedussa window with both side panels folded into thin vertical strips labelled Branches and Details, and the commit graph across the full width | caption: Both side panels folded away with Cmd+B and Cmd+Alt+B, leaving the graph the whole width. -->
+
+Drag a divider to resize the branches panel, the details panel, a graph column, the file history
+list or the blame gutter; double-click it to reset it. Cmd+B folds the branches panel into a thin
+strip, and Cmd+Alt+B does the same for the details panel. The sizes are kept between launches.
+
+### Work from the keyboard
+
+<!-- picture: command-palette | The finder in commands mode (Cmd+Shift+P) with an empty query: the commands that run, and below them the greyed-out commands for features not built yet (Stage all changes, Pull, Push and others) | alt: The gitMedussa finder listing commands only, with the commands for features not built yet shown greyed out | caption: Every command in one list. Commands for features not built yet are greyed out. -->
+
+Cmd+O opens a repository, Cmd+P the finder, Cmd+F commit search and Cmd+R refreshes; the arrow
+keys move through the history and Escape closes a diff. Cmd+Shift+P opens the finder with commands
+only, where the commands for features not built yet, such as Stage all changes, Pull and Push, are
+greyed out.
+
+Every feature, shortcut and limit is in the
+[user guide](https://davidbejar.github.io/gitmedussa/guide/tour/).
+
+## Fast and light, measured
+
+Speed and low memory come first in this project, ahead of every feature. Every iteration is
+measured on the maintainer's MacBook Pro (M1 Pro) with a generated test repository of 100,000
+commits and about 400 branches. In the official run for version 0.5.1:
+
+- **About a fifth of a second** from launch to the first rows on screen: a median of 217 ms over
+  ten launches, after one warm-up launch.
+- **About 80 to 110 MB of memory** with that history open: 78.4 MB just after it opened, and about
+  107 MB while scrolling through it for five minutes, growing by less than 1 % in that time.
+- **Smooth scrolling:** the median frame took 8.3 ms, one refresh of the 120 Hz display, and 99 %
+  of frames took 10.8 ms or less.
+
+At rest, with the file watcher on, it used no measurable processor time. These figures come from
+one run on one Mac; Windows has not been measured.
+
+How it gets there: gitMedussa is written in Rust, with no garbage collector and no web view, and
+its window is drawn on the graphics card by GPUI, the interface library of the Zed editor. It
+streams the history from your own Git and draws the first 64 commits while the rest are still
+arriving. Its lists and diffs draw only the rows in view, and it keeps commits in compact batches,
+not one object each.
+
+The limits every version must pass, the method and every result are in the
+[Performance](https://davidbejar.github.io/gitmedussa/performance/overview/) part of the
+documentation.
+
+## How it is built: one maintainer, a team of AI agents
+
+gitMedussa is also a public example of a way to build software. One maintainer directs a team of
+AI coding agents (Claude Code) under written rules, and the whole record is in this repository: the
+rules, every decision, what the reviews found, every benchmark result, and the places where the
+rules were not kept.
+
+The rules, in short (the full text is in [`CLAUDE.md`](CLAUDE.md)):
+
+- **The maintainer decides** every feature and design question, and approved the main screens as
+  mockups before they were built. Agents may prepare a question but never answer it.
+- **Agents make every change.** A main agent plans, briefs and reviews; subagents write the code,
+  tests and documents in parallel, each in its own git worktree, on a model chosen for the task.
+- **Test first.** Every change in behaviour starts with a failing test. The one exception approved
+  for the product is code the test platform cannot observe, such as painting.
+- **Reviewed by another agent.** A second agent that did not write a change reviews it before it
+  is merged.
+- **Measured.** Every iteration ends with the benchmark on the maintainer's Mac, against three
+  limits the maintainer set.
+- **A person merges.** Only the maintainer merges into `main`, and only the maintainer's word
+  releases a version.
+
+What that produced, up to version 0.5.1:
+
+- **Two weeks** from the first commit, on 2026-11-30, to the merge of 0.5.1 on 2026-12-13.
+- **28 pull requests**, each merged by the maintainer.
+- **1,966 commits** on `main`: 1,229 name Claude Sonnet 5.5 in their `Co-Authored-By` line, 579
+  Claude Opus 5.5, 74 Claude Haiku 5.5 and 7 Claude Fable 5.2 (the first day's research and
+  design); the other 77 are 76 merges and one ordinary commit, and name no model. Every commit has
+  the maintainer as its Git author, and the agent writes the model line itself, so it is a
+  statement of record, not proof.
+- **4,394 Rust test functions**, counted in the code, not in a test run. CI runs the tests on
+  macOS, Windows x64 and Windows ARM64.
+
+Three moments from the record:
+
+- **A cost caught by measurement.** In 0.5.1, a test that counts the memory allocations of one full
+  redraw of the window, with 500 commits, showed that the new side panels had added 72 to the
+  count. The same round built the icon shapes once and kept them, and the count fell below
+  0.5.0's: 2,459 against 2,641 in the wide layout. The record also says plainly that the limits in
+  that test were set after the code, not as a failing test first.
+- **A Windows defect caught by CI.** In the same round, CI on Windows found what the Mac runs had
+  missed: the key that opens and closes the details panel did nothing on the welcome screen. It was
+  fixed the usual way: a failing test, then the fix.
+- **A library turned down by measurement.** In iteration 0, a ready-made library of interface
+  components added about 177 ms to the start-up of an empty window and 11 to 17 MB of memory, so it
+  was not adopted. Every part of the interface, from the text boxes to the diff view, is the
+  project's own, built on GPUI.
+
+The [Method](https://davidbejar.github.io/gitmedussa/method/overview/) part of the documentation
+tells the whole story: the rules and why they exist, the roles and models, how reviews work, and
+the report of every iteration, including where the method was not kept.
+
+## First launch of an unsigned build
+
+The installers are not signed, so both systems warn you the first time:
+
+- **Mac:** macOS refuses to open the app at first. Allow it once in System Settings, under Privacy
+  & Security, with Open Anyway.
+- **Windows:** SmartScreen may stop the installer, and some computers block unsigned installers
+  altogether.
+
+The [install page](https://davidbejar.github.io/gitmedussa/guide/install/) of the user guide says
+what to click. Each release also has a `SHA256SUMS` file to check your download against.
 
 ## Build it yourself
 
-You need Git 2.31 or newer and the Rust toolchain named in `.github/workflows/ci.yml` (the
-`RUST_TOOLCHAIN` variable). From the repository root:
+You need Git 2.31.0 or newer and Rust (CI pins the version in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Then:
 
 ```sh
-cargo build --release     # the program lands in target/release/gitmedussa
-cargo run --release       # or: cargo run --release -- <folder of a repository>
-cargo test --workspace    # headless: no window and no GPU are needed
+git clone https://github.com/davidbejar/gitmedussa.git
+cd gitmedussa
+cargo run --release
 ```
 
-[Packaging and installers](docs/development/packaging.md) says how the installers are made, the
-[guide to the code](crates/README.md) says what each crate does, and [local CI](docs/development/local-ci.md)
-runs CI's macOS steps on your own Mac.
-
-## Roadmap and status
-
-The product is built in four milestones. Every iteration ends with a working application and a
-speed measurement. The full plan is in the [roadmap](docs/roadmap.md).
-
-| Milestone | What you get | State |
-|---|---|---|
-| 1. Read-only viewer | The commit graph, details, diffs, the left panel, uncommitted changes, automatic refresh, search, a finder, tabs, file history and blame | In progress: iterations 0 to 4 are merged and 0.4.1 is released; iteration 5 (file history and blame) and its fix round 0.5.1 (resizable panels) are built and wait for the merge. A code review and a documentation iteration come before 1.0.0 |
-| 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
-| 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
-| 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
-
-*Status on 2026-12-13.* Iteration 5 and its fix round 0.5.1 each passed all three speed limits on
-their first official run. Nothing of either has been tried on Windows beyond CI, except that the maintainer saw the dark
-Windows title bar of 0.5.0 on 2026-12-12 and said it looks good. Nothing of 0.5.1 has been seen on
-a screen. The open points for the maintainer are in the
-[iteration 5 outcome](docs/roadmap.md#iteration-5-outcome) and the
-[fix round 0.5.1 outcome](docs/roadmap.md#fix-round-051-outcome).
-Tried by hand on Windows with 0.4.1: search and the tab name. Still untried there: close and quit
-leaving no process, right-to-left and emoji text, display sleep and wake.
-
-## How it is made
-
-This repository is also a showcase of agentic coding. A human maintainer sets the direction and
-makes every decision. AI subagents (Claude Code) write the code in parallel, each piece tested first
-and reviewed by a second agent before it is merged. The maintainer merges and releases. The method
-and the history of every decision are written down in the open: see
-[how the project is run](CLAUDE.md), the [roadmap](docs/roadmap.md) and the
-[architecture decisions](docs/architecture/decisions.md).
+[Building gitMedussa](https://davidbejar.github.io/gitmedussa/development/build/) covers the rest:
+the tests, which run headless, the Windows targets, and running CI's checks on your own Mac.
 
 ## Documentation
 
-| If you want to know | Read |
-|---|---|
-| What the project is for, and what comes first | [Project priorities](CLAUDE.md#project-priorities): speed, then looks, then one codebase |
-| What is built, what is next, and the speed limits | [Roadmap](docs/roadmap.md), its [iteration 5 outcome](docs/roadmap.md#iteration-5-outcome), [fix round 0.5.1 outcome](docs/roadmap.md#fix-round-051-outcome) and [speed gates](docs/roadmap.md#speed-gates-and-the-benchmark) |
-| Why it is built the way it is (Rust, GPUI, the `git` program, versions, releases) | [Architecture decisions](docs/architecture/decisions.md) |
-| How it looks, and why | [Design decisions](docs/design/decisions.md), the [mockups](docs/design/mockup/README.md) and the [logo](docs/design/logo/) |
-| How speed is measured, and every result | [Benchmarks](docs/benchmarks/README.md): method, dataset, gates and results for each iteration |
-| How it handles safety: untrusted repositories, credentials, unsigned releases | There is no separate security document yet. What exists: the [threat model for reading a repository](docs/architecture/decisions.md#proposal-for-the-maintainer-threat-model-for-reading-a-repository) (a proposal, not yet confirmed), the [integrations decision](docs/design/decisions.md) (no accounts; your Git's own credentials), [installing an unsigned build](docs/development/packaging.md#installing-an-unsigned-build) and [what changes when signing is added](docs/development/packaging.md#what-changes-when-signing-is-added) |
-| How the code is organised, and how to build and test it | [Guide to the code](crates/README.md) and [local CI](docs/development/local-ci.md) |
-| How installers and releases are made | [Packaging and installers](docs/development/packaging.md) |
-| What the program saves on your disk | [The settings file](docs/development/settings-file.md) |
-| How the work is run (worktrees, subagents, tooling) | [CLAUDE.md](CLAUDE.md), [parallel work](docs/development/parallel-work.md) and [agent tooling](docs/development/agent-tooling.md) |
-| What was researched before building | [Early GitKraken features and design](docs/research/early-gitkraken-features-and-design.md), [stack options](docs/research/desktop-git-client-stack-options.md), [UI toolkit probe results](docs/research/ui-toolkit-probe-results.md), [file watcher comparison](docs/architecture/watcher-comparison.md) and [the third window drawable](docs/research/gpui-third-drawable.md) |
+The documentation site, <https://davidbejar.github.io/gitmedussa/>, has five parts:
+
+- [User guide](https://davidbejar.github.io/gitmedussa/guide/install/): installing, a tour of the
+  window, and every feature, shortcut and limit.
+- [Architecture](https://davidbejar.github.io/gitmedussa/architecture/overview/): how the
+  application is put together, with diagrams and one record per design decision.
+- [Performance](https://davidbejar.github.io/gitmedussa/performance/overview/): the limits every
+  version must pass, the method, the test repository and every result.
+- [Security](https://davidbejar.github.io/gitmedussa/security/data-handling/): what the application
+  reads, writes and sends, its threat model, and how releases are built.
+- [Development and method](https://davidbejar.github.io/gitmedussa/development/build/): building,
+  testing and releasing, and how the project is run with AI agents.
+
+## Roadmap
+
+- **Milestone 1, a read-only viewer:** built. It becomes version 1.0.0 once its code review and
+  documentation are done.
+- **Milestone 2, writing:** stage, commit, create and switch branches, fetch, pull and push.
+- **Milestones 3 and 4:** merge, rebase, cherry-pick, reset, stash and tags from right-click menus
+  and by drag-and-drop; then a merge conflict tool and interactive rebase.
+
+No dates are set. The [roadmap](https://davidbejar.github.io/gitmedussa/project/roadmap/) has the
+detail.
 
 ## Inspiration
 
@@ -240,4 +268,5 @@ makers, and uses none of their code or assets.
 
 ## Licence
 
-[GPL-3.0](LICENSE)
+gitMedussa is free software under the GNU General Public License, version 3 only
+([GPL-3.0-only](LICENSE)).
