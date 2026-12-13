@@ -1,8 +1,9 @@
 # Search and the finder
 
-How to find a commit in the graph, and how to jump to a branch, a file, a repository or a command
-from the keyboard. Two tools do this: **Search commits**, which marks commits in the graph, and
-the finder, one box over the window for everything else.
+This page shows how to find a commit in the graph, and how to jump to a branch, a file, a
+repository or a command from the keyboard. Two tools do this: the **Search commits** box, which
+marks commits in the graph, and gitMedussa's finder, one box over the window for everything else
+(not to be confused with the macOS Finder).
 
 ## Find a commit
 
@@ -19,7 +20,7 @@ the finder, one box over the window for everything else.
 
 Each tab keeps its own search: switching tabs shows that tab's text and matches. When you click
 into the box, its text is selected, so typing replaces it. With no repository open, the box is
-dimmed.
+greyed out.
 
 The graph is not filtered: matching rows are highlighted, the others are dimmed, and every row stays
 where it was.
@@ -35,8 +36,9 @@ where it was.
 The rest of the message (the body) is not searched. Spaces at the start and end of the text are
 dropped; spaces inside it count. The text is cut at 256 characters.
 
-Ignoring case is simple: accented letters must be typed as they are written (`e` does not find
-`é`), and special cases such as `ß` and `SS` do not match each other.
+Case is ignored only in the basic way: accented letters must be typed as they are written (`e`
+does not find `é`), and special cases such as `ß` and `SS` do not match each other. (The finder is
+more forgiving; see below.)
 
 ### The count
 
@@ -49,8 +51,8 @@ The count next to the box says how the search stands:
 
 ### On a very large history
 
-The search runs in small slices between frames, so typing never freezes the window. While the
-history is still loading, the matches grow as rows arrive, and the count appears as soon as there
+The search runs in small slices between frames, so the window goes on taking your typing and
+scrolling while it searches. While the history is still loading, the matches grow as rows arrive, and the count appears as soon as there
 is something to say.
 
 !!! note
@@ -61,7 +63,8 @@ is something to say.
 
 <!-- picture: finder | the finder open over the window with a short query that hits a branch, a changed file and a command, so that several group titles show | alt: The finder box over the window, with results grouped under BRANCHES, COMMANDS and FILES | caption: The finder: one box for branches, files, repositories and commands. -->
 
-The finder is a box over the window that lists what you can jump to, filtered as you type.
+gitMedussa's finder is a box over the window that lists what you can jump to, filtered as you
+type.
 
 1. Press **Cmd+P** (macOS) or **Ctrl+P** (Windows). The box says
    **Branch, command, file or repository**.
@@ -73,7 +76,7 @@ The finder is a box over the window that lists what you can jump to, filtered as
    again, or a click outside the box.
 
 While the finder is open, the window's other shortcuts (such as **Cmd+O** or **Ctrl+B**) do
-nothing.
+nothing, except **Cmd+Q**, which still quits on macOS.
 
 The results come in four groups. Each group shows at most 100 entries; its title still counts
 every match.
@@ -104,7 +107,7 @@ When nothing matches, the box says **Nothing matches** followed by your text.
 
 Press **Cmd+Shift+P** (macOS) or **Ctrl+Shift+P** (Windows) to open the command palette: the
 finder showing commands only. The box says **Command**. Press the same key again to close it, or
-**Cmd+P** (**Ctrl+P**) to switch to the full finder, which lists the same commands under
+**Cmd+P** or **Ctrl+P** to switch to the full finder, which lists the same commands under
 **COMMANDS**.
 
 ### Commands that run
@@ -113,26 +116,33 @@ Some names change with the state: the palette says **Hide branches panel** while
 open and **Show branches panel** while it is closed, and so on. The current diff layout and file
 layout are marked.
 
-| Command | What it does | macOS | Windows | Available |
+Commands with a key:
+
+| Command | What it does | macOS | Windows | Available when |
 |---|---|---|---|---|
 | **Open repository…** | Choose a folder with a Git repository | **Cmd+O** | **Ctrl+O** | Always |
-| **Refresh** | Read the repository again | **Cmd+R** | **Ctrl+R** (also **F5**) | With a repository shown |
-| **Search commits** | Put the caret in the search box above the graph | **Cmd+F** | **Ctrl+F** | With a graph shown |
-| **Close tab** | Close the repository shown | **Cmd+W** | **Ctrl+W** | With a tab open |
-| **Next tab** | Show the tab to the right | **Ctrl+Tab** | **Ctrl+Tab** | With two tabs or more |
-| **Previous tab** | Show the tab to the left | **Ctrl+Shift+Tab** | **Ctrl+Shift+Tab** | With two tabs or more |
+| **Refresh** | Read the repository again | **Cmd+R** | **Ctrl+R** (also **F5**) | A repository is shown |
+| **Search commits** | Put the caret in the **Search commits** box in the toolbar | **Cmd+F** | **Ctrl+F** | A graph is shown |
+| **Close tab** | Close the repository shown | **Cmd+W** | **Ctrl+W** | A tab is open |
+| **Next tab** | Show the tab to the right | **Ctrl+Tab** | **Ctrl+Tab** | Two tabs or more are open |
+| **Previous tab** | Show the tab to the left | **Ctrl+Shift+Tab** | **Ctrl+Shift+Tab** | Two tabs or more are open |
 | **Hide branches panel** / **Show branches panel** | Branches, remotes, stashes and tags, at the left of the window | **Cmd+B** | **Ctrl+B** | Always |
-| **Hide details panel** / **Show details panel** | The panel at the right of the window | **Cmd+Option+B** | **Ctrl+Alt+B** | With a tab open |
-| **Diff layout: unified** | Old and new lines in one column | | | Always |
-| **Diff layout: split** | Old and new side by side | | | Always |
-| **Diff layout: inline** | Changed lines merged into one row | | | Always |
-| **Turn word diff on** / **Turn word diff off** | Mark the changes inside a line | | | Always |
-| **Ignore whitespace in diffs** / **Stop ignoring whitespace in diffs** | Compare lines without their whitespace | | | Always |
-| **Show changed files as a path list** | One row for each file | | | Always |
-| **Show changed files as a tree** | A row for each folder, then its files | | | Always |
-| **Copy the commit hash** | The full hash of the selected commit | | | With a commit selected (not a stash or the uncommitted changes) |
-| **About gitMedussa** | The version of the program and its web page | | | Always |
-| **Quit gitMedussa** | Close the window and stop the program | **Cmd+Q** | | Always |
+| **Hide details panel** / **Show details panel** | The panel at the right of the window | **Cmd+Option+B** | **Ctrl+Alt+B** | A tab is open |
+| **Quit gitMedussa** | Close the window and stop the program | **Cmd+Q** | no key | Always |
+
+Commands without a key:
+
+| Command | What it does | Available when |
+|---|---|---|
+| **Diff layout: unified** | Old and new lines in one column | Always |
+| **Diff layout: split** | Old and new side by side | Always |
+| **Diff layout: inline** | Changed lines merged into one row | Always |
+| **Turn word diff on** / **Turn word diff off** | Mark the changes inside a line | Always |
+| **Ignore whitespace in diffs** / **Stop ignoring whitespace in diffs** | Compare lines without their whitespace | Always |
+| **Show changed files as a path list** | One row for each file | Always |
+| **Show changed files as a tree** | A row for each folder, then its files | Always |
+| **Copy the commit hash** | The full hash of the selected commit | A commit is selected (not a stash or the uncommitted changes) |
+| **About gitMedussa** | The version of the program and its web page | Always |
 
 The diff and file-layout commands work even with no repository open: they set the choice for the
 whole application, and it is remembered.

@@ -1,7 +1,8 @@
 # Repository tabs
 
-How to keep several repositories open at once, move between them, and what gitMedussa does with
-the tabs you are not looking at.
+This page explains how to keep several repositories open at once and move between them. It also
+says what gitMedussa does with the tabs you are not looking at, and which tabs come back at the next
+start.
 
 ## Open several repositories
 
@@ -21,7 +22,9 @@ inside an open repository counts as that repository, unless it is a repository o
 | Show the next tab | **Ctrl+Tab** on both systems. After the last tab it goes back to the first. |
 | Show the previous tab | **Ctrl+Shift+Tab** on both systems |
 | Use the menu (macOS) | **View > Next Tab**, **View > Previous Tab** |
-| Use the finder | **Cmd+P** or **Ctrl+P**, then a repository listed as **Open tab ·** and its path |
+| Use gitMedussa's finder (the box over the window for branches, files, repositories and commands) | **Cmd+P** (macOS) or **Ctrl+P** (Windows), then a repository listed as **Open tab ·** and its path |
+
+<!-- picture: tab-bar | the tab bar with three repository tabs, the pointer over one of them showing its full path in a tooltip, and the + after the last tab | alt: The tab bar with three repository tabs and a tooltip showing one tab's full path | caption: One tab for each repository; hover over a tab for its path. -->
 
 The tab shows the repository's folder name; hover over it for the whole path. Two repositories with
 the same folder name are not told apart on the tab itself yet.
@@ -32,12 +35,12 @@ shown is always scrolled into view.
 
 ## What a tab in the background does
 
-A tab you are not looking at stays loaded, so switching back to it is instant: its graph, its
+A tab you are not looking at stays loaded, so switching back to it needs no reload: its graph, its
 selection and its scroll position are where you left them.
 
-gitMedussa keeps watching the background tab's folder, but it holds the refresh until you show
-the tab again. Then it brings the tab up to date at once. A repository that was moved or deleted
-while its tab was in the background is opened again when you select the tab.
+gitMedussa keeps watching the folder of a background tab but holds the refresh until you show the
+tab again. It then brings the tab up to date, and it reopens the repository if the folder was moved
+or deleted in the meantime.
 
 The details panel follows the selection of the tab shown, so opening or closing it by hand in one
 tab is not carried to the next.
@@ -61,7 +64,7 @@ When you quit, gitMedussa remembers the open tabs and which one was shown, and o
 the next start.
 
 - Only the tab that was shown loads at start. The others show their name and load the first time
-  you select them, so a start with many tabs is as quick as with one.
+  you select them, so the start does not wait for them.
 - A tab whose folder is gone, or is no longer a Git repository, stays as a tab and says what is
   wrong when you select it, with **Retry** and **Open another folder**. Close the tab if you no
   longer need it.
@@ -71,8 +74,8 @@ The settings file keeps at most 100 tabs.
 
 ## Recent repositories
 
-gitMedussa also remembers the ten repositories you opened or showed most recently. The open tabs
-count among those ten, so with many tabs open fewer closed repositories are remembered. The
-closed ones are in the finder (**Cmd+P**, **Ctrl+P**), listed as **Recent ·** and their path;
+gitMedussa also remembers the ten repositories you opened or showed most recently. Open tabs count
+toward the ten: with eight tabs open, only two closed repositories are remembered. The closed ones
+are in the finder (**Cmd+P** or **Ctrl+P**), listed as **Recent ·** and their path;
 choosing one opens it in a new tab. A recent repository that is open is listed once, as an open
 tab. The welcome screen does not list them.
