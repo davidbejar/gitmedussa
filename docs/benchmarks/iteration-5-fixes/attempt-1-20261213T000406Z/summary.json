@@ -1,0 +1,880 @@
+{
+  "schema_version": 1,
+  "id": "iteration-5-fixes/attempt-1-20261213T000406Z",
+  "label": "iteration-5-fixes",
+  "attempt": 1,
+  "dataset": {
+    "name": "synthetic-100k",
+    "commits": 100000,
+    "head": "55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba",
+    "commit_graph": true,
+    "long_file": {
+      "path": "src/graph/layout.rs",
+      "old_path": "src/core/graph_layout.rs",
+      "lines": 4985,
+      "commits": 2040
+    }
+  },
+  "start_utc": "2026-12-13T00:04:06Z",
+  "quick": false,
+  "forced": false,
+  "official": true,
+  "problems": [],
+  "machine": {
+    "model_identifier": "MacBookPro18,3",
+    "model": "MacBook Pro",
+    "chip": "Apple M1 Pro",
+    "memory_bytes": 17179869184,
+    "macos_version": "27.2.1 (26B131)",
+    "display_mode": "3024 x 1964 Retina"
+  },
+  "conditions": {
+    "power": "Now drawing from 'AC Power'",
+    "load_average_start": "{ 5.92 5.26 3.72 }",
+    "load_average_end": "{ 2.82 3.66 3.80 }",
+    "git_commit": "078596762d1ed6b36f551ecabdce7ecaff9d442b",
+    "tree_clean": true,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "memory_tool": "footprint",
+    "waited_s": 0
+  },
+  "gates": [
+    {
+      "id": "first_rows",
+      "title": "First rows drawn, warm start",
+      "limit": "under 350 ms from launch",
+      "status": "PASS",
+      "value": "max 242 ms, median 217 ms, of 10 runs",
+      "reason": "every warm run must be under 350 ms (ms since launch, first rows presented)"
+    },
+    {
+      "id": "idle_memory",
+      "title": "Idle memory",
+      "limit": "under 120 MB (120,000,000 bytes)",
+      "status": "PASS",
+      "value": "max 79.2 MB, median 78.4 MB, of 3 runs",
+      "reason": "every idle run must be under 120,000,000 bytes of physical footprint"
+    },
+    {
+      "id": "memory_growth",
+      "title": "Memory growth after five minutes of scrolling",
+      "limit": "under 10%",
+      "status": "PASS",
+      "value": "0.8 % (107.0 MB to 107.8 MB)",
+      "reason": "(footprint at the end - footprint at the start) / at the start must be under 10%"
+    }
+  ],
+  "verdict": "PASS",
+  "recorded_only": false,
+  "frame_timing": {
+    "status": "RECORDED",
+    "reason": "recorded and compared with the previous result, never gated. The comparison table shows a drop from the previous iteration; nothing flags it automatically, and it does not fail an iteration.",
+    "figures": {
+      "scroll@synthetic-100k": {
+        "n": 35849,
+        "median": 8.333,
+        "p95": 8.508,
+        "p99": 10.788,
+        "max": 47.392,
+        "over_8_33": 19998,
+        "over_8_33_pct": 55.78398281681498,
+        "over_16_67": 52,
+        "over_16_67_pct": 0.1450528606097799
+      }
+    }
+  },
+  "figures": {
+    "startup": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 200.3795,
+        "min": 177.769,
+        "max": 211.949
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 206.83100000000002,
+        "min": 183.684,
+        "max": 218.561
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.6205,
+        "min": 5.864,
+        "max": 7.13
+      },
+      "first_rows_since_launch_ms": null,
+      "refresh_hz": 120.0
+    },
+    "idle": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 61309864,
+        "min": 61277096,
+        "max": 61686720
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 95944704,
+        "min": 95879168,
+        "max": 96256000
+      }
+    },
+    "first-rows@synthetic-100k": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 210.3195,
+        "min": 190.973,
+        "max": 234.794
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 216.9075,
+        "min": 197.177,
+        "max": 241.748
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.7775,
+        "min": 6.204,
+        "max": 7.478
+      },
+      "first_rows_since_launch_ms": {
+        "n": 10,
+        "median": 217.462,
+        "min": 197.734,
+        "max": 242.321
+      },
+      "refresh_hz": 120.0
+    },
+    "idle@synthetic-100k": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 78431192,
+        "min": 78398424,
+        "max": 79217648
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 116572160,
+        "min": 116539392,
+        "max": 117260288
+      }
+    },
+    "scroll@synthetic-100k": {
+      "n": 1,
+      "first_frame_ms": {
+        "n": 1,
+        "median": 203.636,
+        "min": 203.636,
+        "max": 203.636
+      },
+      "since_launch_ms": {
+        "n": 1,
+        "median": 210.133,
+        "min": 210.133,
+        "max": 210.133
+      },
+      "main_start_after_launch_ms": {
+        "n": 1,
+        "median": 6.497,
+        "min": 6.497,
+        "max": 6.497
+      },
+      "first_rows_since_launch_ms": {
+        "n": 1,
+        "median": 210.684,
+        "min": 210.684,
+        "max": 210.684
+      },
+      "refresh_hz": 120.0,
+      "frame_ms": {
+        "n": 35849,
+        "median": 8.333,
+        "p95": 8.508,
+        "p99": 10.788,
+        "max": 47.392,
+        "over_8_33": 19998,
+        "over_8_33_pct": 55.78398281681498,
+        "over_16_67": 52,
+        "over_16_67_pct": 0.1450528606097799
+      }
+    }
+  },
+  "diff": {
+    "id": "diff",
+    "status": "RECORDED",
+    "reason": "recorded beside the gates, never gated; the repetitions and cycles are inside one launch.",
+    "runs": 1,
+    "dataset": {
+      "name": "synthetic-100k-diff",
+      "commits": 100002,
+      "head": "3d20570baf984c2e7767fbf71ed72fad22734273",
+      "commit_graph": true
+    },
+    "times": {
+      "list_ms": {
+        "n": 5,
+        "median": 14.533,
+        "min": 14.47,
+        "max": 14.609
+      },
+      "counts_ms": {
+        "n": 5,
+        "median": 77.211,
+        "min": 76.962,
+        "max": 77.498
+      },
+      "cached_list_ms": {
+        "n": 5,
+        "median": 2.073,
+        "min": 2.057,
+        "max": 2.761
+      },
+      "cached_counts_ms": {
+        "n": 5,
+        "median": 2.073,
+        "min": 2.057,
+        "max": 2.761
+      },
+      "plain_list_ms": {
+        "n": 50,
+        "median": 14.578,
+        "min": 13.33,
+        "max": 24.055
+      },
+      "plain_counts_ms": {
+        "n": 50,
+        "median": 14.597999999999999,
+        "min": 13.33,
+        "max": 24.055
+      },
+      "typical_first_lines_ms": {
+        "n": 5,
+        "median": 31.307,
+        "min": 27.238,
+        "max": 33.664
+      },
+      "near_limit_first_lines_ms": {
+        "n": 5,
+        "median": 43.169,
+        "min": 43.009,
+        "max": 52.005
+      },
+      "forced_toolarge_ms": {
+        "n": 5,
+        "median": 28.348,
+        "min": 24.567,
+        "max": 35.85
+      },
+      "forced_first_lines_ms": {
+        "n": 5,
+        "median": 73.474,
+        "min": 64.87,
+        "max": 78.855
+      }
+    },
+    "rows": {
+      "typical": 54,
+      "near_limit": 1800,
+      "forced": 36000
+    },
+    "memory": {
+      "footprint": {
+        "before": 80249864,
+        "open": [
+          135971872,
+          140936248,
+          140969016,
+          140969016,
+          144868408
+        ],
+        "closed": [
+          135971872,
+          140903480,
+          140936248,
+          140936248,
+          144852024
+        ],
+        "open_growth_pct": 6.542923818832177,
+        "closed_growth_pct": 6.530874267877992,
+        "closed_vs_before_pct": 80.50127038221522
+      },
+      "rss": {
+        "before": 119881728,
+        "open": [
+          159481856,
+          164429824,
+          164462592,
+          164462592,
+          168361984
+        ],
+        "closed": [
+          159481856,
+          164397056,
+          164429824,
+          164429824,
+          168345600
+        ],
+        "open_growth_pct": 5.568111773166222,
+        "closed_growth_pct": 5.55783850421204,
+        "closed_vs_before_pct": 40.42640426404264
+      }
+    },
+    "git": {
+      "before": 1,
+      "open": [
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "closed": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "reps": 5,
+    "cycles": 5,
+    "settle_ms": 2000
+  },
+  "recorded": {
+    "change_to_view": {
+      "id": "change_to_view",
+      "title": "Change on disk to the view",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated; the repetitions are inside one launch.",
+      "runs": 1,
+      "planned": 1,
+      "skipped": [],
+      "view": {
+        "n": 5,
+        "median": 315.983,
+        "min": 298.053,
+        "max": 326.394
+      },
+      "state": {
+        "n": 5,
+        "median": 308.52,
+        "min": 293.997,
+        "max": 316.354
+      },
+      "dropped": 0,
+      "reps": 5,
+      "warmups": 1,
+      "settle_ms": 2000
+    },
+    "idle_cpu": {
+      "id": "idle_cpu",
+      "title": "Idle processor use, watcher on",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated.",
+      "runs": 2,
+      "planned": 2,
+      "skipped": [],
+      "cpu_s": {
+        "n": 2,
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "window_s": {
+        "n": 2,
+        "median": 29.829386596679687,
+        "min": 29.827197265625,
+        "max": 29.831575927734374
+      },
+      "percent": {
+        "n": 2,
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "idle_seconds": 50.0
+    },
+    "ahead_behind": {
+      "id": "ahead_behind",
+      "title": "Ahead and behind counts",
+      "status": "NOT APPLICABLE",
+      "reason": "no local branch has an upstream on this data set, so there are no ahead and behind counts to time",
+      "runs": 3,
+      "planned": 3,
+      "skipped": [],
+      "since_main_ms": null,
+      "since_launch_ms": null,
+      "step_ms": null,
+      "tracked_branches": 0,
+      "modes": []
+    },
+    "search": {
+      "id": "search",
+      "title": "Search time on the whole history",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated; the repetitions are inside each launch.",
+      "runs": 3,
+      "planned": 3,
+      "skipped": [],
+      "rows": 100000,
+      "common": {
+        "query": "the",
+        "matches": 28825,
+        "ms": {
+          "n": 15,
+          "median": 161.236,
+          "min": 120.496,
+          "max": 221.11
+        },
+        "heap_bytes": {
+          "n": 3,
+          "median": 13378.0,
+          "min": 13378.0,
+          "max": 13378.0
+        },
+        "slices": {
+          "n": 3,
+          "median": 18.0,
+          "min": 18.0,
+          "max": 26.0
+        }
+      },
+      "none": {
+        "query": "zzqx",
+        "matches": 0,
+        "ms": {
+          "n": 15,
+          "median": 33.207,
+          "min": 16.345,
+          "max": 62.471
+        },
+        "heap_bytes": {
+          "n": 3,
+          "median": 13384.0,
+          "min": 13384.0,
+          "max": 13384.0
+        },
+        "slices": {
+          "n": 3,
+          "median": 4.0,
+          "min": 4.0,
+          "max": 5.0
+        }
+      },
+      "reps": 5,
+      "warmups": 1,
+      "warnings": []
+    },
+    "idle_tabs": {
+      "id": "idle_tabs",
+      "title": "Idle memory with three tabs open",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated.",
+      "runs": 3,
+      "planned": 3,
+      "skipped": [],
+      "footprint_bytes": {
+        "n": 3,
+        "median": 120538096.0,
+        "min": 120210416.0,
+        "max": 120898568.0
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 142032896.0,
+        "min": 141721600.0,
+        "max": 142393344.0
+      },
+      "sample_t_s": 30,
+      "idle_seconds": 35.0,
+      "tabs_open": 3,
+      "loaded_ms": {
+        "n": 3,
+        "median": 1898.654,
+        "min": 1836.569,
+        "max": 1906.39
+      }
+    },
+    "first_rows_restored": {
+      "id": "first_rows_restored",
+      "title": "First rows with restored tabs",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated.",
+      "runs": 10,
+      "planned": 10,
+      "skipped": [],
+      "since_launch_ms": {
+        "n": 10,
+        "median": 229.90699999999998,
+        "min": 190.572,
+        "max": 246.404
+      },
+      "since_main_ms": {
+        "n": 10,
+        "median": 223.4685,
+        "min": 184.376,
+        "max": 240.18
+      },
+      "tabs_open": 3,
+      "tabs_started": 1,
+      "warnings": []
+    },
+    "history": {
+      "id": "history",
+      "title": "File history and blame",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated; each launch gives one figure of each time.",
+      "runs": 3,
+      "planned": 3,
+      "skipped": [],
+      "times": {
+        "first_entry_ms": {
+          "n": 3,
+          "median": 52.148,
+          "min": 49.94,
+          "max": 53.44
+        },
+        "list_complete_ms": {
+          "n": 3,
+          "median": 388.214,
+          "min": 386.334,
+          "max": 408.456
+        },
+        "text_ms": {
+          "n": 3,
+          "median": 51.57,
+          "min": 51.29,
+          "max": 51.921
+        },
+        "first_blame_ms": {
+          "n": 3,
+          "median": 322.899,
+          "min": 305.803,
+          "max": 340.118
+        },
+        "blame_complete_ms": {
+          "n": 3,
+          "median": 1223.369,
+          "min": 1213.961,
+          "max": 1414.188
+        }
+      },
+      "memory": {
+        "runs": 3,
+        "footprint_bytes": {
+          "n": 3,
+          "median": 100484104.0,
+          "min": 100271112.0,
+          "max": 103744544.0
+        },
+        "rss_bytes": {
+          "n": 3,
+          "median": 123338752.0,
+          "min": 123224064.0,
+          "max": 123502592.0
+        },
+        "sample_t_s": 25,
+        "idle_seconds": 30.0
+      },
+      "memory_reason": null,
+      "file": "src/graph/layout.rs",
+      "entries": 2040,
+      "file_lines": 4985,
+      "blame_settle_ms": 200,
+      "warnings": []
+    }
+  },
+  "window_buffers": {
+    "id": "window_buffers",
+    "title": "Window buffers (IOSurface)",
+    "status": "RECORDED",
+    "reason": "recorded beside the idle footprint, never gated.",
+    "runs": [
+      {
+        "name": "idle-01",
+        "scenario": "idle",
+        "dataset": null,
+        "footprint_bytes": 61686720.0,
+        "iosurface_bytes": 33292288,
+        "iosurface_regions": 3,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "other runs",
+        "drawables": 2,
+        "level": "low"
+      },
+      {
+        "name": "idle-02",
+        "scenario": "idle",
+        "dataset": null,
+        "footprint_bytes": 61277096.0,
+        "iosurface_bytes": 33292288,
+        "iosurface_regions": 6,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "other runs",
+        "drawables": 2,
+        "level": "low"
+      },
+      {
+        "name": "idle-03",
+        "scenario": "idle",
+        "dataset": null,
+        "footprint_bytes": 61309864.0,
+        "iosurface_bytes": 33292288,
+        "iosurface_regions": 6,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "other runs",
+        "drawables": 2,
+        "level": "low"
+      },
+      {
+        "name": "idle-repo-01",
+        "scenario": "idle-repo",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 78431192.0,
+        "iosurface_bytes": 33292288,
+        "iosurface_regions": 6,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 2,
+        "level": "low"
+      },
+      {
+        "name": "idle-repo-02",
+        "scenario": "idle-repo",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 79217648.0,
+        "iosurface_bytes": 33292288,
+        "iosurface_regions": 6,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 2,
+        "level": "low"
+      },
+      {
+        "name": "idle-repo-03",
+        "scenario": "idle-repo",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 78398424.0,
+        "iosurface_bytes": 33292288,
+        "iosurface_regions": 6,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 2,
+        "level": "low"
+      },
+      {
+        "name": "idle-tabs-01",
+        "scenario": "idle-tabs",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 120210416.0,
+        "iosurface_bytes": 49938432,
+        "iosurface_regions": 7,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 3,
+        "level": "high"
+      },
+      {
+        "name": "idle-tabs-02",
+        "scenario": "idle-tabs",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 120898568.0,
+        "iosurface_bytes": 49938432,
+        "iosurface_regions": 7,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 3,
+        "level": "high"
+      },
+      {
+        "name": "idle-tabs-03",
+        "scenario": "idle-tabs",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 120538096.0,
+        "iosurface_bytes": 49938432,
+        "iosurface_regions": 7,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 3,
+        "level": "high"
+      },
+      {
+        "name": "history-01",
+        "scenario": "history",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 103744544.0,
+        "iosurface_bytes": 49938432,
+        "iosurface_regions": 8,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 3,
+        "level": "high"
+      },
+      {
+        "name": "history-02",
+        "scenario": "history",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 100484104.0,
+        "iosurface_bytes": 49938432,
+        "iosurface_regions": 8,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 3,
+        "level": "high"
+      },
+      {
+        "name": "history-03",
+        "scenario": "history",
+        "dataset": "synthetic-100k",
+        "footprint_bytes": 100271112.0,
+        "iosurface_bytes": 49938432,
+        "iosurface_regions": 7,
+        "drawable_bytes": 16646144,
+        "drawable_bytes_from": "window",
+        "drawables": 3,
+        "level": "high"
+      }
+    ]
+  },
+  "discarded": [],
+  "comparison": {
+    "previous": {
+      "id": "iteration-5/attempt-1-20261212T025544Z",
+      "label": "iteration-5",
+      "attempt": 1,
+      "start_utc": "2026-12-12T02:55:44Z"
+    },
+    "figures": [
+      {
+        "name": "first-rows@synthetic-100k first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 243.46949999999998,
+        "current": 210.3195,
+        "delta": -33.14999999999998,
+        "delta_pct": -13.61566849235735
+      },
+      {
+        "name": "first-rows@synthetic-100k since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 250.29250000000002,
+        "current": 216.9075,
+        "delta": -33.38500000000002,
+        "delta_pct": -13.338394078927662
+      },
+      {
+        "name": "first-rows@synthetic-100k first_rows_since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 250.89350000000002,
+        "current": 217.462,
+        "delta": -33.43150000000003,
+        "delta_pct": -13.324976533867966
+      },
+      {
+        "name": "idle footprint_bytes (median)",
+        "unit": "bytes",
+        "previous": 63800256,
+        "current": 61309864,
+        "delta": -2490392,
+        "delta_pct": -3.9034200740511134
+      },
+      {
+        "name": "idle rss_bytes (median)",
+        "unit": "bytes",
+        "previous": 97419264,
+        "current": 95944704,
+        "delta": -1474560,
+        "delta_pct": -1.513622603430878
+      },
+      {
+        "name": "idle@synthetic-100k footprint_bytes (median)",
+        "unit": "bytes",
+        "previous": 80839640,
+        "current": 78431192,
+        "delta": -2408448,
+        "delta_pct": -2.979290852853872
+      },
+      {
+        "name": "idle@synthetic-100k rss_bytes (median)",
+        "unit": "bytes",
+        "previous": 118833152,
+        "current": 116572160,
+        "delta": -2260992,
+        "delta_pct": -1.9026609678753619
+      },
+      {
+        "name": "scroll@synthetic-100k first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 273.502,
+        "current": 203.636,
+        "delta": -69.86600000000001,
+        "delta_pct": -25.54496859255143
+      },
+      {
+        "name": "scroll@synthetic-100k since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 280.004,
+        "current": 210.133,
+        "delta": -69.87100000000001,
+        "delta_pct": -24.95357209182726
+      },
+      {
+        "name": "scroll@synthetic-100k first_rows_since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 280.555,
+        "current": 210.684,
+        "delta": -69.87100000000001,
+        "delta_pct": -24.904564167453803
+      },
+      {
+        "name": "scroll@synthetic-100k frame_ms median",
+        "unit": "ms",
+        "previous": 8.335,
+        "current": 8.333,
+        "delta": -0.002000000000000668,
+        "delta_pct": -0.02399520095981605
+      },
+      {
+        "name": "scroll@synthetic-100k frame_ms p95",
+        "unit": "ms",
+        "previous": 12.475,
+        "current": 8.508,
+        "delta": -3.9670000000000005,
+        "delta_pct": -31.7995991983968
+      },
+      {
+        "name": "scroll@synthetic-100k frame_ms p99",
+        "unit": "ms",
+        "previous": 16.62,
+        "current": 10.788,
+        "delta": -5.832000000000001,
+        "delta_pct": -35.09025270758123
+      },
+      {
+        "name": "startup first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 224.97,
+        "current": 200.3795,
+        "delta": -24.59049999999999,
+        "delta_pct": -10.93056852024714
+      },
+      {
+        "name": "startup since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 231.313,
+        "current": 206.83100000000002,
+        "delta": -24.48199999999997,
+        "delta_pct": -10.583927405722969
+      }
+    ]
+  }
+}
