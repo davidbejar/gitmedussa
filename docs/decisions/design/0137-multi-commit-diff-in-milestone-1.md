@@ -18,7 +18,7 @@ The record names no alternatives.
 
 ## Decision
 
-Milestone 1 gets a diff between two or more commits selected in the graph, selected with Cmd/Ctrl-click and Shift-click. How the selection and the diff look and behave is not decided.
+Milestone 1 gets a diff between two or more commits selected in the graph. The way of selecting them is not decided; early GitKraken used Cmd/Ctrl-click and Shift-click ([research](../../research/early-gitkraken-features-and-design.md)). How the selection and the diff look and behave is not decided either.
 
 ## Consequences
 

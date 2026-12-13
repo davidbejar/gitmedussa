@@ -18,11 +18,11 @@ On 2026-12-13 the maintainer placed this in milestone 1 as a topic to resolve, t
 
 ## The question
 
-What should change: a wider default window, narrower default panels, a different threshold, or something else?
+What should change so that the default window opens in the wide layout, or should it stay as it is?
 
 ## Options considered: what each answer would change
 
-The options are the ones the maintainer named as examples; none was chosen.
+The options below are the ones that follow from the figures above. The maintainer has named none of them, and others are possible.
 
 - **A wider default window.** The default panels and the threshold stay; the window needs at least 1,354 points for the centre to reach 734.
 - **Narrower default panels.** The window and the threshold stay; the panels must give up 74 points between them. At their smallest (180 and 280 points) they leave 820 points.

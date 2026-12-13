@@ -10,7 +10,7 @@
 
 ## Context
 
-On 2026-12-13 the maintainer went through the read-only features of early GitKraken that gitMedussa 0.5.1 does not have. Some were placed in milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); the eleven of this record were placed after it. Two of them, opening the remote in a web browser and opening a terminal, were added later the same day. The research gives this background for each ([research](../../research/early-gitkraken-features-and-design.md)):
+On 2026-12-13 the maintainer went through the read-only features of early GitKraken that gitMedussa 0.5.1 does not have. Some were placed in milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); the eleven of this record were placed after it. The research gives this background for each ([research](../../research/early-gitkraken-features-and-design.md)):
 
 | Feature | In early GitKraken |
 |---|---|

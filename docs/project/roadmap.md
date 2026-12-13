@@ -66,7 +66,7 @@ Decided by the maintainer on 2026-12-13. These features only read, the same reas
 
 | Feature | Record |
 |---|---|
-| A diff between two or more commits selected in the graph (Cmd/Ctrl-click, Shift-click) | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
+| A diff between two or more commits selected in the graph | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
 | Hide or solo a branch in the graph, with "Show all" | [DES-0138](../decisions/design/0138-hide-and-solo-branches-in-milestone-1.md) |
 | Graph keys: J and K, and jumps to the first and the last commit | [DES-0139](../decisions/design/0139-graph-keys-in-milestone-1.md) |
 | The author's name on hovering an avatar | [DES-0140](../decisions/design/0140-author-name-on-avatar-hover-in-milestone-1.md) |
@@ -83,7 +83,7 @@ Open points, not decided:
 
 - How many further feature iterations there are, how the features are split between them, and their order. These are settled in the interview that precedes each iteration.
 - The versions of any further feature iteration after the first. The pattern of `0.<iteration>.0` would suggest 0.7.0 and so on; that is a reading of the pattern, not a decision.
-- The default window's layout. With the default window of 1,280 points and the side panels at their default widths of 240 and 380 points, the centre is 660 points wide, below the 734 points the wide graph layout needs, so the application opens in the compact layout. What to change (a wider default window, narrower default panels, a different threshold, or something else) is not decided ([DES-0148](../decisions/design/0148-open-default-window-layout.md)).
+- The default window's layout. With the default window of 1,280 points and the side panels at their default widths of 240 and 380 points, the centre is 660 points wide, below the 734 points the wide graph layout needs, so the application opens in the compact layout. What to change is not decided, and the maintainer has named no option; the figures point to a wider default window, narrower default panels or a different threshold, and others are possible ([DES-0148](../decisions/design/0148-open-default-window-layout.md)).
 
 ## Read-only features placed after milestone 1
 
