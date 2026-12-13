@@ -1,6 +1,6 @@
 # ADR-0123: Open question: keep the icon cache at 256 shapes, free it after idle, or raise the bound
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Open |
 | Date | 2026-12-13 |

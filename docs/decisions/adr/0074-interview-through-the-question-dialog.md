@@ -1,6 +1,6 @@
 # ADR-0074: Interview through the question dialog; only the maintainer answers
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |

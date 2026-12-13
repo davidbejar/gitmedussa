@@ -1,6 +1,6 @@
-# ADR-0071: Keep the three gates with the watcher on, record refresh figures, and add a refs data set
+# ADR-0071: Add a refs data set and record refresh figures beside the three gates
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |

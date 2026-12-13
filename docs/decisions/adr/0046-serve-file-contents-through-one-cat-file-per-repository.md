@@ -1,6 +1,6 @@
 # ADR-0046: Serve file contents through one `git cat-file --batch` per open repository
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |
@@ -30,6 +30,8 @@ The record names no alternatives.
 ## As built
 
 `ObjectReader` in [`crates/gitmedussa-core/src/git/object_reader.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/object_reader.rs); see [The Git process](../../architecture/git-process.md).
+
+The code differs from the decision's words. An `ObjectReader` owns up to two lazy processes, `git cat-file --batch` and `git cat-file --batch-check`, each started by the first request that needs it. The commit-details thread ([`crates/gitmedussa-core/src/details/mod.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/details/mod.rs)) and the file-content thread ([`crates/gitmedussa-core/src/details/file.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/details/file.rs)) each own a reader. Other readers exist for the file history ([`crates/gitmedussa/src/history/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/source.rs)), the File view ([`crates/gitmedussa/src/history/file_view/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/file_view/source.rs)), each uncommitted-file diff ([`crates/gitmedussa/src/shell/uncommitted/port.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/uncommitted/port.rs)) and the blame's file text ([`crates/gitmedussa-core/src/blame/file.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/blame/file.rs)). The benchmark's count, one `git` child process before any diff and three with a diff open (0.5.1 run, [summary](../../benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md)), is a measured result, not a design limit.
 
 ## Related
 

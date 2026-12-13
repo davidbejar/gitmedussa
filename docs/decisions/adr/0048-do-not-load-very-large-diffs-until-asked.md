@@ -1,6 +1,6 @@
 # ADR-0048: Do not load very large diffs until the user asks
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted (the limits are [ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md)) |
 | Date | 2026-12-04 |

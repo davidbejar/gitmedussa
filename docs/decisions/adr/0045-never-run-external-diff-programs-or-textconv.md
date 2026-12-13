@@ -1,6 +1,6 @@
 # ADR-0045: Never run external diff programs or textconv filters
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |

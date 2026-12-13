@@ -1,6 +1,6 @@
 # ADR-0004: Explain the work packages, then wait for an explicit go
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Amended by [ADR-0025](0025-run-each-iteration-on-its-own-branch.md) |
 | Date | 2026-11-30 |
@@ -29,7 +29,7 @@ The first version (2026-11-30) spoke of an "increment" and said "that go covers 
 ## Consequences
 
 - Each iteration has an explanation step before its go, recorded in the [iteration pages](../../project/iterations/index.md).
-- Anything outside the iteration as explained needs a new go, which is why fix rounds and extra packages are explained and approved separately (for example the fix round after iteration 3, [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)).
+- Fix rounds are explained and approved separately (for example the fix round after iteration 3, [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)).
 
 ## As built
 

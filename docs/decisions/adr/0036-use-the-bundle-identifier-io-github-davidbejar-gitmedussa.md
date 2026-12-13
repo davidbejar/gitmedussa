@@ -1,9 +1,9 @@
 # ADR-0036: Use the macOS bundle identifier `io.github.davidbejar.gitmedussa`
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-03 |
+| Date | 2026-12-03 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Release |
 | Applies from | Iteration 0 |
@@ -28,7 +28,7 @@ The next entry is [ADR-0052](0052-require-macos-27.md).
 
 ## Consequences
 
-- The identifier is in every `.dmg` built since iteration 0.
+The sources record no consequences beyond the decision's text.
 
 ## As built
 

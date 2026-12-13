@@ -1,9 +1,9 @@
 # ADR-0050: Switch the graph to a compact layout below 734 px
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-04 |
+| Date | 2026-12-04 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | Iteration 1 |
@@ -31,7 +31,7 @@ Built in iteration 1 (packages 8 and 9), in use, awaiting the maintainer's confi
 
 ## Consequences
 
-- The graph shows more columns on a wide window and stays readable on a narrow one.
+The sources record no consequences beyond the decision's text.
 
 ## As built
 

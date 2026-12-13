@@ -1,6 +1,6 @@
 # ADR-0044: Compute line diffs in Rust; Git only lists files and hands over contents
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |

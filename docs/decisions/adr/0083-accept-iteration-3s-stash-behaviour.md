@@ -1,6 +1,6 @@
-# ADR-0083: Accept iteration 3's stash behaviour and its known issues
+# ADR-0083: Accept the 250 ms stash wait and the known issues of reading and drawing stashes
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Amended by [ADR-0092](0092-find-stashes-in-reftable-repositories.md) (item 11) |
 | Date | 2026-12-08 |

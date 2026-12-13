@@ -1,8 +1,8 @@
-# ADR-0096: Answer iteration 3's twenty open questions
+# ADR-0096: Confirm or change twenty open choices of iteration 3: watcher, GPUI pin, ignored folders, stashes, notes
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (item 2) |
+| Status | Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (item 2; parts are working choices, marked in the Decision) |
 | Date | 2026-12-09 |
 | Decided by | The maintainer |
 | Area | Process |

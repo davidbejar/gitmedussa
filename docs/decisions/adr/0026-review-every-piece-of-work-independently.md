@@ -1,6 +1,6 @@
 # ADR-0026: Review every piece of work independently before it is merged
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

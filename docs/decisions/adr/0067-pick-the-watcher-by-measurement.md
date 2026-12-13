@@ -1,6 +1,6 @@
 # ADR-0067: Pick the file watcher by measurement: lower idle memory wins, within 1 MB fewer dependencies
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted (rule confirmed 2026-12-09) |
 | Date | 2026-12-06 |

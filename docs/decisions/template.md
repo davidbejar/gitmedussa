@@ -7,7 +7,7 @@ Copy the block below into a new file `docs/decisions/adr/NNNN-short-kebab-title.
 ```markdown
 # ADR-NNNN: A title that states the decision
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted / Amended by ADR-NNNN / Superseded by ADR-NNNN / Working choice, not confirmed / Open |
 | Date | YYYY-MM-DD |

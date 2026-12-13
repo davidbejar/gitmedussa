@@ -1,6 +1,6 @@
 # ADR-0068: Ask the user after 30 seconds of Git silence; stop nothing the user started without a click
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted (amended 2026-12-08) |
 | Date | 2026-12-06 |

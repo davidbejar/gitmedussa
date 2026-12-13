@@ -1,6 +1,6 @@
 # ADR-0105: Redact the start of the path in published screenshots
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-10 |

@@ -1,6 +1,6 @@
 # ADR-0076: Switch off every filter driver when Git reads working files
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
 | Date | 2026-12-07 |

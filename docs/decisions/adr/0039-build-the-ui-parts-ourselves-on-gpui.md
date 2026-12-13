@@ -1,6 +1,6 @@
 # ADR-0039: Build the UI parts ourselves on GPUI; do not adopt `gpui-component`
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |

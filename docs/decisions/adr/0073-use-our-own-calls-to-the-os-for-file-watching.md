@@ -1,6 +1,6 @@
 # ADR-0073: Use our own thin calls to the operating system for file watching, not `notify`
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted (confirmed 2026-12-09; Windows not measured) |
 | Date | 2026-12-06 |
@@ -25,7 +25,7 @@ From the old "Decided" table, row "File watcher":
 
 > Our own thin calls to the operating system, not the `notify` crate: FSEvents on macOS (one stream on a dispatch queue, no thread of ours), `ReadDirectoryChangesW` on Windows (one thread, one handle for the whole tree, 64 KiB buffer). Picked by measurement under the maintainer's rule of 2026-12-06: on the benchmark repository `notify` costs about 0.5 MB more physical footprint (2.2 MB against 1.7 MB, three runs each), which is within 1 MB, so the option with fewer dependencies wins (none new, against 4 new crates on macOS and 3 on Windows). `notify` also adds 3 threads instead of 1 and makes about 14 context switches a second at idle, the native option none. Method and figures: [watcher-comparison.md](../../architecture/watcher-comparison.md). Open for the maintainer: the cost of owning the unsafe calls, and Windows code that was only compiled and self-checked in CI, not run here.
 
-Confirmed on 2026-12-09: "Rule and pick stand" ([ADR-0096](0096-answer-iteration-3s-open-questions.md), item 1). Windows stays unmeasured.
+The open point at the end of the quote was closed on 2026-12-09 (see the status). Confirmed on 2026-12-09: "Rule and pick stand" ([ADR-0096](0096-answer-iteration-3s-open-questions.md), item 1). Windows stays unmeasured.
 
 ## Consequences
 
@@ -35,6 +35,8 @@ Confirmed on 2026-12-09: "Rule and pick stand" ([ADR-0096](0096-answer-iteration
 ## As built
 
 [`crates/gitmedussa-core/src/watch/macos.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/watch/macos.rs), [`crates/gitmedussa-core/src/watch/windows.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/watch/windows.rs); the probe is [`tools/watch-probe`](https://github.com/davidbejar/gitmedussa/tree/main/tools/watch-probe). See [The file watcher](../../architecture/watcher.md).
+
+The code differs from the decision's words for Windows: `ReadDirectoryChangesW` runs on one thread of ours with one directory handle for each watched folder, one for an ordinary repository, and a 64 KiB buffer each ([`crates/gitmedussa-core/src/watch/mod.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/watch/mod.rs)).
 
 ## Related
 

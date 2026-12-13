@@ -1,6 +1,6 @@
 # ADR-0043: Allow untested code only where GPUI's test platform cannot observe it
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |

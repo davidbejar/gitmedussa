@@ -1,6 +1,6 @@
 # ADR-0034: Work in parallel in separate worktrees, at most two builds at once
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |
@@ -12,7 +12,7 @@ This record puts each parallel subagent in its own git worktree with its own bui
 
 ## Context
 
-On 2026-12-01 two actors shared one checkout and a commit landed on the wrong branch. A branch is a property of a checkout, so two actors in one checkout cannot both be on the branch they think they are on. Rust builds are also heavy on one machine.
+On 2026-12-01 two actors shared one checkout and a commit landed on the wrong branch. A branch is a property of a checkout, so two actors in one checkout cannot both be on the branch they think they are on.
 
 ## Options considered
 
@@ -25,7 +25,6 @@ Iteration 0's package b measured whether worktrees should share one cargo build 
 ## Consequences
 
 - At most two builds or test runs at once stayed the rule when it was looked at again on 2026-12-10 ([ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md)).
-- Disk use grows with the number of worktrees.
 
 ## As built
 

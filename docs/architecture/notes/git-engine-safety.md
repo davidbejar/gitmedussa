@@ -45,6 +45,8 @@ can only come from the config read itself.
 Proven by tests that first show plain Git running each trap (`tests/work_tree_runs.rs`,
 `tests/work_tree_traps.rs`, and the engine's `git/run/hostile.rs`).
 
+As built today (checked 2026-12-13): `tests/work_tree_traps.rs` first shows plain Git firing every trap except the pager (the filters, textconv, external diff, fsmonitor and hooks), then shows that the product's work-tree reads fire none. `git/run/hostile.rs` shows plain Git firing only some of its traps (`diff.external`, `diff.t.command`, textconv, the process filter, the signature program, `core.fsmonitor` and the `clean-g` filter); for the others it shows only that nothing was started.
+
 **What it costs.** Without the filter, a filtered file whose stat data changed but whose content
 did not shows as modified (Git LFS files after a checkout, for example). gitMedussa leaves such an
 entry out when only the filter could tell: a plain unstaged modification of a regular file whose

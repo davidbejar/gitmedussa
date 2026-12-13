@@ -1,6 +1,6 @@
 # ADR-0100: Lift the first-rows gate to 350 ms and the idle memory gate to 120 MB
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-10 |
@@ -46,7 +46,6 @@ The chosen options are quoted ("Lift to 120 MB now", "Lift to 350 ms"); the othe
 ## Consequences
 
 - The figures of iterations 0 to 3 were judged against the old limits and stay as recorded.
-- The third drawable no longer decides whether an iteration passes.
 
 ## As built
 

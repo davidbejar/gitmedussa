@@ -1,6 +1,6 @@
 # ADR-0010: Research, then design, then architecture, then the roadmap
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |

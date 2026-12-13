@@ -1,9 +1,9 @@
 # ADR-0055: Use Myers instead of histogram above 100,000 lines
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Performance |
 | Applies from | Iteration 2 |
@@ -12,7 +12,7 @@ This record switches the line diff from the histogram algorithm to Myers above 1
 
 ## Context
 
-Histogram diff gives readable results on code but its time grows badly on very large inputs.
+The source records one measurement: 1,000,000 lines a side with evenly spaced changes took 22.5 s with histogram and 91 ms with Myers. The reasoning is not recorded beyond that.
 
 ## Options considered
 
@@ -29,7 +29,6 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## Consequences
 
-- Very large diffs may pair lines differently from smaller ones.
 - Myers has its own slow case on one input (repeated lines), which the "Load anyway" ceiling bounds ([ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md)).
 
 ## As built

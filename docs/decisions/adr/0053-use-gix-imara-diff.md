@@ -1,9 +1,9 @@
 # ADR-0053: Use `gix-imara-diff` 0.3.4 for the line diff
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Technology |
 | Applies from | Iteration 2 |

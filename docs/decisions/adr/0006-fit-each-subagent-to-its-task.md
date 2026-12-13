@@ -1,6 +1,6 @@
 # ADR-0006: Fit each subagent's model and effort to its task; Opus writes sensitive code
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -27,8 +27,6 @@ As written in `CLAUDE.md`:
 ## Consequences
 
 - Each iteration's explanation names a model and effort per package ([ADR-0004](0004-explain-the-work-then-wait-for-a-go.md)).
-- Security-sensitive reading code was written by Opus with a second Opus reviewing it, for example the handling of repository-configured programs ([ADR-0070](0070-never-run-programs-a-repository-names.md)).
-- Milestone 2 (push and pull, credentials) and milestone 3 (reset, discard, force push) fall under the stricter rule ([roadmap, Milestones 2 to 4](../../project/roadmap.md#milestones-2-to-4)).
 
 ## As built
 

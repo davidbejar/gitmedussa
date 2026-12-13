@@ -1,6 +1,6 @@
 # ADR-0033: Record benchmark results in the repository
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

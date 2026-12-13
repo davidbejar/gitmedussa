@@ -1,6 +1,6 @@
 # ADR-0014: Let the `git` program do the Git work
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Amended by [ADR-0023](0023-read-through-long-lived-git-processes.md) |
 | Date | 2026-11-30 |
@@ -31,10 +31,9 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## Consequences
 
-- Behaviour matches the user's own Git, including its config, hooks and credentials when writes arrive in milestone 2.
-- Every run of `git` has to be made safe against a hostile repository: options, environment and repository-configured programs ([ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0070](0070-never-run-programs-a-repository-names.md), [ADR-0079](0079-allow-only-typed-git-runs.md), [ADR-0088](0088-strip-git-variables-from-gits-environment.md)).
-- The minimum Git version becomes a product requirement ([ADR-0089](0089-require-git-2-31-0.md)).
-- Process start cost is paid on every one-shot run, which led to the long-lived readers ([ADR-0023](0023-read-through-long-lived-git-processes.md), [ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md)).
+- Later records make each run of `git` safe against a hostile repository: options, environment and repository-configured programs ([ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0070](0070-never-run-programs-a-repository-names.md), [ADR-0079](0079-allow-only-typed-git-runs.md), [ADR-0088](0088-strip-git-variables-from-gits-environment.md)).
+- A minimum Git version is set ([ADR-0089](0089-require-git-2-31-0.md)).
+- The cost of starting `git` for each read is the subject of [ADR-0023](0023-read-through-long-lived-git-processes.md).
 
 ## As built
 

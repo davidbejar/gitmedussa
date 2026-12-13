@@ -1,6 +1,6 @@
 # ADR-0106: Version the product: `0.<iteration>.0`, one source in `Cargo.toml`
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-11 |

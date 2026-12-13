@@ -1,6 +1,6 @@
 # ADR-0079: Allow only typed Git runs built from fixed templates
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use, part of the threat model, [ADR-0080](0080-threat-model-for-reading-a-repository.md)) |
 | Date | 2026-12-07 |

@@ -1,6 +1,6 @@
 # ADR-0077: Read stashes with a typed `git log -g` run; never run `stash` or `reflog`
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
 | Date | 2026-12-07 |

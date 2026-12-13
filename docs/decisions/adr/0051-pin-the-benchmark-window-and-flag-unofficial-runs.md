@@ -1,9 +1,9 @@
 # ADR-0051: Pin the benchmark window and flag runs that are not official
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-04 |
+| Date | 2026-12-04 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Performance |
 | Applies from | Iteration 1 |
@@ -12,7 +12,7 @@ This record fixes the window of a benchmark run and says when a run does not cou
 
 ## Context
 
-The benchmark ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)) measures drawing. GPUI stops drawing a window that is not visible, and an inactive window may be drawn at a capped rate, so a run in the wrong state measures nothing useful.
+The benchmark ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)) measures drawing. GPUI stops drawing a window that is not visible, and an inactive window may be drawn at a capped rate. A run whose window stops drawing ends with a time-out instead of a figure ([Benchmarks](../../benchmarks/README.md)).
 
 ## Options considered
 

@@ -1,6 +1,6 @@
 # ADR-0001: Put speed and low memory first, the interface second, one codebase third
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -28,7 +28,7 @@ In order, as written in `CLAUDE.md`:
 
 ## Consequences
 
-- Speed and memory are measured, not assumed: the performance target ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)), the toolkit probes ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)) and the per-iteration gates ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)) all follow from priority 1.
+- Later records measure speed and memory: the performance target ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)), the toolkit probes ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)) and the per-iteration gates ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)).
 - Several later decisions measure memory before adopting something: for example syntax colouring is kept out of milestone 1 until it is measured against the memory budget ([ADR-0031](0031-leave-syntax-colouring-out-of-milestone-1.md)), and the file watcher was picked on idle memory ([ADR-0067](0067-pick-the-watcher-by-measurement.md)).
 - Priority 3 holds only "as long as it does not cost efficiency or speed": the file watcher, for example, uses separate native calls on each system ([ADR-0073](0073-use-our-own-calls-to-the-os-for-file-watching.md)).
 - The reasoning behind the ranking itself is not recorded beyond the text above.

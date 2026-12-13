@@ -1,6 +1,6 @@
 # ADR-0002: Design and test for 100,000 commits and hundreds of branches
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Amended by [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md) |
 | Date | 2026-11-30 |
@@ -29,8 +29,7 @@ On 2026-12-03 the same paragraph gained: "At the end of each iteration the main 
 ## Consequences
 
 - The benchmark repository is a generated one of 100,000 commits (`synthetic-100k`), and every gate is read on it ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md), [The test repository](../../performance/dataset.md)).
-- Designs are judged at that scale: for example the history is streamed so that first rows come before the load ends, and lists are virtualised.
-- "Hundreds of branches" led to a second data set with 500 branches and 500 tags ([ADR-0071](0071-benchmark-iteration-3-with-the-watcher-on.md)) and to the batched ahead and behind counts ([ADR-0097](0097-count-ahead-and-behind-in-batches.md)).
+- Later records work at the branch scale: a second data set with 500 branches and 500 tags ([ADR-0071](0071-benchmark-iteration-3-with-the-watcher-on.md)) and the batched ahead and behind counts ([ADR-0097](0097-count-ahead-and-behind-in-batches.md)).
 
 ## As built
 

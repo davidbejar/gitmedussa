@@ -1,6 +1,6 @@
 # ADR-0070: Never run programs that a repository's configuration names
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |

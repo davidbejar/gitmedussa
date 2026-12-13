@@ -1,6 +1,6 @@
 # ADR-0011: Never commit to main; every change reaches it through a pull request
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |

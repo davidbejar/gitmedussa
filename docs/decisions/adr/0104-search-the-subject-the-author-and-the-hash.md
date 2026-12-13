@@ -1,8 +1,8 @@
 # ADR-0104: Search the first message line, the author and the hash
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted (parts are working choices, marked in the Decision) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Architecture |

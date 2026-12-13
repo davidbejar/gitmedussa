@@ -1,6 +1,6 @@
 # ADR-0118: Publish a documentation site with MkDocs and Material on GitHub Pages
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |

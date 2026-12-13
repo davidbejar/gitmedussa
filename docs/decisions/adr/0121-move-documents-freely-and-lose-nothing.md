@@ -1,6 +1,6 @@
 # ADR-0121: Move documents freely, lose nothing, and prove no link breaks
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |
@@ -12,7 +12,7 @@ This record lets documents be moved, split and renamed freely, on condition that
 
 ## Context
 
-Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). Building the site means reorganising existing documents that `CLAUDE.md`, code comments, scripts and workflows refer to.
+Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

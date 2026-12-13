@@ -1,6 +1,6 @@
 # ADR-0101: Keep background tabs loaded, and open one tab per repository
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-10 |
@@ -29,7 +29,7 @@ The record names no alternatives.
 
 ## Consequences
 
-- Memory grows with each open tab; the benchmark records memory with three tabs open without gating it.
+- The benchmark records idle memory with three tabs open without gating it.
 - Opening a folder that is already open no longer reloads it, which replaced the iteration 2 behaviour ([ADR-0062](0062-use-the-native-menu-bar-on-macos-only.md)).
 
 ## As built

@@ -1,6 +1,6 @@
 # ADR-0040: Pin GPUI to one Zed commit
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
 | Date | 2026-12-04 |
@@ -16,7 +16,7 @@ The stack research found the crates.io release of GPUI stale and concluded that 
 
 ## Options considered
 
-The record names no alternatives. The pin was first an iteration 0 working choice ("in use, not decided"), then decided at the interview of 2026-12-04.
+The record names no alternatives. The pin was first an iteration 0 working choice ("in use, not decided", commit `1f6f1704`), then decided at the interview of 2026-12-04.
 
 ## Decision
 
@@ -26,8 +26,7 @@ That later section is [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-f
 
 ## Consequences
 
-- Upstream fixes reach the product only when the pin is moved on purpose, with the tests and the rules checked again.
-- An upstream fix for a macOS window that stops drawing after a display sleeps came after the pin, which led to [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md).
+- An upstream fix for a macOS window that stops drawing after a display sleeps came after the pin; moving past it is [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md).
 
 ## As built
 

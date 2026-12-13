@@ -1,6 +1,6 @@
 # ADR-0092: Find stashes in reftable repositories with one listing after the history starts
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-09 |

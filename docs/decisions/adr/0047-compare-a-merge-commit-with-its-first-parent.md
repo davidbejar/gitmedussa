@@ -1,6 +1,6 @@
 # ADR-0047: Compare a merge commit with its first parent
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |

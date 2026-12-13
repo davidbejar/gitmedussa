@@ -1,6 +1,6 @@
 # ADR-0122: Give the site's technical parts a high level of detail
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |
@@ -25,7 +25,7 @@ The record names no alternatives.
 
 ## Consequences
 
-- Each decision record carries its context, options, consequences and links to the code.
+The sources record no consequences beyond the decision's text.
 
 ## As built
 

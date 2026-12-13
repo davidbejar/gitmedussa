@@ -1,8 +1,8 @@
 # ADR-0095: Run the macOS CI locally with a script in the repository
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Accepted (form settled 2026-12-10) |
+| Status | Accepted (form settled 2026-12-10; parts are working choices, marked in the Decision) |
 | Date | 2026-12-09 |
 | Decided by | The maintainer |
 | Area | Testing |

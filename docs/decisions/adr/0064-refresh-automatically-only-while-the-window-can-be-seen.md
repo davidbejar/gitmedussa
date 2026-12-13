@@ -1,6 +1,6 @@
 # ADR-0064: Refresh automatically only while the window can be seen
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |
@@ -12,7 +12,7 @@ This record runs automatic refreshes only while the window can be seen, with one
 
 ## Context
 
-A refresh runs Git and costs processor time. A window the user cannot see gains nothing from it. The two systems report visibility differently: macOS reports a fully covered window; Windows reports minimised and hidden windows, not covered ones.
+A refresh runs Git and costs processor time. The two systems report visibility differently: macOS reports a fully covered window; Windows reports minimised and hidden windows, not covered ones.
 
 ## Options considered
 
@@ -30,7 +30,6 @@ Item 3 of the decisions of 2026-12-08 accepted the result: "A minimised window n
 
 ## Consequences
 
-- Idle processor use stays low while gitMedussa is in the background.
 - On Windows a visible but inactive window does not refresh until it is activated.
 
 ## As built

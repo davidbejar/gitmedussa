@@ -1,6 +1,6 @@
 # ADR-0080: Defend the user against a repository someone else made (threat model)
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal until the security pass, [ADR-0075](0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md)) |
 | Date | 2026-12-07 |

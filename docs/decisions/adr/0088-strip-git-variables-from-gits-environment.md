@@ -1,6 +1,6 @@
 # ADR-0088: Remove every `GIT_*`, pager and editor variable from Git's environment
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

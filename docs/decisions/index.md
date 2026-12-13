@@ -1,6 +1,13 @@
 # Decision records
 
-Every decision about gitMedussa's architecture, technology, performance, testing, releases, security, documentation and working method, one numbered record per decision. For engineers who want to know what was decided, when, by whom and why.
+Every decision about gitMedussa, one numbered record per decision, in two collections. For engineers and designers who want to know what was decided, when, by whom and why.
+
+There are 260 records:
+
+- 124 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
+- 136 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
+
+Both collections use the same status words, the same sections and the same rule for ids. The rest of this page describes the architecture and process records; the [design index](design/index.md) describes its own.
 
 ## What a decision record is
 
@@ -15,7 +22,7 @@ Each record starts with a small table of facts, then has the same sections:
 | Section | What it tells you |
 |---|---|
 | Status | Whether the decision holds (see below). |
-| Date | The day it was decided. For the rules in `CLAUDE.md`, and for entries of the old file that carry no date (most of its Open list), the day they first appear in the commit history. |
+| Date | The day it was decided. For the rules in `CLAUDE.md`, and for entries of the old file that carry no date (most of its Open list), the day they first appear in the commit history; for a working choice that is marked "(first written down)", since the choice itself has no decision day. |
 | Decided by | The maintainer, or a working choice of the orchestrator or a package author that the maintainer has not confirmed. |
 | Area | Architecture, technology, performance, testing, release, security, process or documentation. |
 | Applies from | The version or iteration from which the decision is in force. |
@@ -46,12 +53,49 @@ The design records use the same words.
 
 ## Design decisions
 
-The decisions about features, look and feel and user experience are design records, with ids `DES-NNNN`, in the design part of the decision records (`decisions/design/index.md`, written by a sibling package of the documentation push).
-<!-- D5b: when docs/decisions/design/index.md exists, turn "the design part of the decision records" above into a link to design/index.md. -->
+The decisions about features, look and feel and user experience are the [design records](design/index.md), with ids `DES-NNNN`.
 
 ## Open points that are not records
 
 Open points of an iteration that ask about a decision get a record with the status Open (for example ADR-0123 and ADR-0124, open points 10 and 11 of fix round 0.5.1). Open points about tests (a flaky test, a stand-in process left running, how strong a restart test is) are not decisions about the product: open points 12 to 14 of fix round 0.5.1 stay in the [fix round's report](../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051) and the [open points](../project/open-points.md). Open points 1 to 9 of that round concern the interface, which is the design side.
+
+Other open or unsettled points that appear inside records and notes, and where they are tracked:
+
+| Point | Where it is tracked |
+|---|---|
+| Showing signatures would start `gpg.program` | [Open points](../project/open-points.md) |
+| Should focusing the search close the file history? | Asked on the [iteration 5 page](../project/iterations/iteration-5.md); decided on 2026-12-12 in [DES-0127](design/0127-search-closes-history.md) |
+| Presizing buffers in the core | [Iteration 2 page](../project/iterations/iteration-2.md) |
+| A white flash of the title bar on Windows (open the window with `show: false`) | [Windows title bar note](../architecture/notes/windows-title-bar.md) |
+| Merge rows in a file's history (the maintainer may prefer none) | [File history runs note](../architecture/notes/file-history-runs.md) |
+
+## Answers kept inside bundle records
+
+Four records hold several answers of one interview under one title. Their answers, so that each can be found:
+
+| Topic | Record |
+|---|---|
+| Ignore whitespace as Git's `-w` does; a new selection closes the diff; limits of word-level marks | [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md) |
+| Item 30: the count of filtered (Git LFS) files that cannot be judged | [ADR-0090](adr/0090-accept-the-filtered-file-count-and-interface-deviations.md) |
+| Items 33 to 35: the uncommitted-changes row, the left panel's differences from the mockup, the one-column graph beside a diff | [ADR-0090](adr/0090-accept-the-filtered-file-count-and-interface-deviations.md) |
+| The third drawing buffer moved out of iteration 3 (later to iteration 5) | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| Keep Retry on the error page | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| The idle memory gate risk after refreshes | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| The four commits with a stray file Windows cannot check out: merged as usual | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| A fix round after iteration 3, and trying the product on Windows | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| Exit code 12 of the benchmark script: keep the run, fix the check | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| Leftover test processes stopped | [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) |
+| Item 1: the watcher pick rule and the native watcher | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Item 2: moving the GPUI pin past the display-sleep fix | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md), then [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
+| Items 3 to 7 and 18: Git processes of a refresh, ignored-folder gaps, a stopped read of the ignored folders, "the repository is gone" | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Items 8 to 10: the manual Refresh, the error page after a background refresh, the labels of a partial load | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Item 11: smaller batches for the first load | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Items 12, 15 and 17: stash details | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Item 13: ahead and behind at 400 tracking branches | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md), then [ADR-0097](adr/0097-count-ahead-and-behind-in-batches.md) |
+| Item 14: two silence questions in a row | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Item 16: the snake-head idea, owed to iteration 4 | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Item 19: the note during a catch-up after a lost watch | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
+| Item 20: the stray-file history | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) |
 
 ## Implementation notes
 
@@ -105,10 +149,10 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0032](adr/0032-give-agents-rust-analyzer-and-gpui-skills.md) | Give the agents rust-analyzer, the GPUI test skill and a project GPUI rules skill | 2026-12-03 | Accepted | Process |
 | [ADR-0033](adr/0033-record-benchmark-results-in-the-repository.md) | Record benchmark results in the repository | 2026-12-03 | Accepted | Performance |
 | [ADR-0034](adr/0034-work-in-parallel-in-separate-worktrees.md) | Work in parallel in separate worktrees, at most two builds at once | 2026-12-03 | Accepted | Process |
-| [ADR-0035](adr/0035-split-the-code-into-a-core-and-an-application-crate.md) | Split the code into a core crate and an application crate | 2026-12-03 | Working choice, not confirmed | Architecture |
-| [ADR-0036](adr/0036-use-the-bundle-identifier-io-github-davidbejar-gitmedussa.md) | Use the macOS bundle identifier `io.github.davidbejar.gitmedussa` | 2026-12-03 | Working choice, not confirmed | Release |
-| [ADR-0037](adr/0037-build-windows-installers-with-inno-setup.md) | Build the Windows installers with Inno Setup 6 | 2026-12-03 | Working choice, not confirmed | Release |
-| [ADR-0038](adr/0038-abort-on-panic-in-release-builds.md) | Abort on panic in release builds | 2026-12-03 | Working choice, not confirmed | Architecture |
+| [ADR-0035](adr/0035-split-the-code-into-a-core-and-an-application-crate.md) | Split the code into a core crate and an application crate | 2026-12-03 (first written down) | Working choice, not confirmed | Architecture |
+| [ADR-0036](adr/0036-use-the-bundle-identifier-io-github-davidbejar-gitmedussa.md) | Use the macOS bundle identifier `io.github.davidbejar.gitmedussa` | 2026-12-03 (first written down) | Working choice, not confirmed | Release |
+| [ADR-0037](adr/0037-build-windows-installers-with-inno-setup.md) | Build the Windows installers with Inno Setup 6 | 2026-12-03 (first written down) | Working choice, not confirmed | Release |
+| [ADR-0038](adr/0038-abort-on-panic-in-release-builds.md) | Abort on panic in release builds | 2026-12-03 (first written down) | Working choice, not confirmed | Architecture |
 | [ADR-0039](adr/0039-build-the-ui-parts-ourselves-on-gpui.md) | Build the UI parts ourselves on GPUI; do not adopt `gpui-component` | 2026-12-04 | Accepted | Technology |
 | [ADR-0040](adr/0040-pin-gpui-to-one-zed-commit.md) | Pin GPUI to one Zed commit | 2026-12-04 | Amended | Technology |
 | [ADR-0041](adr/0041-never-write-into-a-repository-in-milestone-1.md) | Never write into a repository in milestone 1 | 2026-12-04 | Accepted | Architecture |
@@ -120,19 +164,19 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0047](adr/0047-compare-a-merge-commit-with-its-first-parent.md) | Compare a merge commit with its first parent | 2026-12-04 | Accepted | Architecture |
 | [ADR-0048](adr/0048-do-not-load-very-large-diffs-until-asked.md) | Do not load very large diffs until the user asks | 2026-12-04 | Accepted | Performance |
 | [ADR-0049](adr/0049-compute-a-binary-files-md5-only-on-request.md) | Compute a binary file's MD5 only on request | 2026-12-04 | Accepted | Performance |
-| [ADR-0050](adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md) | Switch the graph to a compact layout below 734 px | 2026-12-04 | Working choice, not confirmed | Architecture |
-| [ADR-0051](adr/0051-pin-the-benchmark-window-and-flag-unofficial-runs.md) | Pin the benchmark window and flag runs that are not official | 2026-12-04 | Working choice, not confirmed | Performance |
+| [ADR-0050](adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md) | Switch the graph to a compact layout below 734 px | 2026-12-04 (first written down) | Working choice, not confirmed | Architecture |
+| [ADR-0051](adr/0051-pin-the-benchmark-window-and-flag-unofficial-runs.md) | Pin the benchmark window and flag runs that are not official | 2026-12-04 (first written down) | Working choice, not confirmed | Performance |
 | [ADR-0052](adr/0052-require-macos-27.md) | Require macOS 27.0 | 2026-12-05 | Accepted | Technology |
-| [ADR-0053](adr/0053-use-gix-imara-diff.md) | Use `gix-imara-diff` 0.3.4 for the line diff | 2026-12-05 | Working choice, not confirmed | Technology |
-| [ADR-0054](adr/0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md) | Hold back diffs over 20,000 lines or 5 MiB, and refuse "Load anyway" above a ceiling | 2026-12-05 | Working choice, not confirmed | Performance |
-| [ADR-0055](adr/0055-use-myers-above-100000-lines.md) | Use Myers instead of histogram above 100,000 lines | 2026-12-05 | Working choice, not confirmed | Performance |
-| [ADR-0056](adr/0056-run-each-diff-on-its-own-thread.md) | Run each diff on its own thread and drop stale results | 2026-12-05 | Working choice, not confirmed | Architecture |
-| [ADR-0057](adr/0057-list-changed-files-with-two-diff-tree-runs.md) | List a commit's changed files with two concurrent `git diff-tree` runs | 2026-12-05 | Working choice, not confirmed | Performance |
-| [ADR-0058](adr/0058-open-two-more-readers-while-a-diff-is-open.md) | Open two more `git cat-file` readers while a diff is open | 2026-12-05 | Working choice, not confirmed | Performance |
-| [ADR-0059](adr/0059-cancel-a-git-read-only-after-it-stalls.md) | Cancel a `git` read for a newer request only after it has stalled for 100 ms | 2026-12-05 | Working choice, not confirmed | Architecture |
-| [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md) | Ignore whitespace as Git's `-w` does, close a diff on a new selection, and bound word-level marks | 2026-12-05 | Working choice, not confirmed | Architecture |
-| [ADR-0061](adr/0061-parse-commit-objects-in-the-details-worker.md) | Lay out commit details in three parts and parse commit objects in the details worker | 2026-12-05 | Working choice, not confirmed | Architecture |
-| [ADR-0062](adr/0062-use-the-native-menu-bar-on-macos-only.md) | Use the native menu bar on macOS and keyboard shortcuts on Windows | 2026-12-05 | Working choice, not confirmed | Architecture |
+| [ADR-0053](adr/0053-use-gix-imara-diff.md) | Use `gix-imara-diff` 0.3.4 for the line diff | 2026-12-05 (first written down) | Working choice, not confirmed | Technology |
+| [ADR-0054](adr/0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md) | Hold back diffs over 20,000 lines or 5 MiB, and refuse "Load anyway" above a ceiling | 2026-12-05 (first written down) | Working choice, not confirmed | Performance |
+| [ADR-0055](adr/0055-use-myers-above-100000-lines.md) | Use Myers instead of histogram above 100,000 lines | 2026-12-05 (first written down) | Working choice, not confirmed | Performance |
+| [ADR-0056](adr/0056-run-each-diff-on-its-own-thread.md) | Run each diff on its own thread and drop stale results | 2026-12-05 (first written down) | Working choice, not confirmed | Architecture |
+| [ADR-0057](adr/0057-list-changed-files-with-two-diff-tree-runs.md) | List a commit's changed files with two concurrent `git diff-tree` runs | 2026-12-05 (first written down) | Working choice, not confirmed | Performance |
+| [ADR-0058](adr/0058-open-two-more-readers-while-a-diff-is-open.md) | Open two more `git cat-file` processes while a diff is open | 2026-12-05 (first written down) | Working choice, not confirmed | Performance |
+| [ADR-0059](adr/0059-cancel-a-git-read-only-after-it-stalls.md) | Cancel a `git` read for a newer request only after it has stalled for 100 ms | 2026-12-05 (first written down) | Working choice, not confirmed | Architecture |
+| [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md) | Set the diff view's whitespace, closing and word-mark rules of iteration 2 | 2026-12-05 (first written down) | Working choice, not confirmed | Architecture |
+| [ADR-0061](adr/0061-parse-commit-objects-in-the-details-worker.md) | Lay out commit details in three parts and parse commit objects in the details worker | 2026-12-05 (first written down) | Working choice, not confirmed | Architecture |
+| [ADR-0062](adr/0062-use-the-native-menu-bar-on-macos-only.md) | Use the native menu bar on macOS and keyboard shortcuts on Windows | 2026-12-05 (first written down) | Working choice, not confirmed | Architecture |
 | [ADR-0063](adr/0063-watch-the-git-folder-and-the-working-files.md) | Watch both the `.git` folder and the working files, one refresh per burst | 2026-12-06 | Accepted | Architecture |
 | [ADR-0064](adr/0064-refresh-automatically-only-while-the-window-can-be-seen.md) | Refresh automatically only while the window can be seen | 2026-12-06 | Accepted | Performance |
 | [ADR-0065](adr/0065-keep-the-users-place-across-a-refresh.md) | Keep the user's place across a refresh | 2026-12-06 | Accepted | Architecture |
@@ -141,32 +185,32 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0068](adr/0068-ask-the-user-after-30-seconds-of-git-silence.md) | Ask the user after 30 seconds of Git silence; stop nothing the user started without a click | 2026-12-06 | Accepted | Architecture |
 | [ADR-0069](adr/0069-stop-a-silent-refresh-after-45-seconds.md) | Stop a silent automatic-refresh run after 45 seconds and retry once after 3 minutes | 2026-12-06 | Accepted | Architecture |
 | [ADR-0070](adr/0070-never-run-programs-a-repository-names.md) | Never run programs that a repository's configuration names | 2026-12-06 | Accepted | Security |
-| [ADR-0071](adr/0071-benchmark-iteration-3-with-the-watcher-on.md) | Keep the three gates with the watcher on, record refresh figures, and add a refs data set | 2026-12-06 | Accepted | Performance |
+| [ADR-0071](adr/0071-benchmark-iteration-3-with-the-watcher-on.md) | Add a refs data set and record refresh figures beside the three gates | 2026-12-06 | Accepted | Performance |
 | [ADR-0072](adr/0072-test-the-watcher-with-injected-events.md) | Test the watcher's logic with injected events, plus a few real-file tests | 2026-12-06 | Accepted | Testing |
 | [ADR-0073](adr/0073-use-our-own-calls-to-the-os-for-file-watching.md) | Use our own thin calls to the operating system for file watching, not `notify` | 2026-12-06 | Accepted | Technology |
 | [ADR-0074](adr/0074-interview-through-the-question-dialog.md) | Interview through the question dialog; only the maintainer answers | 2026-12-06 | Accepted | Process |
-| [ADR-0075](adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md) | Hold code review and documentation iterations before milestone 1 is complete | 2026-12-06 | Accepted | Process |
+| [ADR-0075](adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md) | Add code review and documentation iterations, with a security pass, before milestone 1 is complete | 2026-12-06 | Accepted | Process |
 | [ADR-0076](adr/0076-switch-off-every-filter-driver-for-working-file-reads.md) | Switch off every filter driver when Git reads working files | 2026-12-07 | Working choice, not confirmed | Security |
 | [ADR-0077](adr/0077-read-stashes-with-a-typed-log-run.md) | Read stashes with a typed `git log -g` run; never run `stash` or `reflog` | 2026-12-07 | Working choice, not confirmed | Security |
 | [ADR-0078](adr/0078-read-only-a-work-tree-that-belongs-to-the-repository.md) | Read only a work tree whose `.git` is this repository's | 2026-12-07 | Working choice, not confirmed | Security |
 | [ADR-0079](adr/0079-allow-only-typed-git-runs.md) | Allow only typed Git runs built from fixed templates | 2026-12-07 | Working choice, not confirmed | Security |
 | [ADR-0080](adr/0080-threat-model-for-reading-a-repository.md) | Defend the user against a repository someone else made (threat model) | 2026-12-07 | Working choice, not confirmed | Security |
-| [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md) | Investigate the memory kept after a refresh and after a large diff | 2026-12-08 | Superseded | Performance |
-| [ADR-0082](adr/0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md) | Keep iteration 3's refresh behaviour, with two fixes | 2026-12-08 | Accepted | Architecture |
-| [ADR-0083](adr/0083-accept-iteration-3s-stash-behaviour.md) | Accept iteration 3's stash behaviour and its known issues | 2026-12-08 | Amended | Architecture |
+| [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md) | Investigate the memory kept after a refresh and a large diff, and try a separate memory zone | 2026-12-08 | Superseded | Performance |
+| [ADR-0082](adr/0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md) | Keep how a refresh treats a hidden window, a rebuild and a failure; fix two details | 2026-12-08 | Accepted | Architecture |
+| [ADR-0083](adr/0083-accept-iteration-3s-stash-behaviour.md) | Accept the 250 ms stash wait and the known issues of reading and drawing stashes | 2026-12-08 | Amended | Architecture |
 | [ADR-0084](adr/0084-read-the-ignored-folder-list-when-ignore-rules-change.md) | Read the ignored-folder list again when ignore rules change | 2026-12-08 | Accepted | Performance |
-| [ADR-0085](adr/0085-accept-the-watchers-known-limits.md) | Accept the watcher's known limits and fix two of them | 2026-12-08 | Accepted | Architecture |
+| [ADR-0085](adr/0085-accept-the-watchers-known-limits.md) | Accept five known limits of the file watcher and fix two | 2026-12-08 | Accepted | Architecture |
 | [ADR-0086](adr/0086-accept-the-git-time-out-texts-and-show-the-rows-loaded.md) | Accept the Git time-out texts and offer the rows loaded after a failure | 2026-12-08 | Accepted | Architecture |
 | [ADR-0087](adr/0087-count-ahead-and-behind-for-all-branches-with-a-fallback.md) | Count ahead and behind for all branches, falling back after 500 ms | 2026-12-08 | Superseded | Performance |
 | [ADR-0088](adr/0088-strip-git-variables-from-gits-environment.md) | Remove every `GIT_*`, pager and editor variable from Git's environment | 2026-12-08 | Accepted | Security |
 | [ADR-0089](adr/0089-require-git-2-31-0.md) | Require Git 2.31.0 or newer | 2026-12-08 | Accepted | Technology |
-| [ADR-0090](adr/0090-accept-the-filtered-file-count-and-interface-deviations.md) | Accept the filtered-file count and iteration 3's interface deviations | 2026-12-08 | Accepted | Architecture |
+| [ADR-0090](adr/0090-accept-the-filtered-file-count-and-interface-deviations.md) | Accept the count of filtered files that cannot be judged, and three interface details of iteration 3 | 2026-12-08 | Accepted | Architecture |
 | [ADR-0091](adr/0091-reduce-refresh-memory-at-the-source.md) | Reduce the memory a refresh keeps at the source, with no separate zone | 2026-12-09 | Accepted | Performance |
 | [ADR-0092](adr/0092-find-stashes-in-reftable-repositories.md) | Find stashes in reftable repositories with one listing after the history starts | 2026-12-09 | Accepted | Architecture |
 | [ADR-0093](adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) | Leave the memory kept after a large diff as a known issue on macOS | 2026-12-09 | Accepted | Performance |
-| [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) | Close iteration 3, accept the idle-memory risk and plan a fix round | 2026-12-09 | Accepted | Process |
+| [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md) | Close iteration 3: run the benchmark that night, accept the idle-memory risk, add a fix round | 2026-12-09 | Accepted | Process |
 | [ADR-0095](adr/0095-run-the-macos-ci-locally.md) | Run the macOS CI locally with a script in the repository | 2026-12-09 | Accepted | Testing |
-| [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) | Answer iteration 3's twenty open questions | 2026-12-09 | Amended | Process |
+| [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) | Confirm or change twenty open choices of iteration 3: watcher, GPUI pin, ignored folders, stashes, notes | 2026-12-09 | Amended | Process |
 | [ADR-0097](adr/0097-count-ahead-and-behind-in-batches.md) | Count ahead and behind in batches, with a 3-second safety net and a cache | 2026-12-10 | Accepted | Performance |
 | [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) | Move the GPUI pin past the display-sleep fix | 2026-12-10 | Accepted | Technology |
 | [ADR-0099](adr/0099-postpone-the-third-window-drawable.md) | Measure the third window drawable later, and ask upstream first | 2026-12-10 | Open | Performance |
@@ -183,7 +227,7 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0110](adr/0110-keep-an-unreadable-settings-file-as-a-backup.md) | Keep an unreadable settings file aside as a backup | 2026-12-11 | Accepted | Architecture |
 | [ADR-0111](adr/0111-force-the-native-windows-title-bar-dark.md) | Force the native Windows title bar dark and colour it to match | 2026-12-11 | Accepted | Architecture |
 | [ADR-0112](adr/0112-record-file-history-and-blame-figures-without-gating.md) | Record file history and blame figures without gating them | 2026-12-11 | Accepted | Performance |
-| [ADR-0113](adr/0113-give-each-saved-size-exactly-one-settings-key.md) | Give each saved size exactly one settings key | 2026-12-13 | Working choice, not confirmed | Architecture |
+| [ADR-0113](adr/0113-give-each-saved-size-exactly-one-settings-key.md) | Give each saved size exactly one settings key | 2026-12-13 (first written down) | Working choice, not confirmed | Architecture |
 | [ADR-0114](adr/0114-rewrite-the-readme-for-a-newcomer.md) | Rewrite the README for a developer who has never heard of the tool | 2026-12-13 | Accepted | Documentation |
 | [ADR-0115](adr/0115-write-in-a-confident-plain-voice.md) | Write in a confident, plain voice | 2026-12-13 | Accepted | Documentation |
 | [ADR-0116](adr/0116-link-technical-detail-from-the-readme.md) | Link technical detail from the README instead of showing it | 2026-12-13 | Accepted | Documentation |
@@ -211,9 +255,9 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0055](adr/0055-use-myers-above-100000-lines.md): Use Myers instead of histogram above 100,000 lines. Working choice, not confirmed (a proposal in use).
 - [ADR-0056](adr/0056-run-each-diff-on-its-own-thread.md): Run each diff on its own thread and drop stale results. Working choice, not confirmed (a proposal in use).
 - [ADR-0057](adr/0057-list-changed-files-with-two-diff-tree-runs.md): List a commit's changed files with two concurrent `git diff-tree` runs. Working choice, not confirmed (a proposal in use).
-- [ADR-0058](adr/0058-open-two-more-readers-while-a-diff-is-open.md): Open two more `git cat-file` readers while a diff is open. Working choice, not confirmed (a proposal in use).
+- [ADR-0058](adr/0058-open-two-more-readers-while-a-diff-is-open.md): Open two more `git cat-file` processes while a diff is open. Working choice, not confirmed (a proposal in use).
 - [ADR-0059](adr/0059-cancel-a-git-read-only-after-it-stalls.md): Cancel a `git` read for a newer request only after it has stalled for 100 ms. Working choice, not confirmed (a proposal in use).
-- [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md): Ignore whitespace as Git's `-w` does, close a diff on a new selection, and bound word-level marks. Working choice, not confirmed (a proposal in use).
+- [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md): Set the diff view's whitespace, closing and word-mark rules of iteration 2. Working choice, not confirmed (a proposal in use).
 - [ADR-0061](adr/0061-parse-commit-objects-in-the-details-worker.md): Lay out commit details in three parts and parse commit objects in the details worker. Working choice, not confirmed (a proposal in use).
 - [ADR-0062](adr/0062-use-the-native-menu-bar-on-macos-only.md): Use the native menu bar on macOS and keyboard shortcuts on Windows. Working choice, not confirmed (a proposal in use).
 - [ADR-0076](adr/0076-switch-off-every-filter-driver-for-working-file-reads.md): Switch off every filter driver when Git reads working files. Working choice, not confirmed (a proposal in use).
@@ -221,7 +265,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0078](adr/0078-read-only-a-work-tree-that-belongs-to-the-repository.md): Read only a work tree whose `.git` is this repository's. Working choice, not confirmed (a proposal in use).
 - [ADR-0079](adr/0079-allow-only-typed-git-runs.md): Allow only typed Git runs built from fixed templates. Working choice, not confirmed (a proposal in use, part of the threat model, ADR-0080).
 - [ADR-0080](adr/0080-threat-model-for-reading-a-repository.md): Defend the user against a repository someone else made (threat model). Working choice, not confirmed (a proposal until the security pass, ADR-0075).
-- [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md): Investigate the memory kept after a refresh and after a large diff. Superseded by ADR-0091 and ADR-0093.
+- [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md): Investigate the memory kept after a refresh and a large diff, and try a separate memory zone. Superseded by ADR-0091 and ADR-0093.
 - [ADR-0087](adr/0087-count-ahead-and-behind-for-all-branches-with-a-fallback.md): Count ahead and behind for all branches, falling back after 500 ms. Superseded by ADR-0097.
 - [ADR-0099](adr/0099-postpone-the-third-window-drawable.md): Measure the third window drawable later, and ask upstream first. Open (postponed until the review iterations are planned).
 - [ADR-0113](adr/0113-give-each-saved-size-exactly-one-settings-key.md): Give each saved size exactly one settings key. Working choice, not confirmed (in use).
@@ -245,7 +289,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0050](adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md): Switch the graph to a compact layout below 734 px (Working choice, not confirmed)
 - [ADR-0056](adr/0056-run-each-diff-on-its-own-thread.md): Run each diff on its own thread and drop stale results (Working choice, not confirmed)
 - [ADR-0059](adr/0059-cancel-a-git-read-only-after-it-stalls.md): Cancel a `git` read for a newer request only after it has stalled for 100 ms (Working choice, not confirmed)
-- [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md): Ignore whitespace as Git's `-w` does, close a diff on a new selection, and bound word-level marks (Working choice, not confirmed)
+- [ADR-0060](adr/0060-diff-view-behaviour-of-iteration-2.md): Set the diff view's whitespace, closing and word-mark rules of iteration 2 (Working choice, not confirmed)
 - [ADR-0061](adr/0061-parse-commit-objects-in-the-details-worker.md): Lay out commit details in three parts and parse commit objects in the details worker (Working choice, not confirmed)
 - [ADR-0062](adr/0062-use-the-native-menu-bar-on-macos-only.md): Use the native menu bar on macOS and keyboard shortcuts on Windows (Working choice, not confirmed)
 - [ADR-0063](adr/0063-watch-the-git-folder-and-the-working-files.md): Watch both the `.git` folder and the working files, one refresh per burst (Accepted)
@@ -253,11 +297,11 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0066](adr/0066-fall-back-when-a-folder-cannot-be-watched.md): Fall back to manual and on-activation refresh when a folder cannot be watched (Amended)
 - [ADR-0068](adr/0068-ask-the-user-after-30-seconds-of-git-silence.md): Ask the user after 30 seconds of Git silence; stop nothing the user started without a click (Accepted)
 - [ADR-0069](adr/0069-stop-a-silent-refresh-after-45-seconds.md): Stop a silent automatic-refresh run after 45 seconds and retry once after 3 minutes (Accepted)
-- [ADR-0082](adr/0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md): Keep iteration 3's refresh behaviour, with two fixes (Accepted)
-- [ADR-0083](adr/0083-accept-iteration-3s-stash-behaviour.md): Accept iteration 3's stash behaviour and its known issues (Amended)
-- [ADR-0085](adr/0085-accept-the-watchers-known-limits.md): Accept the watcher's known limits and fix two of them (Accepted)
+- [ADR-0082](adr/0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md): Keep how a refresh treats a hidden window, a rebuild and a failure; fix two details (Accepted)
+- [ADR-0083](adr/0083-accept-iteration-3s-stash-behaviour.md): Accept the 250 ms stash wait and the known issues of reading and drawing stashes (Amended)
+- [ADR-0085](adr/0085-accept-the-watchers-known-limits.md): Accept five known limits of the file watcher and fix two (Accepted)
 - [ADR-0086](adr/0086-accept-the-git-time-out-texts-and-show-the-rows-loaded.md): Accept the Git time-out texts and offer the rows loaded after a failure (Accepted)
-- [ADR-0090](adr/0090-accept-the-filtered-file-count-and-interface-deviations.md): Accept the filtered-file count and iteration 3's interface deviations (Accepted)
+- [ADR-0090](adr/0090-accept-the-filtered-file-count-and-interface-deviations.md): Accept the count of filtered files that cannot be judged, and three interface details of iteration 3 (Accepted)
 - [ADR-0092](adr/0092-find-stashes-in-reftable-repositories.md): Find stashes in reftable repositories with one listing after the history starts (Accepted)
 - [ADR-0101](adr/0101-keep-background-tabs-loaded.md): Keep background tabs loaded, and open one tab per repository (Accepted)
 - [ADR-0102](adr/0102-save-the-session-in-one-small-text-file.md): Save the session in one small line-based file in the per-user folder (Accepted)
@@ -299,10 +343,10 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0054](adr/0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md): Hold back diffs over 20,000 lines or 5 MiB, and refuse "Load anyway" above a ceiling (Working choice, not confirmed)
 - [ADR-0055](adr/0055-use-myers-above-100000-lines.md): Use Myers instead of histogram above 100,000 lines (Working choice, not confirmed)
 - [ADR-0057](adr/0057-list-changed-files-with-two-diff-tree-runs.md): List a commit's changed files with two concurrent `git diff-tree` runs (Working choice, not confirmed)
-- [ADR-0058](adr/0058-open-two-more-readers-while-a-diff-is-open.md): Open two more `git cat-file` readers while a diff is open (Working choice, not confirmed)
+- [ADR-0058](adr/0058-open-two-more-readers-while-a-diff-is-open.md): Open two more `git cat-file` processes while a diff is open (Working choice, not confirmed)
 - [ADR-0064](adr/0064-refresh-automatically-only-while-the-window-can-be-seen.md): Refresh automatically only while the window can be seen (Accepted)
-- [ADR-0071](adr/0071-benchmark-iteration-3-with-the-watcher-on.md): Keep the three gates with the watcher on, record refresh figures, and add a refs data set (Accepted)
-- [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md): Investigate the memory kept after a refresh and after a large diff (Superseded)
+- [ADR-0071](adr/0071-benchmark-iteration-3-with-the-watcher-on.md): Add a refs data set and record refresh figures beside the three gates (Accepted)
+- [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md): Investigate the memory kept after a refresh and a large diff, and try a separate memory zone (Superseded)
 - [ADR-0084](adr/0084-read-the-ignored-folder-list-when-ignore-rules-change.md): Read the ignored-folder list again when ignore rules change (Accepted)
 - [ADR-0087](adr/0087-count-ahead-and-behind-for-all-branches-with-a-fallback.md): Count ahead and behind for all branches, falling back after 500 ms (Superseded)
 - [ADR-0091](adr/0091-reduce-refresh-memory-at-the-source.md): Reduce the memory a refresh keeps at the source, with no separate zone (Accepted)
@@ -361,9 +405,9 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0032](adr/0032-give-agents-rust-analyzer-and-gpui-skills.md): Give the agents rust-analyzer, the GPUI test skill and a project GPUI rules skill (Accepted)
 - [ADR-0034](adr/0034-work-in-parallel-in-separate-worktrees.md): Work in parallel in separate worktrees, at most two builds at once (Accepted)
 - [ADR-0074](adr/0074-interview-through-the-question-dialog.md): Interview through the question dialog; only the maintainer answers (Accepted)
-- [ADR-0075](adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md): Hold code review and documentation iterations before milestone 1 is complete (Accepted)
-- [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md): Close iteration 3, accept the idle-memory risk and plan a fix round (Accepted)
-- [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md): Answer iteration 3's twenty open questions (Amended)
+- [ADR-0075](adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md): Add code review and documentation iterations, with a security pass, before milestone 1 is complete (Accepted)
+- [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md): Close iteration 3: run the benchmark that night, accept the idle-memory risk, add a fix round (Accepted)
+- [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md): Confirm or change twenty open choices of iteration 3: watcher, GPUI pin, ignored folders, stashes, notes (Amended)
 
 ### Documentation
 

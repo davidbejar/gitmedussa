@@ -1,6 +1,6 @@
 # ADR-0084: Read the ignored-folder list again when ignore rules change
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

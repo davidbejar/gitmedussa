@@ -1,14 +1,14 @@
-# ADR-0058: Open two more `git cat-file` readers while a diff is open
+# ADR-0058: Open two more `git cat-file` processes while a diff is open
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Performance |
 | Applies from | Iteration 2 |
 
-This record opens two more `git cat-file` readers while a diff is open and closes them when it closes. Built in iteration 2, awaiting the maintainer's confirmation.
+This record opens two more `git cat-file` processes while a diff is open and closes them when it closes. Built in iteration 2, awaiting the maintainer's confirmation.
 
 ## Context
 
@@ -27,7 +27,7 @@ From the iteration 2 table, row "Reader processes during a diff":
 
 ## Consequences
 
-- About 11.5 MiB is returned when the diff closes; the first file of the next diff waits about 65 ms.
+- The two processes (about 11.5 MiB) close when the diff closes; the first file of the next diff pays about 65 ms.
 
 ## As built
 

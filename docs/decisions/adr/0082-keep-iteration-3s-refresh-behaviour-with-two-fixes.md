@@ -1,6 +1,6 @@
-# ADR-0082: Keep iteration 3's refresh behaviour, with two fixes
+# ADR-0082: Keep how a refresh treats a hidden window, a rebuild and a failure; fix two details
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

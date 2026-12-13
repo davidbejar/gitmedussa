@@ -1,6 +1,6 @@
 # ADR-0069: Stop a silent automatic-refresh run after 45 seconds and retry once after 3 minutes
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted (amended 2026-12-08) |
 | Date | 2026-12-06 |

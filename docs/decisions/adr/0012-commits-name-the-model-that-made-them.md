@@ -1,6 +1,6 @@
 # ADR-0012: Commits name the model that made them
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -26,7 +26,6 @@ As written in `CLAUDE.md`:
 
 ## Consequences
 
-- The history can be read for who did what: for example merges into an iteration branch carry Haiku, sensitive code carries Opus.
 - Every subagent brief has to state the attribution line to use.
 
 ## As built

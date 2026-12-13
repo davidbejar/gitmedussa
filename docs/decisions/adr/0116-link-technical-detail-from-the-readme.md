@@ -1,6 +1,6 @@
 # ADR-0116: Link technical detail from the README instead of showing it
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |

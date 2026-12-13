@@ -1,6 +1,6 @@
 # ADR-0065: Keep the user's place across a refresh
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |

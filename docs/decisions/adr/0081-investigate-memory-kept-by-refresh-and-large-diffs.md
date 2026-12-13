@@ -1,6 +1,6 @@
-# ADR-0081: Investigate the memory kept after a refresh and after a large diff
+# ADR-0081: Investigate the memory kept after a refresh and a large diff, and try a separate memory zone
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Superseded by [ADR-0091](0091-reduce-refresh-memory-at-the-source.md) and [ADR-0093](0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) |
 | Date | 2026-12-08 |

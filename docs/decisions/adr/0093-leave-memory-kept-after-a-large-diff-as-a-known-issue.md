@@ -1,8 +1,8 @@
 # ADR-0093: Leave the memory kept after a large diff as a known issue on macOS
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted (parts are working choices, marked in the Decision) |
 | Date | 2026-12-09 |
 | Decided by | The maintainer |
 | Area | Performance |
@@ -45,12 +45,14 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## Consequences
 
-- About 48 MB can stay with the process on macOS after a 200,000-line diff, until the allocator reuses it.
+- About 48 MB could stay with the process on macOS after a 200,000-line diff (the figure of 2026-12-09; the 0.5.1 figures are under As built).
 - Windows behaviour is an assumption to verify on a real Windows machine.
 
 ## As built
 
-Nothing is built. See [Memory](../../architecture/memory.md).
+Nothing was built for this. See [Memory](../../architecture/memory.md).
+
+48 MB was the figure when this was decided (2026-12-09). The 0.5.1 benchmark opened and closed the 200,000-line forced diff five times and measured a footprint of 80.2 MB before any diff and 136.0 to 144.9 MB after closing it, 56 to 65 MB more. Its summary says the allocator on macOS does not give freed, grown buffers back to the system ([summary](../../benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md)). Windows behaviour is still an assumption.
 
 ## Related
 

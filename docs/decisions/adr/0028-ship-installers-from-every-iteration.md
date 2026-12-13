@@ -1,6 +1,6 @@
 # ADR-0028: Ship installers for both systems from every iteration
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

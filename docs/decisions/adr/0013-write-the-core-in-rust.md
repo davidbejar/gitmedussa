@@ -1,6 +1,6 @@
 # ADR-0013: Write the core in Rust
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -29,9 +29,7 @@ From the stack research's shortlist, which pairs a toolkit, a language and an en
 
 ## Consequences
 
-- Every engine route stayed open, and the toolkit choice could be made by measurement between two Rust toolkits ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)).
-- The core is a plain Rust crate that can be tested without a window ([ADR-0035](0035-split-the-code-into-a-core-and-an-application-crate.md)).
-- Rust build times and the cost of owning `unsafe` calls (for example in the file watcher, [ADR-0073](0073-use-our-own-calls-to-the-os-for-file-watching.md)) come with it.
+The sources record no consequences beyond the records that build on it: the toolkit probes compared two Rust toolkits ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)), and the code is split into Rust crates ([ADR-0035](0035-split-the-code-into-a-core-and-an-application-crate.md)).
 
 ## As built
 

@@ -1,8 +1,8 @@
 # ADR-0098: Move the GPUI pin past the display-sleep fix
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted (parts are working choices, marked in the Decision) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Technology |

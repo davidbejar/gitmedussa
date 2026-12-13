@@ -1,6 +1,6 @@
-# ADR-0085: Accept the watcher's known limits and fix two of them
+# ADR-0085: Accept five known limits of the file watcher and fix two
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

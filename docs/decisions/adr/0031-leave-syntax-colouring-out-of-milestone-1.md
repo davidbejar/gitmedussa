@@ -1,6 +1,6 @@
 # ADR-0031: Leave syntax colouring in diffs out of milestone 1
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

@@ -1,6 +1,6 @@
 # ADR-0087: Count ahead and behind for all branches, falling back after 500 ms
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Superseded by [ADR-0097](0097-count-ahead-and-behind-in-batches.md) |
 | Date | 2026-12-08 |
@@ -12,7 +12,7 @@ This record, from 2026-12-08, made the ahead and behind counts default to counti
 
 ## Context
 
-The left panel shows, for each branch with an upstream, how many commits it is ahead and behind. Counting every branch costs one Git walk per branch, which grows with "hundreds of branches" ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)). This was an answer of the interview of 2026-12-08, under "Earlier packages".
+The left panel shows, for each branch with an upstream, how many commits it is ahead and behind. This was an answer of the interview of 2026-12-08, under "Earlier packages".
 
 ## Options considered
 
@@ -29,7 +29,7 @@ The record names no alternatives.
 
 ## Consequences
 
-- On the refs data set the 500 ms budget was reached at 400 tracking branches and the product fell back to the checked-out branch (item 13 of [ADR-0096](0096-answer-iteration-3s-open-questions.md)), which led to the batched count.
+- On the refs data set the 500 ms budget was reached at 400 tracking branches and the product fell back to the checked-out branch (item 13 of [ADR-0096](0096-answer-iteration-3s-open-questions.md)). The batched count of [ADR-0097](0097-count-ahead-and-behind-in-batches.md) replaced this rule.
 
 ## As built
 

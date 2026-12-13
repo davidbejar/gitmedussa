@@ -1,6 +1,6 @@
 # ADR-0005: The main session orchestrates; subagents make every change
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -31,8 +31,8 @@ and, under Models:
 ## Consequences
 
 - Even a one-line change is a subagent job with its own brief.
-- Work that does not depend on other work runs in parallel, which needs isolated checkouts ([ADR-0034](0034-work-in-parallel-in-separate-worktrees.md)).
-- Every change has an author that is not the reviewer, which the independent review rule builds on ([ADR-0026](0026-review-every-piece-of-work-independently.md)).
+- Independent work runs in parallel, each subagent in its own worktree ([ADR-0034](0034-work-in-parallel-in-separate-worktrees.md)).
+- A second subagent that did not write the work reviews it ([ADR-0026](0026-review-every-piece-of-work-independently.md)).
 
 ## As built
 

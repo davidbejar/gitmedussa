@@ -1,6 +1,6 @@
 # ADR-0111: Force the native Windows title bar dark and colour it to match
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-11 |

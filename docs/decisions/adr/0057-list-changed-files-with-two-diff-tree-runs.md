@@ -1,9 +1,9 @@
 # ADR-0057: List a commit's changed files with two concurrent `git diff-tree` runs
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Performance |
 | Applies from | Iteration 2 |

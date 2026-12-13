@@ -1,6 +1,6 @@
-# ADR-0090: Accept the filtered-file count and iteration 3's interface deviations
+# ADR-0090: Accept the count of filtered files that cannot be judged, and three interface details of iteration 3
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

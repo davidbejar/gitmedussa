@@ -1,6 +1,6 @@
 # ADR-0107: Release by pushing a version tag; a workflow publishes a pre-release
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-11 |

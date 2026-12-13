@@ -1,6 +1,6 @@
 # ADR-0103: Use `nucleo-matcher` alone, without rayon, for the finder
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-10 |

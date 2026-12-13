@@ -1,6 +1,6 @@
 # ADR-0041: Never write into a repository in milestone 1
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |
@@ -12,7 +12,7 @@ This record keeps milestone 1 strictly read-only: gitMedussa writes nothing into
 
 ## Context
 
-Git's commit-graph file makes ordered history walks fast: the stack research measured the first line of a topo-ordered walk of git/git at 62 to 68 ms with the file and 544 to 550 ms without it. Many repositories lack the file. gitMedussa could create it, but milestone 1 is a read-only viewer ([ADR-0024](0024-build-milestone-1-as-a-read-only-viewer.md)).
+Git's commit-graph file makes ordered history walks fast: the stack research measured the first line of a topo-ordered walk of git/git at 62 to 68 ms with the file and 544 to 550 ms without it. gitMedussa could create it, but milestone 1 is a read-only viewer ([ADR-0024](0024-build-milestone-1-as-a-read-only-viewer.md)).
 
 ## Options considered
 

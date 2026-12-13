@@ -1,6 +1,6 @@
 # ADR-0003: Interview the maintainer before planning, and ask rather than assume
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Amended by [ADR-0074](0074-interview-through-the-question-dialog.md) |
 | Date | 2026-11-30 |

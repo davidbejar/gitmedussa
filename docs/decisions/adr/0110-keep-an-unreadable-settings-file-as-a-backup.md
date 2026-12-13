@@ -1,8 +1,8 @@
 # ADR-0110: Keep an unreadable settings file aside as a backup
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted (parts are working choices, marked in the Decision) |
 | Date | 2026-12-11 |
 | Decided by | The maintainer |
 | Area | Architecture |

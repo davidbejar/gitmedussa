@@ -1,9 +1,9 @@
 # ADR-0056: Run each diff on its own thread and drop stale results
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | Iteration 2 |
@@ -27,7 +27,7 @@ From the iteration 2 table, row "Cancelling a running diff":
 
 ## Consequences
 
-- A long diff keeps running to its end after the user has moved on, using one thread.
+The sources record no consequences beyond the decision's text.
 
 ## As built
 

@@ -1,6 +1,6 @@
 # ADR-0021: Allow untested interface code in probes, and only there
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |

@@ -1,6 +1,6 @@
 # ADR-0091: Reduce the memory a refresh keeps at the source, with no separate zone
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-09 |

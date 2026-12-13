@@ -1,6 +1,6 @@
 # ADR-0089: Require Git 2.31.0 or newer
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

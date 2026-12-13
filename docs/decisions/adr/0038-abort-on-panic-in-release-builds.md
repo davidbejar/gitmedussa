@@ -1,9 +1,9 @@
 # ADR-0038: Abort on panic in release builds
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (in use) |
-| Date | 2026-12-03 |
+| Date | 2026-12-03 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | Iteration 0 |

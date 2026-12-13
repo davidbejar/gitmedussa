@@ -1,9 +1,9 @@
 # ADR-0061: Lay out commit details in three parts and parse commit objects in the details worker
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | Iteration 2 |
@@ -26,7 +26,7 @@ From the iteration 2 table, row "Commit details":
 
 ## Consequences
 
-- The store stays small; the message is read on selection.
+- The message is read on selection.
 
 ## As built
 

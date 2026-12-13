@@ -1,6 +1,6 @@
 # ADR-0097: Count ahead and behind in batches, with a 3-second safety net and a cache
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-10 |

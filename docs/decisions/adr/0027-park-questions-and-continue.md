@@ -1,6 +1,6 @@
 # ADR-0027: Park open questions and continue
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

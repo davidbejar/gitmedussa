@@ -1,6 +1,6 @@
 # ADR-0032: Give the agents rust-analyzer, the GPUI test skill and a project GPUI rules skill
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

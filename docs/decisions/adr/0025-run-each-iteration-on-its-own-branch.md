@@ -1,6 +1,6 @@
 # ADR-0025: Run each iteration on its own branch, with one go and one pull request
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |

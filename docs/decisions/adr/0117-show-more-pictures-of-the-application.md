@@ -1,6 +1,6 @@
 # ADR-0117: Show more pictures: stills and short animations on a demo repository
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |
@@ -12,7 +12,7 @@ This record adds stills and two or three short animations of the application, ma
 
 ## Context
 
-Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). A visual tool is best shown in pictures, and pictures of a real repository could expose names and paths.
+Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

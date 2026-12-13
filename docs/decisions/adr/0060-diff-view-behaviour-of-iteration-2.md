@@ -1,9 +1,9 @@
-# ADR-0060: Ignore whitespace as Git's `-w` does, close a diff on a new selection, and bound word-level marks
+# ADR-0060: Set the diff view's whitespace, closing and word-mark rules of iteration 2
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-05 |
+| Date | 2026-12-05 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | Iteration 2 |
@@ -12,7 +12,7 @@ This record groups three behaviours of the iteration 2 diff view: what ignore-wh
 
 ## Context
 
-The diff engine computes ignore-whitespace and word-level changes itself ([ADR-0044](0044-compute-line-diffs-in-rust.md)), so their exact rules and limits had to be chosen. Word-level marks pair similar lines, which is costly on long blocks and lines.
+The diff engine computes ignore-whitespace and word-level changes itself ([ADR-0044](0044-compute-line-diffs-in-rust.md)), so their exact rules and limits had to be chosen.
 
 ## Options considered
 

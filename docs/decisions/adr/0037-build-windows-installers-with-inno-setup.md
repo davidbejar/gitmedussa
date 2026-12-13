@@ -1,9 +1,9 @@
 # ADR-0037: Build the Windows installers with Inno Setup 6
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-03 |
+| Date | 2026-12-03 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Release |
 | Applies from | Iteration 0 |

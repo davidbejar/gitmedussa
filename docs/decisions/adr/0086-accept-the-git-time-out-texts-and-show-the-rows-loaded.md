@@ -1,6 +1,6 @@
 # ADR-0086: Accept the Git time-out texts and offer the rows loaded after a failure
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-08 |

@@ -1,6 +1,6 @@
 # ADR-0124: Open question: draw the collapsed strips' letters with fewer elements
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Open |
 | Date | 2026-12-13 |

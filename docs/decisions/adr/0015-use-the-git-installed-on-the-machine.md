@@ -1,6 +1,6 @@
 # ADR-0015: Use the Git installed on the machine and bundle none
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -27,8 +27,8 @@ A client that runs `git` ([ADR-0014](0014-let-the-git-program-do-the-git-work.md
 ## Consequences
 
 - The application checks `git --version` at start-up and refuses a Git older than the minimum with a clear message ([ADR-0089](0089-require-git-2-31-0.md)).
-- On a Mac without the command line tools, Apple's `/usr/bin/git` stand-in is reported as Git not found.
-- The installers stay small, and gitMedussa ships no Git security fixes of its own.
+- On a Mac without the command line tools, Apple's `/usr/bin/git` stand-in is reported as Git not found ([Building gitMedussa](../../development/build.md)).
+- The installers hold no Git.
 
 ## As built
 

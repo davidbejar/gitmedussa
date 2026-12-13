@@ -1,6 +1,6 @@
 # ADR-0052: Require macOS 27.0
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-05 |

@@ -1,6 +1,6 @@
 # ADR-0120: Draw diagrams in Mermaid, with a few hand-drawn SVG pictures
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |

@@ -1,6 +1,6 @@
 # ADR-0115: Write in a confident, plain voice
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |
@@ -26,7 +26,7 @@ The record names no alternatives.
 
 ## Consequences
 
-- The documentation site's writing rules follow it.
+The sources record no consequences beyond the decision's text.
 
 ## As built
 

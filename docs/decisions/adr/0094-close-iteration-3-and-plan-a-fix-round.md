@@ -1,6 +1,6 @@
-# ADR-0094: Close iteration 3, accept the idle-memory risk and plan a fix round
+# ADR-0094: Close iteration 3: run the benchmark that night, accept the idle-memory risk, add a fix round
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-09 |

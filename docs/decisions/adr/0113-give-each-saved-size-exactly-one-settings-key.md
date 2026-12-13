@@ -1,9 +1,9 @@
 # ADR-0113: Give each saved size exactly one settings key
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (in use) |
-| Date | 2026-12-13 |
+| Date | 2026-12-13 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | 0.5.1 |

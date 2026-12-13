@@ -1,6 +1,6 @@
 # ADR-0109: Stream blame with `git blame --incremental`, moved and copied lines off
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-11 |
@@ -35,7 +35,7 @@ Blame of a long file with a long history takes seconds. Answers of the maintaine
 ## Consequences
 
 - The text is read through the long-lived object reader, and blame entries are applied as they arrive.
-- With `-C`, Git can take 13.7 s and about 600 MB on the measured file, which is why the switches start off.
+- With `-C`, Git can take 13.7 s and about 600 MB on the measured file.
 
 ## As built
 

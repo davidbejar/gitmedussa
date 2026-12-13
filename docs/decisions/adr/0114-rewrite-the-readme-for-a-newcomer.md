@@ -1,6 +1,6 @@
 # ADR-0114: Rewrite the README for a developer who has never heard of the tool
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |

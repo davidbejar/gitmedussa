@@ -1,6 +1,6 @@
 # ADR-0022: Use GPUI for the interface
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-02 |

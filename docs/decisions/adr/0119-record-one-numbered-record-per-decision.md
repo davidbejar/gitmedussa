@@ -1,6 +1,6 @@
 # ADR-0119: Record one numbered record per decision
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-13 |

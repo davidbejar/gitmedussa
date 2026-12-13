@@ -1,6 +1,6 @@
 # Implementation notes
 
-How some decisions were built: the runs, the threads, the stop contracts, the measured costs and the working choices of each package's author. For engineers who work on that part of the code. These notes are not decisions; the decision records link to them.
+How some decisions were built: the runs, the threads, the stop contracts, the measured costs and the working choices of each package's author. For engineers who work on that part of the code. These notes are not decisions; the decision records link to them. Statements are as of the iteration they were written; where a later check differs, a line marked "As built today" says so.
 
 | Note | What it covers |
 |---|---|

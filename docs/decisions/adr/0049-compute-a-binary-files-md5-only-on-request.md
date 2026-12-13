@@ -1,6 +1,6 @@
 # ADR-0049: Compute a binary file's MD5 only on request
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |
@@ -24,7 +24,6 @@ The record names no alternatives.
 
 ## Consequences
 
-- Selecting a commit with large binaries stays cheap.
 - The MD5 stream is cancelled at once by a newer request ([ADR-0059](0059-cancel-a-git-read-only-after-it-stalls.md)). The `md-5` crate is a dependency ([ADR-0053](0053-use-gix-imara-diff.md)).
 
 ## As built

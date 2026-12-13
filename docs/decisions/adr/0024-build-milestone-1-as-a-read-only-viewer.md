@@ -1,6 +1,6 @@
 # ADR-0024: Build in four milestones, starting with a read-only viewer
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-03 |
@@ -24,7 +24,7 @@ The record names no alternatives. One change is recorded: file history and blame
 
 ## Consequences
 
-- Milestone 1 never writes into a repository ([ADR-0041](0041-never-write-into-a-repository-in-milestone-1.md)), which keeps the first version free of destructive operations.
+- Milestone 1 never writes into a repository ([ADR-0041](0041-never-write-into-a-repository-in-milestone-1.md)).
 - Code review and documentation iterations close milestone 1 ([ADR-0075](0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md)).
 - Milestone 1 will be version 1.0.0 ([ADR-0106](0106-version-the-product-from-0-4-0.md)).
 

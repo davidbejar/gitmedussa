@@ -1,6 +1,6 @@
 # ADR-0078: Read only a work tree whose `.git` is this repository's
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
 | Date | 2026-12-07 |

@@ -1,6 +1,6 @@
 # ADR-0016: Support Apple Silicon Macs and Windows on x64 and ARM64
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |
@@ -12,7 +12,7 @@ This record limits the supported platforms to macOS on Apple Silicon and Windows
 
 ## Context
 
-Priority 3 asks for one codebase released for Windows and macOS with minimum effort ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)). Each extra platform adds builds, tests and things that can break. The stack research raised "whether Intel Macs are supported (arm64 only, two downloads, or a universal build)" as a maintainer question, and noted that GitHub's Intel macOS runners end after the macOS 15 image retires in Fall 2027 ([stack research](../../research/desktop-git-client-stack-options.md)).
+Priority 3 asks for one codebase released for Windows and macOS with minimum effort ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)). The stack research raised "whether Intel Macs are supported (arm64 only, two downloads, or a universal build)" as a maintainer question, and noted that GitHub's Intel macOS runners end after the macOS 15 image retires in Fall 2027 ([stack research](../../research/desktop-git-client-stack-options.md)).
 
 ## Options considered
 

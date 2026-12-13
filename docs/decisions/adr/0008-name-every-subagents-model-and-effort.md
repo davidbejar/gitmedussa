@@ -1,6 +1,6 @@
 # ADR-0008: Name every subagent's model and effort; Opus is the highest model
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |

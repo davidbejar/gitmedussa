@@ -1,8 +1,8 @@
 # ADR-0102: Save the session in one small line-based file in the per-user folder
 
-| | |
+| Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted (parts are working choices, marked in the Decision) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Architecture |
@@ -37,11 +37,13 @@ The record names no alternatives beyond "No new dependency".
 ## Consequences
 
 - A file that cannot be read at start is kept aside, not replaced ([ADR-0110](0110-keep-an-unreadable-settings-file-as-a-backup.md)).
-- Launch time does not grow with the number of saved tabs: only the active one loads.
+- At launch only the active tab loads.
 
 ## As built
 
 [`crates/gitmedussa-core/src/settings`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa-core/src/settings); the format is in [The settings file](../../development/settings-file.md). See [Settings and saved state](../../architecture/settings-and-state.md).
+
+The code differs from the decision's words: the message page offers Retry, Show the rows loaded (only when some rows were loaded) and Open another folder; there is no "Close" or "Choose folder" button ([`crates/gitmedussa/src/shell/notices.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/notices.rs), [`crates/gitmedussa/src/shell/messages.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/messages.rs)). A tab is closed with its own close control.
 
 ## Related
 

@@ -1,6 +1,6 @@
-# ADR-0075: Hold code review and documentation iterations before milestone 1 is complete
+# ADR-0075: Add code review and documentation iterations, with a security pass, before milestone 1 is complete
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |
@@ -26,7 +26,18 @@ From the roadmap, "After iteration 5: code review and documentation" (now [After
 
 > Decided 2026-12-08: one task of this iteration is a security pass. It decides the threat model for reading a repository, which stays a proposal until then.
 
-> Decided 2026-12-08: this documentation work includes a list of known issues and limitations, from the decisions of 2026-12-08.
+> Decided 2026-12-08: this documentation work includes a list of known issues and limitations, from the decisions of 2026-12-08 in the architecture decisions:
+>
+> - A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its helper commits visible (item 12).
+> - An unusual stash record (a link, a FIFO, oversize, malformed) shows no stash rows, until fixed (item 13).
+> - A hand-edited or crafted stash record line can show a commit no branch reaches; it shows more, never hides (item 14, a threat model residual).
+> - Windows 8.3 short names of `.git` are misclassified as working files (item 19).
+> - Network volumes are refused by the watcher (item 21).
+> - A needless rescan when the repository was written about 100 ms before opening (item 23).
+> - On Windows a repository folder cannot be deleted while gitMedussa has it open (item 24).
+> - A Git process that cannot be killed is given up after 30 s and stays a zombie until exit on macOS (item 27).
+
+The items are recorded in [ADR-0083](0083-accept-iteration-3s-stash-behaviour.md) (12 to 14), [ADR-0085](0085-accept-the-watchers-known-limits.md) (19 to 24) and [ADR-0086](0086-accept-the-git-time-out-texts-and-show-the-rows-loaded.md) (27).
 
 ## Consequences
 

@@ -1,6 +1,6 @@
 # ADR-0108: Read a file's history with a streamed `git log --follow`, plus a run for later commits
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-11 |

@@ -1,6 +1,6 @@
 # ADR-0063: Watch both the `.git` folder and the working files, one refresh per burst
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |

@@ -1,6 +1,6 @@
 # ADR-0072: Test the watcher's logic with injected events, plus a few real-file tests
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-06 |

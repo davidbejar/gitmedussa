@@ -1,6 +1,6 @@
 # ADR-0020: Keep probe code under `spikes/` as frozen reference
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-11-30 |

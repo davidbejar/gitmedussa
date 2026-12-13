@@ -1,6 +1,6 @@
 # ADR-0112: Record file history and blame figures without gating them
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-11 |

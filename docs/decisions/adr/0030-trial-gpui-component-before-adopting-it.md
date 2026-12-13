@@ -1,6 +1,6 @@
 # ADR-0030: Trial `gpui-component` before adopting it
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted (carried out; the outcome is [ADR-0039](0039-build-the-ui-parts-ourselves-on-gpui.md)) |
 | Date | 2026-12-03 |
@@ -12,7 +12,7 @@ This record gave `gpui-component`, a component library for GPUI by Longbridge, a
 
 ## Context
 
-GPUI ships few ready-made parts ([ADR-0022](0022-use-gpui-for-the-interface.md)). A component library could save work on text inputs, menus, scrollbars and lists, but it could also cost start-up time, memory and binary size, and it pins its own GPUI.
+GPUI ships few ready-made parts: the probe built its own text input, menus, scrollbar and diff view ([probe results](../../research/ui-toolkit-probe-results.md)). The trial measured what `gpui-component` would cost in start-up time, idle memory and binary size. The roadmap noted that the library reportedly pins its own GPUI, marked TO VERIFY. The reasoning is not recorded beyond that.
 
 ## Options considered
 

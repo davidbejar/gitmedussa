@@ -1,6 +1,6 @@
 # ADR-0042: Build the long-lived `git` process in iteration 2, with its first user
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-04 |
@@ -30,7 +30,7 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## As built
 
-[`crates/gitmedussa-core/src/git/object_reader.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/object_reader.rs) (the reader) and [`crates/gitmedussa-core/src/load`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa-core/src/load) (the history load). See [The Git process](../../architecture/git-process.md) and [Loading the history](../../architecture/loading-history.md).
+[`crates/gitmedussa-core/src/git/object_reader.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/object_reader.rs) (the reader) and [`crates/gitmedussa-core/src/load`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa-core/src/load) (the history load). See [The Git process](../../architecture/git-process.md) and [Loading the history](../../architecture/loading-history.md). How many `git cat-file` processes run, and for what, is in the As built section of [ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md).
 
 ## Related
 

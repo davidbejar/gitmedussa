@@ -1,6 +1,6 @@
 # ADR-0099: Measure the third window drawable later, and ask upstream first
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Open (postponed until the review iterations are planned) |
 | Date | 2026-12-10 |

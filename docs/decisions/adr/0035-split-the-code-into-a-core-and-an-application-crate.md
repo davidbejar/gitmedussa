@@ -1,9 +1,9 @@
 # ADR-0035: Split the code into a core crate and an application crate
 
-| | |
+| Field | Value |
 |---|---|
 | Status | Working choice, not confirmed (a proposal in use) |
-| Date | 2026-12-03 |
+| Date | 2026-12-03 (first written down) |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |
 | Applies from | Iteration 0 |
@@ -12,7 +12,7 @@ This record splits the Cargo workspace into a core library with no UI dependency
 
 ## Context
 
-The stack research had suggested "designing the core behind a coarse, pull-based boundary (the UI asks for row ranges and gets plain data)", to keep the toolkit choice reversible. The crate layout was proposed in iteration 0's skeleton package (package c) and shown in the iteration's explanation. Its reasoning is not otherwise recorded.
+The stack research had suggested "designing the core behind a coarse, pull-based boundary (the UI asks for row ranges and gets plain data)", which "keeps the toolkit choice reversible while the spike runs". The crate layout was proposed in iteration 0's skeleton package (package c) and shown in the iteration's explanation. Its reasoning is not otherwise recorded.
 
 ## Options considered
 
