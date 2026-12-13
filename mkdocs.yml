@@ -58,6 +58,8 @@ plugins:
 markdown_extensions:
   - admonition
   - pymdownx.details
+  - pymdownx.tabbed:
+      alternate_style: true
   - tables
   - footnotes
   - attr_list
