@@ -27,7 +27,7 @@ These pages document version 0.5.1. Start where your question is.
     ---
 
     How the application is put together: its threads, how it runs Git, the graph layout and its
-    use of memory, with diagrams and the records of its design decisions.
+    use of memory, with diagrams and the decision records.
 
     [Architecture](architecture/overview.md)
 
