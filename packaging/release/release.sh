@@ -232,11 +232,18 @@ wait_to_retry() {
 one_line() { tr '\n' ' ' | sed 's/^ *//; s/ *$//'; }
 
 # published_problem <tag> <draft id> <version>    (the release read by its tag, as JSON on stdin)
-# Prints why it is not yet the published draft with its four files, and fails; prints nothing when it is.
+# Prints nothing when it is the published draft with its four files. Otherwise prints why and fails:
+# with 1 when waiting may help (still a draft, a file not there yet), with 2 when it is another
+# release (a different id is no lag: a lagging read shows an older state of the same release).
 published_problem() {
-    local tag=$1 id=$2 version=$3 json problem
+    local tag=$1 id=$2 version=$3 json problem seen
     json=$(cat)
-    jq -e --argjson id "$id" '.id == $id and .draft == false' >/dev/null 2>&1 <<<"$json" ||
+    seen=$(jq -r '.id // empty' <<<"$json" 2>/dev/null)
+    if [ -n "$seen" ] && [ "$seen" != "$id" ]; then
+        echo "reading $tag by its tag gave release $seen, not the draft $id that was published; another release holds the tag"
+        return 2
+    fi
+    jq -e '.draft == false' >/dev/null 2>&1 <<<"$json" ||
         { echo "the release of $tag is not the published draft $id"; return 1; }
     problem=$(check_assets "$version" <<<"$json" 2>&1) || { echo "${problem#release: }"; return 1; }
 }
@@ -257,17 +264,24 @@ publish() {
     echo "release: SHA256SUMS"
     cat "$dir/SHA256SUMS"
 
-    local list drafts id
+    # Two temporary files, made before anything changes on GitHub; the one trap removes what exists.
+    # (A bare mktemp ignores TMPDIR on macOS, hence the template.)
+    trap 'rm -f "${NOTES_FILE:-}" "${ERR_FILE:-}"' EXIT
+    NOTES_FILE=$(mktemp "${TMPDIR:-/tmp}/release-notes.XXXXXX") ||
+        fail "cannot create a temporary file; nothing is public"
+    ERR_FILE=$(mktemp "${TMPDIR:-/tmp}/release-err.XXXXXX") ||
+        fail "cannot create a temporary file; nothing is public"
+
+    local list drafts id deleted=" "
     list=$(gh api --paginate "repos/$repo/releases?per_page=100") || fail "cannot list the releases"
     drafts=$(existing "$tag" <<<"$list") || exit 1
     for id in $drafts; do
         echo "release: deleting the draft $id of $tag left by an earlier run"
         gh api -X DELETE "repos/$repo/releases/$id" || fail "cannot delete the draft $id"
+        deleted="$deleted$id "
     done
 
     local files=() f flags=()
-    NOTES_FILE=$(mktemp)
-    trap 'rm -f "$NOTES_FILE"' EXIT
     notes "$version" "$pre" "$repo" >"$NOTES_FILE"
     for f in $(installers "$version") SHA256SUMS; do files+=("$dir/$f"); done
     [ "$pre" = true ] && flags+=(--prerelease)
@@ -277,22 +291,30 @@ publish() {
         fail "creating the draft failed; nothing is public. Re-run the failed jobs."
 
     # The list can lag behind the creation: read it up to $tries times until it shows exactly one
-    # draft for the tag. None is the lag. So are two (the draft deleted above can still be listed
-    # beside the new one), and a failing call (a bounded retry of a read costs nothing). A published
-    # release for the tag is not the lag: existing() fails at once. Nothing is sent while polling.
-    local tries pause try=1 count problem found
+    # draft for the tag. None is the lag, and so is a failing call (a bounded retry of a read costs
+    # nothing). A draft this run deleted above can still be listed: it is left out, not counted. Two
+    # other drafts (a second run, a draft made by hand) and a published release for the tag are no
+    # lag: the run stops at once. Nothing is sent while polling.
+    local tries pause try=1 count problem found kept did
     tries=$(read_setting RELEASE_READ_TRIES 10 1 100)
     pause=$(read_setting RELEASE_READ_PAUSE 3 0 60)
     while :; do
         if list=$(gh api --paginate "repos/$repo/releases?per_page=100"); then
             drafts=$(existing "$tag" <<<"$list") || exit 1
+            kept=""
+            for did in $drafts; do
+                case "$deleted" in *" $did "*) continue ;; esac
+                kept="$kept$did"$'\n'
+            done
+            drafts=${kept%$'\n'}
             count=$(grep -c . <<<"$drafts" || true)
             [ "$count" -eq 1 ] && break
-            if [ "$count" -eq 0 ]; then problem="found none"; else problem="found $count drafts"; fi
             found=$(one_line <<<"$drafts")
+            [ "$count" -eq 0 ] ||
+                fail "wanted exactly one draft for $tag, found: $found; two drafts are not lag, so there is no retry"
             [ "$try" -lt "$tries" ] ||
-                fail "wanted exactly one draft for $tag, found: ${found:-none}; read $tries times, $pause s apart"
-            wait_to_retry "the draft of $tag is not listed yet ($problem)" "$try" "$tries" "$pause"
+                fail "wanted exactly one draft for $tag, found: none; read $tries times, $pause s apart"
+            wait_to_retry "the draft of $tag is not listed yet (found none)" "$try" "$tries" "$pause"
         else
             [ "$try" -lt "$tries" ] || fail "cannot list the releases; tried $tries times, $pause s apart"
             wait_to_retry "the list of releases could not be read" "$try" "$tries" "$pause"
@@ -311,26 +333,35 @@ publish() {
     tag_commit "$tag" "$remote" "$commit" >/dev/null
 
     echo "release: publishing the draft $id"
-    gh api -X PATCH "repos/$repo/releases/$id" -F draft=false >/dev/null ||
+    local patched public=false
+    patched=$(gh api -X PATCH "repos/$repo/releases/$id" -F draft=false) ||
         fail "publishing the draft $id failed; it is still a draft. Re-run the failed jobs."
+    # The answer of the step itself: when it shows the release public, say so if the read by tag fails.
+    jq -e --argjson id "$id" '.id == $id and .draft == false' >/dev/null 2>&1 <<<"$patched" && public=true
 
     # The release by tag can lag behind the publish step the same way: not found, or still a draft.
-    # The step is sent once and never repeated; only the read is. The end of the tries is not proof
-    # that the release is private, so the failure says it may already be public.
-    local final errfile reason
-    errfile=$(mktemp)
-    trap 'rm -f "$NOTES_FILE" "$errfile"' EXIT
+    # The step is sent once and never repeated; only the read is. A different release id is no lag
+    # (a lagging read shows an older state of the same release): the run stops at once.
+    local final reason status
     try=1
     while :; do
-        if final=$(gh api "repos/$repo/releases/tags/$tag" 2>"$errfile"); then
-            reason=$(published_problem "$tag" "$id" "$version" <<<"$final") && break
+        if final=$(gh api "repos/$repo/releases/tags/$tag" 2>"$ERR_FILE"); then
+            reason=$(published_problem "$tag" "$id" "$version" <<<"$final")
+            status=$?
+            [ "$status" -eq 0 ] && break
+            [ "$status" -ne 2 ] ||
+                fail "$reason. The publish step was sent: check the release page by hand."
             problem="not confirmed yet ($reason)"
         else
-            reason=$(one_line <"$errfile")
+            reason=$(one_line <"$ERR_FILE")
             problem="not readable yet (${reason:-no answer})"
         fi
-        [ "$try" -lt "$tries" ] ||
-            fail "the published release of $tag could not be confirmed after $tries reads, $pause s apart: $reason. The publish step was sent, so the release may already be public: check the release page by hand; a re-run stops at \"already published\" if it is."
+        if [ "$try" -ge "$tries" ]; then
+            if [ "$public" = true ]; then
+                fail "the release $tag is public: the publish step answered that it was published, but reading it by its tag could not confirm it after $tries reads, $pause s apart: $reason. Check the release page by hand; a re-run stops at \"already published\" and changes nothing."
+            fi
+            fail "the published release of $tag could not be confirmed after $tries reads, $pause s apart: $reason. The publish step was sent but its answer did not show a published release, so the release may already be public: check the release page by hand; a re-run stops at \"already published\" if it is."
+        fi
         wait_to_retry "the published release of $tag is $problem" "$try" "$tries" "$pause"
         try=$((try + 1))
     done

@@ -218,16 +218,24 @@ can see.
 Two of these reads come right after a write, and GitHub can answer them a moment late: the list
 that must show the new draft (step 3 to 4), and the read by tag after the draft is made public
 (step 5). Each is tried up to 10 times, 3 seconds apart, so up to 27 seconds of waiting, and every
-wait prints one line saying what it waits for. The list must show exactly one draft for the tag:
-none, or two (the draft deleted just before can still be listed next to the new one), or a failing
-call counts as a try; a published release for the tag stops the run at once. The release is made
-public only once the list shows that one draft. The publish step itself is sent once and never
-repeated. If the read by tag still fails after the tries, the run fails with a message that the
-release may already be public. The count and the pause can be set with the environment variables
-`RELEASE_READ_TRIES` (1 to 100) and `RELEASE_READ_PAUSE` (0 to 60 seconds); the tests use them. On
-0.5.1 the first attempt failed at the list because it did not yet show the draft two seconds after
-it was made, although the draft existed; re-running the failed jobs deleted that draft, made a new
-one and published it.
+wait prints one line saying what it waits for. A failing call counts as a try.
+
+- The list must show exactly one draft for the tag. None is waited for. A draft that this run
+  deleted a moment before and that is still listed is left out. Two other drafts (a second run,
+  a draft made by hand) and a published release for the tag are not lag: the run stops at once.
+  The release is made public only once the list shows that one draft.
+- The publish step itself is sent once and never repeated. After it, the release read by its tag
+  must be the same release, no longer a draft, with its four files. A not-found or a still-a-draft
+  answer is waited for. A different release id under the tag is not lag: the run stops at once.
+- If the read by tag still fails after the tries, the run fails. When the answer of the publish step
+  showed the release public, the message says the release is public and only its confirmation
+  failed. When that answer could not be read as the release, it says the release may already be
+  public. Either way, check the release page by hand.
+
+The count and the pause can be set with the environment variables `RELEASE_READ_TRIES` (1 to 100)
+and `RELEASE_READ_PAUSE` (0 to 60 seconds); the tests use them. On 0.5.1 the first attempt failed
+at the list because it did not yet show the draft a moment after it was made, although the draft
+existed; re-running the failed jobs deleted that draft, made a new one and published it.
 
 ### How to release
 
@@ -253,7 +261,7 @@ takes about 20 minutes.
 | `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again; if anyone may have fetched the tag, bump the version instead. |
 | `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. (The read-back of the draft retries for about 27 seconds before it fails; on 0.5.1 a single read failed although the draft existed, and a re-run published it.) If the same step fails again, it is not a passing fault: either check the draft by hand (four files, title, notes) and publish it on the release page, or fix through a pull request and release a bumped version. |
 | `publish`, a published release already exists | the published release | Nothing is changed. Releasing the same version again is a decision for the maintainer: delete that release by hand first, or bump the version. |
-| `publish`, after the release was made public (the final read-back, retried for about 27 seconds) | the published release, probably | The message says the release may already be public. Check the release page by hand. A re-run stops at "already published" and changes nothing. |
+| `publish`, after the release was made public (the final read-back, retried for about 27 seconds) | the published release | The message says the release is public (or may already be, when the publish step's answer could not be read). Check the release page by hand. A re-run stops at "already published" and changes nothing. |
 
 Use "Re-run failed jobs", not "Re-run all jobs": a full re-run uploads the installer artifacts
 again under the same names, which has not been tried. Do not delete the tag of a published
