@@ -1,6 +1,6 @@
 # The documentation's pictures: the shot list and how they are made
 
-Twenty stills and three animations of the gitMedussa 0.5.1 window on the invented demo repository
+Nineteen stills and three animations (and one spare still, `about`, made only when named) of the gitMedussa 0.5.1 window on the invented demo repository
 `aurora-station` ([tools/demo-repo](../demo-repo/README.md)). Mac pictures only. Every picture has
 the start of the status-bar path covered by a black box. The final files go to
 `docs/assets/screens/<name>.png` (stills) and `docs/assets/screens/<name>.webp` and `.gif`
@@ -161,7 +161,7 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 | `stash-row` | 1280 x 800 | `scroll-row 0`, `row 0`: the newest stash ("On main") selected, with its lane running down to the `main` commit it was made on, both in view. | User guide, stashes |
 | `search` | 1280 x 800 | `search wind`, `search-step 2`: the second match is current (the counter reads "2/145", not "0/145": no match is current until a step, which is the application's behaviour), its row marked, the other matches lit. The step selects the commit, so its details open on the right. | User guide, search |
 | `finder` | 1280 x 800 | `commit {merge}`, `finder`, `type mode`. Branches (for example `feature/dark-mode`), files and commands that match. Saved only if `state` reports `finder_repos=0` (the finder rule above). | User guide, the finder |
-| `history-blame` | 1280 x 800 | `history {head} firmware/src/sampling.c blame`, then a wait for `blame=Done`. The File side with blame, two switches, the list of commits with a "Renamed from" row. | README features; user guide, file history and blame |
+| `history-blame` | 1280 x 800 | `history {head} firmware/src/sampling.c blame`, then a wait for `blame=Done`. The File side with blame (a long block pinned at the top of the gutter), the two Detect switches (moved and copied lines), and the list of commits on the left. No "Renamed from" row shows in the picture. | README features; user guide, file history and blame |
 | `blame-gutter` | crop of 1280 x 800 | The same state, cropped to the blame gutter (author, age, commit, colour bar, line numbers). The rectangle `BLAME_GUTTER_CROP` is (546, 250, 1000, 459) points, read off the first captures (the bottom edge falls between two lines of code); correct it with `--crop blame-gutter=L,T,R,B`. The redaction is done on the whole picture first. | README close-up; user guide, blame |
 | `graph-lanes-crop` | derived | **Derived still, no capture:** `capture.py derive --out <folder>` crops `graph-lanes.png` to `GRAPH_LANES_CROP` (32, 133, 1036, 778 points): the graph alone, above the status bar, with no side strips and no toolbar; the edges fall between two rows. About 2000 px wide at 2x. | README, the graph |
 | `context-menu` | 1280 x 800 | `commit {multi}`, a right button down and up at a point over the first changed file (a guess: 80 points in from the left edge of the right panel, 330 points down). It has to be corrected by looking at the first picture (`--menu-at X,Y`). The menu: File history, File blame, Copy file path. | User guide, the right-click menu |
@@ -170,7 +170,7 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 | `command-palette` | 1280 x 800 | `commands`: the runnable commands and the greyed-out write commands. | User guide, the command palette |
 | `welcome` | 1280 x 800 | No repository, no tab, an EMPTY recent list: a fresh settings folder and no folder argument. No path can show; the first picture is still looked at for any. The status bar has nothing to measure. | User guide, the welcome screen |
 | `tab-bar` | crop of 1280 x 800 | Three tabs open, cropped to the title bar and the tab strip, `TAB_BAR_CROP` (0, 0, 560, 76 points). The pointer rule keeps a tab tooltip out of it. | User guide, the tabs |
-| `about` | 1280 x 800 | `about`. The card with "Version 0.5.1 (45fa489)" (build with `GITMEDUSSA_COMMIT=45fa4897`, above). **Not published: it shows the repository URL, which contains the maintainer's account name.** The shot stays in the list; its picture is not committed. | none |
+| `about` | 1280 x 800 | `about`. The card with "Version 0.5.1 (45fa489)" (build with `GITMEDUSSA_COMMIT=45fa4897`, above). **Not published: it shows the repository URL, which contains the maintainer's account name.** It is a spare shot: it is left out of a plain run and is made only when named with `--only about`; `capture.py run` refuses to write `about.png` into any folder named `docs/assets/screens`. Its picture is not committed. | none |
 | `scroll` (animation) | 1280 x 800 | `commit {merge}`, then 75 steps of `scroll N` with N following a sine (a push and a glide, 15 frames a second, about 5 s). **GUIDE ONLY: never the README, never as proof of speed.** | User guide, the graph, with the caption below |
 | `open-commit-diff` (animation) | 1280 x 800 | Select three commits, then `commit {diffc}`, `file 0` (the diff opens), `close-diff`; each state held 0.9 to 2.6 s. | README; user guide, details and diff |
 | `panels` (animation) | 1280 x 800 | `mouse move/down/move held.../up` on the left divider (in, out, back), then `left off`, `left on`, `right off`, `right on`. If the drag does not engage, the toggles still make the animation. | User guide, the panels |
@@ -198,7 +198,7 @@ not step and is not planned.
 - Calibration, about 10 to 15 minutes: one launch of `overview` and `context-menu`, looking at the pictures,
   fixing the measurement (is the box right?), the right-click point, the finder redactions and the speed of a
   captured frame.
-- The run: twenty stills at 10 to 20 s each (a launch, the load, the settle, the capture, the quit): 4 to 7
+- The run: nineteen stills at 10 to 20 s each (a launch, the load, the settle, the capture, the quit): 4 to 7
   minutes. Three animations at 75 to 85 captured frames each: 1 to 2 minutes each, if a frame takes under a
   second. The GIF and WebP fitting takes some seconds each, with no window open.
 - Estimate: 25 to 35 minutes with the window appearing and disappearing a few dozen times; plan for 50.
