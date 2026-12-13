@@ -19,9 +19,11 @@ for each statement; [Known gaps](#known-gaps) lists what was not verified.
     list of libraries; nobody watched the installed program's network traffic.
 
     **Can opening a repository you do not trust run a program on your computer?** gitMedussa is
-    designed so that it cannot, and tests check the main routes Git offers for it. There are named
-    gaps: a bare repository inside a clone, a filter added at the very moment gitMedussa reads,
-    hooks and many Git settings that no test has set up as a trap, and an old Git. The detail is
+    designed so that it cannot, and tests check several of the routes Git offers for it. There are
+    named gaps: a bare repository (a Git folder with no working files) inside a clone, a filter (a
+    program Git runs when it reads a file) added at the very moment gitMedussa reads, hooks
+    (programs a repository asks Git to run when something happens) and many Git settings that no
+    test has set up as a trap, and an old Git. The detail is
     in the [threat model](threat-model.md#known-gaps).
 
     **Not known:** what macOS, Windows and the interface library keep on their own, and what the
@@ -295,7 +297,7 @@ connection. `tokio`, `socket2`, `smol`, `async-net` and `zed-scap` are in
 ## Known gaps
 
 - **What the operating system and GPUI store on their own.** For example, macOS may keep
-  preferences for the application's bundle identifier (its name for the system), saved window
+  preferences for gitMedussa's bundle identifier (its name for the system), saved window
   state, or the last folder used in the Open dialog; Windows may keep recent-item lists. Not
   examined.
 - **Crash reports and first-launch checks** made by macOS or Windows. Not examined.

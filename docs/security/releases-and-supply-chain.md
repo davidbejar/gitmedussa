@@ -7,8 +7,8 @@ to know what they are trusting, and for reviewers.
 !!! abstract "In short"
     **gitMedussa's installers are not signed.** On macOS you must approve the app by hand the first
     time ("Open Anyway"); on Windows SmartScreen may warn you, and Smart App Control, when it is
-    on, blocks the installer. The application itself is a read-only viewer: it changes no
-    repository and uses no network.
+    on, blocks the installer. gitMedussa itself is a read-only viewer: it changes no repository,
+    and its own code sends nothing over the network (its About link opens your browser).
 
     **How a release is made.** It is built on GitHub's machines from a version tag by a workflow.
     What protects it is the maintainer's GitHub account and the checks in that workflow: no
@@ -64,7 +64,7 @@ flowchart TD
     wina["Windows ARM64 setup, smoke test"]
     pub["publish: write SHA256SUMS"]
     draft["draft release, read back"]
-    live["published; pre-release below 1.0.0"]
+    live["published, pre-release below 1.0.0"]
 
     tag --> check --> build
     build --> mac --> pub
@@ -149,7 +149,7 @@ workflow, not on GitHub rules.
 
 gitMedussa's installers are not signed with a publisher certificate. This was decided at the start
 of the project (see the [architecture decisions](../architecture/decisions.md)); signing can be
-added later without changing the application.
+added later without changing gitMedussa.
 
 **On macOS.** The app has an ad-hoc signature only (`codesign --sign -`): enough for Apple Silicon
 to run it, but it carries no identity and is not notarised (scanned and approved by Apple). macOS

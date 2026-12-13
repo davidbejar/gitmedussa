@@ -19,7 +19,7 @@ audit or penetration test has taken place, and the maintainer has not accepted t
 (`git/run/hostile.rs`, `tests/work_tree_traps.rs`, `tests/git_env_isolation.rs`) and some others.
 For the rest, the test's name and the code it covers were checked, not every line of the test. The
 second agent opened every test named for a row marked Tested. Neither agent ran the test suite or
-the application for this page. CI runs the workspace's tests (`cargo test --workspace --locked`)
+gitMedussa for this page. CI runs the workspace's tests (`cargo test --workspace --locked`)
 on pull requests to `main`, on pushes to iteration branches, and when started by hand, on GitHub's
 macOS and Windows machines with the Git installed there. The maintainer runs them on a Mac with
 Git 2.54. gitMedussa accepts Git 2.31.0 and newer, and no test has run on Git 2.31.0. Some tests
@@ -89,7 +89,7 @@ what each test shows. The working-file reads have a second armed test,
 | T14. Transport settings: `core.sshCommand`, `ssh.variant`, `core.gitProxy`, `remote.<name>.uploadpack`, `remote.<name>.receivepack`, `remote.<name>.vcs` (remote helpers), `url.<base>.insteadOf`, `http.proxy`, `remote.<name>.proxy`, `protocol.<name>.allow` | A program runs or the network is used | No command fetches, pushes or clones; the protocol settings of T13 apply as well | `core.sshCommand`, `remote.origin.uploadpack` and a remote named `--upload-pack=x` are armed in [`hostile.rs`][hostile], but no command fetches, so those traps cannot fire. The other settings are not armed | Not tested, so unknown | Not reachable. Tested only that nothing starts, for three settings |
 | T15. Credentials: `credential.helper`, `credential.<url>.*`, `core.askPass`, `GIT_ASKPASS`, `SSH_ASKPASS` | A helper program runs, or a password prompt appears | No transport is reachable, so Git never asks for a credential; `GIT_TERMINAL_PROMPT=0`; `GIT_ASKPASS` (as a `GIT_*` variable) and `SSH_ASKPASS` removed | The removal of the variables: `inherited_git_variables_and_program_names_do_not_reach_git` in [`tests/git_env_isolation.rs`][envtest]. No credential-helper trap is armed in any test | Not tested, so unknown | Not reachable. Read in the code |
 | T16. Editors: `core.editor`, `sequence.editor`, `GIT_EDITOR`, `EDITOR`, `VISUAL` | An editor program runs | No command opens an editor; the variables are removed | Variables: [`git_env_isolation.rs`][envtest]. The configuration settings are not armed | Not tested, so unknown | Not reachable. Read in the code |
-| T17. Hooks during the working-file reads: the `hooks` folder, `core.hooksPath` | A hook program runs on an event such as an index write (`post-index-change`), a ref update (`reference-transaction`) or a checkout | No read writes the index, a ref or the working files; `GIT_OPTIONAL_LOCKS=0` stops the index refresh that `status` would otherwise write | `core.hooksPath` with `post-index-change`, `reference-transaction` and `post-checkout` hooks (and a submodule's own `post-index-change`) is armed in [`work_tree_traps.rs`][wttraps]. The hooks share one marker file ([`tests/support/mod.rs`][support], `marker_hook`), and plain `git status` and `git diff` are first shown setting it off, which shows that at least one of them ran, not each. Then these reads set off none: status, the staged, unstaged and untracked diffs, the untracked listing and the stash reads | A hook on an event the reads do cause would be caught only for these reads | Defended. Tested |
+| T17. Hooks during the working-file reads: the `hooks` folder, `core.hooksPath` | A hook program runs on an event such as an index write (`post-index-change`), a ref update (`reference-transaction`) or a checkout | No read writes the index, a ref or the working files; `GIT_OPTIONAL_LOCKS=0` stops the index refresh that `status` would otherwise write | `core.hooksPath` with `post-index-change`, `reference-transaction` and `post-checkout` hooks (and a submodule's own `post-index-change`) is armed in [`work_tree_traps.rs`][wttraps]. The hooks share one marker file ([`tests/support/mod.rs`][support], `marker_hook`), and plain `git status` and `git diff` are first shown setting it off, which shows that at least one of them ran, not each. Then these reads set off none: status, the staged, unstaged and untracked diffs, the untracked listing and the stash reads | A hook on an event the reads do cause would be caught only for these reads; the control does not show each hook firing | Defended. Tested; the control shows that at least one hook ran, not each |
 | T18. Hooks during the other commands: the `hooks` folder, `core.hooksPath`, `hook.<name>.command` (hooks defined in configuration, in recent Git) | A hook program runs | No command writes the index, a ref or the working files, so no event that runs a hook happens | For the ignored-folder status, the blame of a file on disk, the history, the refs, the file history and the other commands, no hook is armed anywhere. [`hostile.rs`][hostile] asserts that no file changes on a repository with stale index data, which shows that no write happened (and `post-index-change` runs only on an index write), not that no hook ran. `hook.<name>.command` is armed nowhere | A Git version that runs a hook on an event these commands do cause would not be caught | Not reachable. Read in the code; no hook armed for these commands |
 | T19. Aliases: `alias.*` | A shell command runs in place of a Git command | Every command names a built-in Git command; Git's documentation says aliases that hide existing Git commands are ignored | Not tested | Not tested, so unknown | Not reachable. Not verified: from Git's documentation, no test |
 | T20. Submodule summary: `status.submoduleSummary` | `status` starts a `git submodule summary` child | Git's documentation enables the summary for the long format only; the reads use `--porcelain=v2` | Not armed | Not tested, so unknown | Not reachable. Not verified: from Git's documentation, no test |
@@ -107,8 +107,8 @@ runs `check-attr` on the armed repository).
 | Threat | What could happen | What the code does | How it is tested | Risk left | Status |
 | --- | --- | --- | --- | --- | --- |
 | T23. A submodule's own configuration, during `status` | A program runs inside the submodule | `--ignore-submodules=dirty` on `status` keeps Git from running `status` inside it; the filters of T5 are switched off | [`work_tree_traps.rs`][wttraps] arms the submodule (filters, an included filter, `core.fsmonitor`, `core.hooksPath`) and shows plain `git status` falling into them first | None found | Defended. Tested |
-| T24. A submodule's own configuration, during the changed files and the history | A program runs inside the submodule | `--submodule=short` on `log` and `diff-tree` keeps Git from running a child diff in the submodule | `the_changed_files_never_let_a_submodule_run_its_external_diff` in [`diff_traps.rs`][difftraps]: nothing starts. Its control is `git log -p`, a patch, which gitMedussa's `diff-tree --raw`/`--numstat` does not print. [`hostile.rs`][hostile] sets `diff.submodule=diff` but has no submodule, so that setting shows nothing there | None found | Defended. Tested only that nothing starts; Git would not start it for these commands anyway |
-| T25. A submodule, during the file history and blame | A program runs inside the submodule | The file history uses the same options as T24 ([`git/run.rs`][run]) | No test uses a submodule with these commands | Not tested, so unknown | Defended. Read in the code; no test with a submodule |
+| T24. A submodule's own configuration, during the changed files and the history | A program runs inside the submodule | `--submodule=short` on `log` and `diff-tree` keeps Git from running a child diff in the submodule | `the_changed_files_never_let_a_submodule_run_its_external_diff` in [`diff_traps.rs`][difftraps]: nothing starts. Its control is `git log -p`, a patch, which gitMedussa's `diff-tree --raw`/`--numstat` does not print. With `diff.submodule=diff`, plain Git did not start the submodule's external diff for `diff-tree --raw`/`--numstat` either (seen by the second reviewer, not by a test); the history was not tried with a submodule. [`hostile.rs`][hostile] sets `diff.submodule=diff` but has no submodule, so that setting shows nothing there | None found | Defended. Tested only that nothing starts; for the changed files Git would not start it anyway |
+| T25. A submodule, during the file history and blame | A program runs inside the submodule | The file history uses the same options as T24 (`DIFF_SAFE` in [`git/run.rs`][run]); nothing specific was found for blame | No test uses a submodule with these commands | Not tested, so unknown | Unknown. Not verified; no test with a submodule |
 
 ## Repository location and ownership
 
@@ -231,7 +231,7 @@ Details are in [Releases and supply chain](releases-and-supply-chain.md).
 
 | Threat | What could happen | What the code does | How it is tested | Risk left | Status |
 | --- | --- | --- | --- | --- | --- |
-| T80. A malicious or vulnerable Rust library (crate) (A6) | Code runs in the application | `Cargo.lock` is committed and every build uses `--locked`; GPUI and its Zed crates come from one fixed commit; two crates are patched to fixed commits. No `cargo-audit`, `cargo-deny` or `cargo-vet` runs; GitHub's Dependabot alerts are on and listed none on 2026-12-13 | Not applicable | A pinned crate that is already malicious is not detected; whether Dependabot reads the crates that come from Git commits was not checked | Not defended. Read in the code |
+| T80. A malicious or vulnerable Rust library (crate) (A6) | Code runs in gitMedussa | `Cargo.lock` is committed and every build uses `--locked`; GPUI and its Zed crates come from one fixed commit; two crates are patched to fixed commits. No `cargo-audit`, `cargo-deny` or `cargo-vet` runs; GitHub's Dependabot alerts are on and listed none on 2026-12-13 | Not applicable | A pinned crate that is already malicious is not detected; whether Dependabot reads the crates that come from Git commits was not checked | Not defended. Read in the code |
 | T81. A GitHub Action moved to new code (A6) | The installer build is changed | The installer build (`package.yml`) and the `check` job of the release use `actions/checkout@v4`, `Swatinem/rust-cache@v2` (not used for release builds) and `actions/upload-artifact@v4` by tag. The `publish` job and the documentation site's workflows pin their actions by commit | Not applicable | A changed tag would run in the release build | Not defended. Read in the code |
 | T82. The build machines and tools (A6) | The installer build is changed | GitHub-hosted runners (`xcode-27`, `windows-latest`, `windows-11-arm`); Rust 1.100.1 installed by `rustup`; Inno Setup and `hdiutil` from the runner image; release builds use no cache | Not applicable | Runner images and Inno Setup are not pinned | Not defended. Read in the code |
 
@@ -253,6 +253,25 @@ they were not forgotten. Each is Searched, not tested.
 - **The folder given on the command line and the benchmark's `--out` file.** Only someone who
   starts the program can set them: you, or A4.
 
+## Candidates from the earlier open items
+
+The earlier version of this page listed open items with a candidate for each. They are kept here as
+candidates for the maintainer; none is decided.
+
+- Arm `credential.helper`, `core.askPass`, `core.editor`, `sequence.editor`, the `difftool` and
+  `mergetool` commands, `interactive.diffFilter`, `status.submoduleSummary` and an alias in
+  `hostile.rs` (T15, T16, T19 to T21).
+- Arm `core.hooksPath`, and `hook.<name>.command` on a Git that has it, in `hostile.rs`, which runs
+  every typed run (T18).
+- The server-side and maintenance settings (T22) are absent by argument only.
+- Test the file history and blame with a submodule (T25); `hostile.rs` sets `diff.submodule=diff`
+  without a submodule.
+- Consider `-c safe.bareRepository=explicit` on the open command (T27), weighed against opening
+  bare repositories on purpose. The second reviewer notes that a `-c` on the command line counts
+  as protected configuration for that setting, and that this should be tested.
+- Alternates and the files a configuration names (T31, T32) are read by Git. The earlier proposal
+  accepts this; the maintainer has not.
+
 ## How to check this yourself
 
 The tests named on this page run with the workspace's test suite, which needs Rust and Git
@@ -262,7 +281,7 @@ installed. CI runs the same tests on macOS and Windows:
 cargo test --workspace --locked
 ```
 
-The hostile-repository tests of the Git engine alone:
+The tests of the Git engine's crate, which include the hostile-repository tests:
 
 ```sh
 cargo test -p gitmedussa-core --locked
