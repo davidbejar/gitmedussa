@@ -398,8 +398,18 @@ echo "sleep $*" >>"$FAKE_SLEEPS"
 exit 0
 EOF
 chmod +x "$bin/sleep"
+# A fake mktemp: it logs its arguments, fails on the call numbered FAKE_MKTEMP_FAIL_ON, and is the real one
+# otherwise.
+cat >"$bin/mktemp" <<'EOF'
+#!/usr/bin/env bash
+echo "mktemp $*" >>"$FAKE_MKTEMPS"
+[ "$(wc -l <"$FAKE_MKTEMPS")" -eq "${FAKE_MKTEMP_FAIL_ON:-0}" ] && { echo "mktemp: no space left" >&2; exit 1; }
+PATH=${PATH#"$FAKE_BIN":}
+exec mktemp "$@"
+EOF
+chmod +x "$bin/mktemp"
 export FAKE_LOG="$work/gh.log" FAKE_STATE="$work/releases.json" FAKE_REMOTE="$remote"
-export FAKE_SLEEPS="$work/sleeps.log"
+export FAKE_SLEEPS="$work/sleeps.log" FAKE_MKTEMPS="$work/mktemps.log" FAKE_BIN="$bin"
 
 # The remote's v0.4.1 tag points at $a; the release is built from $a.
 dist "$d" 0.4.1
@@ -407,6 +417,7 @@ start() { # start <releases JSON>: a fresh fake repository and a fresh set of in
     echo "$1" >"$FAKE_STATE"
     : >"$FAKE_LOG"
     : >"$FAKE_SLEEPS"
+    : >"$FAKE_MKTEMPS"
     rm -f "$FAKE_STATE.listreads" "$FAKE_STATE.tagreads" "$FAKE_STATE.deleted"
     dist "$d" 0.4.1
 }
@@ -654,6 +665,18 @@ start "[]"
 PUB_TMPDIR=$work/none expect "temp: no temporary folder fails" 1 publish
 has "temp: with a clear message" "$(cat "$work/stderr")" "release: cannot create a temporary file; nothing is public"
 same "temp: before any change on GitHub" "$(log)" ""
+# Every temporary file is made in the TMPDIR of the run (a bare mktemp ignores it on macOS).
+start "[]"
+PUB_TMPDIR=$fresh expect "temp: a publish with a logged mktemp" 0 publish
+same "temp: two temporary files were made" "$(count '^mktemp' "$FAKE_MKTEMPS")" "2"
+same "temp: both in the TMPDIR of the run" "$(count "^mktemp $fresh/" "$FAKE_MKTEMPS")" "2"
+for nth in 1 2; do
+    start "[]"
+    FAKE_MKTEMP_FAIL_ON=$nth expect "temp: the temporary file number $nth cannot be made" 1 publish
+    has "temp: number $nth fails with a clear message" "$(cat "$work/stderr")" "release: cannot create a temporary file; nothing is public"
+    same "temp: number $nth fails before any change on GitHub" "$(log)" ""
+    same "temp: number $nth leaves nothing behind" "$(ls -A "$suite_tmp")" ""
+done
 
 # ---------------------------------------------------------------- usage
 expect "an unknown command fails" 2 "$script" frobnicate
