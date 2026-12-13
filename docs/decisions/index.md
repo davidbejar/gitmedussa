@@ -2,10 +2,10 @@
 
 Every decision about gitMedussa, one numbered record per decision, in two collections. For engineers and designers who want to know what was decided, when, by whom and why.
 
-There are 275 records:
+There are 276 records:
 
 - 126 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
-- 149 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
+- 150 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
 
 Both collections use the same status words, the same sections and the same rule for ids. The rest of this page describes the architecture and process records; the [design index](design/index.md) describes its own.
 

@@ -38,4 +38,4 @@ Not yet in force: the product is at version 0.5.1.
 - [ADR-0125: Add further feature iterations to milestone 1 before its code review and documentation iterations](0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)
 - [ADR-0107: Release by pushing a version tag; a workflow publishes a pre-release](0107-release-by-pushing-a-version-tag.md)
 
-Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator after the documentation push. The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
+Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator. The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.

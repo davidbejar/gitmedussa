@@ -10,7 +10,7 @@
 
 ## Context
 
-Early GitKraken 2.4 (April 2017) remembered fullscreen and the window position; the research does not mention the window size ([research](../../research/early-gitkraken-features-and-design.md)). gitMedussa 0.5.1 opens its window at 1,280 by 800 points in the centre of the screen at every launch (`main_window_options` in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs)); the panel sizes are remembered ([Settings](../../guide/settings.md#what-gitmedussa-remembers)). The maintainer placed it in milestone 1 because it only reads, the same reason that moved file history and blame into milestone 1 ([ADR-0024](../adr/0024-build-milestone-1-as-a-read-only-viewer.md)).
+Early GitKraken 2.4 (one of the releases 2.3.0 to 2.5.0, 3 April to 2 May 2017) remembered fullscreen and the window position; the research does not mention the window size ([research](../../research/early-gitkraken-features-and-design.md)). gitMedussa 0.5.1 opens its window at 1,280 by 800 points in the centre of the screen at every launch (`main_window_options` in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs)); the panel sizes are remembered ([Settings](../../guide/settings.md#what-gitmedussa-remembers)). The maintainer placed it in milestone 1 because it only reads, the same reason that moved file history and blame into milestone 1 ([ADR-0024](../adr/0024-build-milestone-1-as-a-read-only-viewer.md)).
 
 ## Options considered
 
@@ -33,4 +33,4 @@ Not built. Window size and placement are among the code the test platform cannot
 - [ADR-0125: Add further feature iterations to milestone 1 before its code review and documentation iterations](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)
 - [DES-0006: The feature scope is the 2016 core of early GitKraken plus its 2016 to 2017 refinements](0006-base-scope-early-gitkraken.md)
 
-Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator after the documentation push, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
+Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.

@@ -173,6 +173,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0147](0147-open-file-and-show-in-finder-in-milestone-1.md) | "Open file" and "Show in Finder" in a file's right-click menu are placed in milestone 1 | 2026-12-13 | Accepted | History and blame |
 | [DES-0148](0148-open-default-window-layout.md) | Open: what should change so that the default window does not open in the compact graph layout? | 2026-12-13 | Open | Layout |
 | [DES-0149](0149-read-only-features-after-milestone-1.md) | Eleven features of early GitKraken are placed after milestone 1, with no milestone chosen | 2026-12-13 | Accepted | Features |
+| [DES-0150](0150-open-ai-coding-tool-beside-the-terminal.md) | Open: should gitMedussa one day open an AI coding tool beside the terminal? | 2026-12-13 | Open | Features |
 
 ## By area
 
@@ -188,6 +189,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0009: gitMedussa is pure Git, with no accounts or sign-in](0009-pure-git-no-accounts.md) (Accepted)
 - [DES-0093: The version is shown in an About card with the logo, the name, the version line and a link](0093-about-dialog.md) (Accepted)
 - [DES-0149: Eleven features of early GitKraken are placed after milestone 1, with no milestone chosen](0149-read-only-features-after-milestone-1.md) (Accepted)
+- [DES-0150: Open: should gitMedussa one day open an AI coding tool beside the terminal?](0150-open-ai-coding-tool-beside-the-terminal.md) (Open)
 
 ### Layout
 
@@ -382,6 +384,7 @@ Nobody but the maintainer decides these. Each record states the question and wha
 - [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (2026-12-13)
 - [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (2026-12-13)
 - [DES-0148: Open: what should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (2026-12-13)
+- [DES-0150: Open: should gitMedussa one day open an AI coding tool beside the terminal?](0150-open-ai-coding-tool-beside-the-terminal.md) (2026-12-13)
 
 Items 10 to 14 of the 0.5.1 open list in the roadmap are engineering questions and are not design records.
 

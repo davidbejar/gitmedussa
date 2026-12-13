@@ -422,6 +422,7 @@ nav:
               - decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md
               - decisions/design/0148-open-default-window-layout.md
               - decisions/design/0149-read-only-features-after-milestone-1.md
+              - decisions/design/0150-open-ai-coding-tool-beside-the-terminal.md
               - As-built notes:
                   - design/notes/blame-from-changed-file-and-search-box.md
                   - design/notes/file-context-menu.md

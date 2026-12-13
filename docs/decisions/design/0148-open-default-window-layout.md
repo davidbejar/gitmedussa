@@ -24,14 +24,14 @@ What should change: a wider default window, narrower default panels, a different
 
 The options are the ones the maintainer named as examples; none was chosen.
 
-- **A wider default window.** The default panels and the threshold stay; the window needs at least 1,354 points for the centre to reach 734, more than some screens offer.
+- **A wider default window.** The default panels and the threshold stay; the window needs at least 1,354 points for the centre to reach 734.
 - **Narrower default panels.** The window and the threshold stay; the panels must give up 74 points between them. At their smallest (180 and 280 points) they leave 820 points.
 - **A different threshold.** The window and the panels stay; the wide layout would have to fit its six columns in 660 points. This changes [ADR-0050](../adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md).
 - **Something else**, not yet named.
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this. It is resolved in milestone 1, in the interview of the iteration that takes it.
+Not decided. Nobody but the maintainer decides this. The maintainer placed it in milestone 1 as a topic to resolve.
 
 ## Related
 
@@ -41,4 +41,4 @@ Not decided. Nobody but the maintainer decides this. It is resolved in milestone
 - [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 - [ADR-0125: Add further feature iterations to milestone 1 before its code review and documentation iterations](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)
 
-Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator after the documentation push, and recorded on the [roadmap](../../project/roadmap.md). The figures are those of the user guide for version 0.5.1.
+Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The figures are those of the user guide for version 0.5.1.

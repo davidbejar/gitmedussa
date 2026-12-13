@@ -24,7 +24,7 @@ What the Windows wording of "Show in Finder" is, which version of the file "Open
 
 ## Consequences
 
-DES-0099 is amended, not replaced. Both items start another program of the system: the file's default application, or the system's file browser. The rule that gitMedussa never runs a program that a repository names ([ADR-0070](../adr/0070-never-run-programs-a-repository-names.md)) and the threat model for reading a repository ([ADR-0080](../adr/0080-threat-model-for-reading-a-repository.md)) were written before this decision; how the two items fit them is not decided, and is for the interview of the iteration that builds them and for the security pass ([ADR-0075](../adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md)).
+DES-0099 is amended, not replaced. Both items start another program of the system: the file's default application, or the system's file browser. The rule that gitMedussa never runs a program that a repository names ([ADR-0070](../adr/0070-never-run-programs-a-repository-names.md)) and the threat model for reading a repository ([ADR-0080](../adr/0080-threat-model-for-reading-a-repository.md)) were written before this decision; how the two items fit them is not decided.
 
 ## As built
 
@@ -36,4 +36,4 @@ Not built. The menu of 0.5.1 has "File history", "File blame" and "Copy file pat
 - [ADR-0125: Add further feature iterations to milestone 1 before its code review and documentation iterations](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)
 - [ADR-0070: Never run programs that a repository's configuration names](../adr/0070-never-run-programs-a-repository-names.md)
 
-Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator after the documentation push, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
+Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.

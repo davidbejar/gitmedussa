@@ -101,7 +101,7 @@ Decided by the maintainer on 2026-12-13, with no milestone or iteration chosen (
 - Open the remote in a web browser. This starts another program, the browser.
 - Open a terminal. This starts another program, the terminal.
 
-An idea, not a decision: the maintainer raised the possibility of opening an AI coding tool beside the terminal ("like codex or grok build, or claude code, or something like that"). It is not part of milestone 1, and nothing about it is decided.
+An idea, not a decision: the maintainer raised the possibility of opening an AI coding tool beside the terminal ("like codex or grok build, or claude code, or something like that"). It is not part of milestone 1, and nothing about it is decided ([DES-0150](../decisions/design/0150-open-ai-coding-tool-beside-the-terminal.md)).
 
 Not decided: localised dates. These decisions stand unchanged: the search does not look in the message body ([DES-0080](../decisions/design/0080-search-fields.md)), there is no image preview ([DES-0025](../decisions/design/0025-binary-files-sizes-and-hashes.md)), the theme is dark only ([DES-0011](../decisions/design/0011-dark-theme-only.md)), submodules are not in the vision ([DES-0008](../decisions/design/0008-not-in-the-vision.md)), and syntax colouring is for a later milestone ([ADR-0031](../decisions/adr/0031-leave-syntax-colouring-out-of-milestone-1.md)).
 

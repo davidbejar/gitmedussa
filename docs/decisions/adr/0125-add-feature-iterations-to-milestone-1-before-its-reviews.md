@@ -58,4 +58,4 @@ Nothing is built yet. The product is at version 0.5.1.
 - [DES-0069: Milestone 1 ends with one or more iterations of code review and documentation](../design/0069-closing-milestone-1.md)
 - The [roadmap](../../project/roadmap.md)
 
-Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator after the documentation push. The maintainer's exact words were not written down, apart from the word "iterations"; the decision is given here as the orchestrator relayed it.
+Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator. The maintainer's exact words were not written down, apart from the word "iterations"; the decision is given here as the orchestrator relayed it.
