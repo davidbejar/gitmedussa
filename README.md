@@ -31,7 +31,9 @@
 **Read-only, for now.** This version cannot commit, stage, check out, fetch, pull or push. Writing
 is the next milestone, after the first one is finished ([what is next](#what-is-next)).
 
-<!-- picture: overview | The main window at 1440 x 900 points, built from the 0.5.1 source, on the invented demo repository: three repository tabs; the branches panel open with Local folders and a tick on the checked-out branch; the graph with crossing coloured lanes, branch and tag labels and initials avatars; the Uncommitted changes row with its snake head at the top; nothing selected, so the details panel is the thin Details strip; the start of the status-bar path redacted | alt: The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head | caption: An invented demo repository, with two more open as tabs. -->
+<p align="center"><img src="docs/assets/screens/overview.png" alt="The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head" width="900"></p>
+
+<p align="center"><sub>An invented demo repository, with two more open as tabs.</sub></p>
 
 ## What you can do with it
 
@@ -39,7 +41,9 @@ Keys are written for the Mac. On Windows, use Ctrl for Cmd and Alt for Option.
 
 ### See every branch at once
 
-<!-- picture: graph-lanes | A close-up, CROPPED from the full window to the graph alone (no side strips, no toolbar, no status bar), at the top of the demo repository's history, both side panels folded so the graph has the width before the crop: several coloured lanes branching and merging, branch and tag labels, initials avatars, and the Uncommitted changes row with its snake head | alt: A close-up of the gitMedussa commit graph: coloured lanes that branch and merge, branch and tag labels beside their commits, and the initials of each author | caption: One coloured lane per branch, with branch and tag labels on the commits they point to. -->
+<p align="center"><img src="docs/assets/screens/graph-lanes-crop.png" alt="A close-up of the gitMedussa commit graph: coloured lanes that branch and merge, branch and tag labels beside their commits, and the initials of each author" width="760"></p>
+
+<p align="center"><sub>One coloured lane per branch, with branch and tag labels on the commits they point to.</sub></p>
 
 Open a repository and its whole history appears as one graph, newest first, with every local and
 remote branch and every tag. Each branch runs down its own coloured lane; each commit shows its
@@ -48,7 +52,9 @@ the commit it was made on, and the branches panel jumps to any branch, tag or st
 
 ### See what a commit changed
 
-<!-- picture: open-commit-diff | Animation, as a GIF in the README, of the invented demo repository: a few commits are selected in turn and the details panel shows each one's message and changed files with lines added and removed; then a file is clicked and its diff opens beside the one-column graph, in the split layout with the changed words marked if the animation's settings allow; then the diff closes | alt: Commits being selected in gitMedussa, their changed files appearing in the details panel, and one file's diff opening beside a narrow column of the graph | caption: One click on a commit shows what it changed; one click on a file shows its diff. -->
+<p align="center"><img src="docs/assets/screens/open-commit-diff.gif" alt="Commits being selected in gitMedussa, their changed files appearing in the details panel, and one file's diff opening beside a narrow column of the graph" width="760"></p>
+
+<p align="center"><sub>One click on a commit shows what it changed; one click on a file shows its diff.</sub></p>
 
 Click a commit to see its author, date, message and changed files, with the lines added and
 removed. Click a file for its diff, in one of three layouts with the changed words highlighted,
@@ -56,7 +62,9 @@ beside a one-column graph that keeps your place. Uncommitted changes open the sa
 
 ### See who changed a line
 
-<!-- picture: history-blame | The file history screen for the demo repository's long file, on the File view with blame complete: on the left the list of commits that changed the file, with a Renamed from row in view if possible; on the right the file's lines with the blame gutter showing author, age and commit beside each block of lines; the Detect moved lines and Detect copied lines switches visible | alt: The file history screen of gitMedussa: a list of the commits that changed one file on the left, and on the right the file's text with a gutter naming the author, the age and the commit of each block of lines | caption: The history of one file, with blame: who last changed each block of lines, when, and in which commit. -->
+<p align="center"><img src="docs/assets/screens/history-blame.png" alt="The file history screen of gitMedussa: a list of the commits that changed one file on the left, and on the right the file's text with a gutter naming the author, the age and the commit of each block of lines" width="760"></p>
+
+<p align="center"><sub>The history of one file, with blame: who last changed each block of lines, when, and in which commit.</sub></p>
 
 Right-click a changed file and choose "File history" to list the commits that changed it,
 following renames. "Show blame" adds a gutter that names who last changed each block of lines,
@@ -65,7 +73,9 @@ in the full history.
 
 ### Find a commit in a long history
 
-<!-- picture: search | The graph of the demo repository with a word typed in the Search commits box (Cmd+F): the matching commits highlighted, the rest dimmed, the count of matches in the box | alt: The gitMedussa commit graph with a search word typed: the matching commits stand out and the others are dimmed | caption: Matching commits light up where they are in the history; the rest dim. -->
+<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with a search word typed: the matching commits stand out and the others are dimmed" width="760"></p>
+
+<p align="center"><sub>Matching commits light up where they are in the history; the rest dim.</sub></p>
 
 Press Cmd+F and type: matching commits light up where they sit in the history, and the rest dim.
 Search looks at the first line of each message, the author's name and email, and the start of
@@ -73,7 +83,9 @@ each commit hash.
 
 ### Jump to anything by name
 
-<!-- picture: finder | The finder (Cmd+P) open over the window with a short query that hits a branch, a changed file and a command, so that those groups show; no row of the repositories group (those rows show folder paths) | alt: gitMedussa's finder: one search box over the window, with matching branches, files and commands listed in groups below it | caption: The finder: one box for repositories, branches, tags, stashes, changed files and commands. -->
+<p align="center"><img src="docs/assets/screens/finder.png" alt="gitMedussa's finder: one search box over the window, with matching branches, files and commands listed in groups below it" width="760"></p>
+
+<p align="center"><sub>The finder: one box for repositories, branches, tags, stashes, changed files and commands.</sub></p>
 
 Press Cmd+P to open the finder, gitMedussa's own search box (not the macOS Finder). A few letters
 reach any open or recent repository, branch, tag, stash, file of the selected commit, or command.

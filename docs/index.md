@@ -8,7 +8,10 @@ cannot commit, stage, check out, fetch, pull or push yet.
 [Download](https://github.com/davidbejar/gitmedussa/releases){ .md-button .md-button--primary }
 [Start with the tour](guide/tour.md){ .md-button }
 
-<!-- picture: overview | The main window at 1440 x 900 points, built from the 0.5.1 source, on the invented demo repository: three repository tabs; the branches panel open with Local folders and a tick on the checked-out branch; the graph with crossing coloured lanes, branch and tag labels and initials avatars; the Uncommitted changes row with its snake head at the top; nothing selected, so the details panel is the thin Details strip; the start of the status-bar path redacted | alt: The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head | caption: An invented demo repository, with two more open as tabs. -->
+<figure markdown>
+  ![The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head](assets/screens/overview.png)
+  <figcaption>An invented demo repository, with two more open as tabs.</figcaption>
+</figure>
 
 These pages document version 0.5.1. Start where your question is.
 
