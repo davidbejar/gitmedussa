@@ -8,8 +8,9 @@
 //!
 //! Controls that write to the repository (Stage, Discard, the hunk and line controls) are drawn
 //! dimmed and are built without an id, a handler, a hover or a cursor (see
-//! [`crate::shell::dimmed`]): they cannot react. So are the two switches that wait for the
-//! word-level changes: the inline layout and "Word diff".
+//! [`crate::shell::dimmed`]): they cannot react. The inline layout and the "Word diff" switch
+//! are live: they need no new document (see [`DiffView::set_mode`] and
+//! [`DiffView::set_word_diff`]).
 //!
 //! # A developer's way to see it
 //!

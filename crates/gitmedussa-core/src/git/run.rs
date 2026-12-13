@@ -28,7 +28,7 @@
 //!   waits until [`LaterStarts`] sends them or is dropped, which closes stdin.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
-//! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
+//! - `Head`: `rev-parse --verify --quiet HEAD^{commit}`: the commit `HEAD` names, peeled. No input.
 //! - `Remotes`: `remote`. No input.
 //! - `TrackingAll`, `Upstreams`: `for-each-ref` with a fixed format on fixed ref folders.
 //!   No input.
