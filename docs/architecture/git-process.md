@@ -122,7 +122,7 @@ Runs that read working files (and the file-log and blame runs) also add `--liter
 
 ## Long-lived and one-shot processes
 
-Starting `git` costs about 9 ms on macOS and 34 to 46 ms on Windows (measured on GitHub-hosted machines in the stack research), while an open `git cat-file --batch` answers a request in about 0.01 to 0.07 ms. So object contents (commit objects, blobs, trees) go through long-lived readers, and everything else is a run of its own.
+Starting `git` cost about 9 ms on macOS and 34 to 46 ms on Windows in the project's early probe, measured on GitHub-hosted machines (not on the benchmark Mac), while an open `git cat-file --batch` answers a request in about 0.01 to 0.07 ms. So object contents (commit objects, blobs, trees) go through long-lived readers, and everything else is a run of its own.
 
 <!-- decision: Git read path (Decided table) -->
 <!-- decision: Long-lived `git` process (Decided table) -->
@@ -139,8 +139,10 @@ The decision records describe this as "a long-lived `git` process" for reads; se
 | File history screen, `file-history-sides` | a reader for the trees and blobs of the selected row | while the screen is open |
 | File view, `file-view-text` | a reader for the file's text at a commit | while the File side is shown |
 | File history screen's own details worker | as the two details rows above, for the Diff side | while the screen is open |
+| The diff of an uncommitted file (a background executor job) | a reader of its own for the index or `HEAD` side | for that one diff |
+| Blame of the file on disk | a short-lived reader to check the path is a file in `HEAD` | for that check |
 
-The official 0.5.1 benchmark counted the `git` children of the process while it opened and closed diffs: 1 before any diff (a commit had been selected, so the details reader was running), 3 with a diff open, 1 again after closing.
+So the number of `cat-file` processes is not fixed; it follows what is open. Background tabs keep their own workers. The official 0.5.1 benchmark counted the `git` children of the process while it opened and closed diffs: 1 before any diff (a commit had been selected, so the details reader was running), 3 with a diff open, 1 again after closing. These are measured results for that scenario, not a limit the code enforces.
 
 A request blocks its thread until `git` answers. Replies are framed by length (a header line with the size, then exactly that many bytes), so any content is safe. If a reply is abandoned, up to `DRAIN_LIMIT` (1 MiB) is read and thrown away to keep the process in step; above that the process is killed and a fresh one starts on the next request. A reader that is dropped closes stdin and waits up to `SHUTDOWN_WAIT` (200 ms) for both processes to leave, then kills them. On failure (a process dies, is killed, or says something that is not a reply), the request fails with an error naming the command, and the next request starts a new process.
 
@@ -171,7 +173,7 @@ A repository someone else made can name programs in its config. The engine's ans
 | `pretty.<name>` aliases | Every format contains `%` |
 | `blame.ignoreRevsFile`, `diff.algorithm`, `diff.renames`, `diff.renameLimit`, `log.follow` and similar | Overridden on the command line for the runs that read them |
 
-The test [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs) arms a repository with trap programs and hostile names, runs every typed run against it, and asserts that no trap fires and nothing in the folder changes. What the engine does not guarantee is written at the end of the `run.rs` module documentation: Git still reads the files a config names (includes, attributes and exclude files, replace refs), alternates make Git read objects from another folder, and a filter driver added to the config between the config read and a working-tree run is not switched off.
+The test [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs) arms a repository with trap programs and hostile names, runs every typed run against it, and asserts that no trap fires and nothing in the folder changes, byte for byte. For some vectors the same test first shows that plain Git does fire the trap (the external diff, textconv, the clean and process filters, fsmonitor and the signature program); for others (the merge driver, SSH and upload-pack commands, the pager, `pretty` aliases) no run could reach the setting, so the test only shows that nothing started. [`tests/work_tree_traps.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/work_tree_traps.rs) does the same for the working-tree reads, with every filter, hook and fsmonitor armed and plain Git shown to fire each of them first. What the engine does not guarantee is written at the end of the `run.rs` module documentation: Git still reads the files a config names (includes, attributes and exclude files, replace refs), alternates make Git read objects from another folder, and a filter driver added to the config between the config read and a working-tree run is not switched off.
 
 <!-- decision: PROPOSAL, for the maintainer: threat model for reading a repository -->
 The threat model for reading a repository is a proposal the maintainer has not yet confirmed; see the [decision records](../decisions/index.md).
