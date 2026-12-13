@@ -1,17 +1,21 @@
 # Settings
 
-What gitMedussa remembers between launches and where it keeps it. There is no settings screen in
-gitMedussa 0.5.1: every choice is made in the window itself and remembered for you. The dimmed
-**…** button at the right of the toolbar is where settings will go.
+This page lists what gitMedussa remembers between launches and where it keeps it. There is no
+settings screen in gitMedussa 0.5.1: every choice is made in the window itself and remembered for
+you.
 
 ## What gitMedussa remembers
+
+The greyed-out **…** button at the right of the toolbar is where a settings screen will go. Until
+then, these choices are remembered as you make them:
 
 | What | Where you change it |
 |---|---|
 | The open tabs and which one is shown | The tab bar ([Repository tabs](tabs.md)) |
 | The ten most recent repositories | Opening or showing a repository |
-| The diff layout (**Unified**, **Split**, **Inline**) | The diff's option bar, or the command palette |
-| **Word diff**, **Ignore whitespace**, **Hunks** or **Whole file** | The diff's option bar, or the command palette |
+| The diff layout (**Unified**, **Split**, **Inline**) | The diff's option bar, or the command palette (gitMedussa's finder showing commands only, **Cmd+Shift+P** or **Ctrl+Shift+P**) |
+| **Word diff** and **Ignore whitespace** | The diff's option bar, or the command palette |
+| **Hunks** or **Whole file** | The diff's option bar |
 | **Path** or **Tree**, separately for a commit's files, the uncommitted changes and a stash's files | The switch above each list |
 | The widths of the side panels, the graph's columns, the file history's list and the blame gutter | Dragging an edge ([Panels and layout](panels-and-layout.md)) |
 | Whether the branches panel is collapsed | **Cmd+B** or **Ctrl+B**, or its button |
@@ -44,18 +48,20 @@ You do not need to open the file. If you want to:
 - **Delete it** to start fresh: it is safe. Quit gitMedussa first. At the next start you get the
   default layout and no tabs, and a new file is written.
 
-If the file cannot be read at start (it is damaged, or is not gitMedussa's), it is not thrown away:
-gitMedussa renames it `settings.txt.unreadable-` followed by the date and time, in the same folder,
-starts with the defaults, and says so in a strip above the centre of the window. It keeps the five newest of these
-backups. You can open a backup in a text editor and copy back what you need, or delete it.
+If gitMedussa cannot read the file at start (it is damaged, or is not gitMedussa's), it does not
+delete it. It renames it `settings.txt.unreadable-` followed by the date and time, in the same
+folder, starts with the defaults, and says so in a strip above the centre of the window. It keeps
+the five newest of these backups. You can open a backup in a text editor and copy back what you
+need, or delete it.
 
-The variable `GITMEDUSSA_SETTINGS_DIR`, when it is set, names another folder for the file. It
-exists for the project's tests and measurements.
-
-Every key and the file's exact rules are in the reference page
-[The settings file](../development/settings-file.md).
-
-## Choosing the Git program
+## Choose the Git program
 
 There is no setting for which Git gitMedussa uses. It finds Git by itself, as
-[Install](install.md#how-gitmedussa-finds-git) explains.
+[When Git is not found](install.md#when-git-is-not-found) explains.
+
+## Reference
+
+- The environment variable `GITMEDUSSA_SETTINGS_DIR`, when it is set, names another folder for the
+  settings file. It is meant for developers.
+- Every key and the file's exact rules are in the reference page
+  [The settings file](../development/settings-file.md).
