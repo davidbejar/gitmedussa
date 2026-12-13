@@ -279,7 +279,16 @@ class ChartAxes(Rig):
         text = rt.render_page(rt.load_runs(self.root))
         self.assertIn("The vertical axis of this chart does not start at zero", text)
         self.assertIn("sit about 16.6 MB higher", text)
+        self.assertIn("sit about 16.6 MB higher, which fits a third drawing buffer", text)
         self.assertIn("an inference", text)
+
+
+class Captions(Rig):
+    def test_no_caption_line_ends_in_a_space(self):
+        write_run(self.root, "iteration-4-fixes", 1, "20261211T085024Z", "2026-12-11T08:50:24Z", idle=(94.5e6, 94.8e6))
+        text = rt.render_page(rt.load_runs(self.root))
+        bad = [l[-60:] for l in text.splitlines() if l != l.rstrip()]
+        self.assertEqual(bad, [])
 
 
 class PageUpdate(Rig):
