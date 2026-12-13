@@ -28,7 +28,10 @@
 #       The whole release, with `gh`: deletes every draft of the tag (a failed run leaves one; a
 #       draft made by hand for the tag goes too), creates a draft from the existing tag with the
 #       four files, checks the draft's files, title and notes, and only then makes it public. Never touches a published
-#       release and never creates a tag.
+#       release and never creates a tag. The two reads right after a write (the list that must show
+#       the new draft, the release by tag after it was made public) can answer late, so each polls:
+#       RELEASE_READ_TRIES tries (default 10, 1 to 100), RELEASE_READ_PAUSE seconds apart (default 3,
+#       0 to 60). A value that is not a whole number in range is replaced by the default.
 #
 # Exit codes: 0 done, 1 a check failed, 2 wrong usage.
 set -u
@@ -203,6 +206,48 @@ check_notes() {
     done < <(unsigned_lines)
 }
 
+# read_setting <variable name> <default> <min> <max>: the value of the environment variable, or the
+# default when it is unset, not a plain whole number (digits only, no sign, no leading zero) or out
+# of range. A bad value is reported on standard error, so that the log shows the default in use.
+read_setting() {
+    local name=$1 def=$2 min=$3 max=$4 value
+    [ -n "${!name+set}" ] || { echo "$def"; return; }
+    value=${!name}
+    if [[ $value =~ ^(0|[1-9][0-9]{0,3})$ ]] && [ "$value" -ge "$min" ] && [ "$value" -le "$max" ]; then
+        echo "$value"
+    else
+        echo "release: $name='$value' is not a whole number from $min to $max; using $def" >&2
+        echo "$def"
+    fi
+}
+
+# wait_to_retry <what is not there yet> <try that just failed> <tries> <pause>: says what it waits
+# for, then waits.
+wait_to_retry() {
+    echo "release: $1; waiting $4 s before try $(($2 + 1)) of $3"
+    [ "$4" -eq 0 ] || sleep "$4"
+}
+
+# one_line: standard input on one line, without the ends.
+one_line() { tr '\n' ' ' | sed 's/^ *//; s/ *$//'; }
+
+# published_problem <tag> <draft id> <version>    (the release read by its tag, as JSON on stdin)
+# Prints nothing when it is the published draft with its four files. Otherwise prints why and fails:
+# with 1 when waiting may help (still a draft, a file not there yet), with 2 when it is another
+# release (a different id is no lag: a lagging read shows an older state of the same release).
+published_problem() {
+    local tag=$1 id=$2 version=$3 json problem seen
+    json=$(cat)
+    seen=$(jq -r '.id // empty' <<<"$json" 2>/dev/null)
+    if [ -n "$seen" ] && [ "$seen" != "$id" ]; then
+        echo "reading $tag by its tag gave release $seen, not the draft $id that was published; another release holds the tag"
+        return 2
+    fi
+    jq -e '.draft == false' >/dev/null 2>&1 <<<"$json" ||
+        { echo "the release of $tag is not the published draft $id"; return 1; }
+    problem=$(check_assets "$version" <<<"$json" 2>&1) || { echo "${problem#release: }"; return 1; }
+}
+
 publish() {
     [ $# -ge 6 ] && [ $# -le 7 ] ||
         usage "publish <tag> <version> <prerelease> <commit> <owner/repo> <folder> [<remote>]"
@@ -219,17 +264,26 @@ publish() {
     echo "release: SHA256SUMS"
     cat "$dir/SHA256SUMS"
 
-    local list drafts id
+    # Two temporary files, made before anything changes on GitHub; the one trap removes what exists.
+    # (A bare mktemp ignores TMPDIR on macOS, hence the template.)
+    # Both names are cleared first: a value from the caller's environment must never be removed.
+    NOTES_FILE="" ERR_FILE=""
+    trap 'rm -f "${NOTES_FILE:-}" "${ERR_FILE:-}"' EXIT
+    NOTES_FILE=$(mktemp "${TMPDIR:-/tmp}/release-notes.XXXXXX") ||
+        fail "cannot create a temporary file; nothing is public"
+    ERR_FILE=$(mktemp "${TMPDIR:-/tmp}/release-err.XXXXXX") ||
+        fail "cannot create a temporary file; nothing is public"
+
+    local list drafts id deleted=" "
     list=$(gh api --paginate "repos/$repo/releases?per_page=100") || fail "cannot list the releases"
     drafts=$(existing "$tag" <<<"$list") || exit 1
     for id in $drafts; do
         echo "release: deleting the draft $id of $tag left by an earlier run"
         gh api -X DELETE "repos/$repo/releases/$id" || fail "cannot delete the draft $id"
+        deleted="$deleted$id "
     done
 
     local files=() f flags=()
-    NOTES_FILE=$(mktemp)
-    trap 'rm -f "$NOTES_FILE"' EXIT
     notes "$version" "$pre" "$repo" >"$NOTES_FILE"
     for f in $(installers "$version") SHA256SUMS; do files+=("$dir/$f"); done
     [ "$pre" = true ] && flags+=(--prerelease)
@@ -238,10 +292,37 @@ publish() {
         --title "$(title "$version")" --notes-file "$NOTES_FILE" --generate-notes ${flags[@]+"${flags[@]}"} ||
         fail "creating the draft failed; nothing is public. Re-run the failed jobs."
 
-    list=$(gh api --paginate "repos/$repo/releases?per_page=100") || fail "cannot list the releases"
-    drafts=$(existing "$tag" <<<"$list") || exit 1
-    [ -n "$drafts" ] && [ "$(wc -l <<<"$drafts" | tr -d ' ')" = 1 ] ||
-        fail "wanted exactly one draft for $tag, found: $(tr '\n' ' ' <<<"$drafts")"
+    # The list can lag behind the creation: read it up to $tries times until it shows exactly one
+    # draft for the tag. None is the lag, and so is a failing call (a bounded retry of a read costs
+    # nothing). A draft this run deleted above can still be listed: it is left out, not counted. Two
+    # other drafts (a second run, a draft made by hand) and a published release for the tag are no
+    # lag: the run stops at once. Nothing is sent while polling.
+    local tries pause try=1 count problem found kept did
+    tries=$(read_setting RELEASE_READ_TRIES 10 1 100)
+    pause=$(read_setting RELEASE_READ_PAUSE 3 0 60)
+    while :; do
+        if list=$(gh api --paginate "repos/$repo/releases?per_page=100"); then
+            drafts=$(existing "$tag" <<<"$list") || exit 1
+            kept=""
+            for did in $drafts; do
+                case "$deleted" in *" $did "*) continue ;; esac
+                kept="$kept$did"$'\n'
+            done
+            drafts=${kept%$'\n'}
+            count=$(grep -c . <<<"$drafts" || true)
+            [ "$count" -eq 1 ] && break
+            found=$(one_line <<<"$drafts")
+            [ "$count" -eq 0 ] ||
+                fail "wanted exactly one draft for $tag, found: $found; two drafts are not lag, so there is no retry. Nothing is public: re-run the failed jobs (every draft of the tag is deleted first)."
+            [ "$try" -lt "$tries" ] ||
+                fail "wanted exactly one draft for $tag, found: none; read $tries times, $pause s apart"
+            wait_to_retry "the draft of $tag is not listed yet (found none)" "$try" "$tries" "$pause"
+        else
+            [ "$try" -lt "$tries" ] || fail "cannot list the releases; tried $tries times, $pause s apart"
+            wait_to_retry "the list of releases could not be read" "$try" "$tries" "$pause"
+        fi
+        try=$((try + 1))
+    done
     id=$drafts
 
     local draft
@@ -254,14 +335,42 @@ publish() {
     tag_commit "$tag" "$remote" "$commit" >/dev/null
 
     echo "release: publishing the draft $id"
-    gh api -X PATCH "repos/$repo/releases/$id" -F draft=false >/dev/null ||
+    local patched public=false
+    patched=$(gh api -X PATCH "repos/$repo/releases/$id" -F draft=false) ||
         fail "publishing the draft $id failed; it is still a draft. Re-run the failed jobs."
+    # The answer of the step itself: when it shows the release public, say so if the read by tag fails.
+    jq -e --argjson id "$id" '.id == $id and .draft == false' >/dev/null 2>&1 <<<"$patched" && public=true
 
-    local final
-    final=$(gh api "repos/$repo/releases/tags/$tag") || fail "cannot read the published release $tag"
-    jq -e --argjson id "$id" '.id == $id and .draft == false' >/dev/null <<<"$final" ||
-        fail "the release of $tag is not the published draft $id"
-    check_assets "$version" <<<"$final" || exit 1
+    # The release by tag can lag behind the publish step the same way: not found, or still a draft.
+    # The step is sent once and never repeated; only the read is. A different release id is no lag
+    # (a lagging read shows an older state of the same release): the run stops at once.
+    local final reason status
+    try=1
+    while :; do
+        if final=$(gh api "repos/$repo/releases/tags/$tag" 2>"$ERR_FILE"); then
+            reason=$(published_problem "$tag" "$id" "$version" <<<"$final")
+            status=$?
+            [ "$status" -eq 0 ] && break
+            if [ "$status" -eq 2 ]; then
+                if [ "$public" = true ]; then
+                    fail "$reason. The publish step answered that the draft was published, so the release is public: check the release page by hand."
+                fi
+                fail "$reason. The publish step was sent but its answer did not show a published release, so the release may already be public: check the release page by hand."
+            fi
+            problem="not confirmed yet ($reason)"
+        else
+            reason=$(one_line <"$ERR_FILE")
+            problem="not readable yet (${reason:-no answer})"
+        fi
+        if [ "$try" -ge "$tries" ]; then
+            if [ "$public" = true ]; then
+                fail "the release $tag is public: the publish step answered that it was published, but reading it by its tag could not confirm it after $tries reads, $pause s apart: $reason. Check the release page by hand; a re-run stops at \"already published\" and changes nothing."
+            fi
+            fail "the published release of $tag could not be confirmed after $tries reads, $pause s apart: $reason. The publish step was sent but its answer did not show a published release, so the release may already be public: check the release page by hand; a re-run stops at \"already published\" if it is."
+        fi
+        wait_to_retry "the published release of $tag is $problem" "$try" "$tries" "$pause"
+        try=$((try + 1))
+    done
     echo "release: published $tag"
 }
 
