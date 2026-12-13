@@ -1,10 +1,8 @@
 # Commit details and diffs
 
-What the details panel on the right shows for a commit, for your uncommitted changes and for a
-stash, and how to read the diff of a file: its three layouts, its switches, and what happens with
-very large and binary files.
-
-<!-- picture: open-commit-diff | animation: click a commit in the graph, the details panel opens with its files, click a file, the diff opens and the graph shrinks to one column | alt: Animation of selecting a commit and opening the diff of one of its files | caption: One click shows what a commit changed; another shows the lines. -->
+This page shows what the details panel on the right tells you about a commit, your uncommitted
+changes and a stash, and how to read the diff of a file. It also covers the diff's three layouts,
+its switches, and how large and binary files are handled.
 
 ## See what a commit changed
 
@@ -64,9 +62,11 @@ folder has changes). The details panel shows how many changes there are in all, 
   example, or a file with a custom text encoding) is still listed when Git can tell it changed, and
   its diff says it is not available.
 
-Click a file to see its diff. Nothing here can stage, unstage or discard: those actions come with
-the next milestone. The file lists have no keyboard movement: use the mouse, or the finder's
-**FILES** group.
+Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
+planned for milestone 2, the next stage of the project's plan ([What is not there yet](limits.md)).
+The file lists have no keyboard movement: use the mouse, or the **FILES** group of gitMedussa's
+finder (the box over the window that **Cmd+P** or **Ctrl+P** opens, see
+[Search and the finder](search-and-finder.md#jump-with-the-finder)).
 
 ## See what a stash holds
 
@@ -79,17 +79,25 @@ Click a file to see its diff against the commit the stash was made on.
 
 ## Open a diff
 
-Click a file in the details panel, or find it in the finder (**Cmd+P**, **Ctrl+P**, the **FILES**
-group) and press **Enter**. The diff takes the centre of the window, and the graph shrinks to a
-one-column graph beside it.
+<!-- picture: open-commit-diff | animation: click a commit in the graph, the details panel opens with its files, click a file, the diff opens and the graph shrinks to one column | alt: Animation of selecting a commit and opening the diff of one of its files | caption: One click shows what a commit changed; another shows the lines. -->
+
+Click a file in the details panel, or find it in the finder's **FILES** group (**Cmd+P** on macOS,
+**Ctrl+P** on Windows) and press **Enter**. The diff takes the centre of the window, and the graph
+shrinks to a one-column graph beside it.
+
+A diff shows one file at a time. To see another file of the same commit, click it in the details
+panel; no key moves from one file to the next.
 
 The diff's header shows the kind of change, the path (for a rename, the old path, an arrow, then
 the new path), a **History** button that opens the [file's history](file-history-and-blame.md)
 when there is one, and a close button (**✕**).
 
-To close the diff, press **Escape**, click **✕**, or select another row in the graph: selecting
-another commit, the uncommitted changes or nothing closes the diff and shows that selection's
-details instead.
+To close the diff, press **Escape**, click **✕**, or click the selected row in the graph (the
+row stays selected).
+
+Selecting another commit keeps the diff open and shows the same file in that commit, when that
+commit changed it; otherwise the diff closes. Selecting the **Uncommitted changes** row, a stash or
+nothing closes the diff, and so does selecting anything while a stash's file is shown.
 
 In the diff, **Up** and **Down** scroll a line, **Page Up** and **Page Down** a page, and **Home**
 and **End** go to the start and the end.
@@ -107,9 +115,13 @@ The bar under the header has four controls. All four choices are remembered.
 | **Ignore whitespace** | on or off | Compares lines without their spaces, tabs and line ends, as Git's `-w` option does. A file whose only changes are in whitespace then says so. |
 | Range | **Hunks**, **Whole file** | **Hunks** shows each change with three lines around it. **Whole file** shows the entire file with the changes in place. |
 
-The same choices are in the command palette: **Diff layout: unified**, **Diff layout: split**,
+<!-- picture: diff-inline | the same file as in the split picture, in the Inline layout: each changed line shown once, with the removed and added words marked inside it | alt: A diff in the inline layout, each changed line shown once with its removed and added words marked | caption: The inline layout: one line for each change, with the removed and added words marked inside it. -->
+
+Most of these choices are also in the command palette (gitMedussa's finder showing commands only,
+opened with **Cmd+Shift+P** or **Ctrl+Shift+P**): **Diff layout: unified**, **Diff layout: split**,
 **Diff layout: inline**, **Turn word diff on**, **Ignore whitespace in diffs** and their opposites
-([Search and the finder](search-and-finder.md#commands-that-run)).
+([Search and the finder](search-and-finder.md#commands-that-run)). **Hunks** and **Whole file**
+have no command: use the bar.
 
 Word marks are left out where they would cost too much: in a block of more than 64 changed lines,
 and on a line longer than 4,096 bytes or 1,024 tokens (words and symbols).
@@ -122,14 +134,13 @@ The diff is computed by gitMedussa itself, not by `git diff`, so a diff program 
 conversion set up in your Git configuration is never run.
 
 The **Stage file** and **Discard** buttons, and the buttons on each change of an uncommitted
-file, are drawn dimmed: staging is not built yet.
+file, are greyed out: staging is not built yet.
 
 ## Large files
 
-<!-- picture: diff-too-large | the diff area showing the too-large panel for a file over the limit: its title, the old and new sizes and line counts, and the Load anyway button | alt: The notice for a file too large to compare, with a Load anyway button | caption: A very large file waits for you to ask before it is compared. -->
-
-A file is not compared until you ask when its old and new versions together have more than 20,000
-lines or 5 MiB. The diff area then says **This file is too large to compare unasked**, gives the
+If a file's old and new versions together have more than 20,000 lines or 5 MiB, gitMedussa waits
+for you to ask before it compares them. (MiB and GiB are binary units: 1 MiB is 1,048,576 bytes.)
+The diff area then says **This file is too large to compare unasked**, gives the
 size and line count of each side, and offers **Load anyway**. Click it to compare the file.
 
 Some files are too large even then: more than 500,000 lines for both sides together, or more than
