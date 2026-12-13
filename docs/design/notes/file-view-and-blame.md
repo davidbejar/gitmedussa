@@ -55,7 +55,7 @@ on, has the two switches and the progress of the run.
   first line is scrolled out of view therefore shows no attribution on screen. The entry is not
   pinned.
 - The tooltip and the click belong to every line of a run, not only to its entry. The tooltip is the
-  message, the author and the long date, the short id, and "From <name>" when the file had another
+  message, the author and the long date, the short id, and "From &lt;name&gt;" when the file had another
   name in that commit. It is built when it is shown. A click on a commit that is not a row of the
   list (the list holds only the commits that changed this file, and the blame can name another)
   does nothing.

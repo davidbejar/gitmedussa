@@ -62,7 +62,7 @@ This page maps every heading and every dated entry of the former file `docs/desi
 | 115 | Filter | 2026-12-06 | [DES-0047: The left-panel filter is a case-insensitive "contains" across all four sections](0047-left-panel-filter.md) |
 | 116 | Order | 2026-12-06 | [DES-0048: The left panel lists names alphabetically with folders first, tags highest first and stashes newest first](0048-left-panel-order.md) |
 | 117 | Folding | 2026-12-06 | [DES-0049: On first open only Local is unfolded, and folds are kept until the program quits](0049-left-panel-folding.md) |
-| 118 | Detached HEAD | 2026-12-06 | [DES-0050: A detached HEAD is a row "HEAD (detached at <short hash>)" at the top of Local](0050-detached-head-row.md) |
+| 118 | Detached HEAD | 2026-12-06 | [DES-0050: A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local](0050-detached-head-row.md) |
 | 119 | Ahead and behind | 2026-12-06 | [DES-0051: Ahead and behind counts are computed in the background for every tracking branch](0051-ahead-behind-counts.md) |
 | 120 | Remote `HEAD` pointer | 2026-12-06 | [DES-0052: The remote's own HEAD pointer (origin/HEAD) is not listed](0052-remote-head-not-listed.md) |
 | 121 | Stash rows | 2026-12-06 | [DES-0053: Each stash is its own row in the graph, attached to the commit it was made on](0053-stash-rows-in-graph.md) |

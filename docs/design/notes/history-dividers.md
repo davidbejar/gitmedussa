@@ -9,8 +9,8 @@ saved in the settings file, one set for all tabs. The rest below is the author's
 not decisions.
 
 - The list's edge is the shared divider (`layout.history_list`), on the inner edge of the list,
-  between it and the Diff / File view. Default 304 (its width until 0.5.0), minimum 220, maximum
-  560. The Diff / File view keeps at least 320 when the row allows it, and a drag never takes more.
+  between it and the Diff / File view. Default 304 (its width until 0.5.0), minimum 220, maximum 560.
+  The Diff / File view keeps at least 320 when the row allows it, and a drag never takes more.
 - The gutter's edge is the shared divider (`layout.blame_gutter`), one strip over the body of the
   File view, which does not scroll, never one per line. Default 216 (its width until 0.5.0),
   minimum 140, maximum 400. The code keeps at least 160 past the gutter and the line numbers. The

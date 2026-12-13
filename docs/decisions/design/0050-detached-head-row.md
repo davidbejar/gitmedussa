@@ -1,4 +1,4 @@
-# DES-0050: A detached HEAD is a row "HEAD (detached at <short hash>)" at the top of Local
+# DES-0050: A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local
 
 | Field | Value |
 |---|---|
@@ -18,7 +18,7 @@ The record names no alternatives.
 
 ## Decision
 
-Detached HEAD: A row "HEAD (detached at <short hash>)" with the tick, at the top of Local, not counted in the Local count.
+Detached HEAD: A row "HEAD (detached at &lt;short hash&gt;)" with the tick, at the top of Local, not counted in the Local count.
 
 ## Consequences
 

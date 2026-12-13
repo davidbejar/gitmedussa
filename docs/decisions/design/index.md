@@ -71,7 +71,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0047](0047-left-panel-filter.md) | The left-panel filter is a case-insensitive "contains" across all four sections | 2026-12-06 | Accepted | Search and finder |
 | [DES-0048](0048-left-panel-order.md) | The left panel lists names alphabetically with folders first, tags highest first and stashes newest first | 2026-12-06 | Accepted | Panels |
 | [DES-0049](0049-left-panel-folding.md) | On first open only Local is unfolded, and folds are kept until the program quits | 2026-12-06 | Amended by DES-0087 | Panels |
-| [DES-0050](0050-detached-head-row.md) | A detached HEAD is a row "HEAD (detached at <short hash>)" at the top of Local | 2026-12-06 | Accepted | Panels |
+| [DES-0050](0050-detached-head-row.md) | A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local | 2026-12-06 | Accepted | Panels |
 | [DES-0051](0051-ahead-behind-counts.md) | Ahead and behind counts are computed in the background for every tracking branch | 2026-12-06 | Amended on 2026-12-10 by an architecture decision | Panels |
 | [DES-0052](0052-remote-head-not-listed.md) | The remote's own HEAD pointer (origin/HEAD) is not listed | 2026-12-06 | Working choice, not confirmed | Panels |
 | [DES-0053](0053-stash-rows-in-graph.md) | Each stash is its own row in the graph, attached to the commit it was made on | 2026-12-06 | Amended by DES-0075 and DES-0112 | Graph |
@@ -218,7 +218,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0046: One click on a left-panel item jumps the graph to its commit](0046-left-panel-click.md) (Accepted)
 - [DES-0048: The left panel lists names alphabetically with folders first, tags highest first and stashes newest first](0048-left-panel-order.md) (Accepted)
 - [DES-0049: On first open only Local is unfolded, and folds are kept until the program quits](0049-left-panel-folding.md) (Amended by DES-0087)
-- [DES-0050: A detached HEAD is a row "HEAD (detached at <short hash>)" at the top of Local](0050-detached-head-row.md) (Accepted)
+- [DES-0050: A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local](0050-detached-head-row.md) (Accepted)
 - [DES-0051: Ahead and behind counts are computed in the background for every tracking branch](0051-ahead-behind-counts.md) (Amended on 2026-12-10 by an architecture decision)
 - [DES-0052: The remote's own HEAD pointer (origin/HEAD) is not listed](0052-remote-head-not-listed.md) (Working choice, not confirmed)
 - [DES-0054: Selecting a stash shows its message, date, branch and one list of everything it holds](0054-stash-details.md) (Accepted)

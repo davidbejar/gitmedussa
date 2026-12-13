@@ -12,7 +12,7 @@ by the package's author; none was asked of the maintainer.
   (against `HEAD`). It is not there for a clean file, for an untracked name with nothing at
   `HEAD`, or for a file that was renamed after the start commit (names are not followed
   forward). A rename that is staged and not committed yet has a row under the old name, and
-  the row says what happened: its strip reads "Renamed to <new path>", and its diff is `HEAD`'s
+  the row says what happened: its strip reads "Renamed to &lt;new path&gt;", and its diff is `HEAD`'s
   file under the old name against the file on disk under the new one (so a pure rename shows
   that nothing differs, and a rename with an edit shows the edit). The History button and the
   row icon open the history of such a file under the old name, the name at `HEAD`, so this is
