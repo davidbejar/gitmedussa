@@ -43,3 +43,5 @@ jobs:
         run: |
           python3 -m unittest discover -s tools -p 'test_check_doc_links.py'
           python3 -m unittest discover -s tools -p 'test_check_site_hosts.py'
+      - name: The Performance tables are up to date with the committed results
+        run: python3 tools/bench/results_tables.py --check

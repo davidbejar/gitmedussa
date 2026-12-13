@@ -18,7 +18,7 @@ its own worktree. The version is 0.5.0, in the workspace `Cargo.toml` only; a re
 the maintainer's word. The mockup is [History.dc.html](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html).
 
 **Decisions of the interview of 2026-12-11.** Recorded in the
-[design decisions](../../design/decisions.md#iteration-5-file-history-and-blame) and the
+[design decisions](../../decisions/design/index.md) and the
 [architecture decisions](../../architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame).
 In short:
 
@@ -215,9 +215,9 @@ try by eye:
 - On Windows: the dark title bar (any white flash at start; the colours), `~\` in the finder,
   Ctrl-click and right-click.
 
-*2. Choices about what the screens do* ([design decisions, package 5](../../design/decisions.md#the-file-history-screen-as-built-iteration-5-package-5),
-[package 6](../../design/decisions.md#the-file-view-and-the-blame-as-built-iteration-5-package-6),
-[package 4](../../design/decisions.md#the-uncommitted-changes-row-as-built-iteration-5-package-4)):
+*2. Choices about what the screens do* ([design decisions, package 5](../../design/notes/file-history-screen.md),
+[package 6](../../design/notes/file-view-and-blame.md),
+[package 4](../../design/notes/history-uncommitted-row.md)):
 
 - **Typing in the toolbar's search box while the history is open** filters the graph underneath,
   which is hidden, so nothing shows the result. Should focusing the search close the history? Open.
@@ -252,7 +252,7 @@ try by eye:
 - **The MD5 button on the uncommitted row** answers "not available", as in the graph's diff of
   uncommitted files. The row's diff is read again in the background while the File side is shown
   (an accepted small cost).
-- **The menu** ([package 8](../../design/decisions.md#the-right-click-menu-on-a-file-as-built-iteration-5-package-8)):
+- **The menu** ([package 8](../../design/notes/file-context-menu.md)):
   there is a one-frame window in which a refresh can make the menu open for the row now at that
   position; a staged copy asks the history of its source; conflicts "added by us", "both added" and
   "deleted by them" have the items on and the other three have them off; there is no keyboard way to
