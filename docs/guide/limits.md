@@ -1,29 +1,31 @@
 # What is not there yet
 
-What gitMedussa 0.5.1 does not do, the limits it has, and the known issues, grouped the way you
-would look for them. Read this before you decide whether it fits your work.
+This page lists what gitMedussa 0.5.1 does not do, the limits it has, and its known issues, grouped
+the way you would look for them. Read it before you decide whether gitMedussa fits your work.
 
-gitMedussa 0.5.1 is a fast viewer and explorer of Git history. It reads repositories and never
-changes them. The actions that write are planned in milestones 2 to 4 of the
-[roadmap](../project/roadmap.md); the roadmap gives no dates.
+gitMedussa 0.5.1 is a read-only viewer of Git history. It reads repositories and never changes
+them. The project builds it in four **milestones**: milestone 1 is this read-only viewer and will
+be version 1.0.0; milestones 2 to 4 add the actions that write. The
+[roadmap](../project/roadmap.md) sets no delivery dates for them.
 
 ## Changing a repository
 
-None of these exists yet. The toolbar's buttons and the greyed-out commands of the command palette
-show where they will be.
+None of these exists yet. The toolbar's greyed-out buttons and the greyed-out commands of the
+command palette (gitMedussa's finder showing commands only) show where they will be.
 
 | Not there yet | Planned for |
 |---|---|
-| Stage, unstage, discard, commit | Milestone 2 |
-| Create and switch branches (checkout) | Milestone 2 |
-| Fetch, pull and push (signing in through your own Git) | Milestone 2 |
-| Right-click actions on commits and branches: merge, rebase, cherry-pick, revert, reset, tags, editing a commit message | Milestone 3 |
-| Stash, pop, apply and drop stashes | Milestone 3 |
-| Dragging a branch onto another to merge or rebase | Milestone 3 |
+| Staging and commit | Milestone 2 |
+| Create and switch branches | Milestone 2 |
+| Fetch, pull and push | Milestone 2 |
+| Right-click menus and drag-and-drop for merge, rebase, cherry-pick, reset, stash and tags | Milestone 3 |
 | A merge conflict tool | Milestone 4 |
 | Interactive rebase | Milestone 4 |
 | Undo and redo | Not yet placed in a milestone |
 | Opening a file in an external diff tool | Not yet placed in a milestone |
+
+The design keeps **Edit commit message** in the right-click menus of commits and branches. Remotes
+will be reached through your existing Git credentials and SSH keys, with no accounts or sign-in.
 
 ## Reading and finding
 
@@ -36,10 +38,13 @@ show where they will be.
 - There is no right-click menu on commits, branches, tags or tabs, and nothing can be dragged.
 - Two tabs with the same folder name look the same on the tab bar (hover over a tab for its
   path).
-- A folder cannot be dropped onto the window to open it.
+- You cannot drag a folder onto the window to open it.
 
 ## Diffs, history and blame
 
+- A diff shows one file at a time. There is no view of all the changes of a commit in one scroll.
+- History and blame open only from a list of changed files. To blame a file that the selected
+  commit did not change, first select a commit that changed it.
 - No syntax colouring. It is planned for a later milestone, once its memory cost is measured.
 - No image preview: a binary file shows its sizes and hashes.
 - Files over 20,000 lines or 5 MiB (old and new together) wait for **Load anyway**; files over
@@ -47,6 +52,9 @@ show where they will be.
 - A file that needs a filter program (Git LFS, for example) or a custom text encoding has no diff.
 - The file history and blame were tried with Git 2.54 only, not with Git 2.31.0.
 - More limits of the file history are listed in [File history and blame](file-history-and-blame.md#limits).
+
+Size limits are written in MiB and GiB, binary units (1 MiB is 1,048,576 bytes). Measured memory is
+written in MB, as the project's measurements record it.
 
 ## Look and comfort
 
@@ -69,12 +77,12 @@ show where they will be.
 - **Linux**: not supported.
 - **Unsigned installers.** The installers are not signed by a registered publisher, so macOS and
   Windows warn on first use. Windows' Smart App Control, when it is on, blocks them and offers no
-  way to run them anyway. See
-  [Install](install.md).
-- **Windows has been tried less.** Beyond the project's automatic builds and tests, nothing of
-  version 0.5.1 has been tried on a Windows PC. Earlier versions were tried there by hand:
-  installing, opening a repository, search and tabs, and the dark title bar of 0.5.0. On
-  Windows 10 before build 18985 the title bar may stay light. The speed and memory figures were measured on a Mac only.
+  way to run them anyway. See [Install](install.md).
+- **Windows has been tried less.** Version 0.5.1 was built and tested automatically on Windows,
+  but nothing added in 0.5.0 or 0.5.1 has been tried there by hand, apart from the dark title bar.
+  What was tried, and when, is listed in [Install](install.md#what-you-need).
+- **The Windows title bar.** On Windows 10 before build 18985 the title bar may stay light.
+- **Measurements.** The speed and memory figures were measured on a Mac only.
 - **Git is not included.** You need Git 2.31.0 or newer installed.
 
 ## Later, or not planned
@@ -84,24 +92,29 @@ show where they will be.
 
 ## Known issues
 
-These are recorded in the roadmap as known issues of 0.5.1:
+Known issues in 0.5.1, the ones you are most likely to meet first:
 
+- When the list of branches takes more than 250 ms to read as a repository opens, stashes are not
+  shown until the next refresh.
 - A branch or tag that points at a stash's own commit makes that stash show as an ordinary commit,
   with Git's internal stash commits visible.
-- An unusual stash record (a link, a special file, an oversize or malformed record) shows no stash
-  rows.
-- A hand-edited stash record can show a commit that no branch reaches.
-- On Windows, a short (8.3) name of the `.git` folder is taken for a working file.
-- A repository written to about 100 ms before it is opened is scanned once more than needed.
 - On Windows, a repository folder cannot be deleted while gitMedussa has it open.
 - On macOS, a Git process that cannot be stopped is given up after 30 seconds and stays until
   gitMedussa quits.
-- On macOS, after a large diff closes, the memory the system reports for gitMedussa stays higher
-  than before, because the system's allocator keeps freed memory for reuse. In the 0.5.1
-  benchmark run on the maintainer's M1 Pro it was about 80 MB before the first diff and about 136
-  to 145 MB after diffs were opened and closed.
-- When the list of branches takes more than 250 ms to read as a repository opens, stashes are not
-  shown until the next refresh.
-- A minimised window is not refreshed until it is shown again.
+- An unusual stash record (a link, a special file, an oversize or malformed record) shows no stash
+  rows.
+- A hand-edited stash record can show a commit that no branch reaches.
+- A repository written to about 100 ms before it is opened is scanned once more than needed.
 - In a repository that uses Git's newer "reftable" format, a cherry-pick or revert of a single
   commit that stopped shows no "in progress" notice.
+- Two more, technical ones are in the reference below.
+
+## Reference: technical known issues
+
+- On Windows, a short (8.3) name of the `.git` folder, the old DOS-style form of a file name, is
+  taken for a working file.
+- On macOS, after a large diff closes, the memory the system reports for gitMedussa stays higher
+  than before, because the memory allocator keeps freed memory for reuse. In the project's
+  benchmark run of 2026-12-13 on an Apple M1 Pro, the footprint was 80.2 MB before the first diff,
+  and 136.0 to 144.9 MB after diffs were opened and closed five times. The method is in
+  [Performance](../performance/overview.md).

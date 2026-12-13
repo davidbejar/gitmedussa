@@ -63,7 +63,7 @@ folder has changes). The details panel shows how many changes there are in all, 
   its diff says it is not available.
 
 Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
-planned for milestone 2, the next stage of the project's plan ([What is not there yet](limits.md)).
+planned for milestone 2, the stage of the project's plan that adds writing ([What is not there yet](limits.md)).
 The file lists have no keyboard movement: use the mouse, or the **FILES** group of gitMedussa's
 finder (the box over the window that **Cmd+P** or **Ctrl+P** opens, see
 [Search and the finder](search-and-finder.md#jump-with-the-finder)).
