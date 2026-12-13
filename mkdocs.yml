@@ -227,6 +227,7 @@ nav:
                   - decisions/adr/0037-build-windows-installers-with-inno-setup.md
                   - decisions/adr/0106-version-the-product-from-0-4-0.md
                   - decisions/adr/0107-release-by-pushing-a-version-tag.md
+                  - decisions/adr/0126-number-the-first-further-feature-iteration-0-6-0.md
               - Security:
                   - decisions/adr/0045-never-run-external-diff-programs-or-textconv.md
                   - decisions/adr/0070-never-run-programs-a-repository-names.md
@@ -256,6 +257,7 @@ nav:
                   - decisions/adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md
                   - decisions/adr/0094-close-iteration-3-and-plan-a-fix-round.md
                   - decisions/adr/0096-answer-iteration-3s-open-questions.md
+                  - decisions/adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md
               - Documentation:
                   - decisions/adr/0105-redact-the-start-of-the-path-in-published-screenshots.md
                   - decisions/adr/0114-rewrite-the-readme-for-a-newcomer.md
@@ -407,6 +409,20 @@ nav:
               - decisions/design/0134-open-layout-with-left-panel-collapsed.md
               - decisions/design/0135-open-ctrl-alt-b-on-windows.md
               - decisions/design/0136-open-left-panel-control-place.md
+              - decisions/design/0137-multi-commit-diff-in-milestone-1.md
+              - decisions/design/0138-hide-and-solo-branches-in-milestone-1.md
+              - decisions/design/0139-graph-keys-in-milestone-1.md
+              - decisions/design/0140-author-name-on-avatar-hover-in-milestone-1.md
+              - decisions/design/0141-arrow-keys-between-files-in-milestone-1.md
+              - decisions/design/0142-view-all-files-in-milestone-1.md
+              - decisions/design/0143-diff-tab-width-in-milestone-1.md
+              - decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md
+              - decisions/design/0145-interface-zoom-in-milestone-1.md
+              - decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md
+              - decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md
+              - decisions/design/0148-open-default-window-layout.md
+              - decisions/design/0149-read-only-features-after-milestone-1.md
+              - decisions/design/0150-open-ai-coding-tool-beside-the-terminal.md
               - As-built notes:
                   - design/notes/blame-from-changed-file-and-search-box.md
                   - design/notes/file-context-menu.md

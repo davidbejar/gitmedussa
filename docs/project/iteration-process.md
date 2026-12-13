@@ -4,10 +4,12 @@ This page is the working plan of every iteration (the steps from the explanation
 
 ## How an iteration runs
 
-Milestone 1 is built in six feature iterations (0 to 5), followed by one or more iterations of code
-review and documentation. An iteration is one whole feature, not a thin slice. Inside it the work
-is still cut into small chunks, so that several subagents can work at once, each with
-the model and reasoning effort that suits its chunk.
+Milestone 1 was built in six feature iterations (0 to 5). On 2026-12-13 the maintainer added further
+feature iterations, their number not yet decided
+([ADR-0125](../decisions/adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)).
+They are followed by one or more iterations of code review and documentation. An iteration is one
+whole feature, not a thin slice. Inside it the work is still cut into small chunks, so that several
+subagents can work at once, each with the model and reasoning effort that suits its chunk.
 
 1. **Explain.** The main agent explains the iteration's work packages: what each is for, how it
    will be built, and which model and effort its subagent gets. The maintainer asks questions. A

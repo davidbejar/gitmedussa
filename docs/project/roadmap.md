@@ -5,7 +5,7 @@ Where gitMedussa is going, what each step brought so far, and what comes next. I
 ## In short
 
 - The product is built in four milestones. Milestone 1 is a read-only viewer: it shows a repository, its commit graph, commit details, diffs, uncommitted changes, search, tabs, file history and blame. It never changes a repository.
-- Milestone 1 is built in six feature iterations (0 to 5), then one or more iterations of code review and documentation. The product is at version 0.5.1, the fix round of iteration 5. Milestone 1 is not complete until the review and documentation iterations are done; it will be version 1.0.0.
+- Milestone 1 was built in six feature iterations (0 to 5). The product is at version 0.5.1, the fix round of iteration 5, and the documentation push of 2026-12-13 is done. On 2026-12-13 the maintainer added further feature iterations to milestone 1, for features that only read; the first will be version 0.6.0. Then come one or more iterations of code review and documentation. Milestone 1 is not complete until those are done; it will be version 1.0.0.
 - Each iteration is one whole feature. It runs on its own branch, its work is cut into small pieces that subagents build in parallel, every piece is reviewed by a second subagent, and the finished iteration reaches `main` through one pull request that the maintainer merges. [How the project is built](../method/overview.md) tells the method; [how an iteration runs](iteration-process.md) holds the exact steps.
 - Speed outranks everything else, so every iteration is measured on a synthetic repository of 100,000 commits against three fixed gates. A missed gate means a retry, at most three attempts.
 
@@ -17,12 +17,14 @@ The mockup screens are the approved designs in [docs/design/mockup](../design/mo
 
 | Milestone | Content | Mockup screens it implements |
 |---|---|---|
-| 1. Read-only viewer | Open a repository. Commit graph with branches and tags. Commit details. Diff views: unified, split, inline and word-level changes. Left panel: local branches, remotes, tags and stashes, where a click jumps to the item in the graph. Uncommitted changes shown read-only: a work-in-progress row, the changed files and their diffs, no staging. Automatic refresh when the repository changes on disk (file watching, incremental, no full reload). Search and filter of commits by message, author and hash. Fuzzy finder. Repository tabs remembered between launches. File history and blame. | Main (without the staging form), Diff, History, Finder (read-only commands) |
+| 1. Read-only viewer | Open a repository. Commit graph with branches and tags. Commit details. Diff views: unified, split, inline and word-level changes. Left panel: local branches, remotes, tags and stashes, where a click jumps to the item in the graph. Uncommitted changes shown read-only: a work-in-progress row, the changed files and their diffs, no staging. Automatic refresh when the repository changes on disk (file watching, incremental, no full reload). Search and filter of commits by message, author and hash. Fuzzy finder. Repository tabs remembered between launches. File history and blame. Added on 2026-12-13, not yet built: the features listed under [Further feature iterations](#further-feature-iterations-of-milestone-1). | Main (without the staging form), Diff, History, Finder (read-only commands) |
 | 2. Writing | Stage, commit, create and switch branches, fetch, pull, push. | Main (staging area and commit form) |
 | 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging. | Menus |
 | 4. Conflicts and rebase | Merge conflict tool and interactive rebase. | MergeTool, Rebase |
 
 File history and blame were first placed in milestone 4 and moved into milestone 1: they only read.
+On 2026-12-13 the maintainer placed more features in milestone 1 for the same reason
+([ADR-0125](../decisions/adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)).
 
 The command palette in the Finder mockup also lists commands that write, such as stage all, discard,
 stash, pop stash and fetch. Each of those arrives with the milestone that adds the action.
@@ -49,11 +51,59 @@ The list with every version and date is in the [list of iterations](iterations/i
 
 ## What comes next
 
-1. **Code review and documentation iterations** (decided 2026-12-06): one or more, their number and content decided in an interview once iteration 5 is done. One task is a security pass that decides the threat model for reading a repository (2026-12-08), and the documentation includes a list of known issues and limitations. The decisions are on [this page](iterations/code-review-and-documentation.md).
-2. **The documentation push** (decided 2026-12-13): a new README and this documentation site, with no change to the application and no new version.
+The documentation push (decided 2026-12-13: a new README and this documentation site, with no change to the application and no new version) is done: pull request 30 was merged on 2026-12-13. What follows, in this order (decided 2026-12-13, [ADR-0125](../decisions/adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)):
+
+1. **Further feature iterations of milestone 1.** They build the features listed in the next section. The first is version 0.6.0 ([ADR-0126](../decisions/adr/0126-number-the-first-further-feature-iteration-0-6-0.md)).
+2. **Code review and documentation iterations** (decided 2026-12-06): one or more, their number and content decided in an interview. One task is a security pass that decides the threat model for reading a repository (2026-12-08), and the documentation includes a list of known issues and limitations. The decisions are on [this page](iterations/code-review-and-documentation.md).
 3. **Trying milestone 1.** After the review and documentation iterations, the maintainer tries the application on the Mac and in the Windows virtual machine, and only then is milestone 2 planned.
+4. **Version 1.0.0.** Milestone 1 becomes version 1.0.0 after the security and code reviews, as before.
 
 The later milestones are outlined below and are detailed after milestone 1, when its lessons are known.
+
+## Further feature iterations of milestone 1
+
+Decided by the maintainer on 2026-12-13. These features only read, the same reason that moved file history and blame into milestone 1. Each has its own record, with the version of early GitKraken it comes from.
+
+| Feature | Record |
+|---|---|
+| A diff between two or more commits selected in the graph | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
+| Hide or solo a branch in the graph, with "Show all" | [DES-0138](../decisions/design/0138-hide-and-solo-branches-in-milestone-1.md) |
+| Graph keys: J and K, and jumps to the first and the last commit | [DES-0139](../decisions/design/0139-graph-keys-in-milestone-1.md) |
+| The author's name on hovering an avatar | [DES-0140](../decisions/design/0140-author-name-on-avatar-hover-in-milestone-1.md) |
+| Arrow keys that move between the files of a commit | [DES-0141](../decisions/design/0141-arrow-keys-between-files-in-milestone-1.md) |
+| "View all files" of a past commit (the whole tree) | [DES-0142](../decisions/design/0142-view-all-files-in-milestone-1.md) |
+| A configurable tab width in diffs | [DES-0143](../decisions/design/0143-diff-tab-width-in-milestone-1.md) |
+| Copy a selection from the file view | [DES-0144](../decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md) |
+| Interface zoom | [DES-0145](../decisions/design/0145-interface-zoom-in-milestone-1.md) |
+| The window's size and position remembered between launches | [DES-0146](../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
+| "Open file" and "Show in Finder" in a file's right-click menu (this amends [DES-0099](../decisions/design/0099-history-ways-in.md)) | [DES-0147](../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md) |
+| The default window's layout: a topic to resolve (see the open points below) | [DES-0148](../decisions/design/0148-open-default-window-layout.md) |
+
+Open points, not decided:
+
+- How many further feature iterations there are, how the features are split between them, and their order. These are settled in the interview that precedes each iteration.
+- The versions of any further feature iteration after the first. The pattern of `0.<iteration>.0` would suggest 0.7.0 and so on; that is a reading of the pattern, not a decision.
+- The default window's layout. With the default window of 1,280 points and the side panels at their default widths of 240 and 380 points, the centre is 660 points wide, below the 734 points the wide graph layout needs, so the application opens in the compact layout. What to change is not decided, and the maintainer has named no option; the figures point to a wider default window, narrower default panels or a different threshold, and others are possible ([DES-0148](../decisions/design/0148-open-default-window-layout.md)).
+
+## Read-only features placed after milestone 1
+
+Decided by the maintainer on 2026-12-13, with no milestone or iteration chosen ([DES-0149](../decisions/design/0149-read-only-features-after-milestone-1.md)):
+
+- Label icons that show whether a branch is local, remote or both.
+- Tag folders: tags split into folders at `/`.
+- The external diff tool (Cmd/Ctrl+D).
+- The search prefixes `sha:`, `message:`, `author:` and `email:`.
+- A shortcuts overview (Cmd/Ctrl+/).
+- A key to focus the left panel's filter.
+- The details panel pinned to the bottom of the window.
+- A settings screen.
+- Copy branch name.
+- Open the remote in a web browser. This starts another program, the browser.
+- Open a terminal. This starts another program, the terminal.
+
+An idea, not a decision: the maintainer raised the possibility of opening an AI coding tool beside the terminal ("like codex or grok build, or claude code, or something like that"). It is not part of milestone 1, and nothing about it is decided ([DES-0150](../decisions/design/0150-open-ai-coding-tool-beside-the-terminal.md)).
+
+Not decided: localised dates. These decisions stand unchanged: the search does not look in the message body ([DES-0080](../decisions/design/0080-search-fields.md)), there is no image preview ([DES-0025](../decisions/design/0025-binary-files-sizes-and-hashes.md)), the theme is dark only ([DES-0011](../decisions/design/0011-dark-theme-only.md)), submodules are not in the vision ([DES-0008](../decisions/design/0008-not-in-the-vision.md)), and syntax colouring is for a later milestone ([ADR-0031](../decisions/adr/0031-leave-syntax-colouring-out-of-milestone-1.md)).
 
 ## Milestones 2 to 4
 

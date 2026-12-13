@@ -24,7 +24,7 @@ commands only.
 | A merge conflict tool | Milestone 4 |
 | Interactive rebase | Milestone 4 |
 | Undo and redo | Not yet placed in a milestone |
-| Opening a file in an external diff tool | Not yet placed in a milestone |
+| Opening a file in an external diff tool | After milestone 1; no milestone chosen yet |
 
 The design keeps **Edit commit message** in the right-click menus of commits and branches. Remotes
 will be reached through your existing Git credentials and SSH keys, with no accounts or sign-in.

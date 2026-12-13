@@ -1,0 +1,36 @@
+# DES-0145: Interface zoom is placed in milestone 1
+
+| Field | Value |
+|---|---|
+| Status | Accepted |
+| Date | 2026-12-13 |
+| Decided by | The maintainer |
+| Area | Layout |
+| Applies from | Milestone 1; the iteration is not decided |
+
+## Context
+
+Early GitKraken 1.3.0 (9 May 2016) brought UI zoom; its January 2017 shortcut list has Cmd+= / Cmd+- / Cmd+0 to zoom in, zoom out and reset, with Ctrl equivalents on Windows ([research](../../research/early-gitkraken-features-and-design.md)). gitMedussa 0.5.1 has no zoom ([What is not there yet](../../guide/limits.md#look-and-comfort)). The maintainer placed it in milestone 1 because it only reads, the same reason that moved file history and blame into milestone 1 ([ADR-0024](../adr/0024-build-milestone-1-as-a-read-only-viewer.md)).
+
+## Options considered
+
+The record names no alternatives.
+
+## Decision
+
+Milestone 1 gets zoom of the whole interface. Its keys, steps and whether the zoom is remembered are not decided.
+
+## Consequences
+
+The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+
+## As built
+
+Not built.
+
+## Related
+
+- [ADR-0125: Add further feature iterations to milestone 1 before its code review and documentation iterations](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)
+- [DES-0006: The feature scope is the 2016 core of early GitKraken plus its 2016 to 2017 refinements](0006-base-scope-early-gitkraken.md)
+
+Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
