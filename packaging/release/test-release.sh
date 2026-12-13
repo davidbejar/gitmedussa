@@ -371,10 +371,14 @@ echo "fake gh: unexpected call: $*" >&2
 exit 1
 EOF
 chmod +x "$bin/gh"
-# A fake sleep: it logs the pause and returns at once, so the tests run without waiting.
+# A fake sleep: it logs the pause and returns at once, so the tests run without waiting. A script
+# that waits more than 100 times is a loop without a bound: the fake stops it (its parent), so that
+# such a fault fails the test instead of hanging the run.
 cat >"$bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "sleep $*" >>"$FAKE_SLEEPS"
+[ "$(wc -l <"$FAKE_SLEEPS")" -gt 100 ] && kill -TERM "$PPID"
+exit 0
 EOF
 chmod +x "$bin/sleep"
 export FAKE_LOG="$work/gh.log" FAKE_STATE="$work/releases.json" FAKE_REMOTE="$remote"
