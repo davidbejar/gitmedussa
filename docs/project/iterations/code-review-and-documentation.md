@@ -5,6 +5,13 @@ This page holds two short sections of the old roadmap: what was decided about th
 *Section names in this text, such as "Iteration 4" or "How an iteration runs", refer to other pages of the project documentation: find them through the [list of iterations](index.md), [how an iteration runs](../iteration-process.md) and the [source map](../roadmap-source-map.md).*
 
 
+Decided 2026-12-13 by the maintainer: further feature iterations of milestone 1 come first, before
+the code review and documentation iterations; the first is version 0.6.0
+([ADR-0125](../../decisions/adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md),
+[ADR-0126](../../decisions/adr/0126-number-the-first-further-feature-iteration-0-6-0.md)). The
+review and documentation iterations therefore do not come directly after iteration 5. The
+[roadmap](../roadmap.md#what-comes-next) gives the order.
+
 Decided 2026-12-06 by the maintainer: at the end of milestone 1 there will be one or more
 iterations of code review and documentation, and milestone 1 cannot be called complete before
 them. Their number and content are decided when iteration 5 is done, in an interview. Only after

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0147](0147-open-file-and-show-in-finder-in-milestone-1.md) |
 | Date | 2026-12-11 |
 | Decided by | The maintainer |
 | Area | History and blame |

@@ -2,10 +2,10 @@
 
 Every decision about gitMedussa, one numbered record per decision, in two collections. For engineers and designers who want to know what was decided, when, by whom and why.
 
-There are 260 records:
+There are 275 records:
 
-- 124 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
-- 136 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
+- 126 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
+- 149 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
 
 Both collections use the same status words, the same sections and the same rule for ids. The rest of this page describes the architecture and process records; the [design index](design/index.md) describes its own.
 
@@ -111,7 +111,7 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 
 ## All records
 
-124 records, in the order the decisions were made.
+126 records, in the order the decisions were made.
 
 | Id | Decision | Date | Status | Area |
 |---|---|---|---|---|
@@ -138,7 +138,7 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0021](adr/0021-allow-untested-interface-code-in-probes-only.md) | Allow untested interface code in probes, and only there | 2026-11-30 | Accepted | Testing |
 | [ADR-0022](adr/0022-use-gpui-for-the-interface.md) | Use GPUI for the interface | 2026-12-02 | Accepted | Technology |
 | [ADR-0023](adr/0023-read-through-long-lived-git-processes.md) | Read through long-lived `git` processes; start `git` for each write | 2026-12-03 | Amended | Architecture |
-| [ADR-0024](adr/0024-build-milestone-1-as-a-read-only-viewer.md) | Build in four milestones, starting with a read-only viewer | 2026-12-03 | Accepted | Process |
+| [ADR-0024](adr/0024-build-milestone-1-as-a-read-only-viewer.md) | Build in four milestones, starting with a read-only viewer | 2026-12-03 | Amended | Process |
 | [ADR-0025](adr/0025-run-each-iteration-on-its-own-branch.md) | Run each iteration on its own branch, with one go and one pull request | 2026-12-03 | Accepted | Process |
 | [ADR-0026](adr/0026-review-every-piece-of-work-independently.md) | Review every piece of work independently before it is merged | 2026-12-03 | Accepted | Process |
 | [ADR-0027](adr/0027-park-questions-and-continue.md) | Park open questions and continue | 2026-12-03 | Accepted | Process |
@@ -239,6 +239,8 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0122](adr/0122-give-the-technical-pages-a-high-level-of-detail.md) | Give the site's technical parts a high level of detail | 2026-12-13 | Accepted | Documentation |
 | [ADR-0123](adr/0123-keep-or-free-the-icon-cache.md) | Open question: keep the icon cache at 256 shapes, free it after idle, or raise the bound | 2026-12-13 | Open | Performance |
 | [ADR-0124](adr/0124-stacked-letters-of-the-collapsed-strips.md) | Open question: draw the collapsed strips' letters with fewer elements | 2026-12-13 | Open | Performance |
+| [ADR-0125](adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md) | Add further feature iterations to milestone 1 before its code review and documentation iterations | 2026-12-13 | Accepted | Process |
+| [ADR-0126](adr/0126-number-the-first-further-feature-iteration-0-6-0.md) | The first further feature iteration of milestone 1 is version 0.6.0; 1.0.0 comes after the reviews | 2026-12-13 | Accepted | Release |
 
 ## Records that do not hold as decided
 
@@ -375,6 +377,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0037](adr/0037-build-windows-installers-with-inno-setup.md): Build the Windows installers with Inno Setup 6 (Working choice, not confirmed)
 - [ADR-0106](adr/0106-version-the-product-from-0-4-0.md): Version the product: `0.<iteration>.0`, one source in `Cargo.toml` (Accepted)
 - [ADR-0107](adr/0107-release-by-pushing-a-version-tag.md): Release by pushing a version tag; a workflow publishes a pre-release (Accepted)
+- [ADR-0126](adr/0126-number-the-first-further-feature-iteration-0-6-0.md): The first further feature iteration of milestone 1 is version 0.6.0; 1.0.0 comes after the reviews (Accepted)
 
 ### Security
 
@@ -398,7 +401,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0011](adr/0011-never-commit-to-main.md): Never commit to main; every change reaches it through a pull request (Accepted)
 - [ADR-0012](adr/0012-commits-name-the-model-that-made-them.md): Commits name the model that made them (Accepted)
 - [ADR-0020](adr/0020-keep-probe-code-as-frozen-reference.md): Keep probe code under `spikes/` as frozen reference (Accepted)
-- [ADR-0024](adr/0024-build-milestone-1-as-a-read-only-viewer.md): Build in four milestones, starting with a read-only viewer (Accepted)
+- [ADR-0024](adr/0024-build-milestone-1-as-a-read-only-viewer.md): Build in four milestones, starting with a read-only viewer (Amended)
 - [ADR-0025](adr/0025-run-each-iteration-on-its-own-branch.md): Run each iteration on its own branch, with one go and one pull request (Accepted)
 - [ADR-0026](adr/0026-review-every-piece-of-work-independently.md): Review every piece of work independently before it is merged (Accepted)
 - [ADR-0027](adr/0027-park-questions-and-continue.md): Park open questions and continue (Accepted)
@@ -408,6 +411,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0075](adr/0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md): Add code review and documentation iterations, with a security pass, before milestone 1 is complete (Accepted)
 - [ADR-0094](adr/0094-close-iteration-3-and-plan-a-fix-round.md): Close iteration 3: run the benchmark that night, accept the idle-memory risk, add a fix round (Accepted)
 - [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md): Confirm or change twenty open choices of iteration 3: watcher, GPUI pin, ignored folders, stashes, notes (Amended)
+- [ADR-0125](adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md): Add further feature iterations to milestone 1 before its code review and documentation iterations (Accepted)
 
 ### Documentation
 

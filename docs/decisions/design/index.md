@@ -122,7 +122,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0096](0096-short-match-count.md) | In a narrow window the match count reads "2/2" instead of "2 of 2" | 2026-12-11 | Accepted | Wording |
 | [DES-0097](0097-saved-root-folder.md) | A loaded tab is saved with the repository's root folder, not the folder that was opened | 2026-12-11 | Accepted | Tabs |
 | [DES-0098](0098-about-dialog-working-choices.md) | The About card paints the logo as paths, is 320 px wide and blocks the keys behind it | 2026-12-11 | Working choice, not confirmed | Theme and logo |
-| [DES-0099](0099-history-ways-in.md) | A file's history is opened from the diff header, a row icon or a three-item right-click menu | 2026-12-11 | Accepted | History and blame |
+| [DES-0099](0099-history-ways-in.md) | A file's history is opened from the diff header, a row icon or a three-item right-click menu | 2026-12-11 | Amended by DES-0147 | History and blame |
 | [DES-0100](0100-history-start-point.md) | A file's history starts at the commit the user came from and goes back in time, following renames | 2026-12-11 | Accepted | History and blame |
 | [DES-0101](0101-show-later-commits.md) | A "Show N later commits" line adds the file's later commits on the checked-out branch | 2026-12-11 | Accepted | History and blame |
 | [DES-0102](0102-history-uncommitted-row.md) | The file history has one "Uncommitted changes" row at the top when the file on disk differs from HEAD | 2026-12-11 | Amended by DES-0126 | History and blame |
@@ -160,6 +160,19 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0134](0134-open-layout-with-left-panel-collapsed.md) | Open: should the graph choose its layout from the room it really has when the left panel is collapsed? | 2026-12-13 | Open | Layout |
 | [DES-0135](0135-open-ctrl-alt-b-on-windows.md) | Open: where should Ctrl+Alt+B work on Windows? | 2026-12-13 | Open | Interaction |
 | [DES-0136](0136-open-left-panel-control-place.md) | Open: should the left panel's collapse control stay in the filter row? | 2026-12-13 | Open | Panels |
+| [DES-0137](0137-multi-commit-diff-in-milestone-1.md) | A diff between two or more commits selected in the graph is placed in milestone 1 | 2026-12-13 | Accepted | Diff |
+| [DES-0138](0138-hide-and-solo-branches-in-milestone-1.md) | Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1 | 2026-12-13 | Accepted | Graph |
+| [DES-0139](0139-graph-keys-in-milestone-1.md) | J and K, and keys to jump to the first and the last commit, are placed in milestone 1 | 2026-12-13 | Accepted | Graph |
+| [DES-0140](0140-author-name-on-avatar-hover-in-milestone-1.md) | The author's name shown on hovering an avatar is placed in milestone 1 | 2026-12-13 | Accepted | Graph |
+| [DES-0141](0141-arrow-keys-between-files-in-milestone-1.md) | Arrow keys that move between the files of a commit are placed in milestone 1 | 2026-12-13 | Accepted | Interaction |
+| [DES-0142](0142-view-all-files-in-milestone-1.md) | "View all files" of a past commit, its whole tree, is placed in milestone 1 | 2026-12-13 | Accepted | Panels |
+| [DES-0143](0143-diff-tab-width-in-milestone-1.md) | A configurable tab width in diffs is placed in milestone 1 | 2026-12-13 | Accepted | Diff |
+| [DES-0144](0144-copy-selection-from-file-view-in-milestone-1.md) | Copying a selection from the file view is placed in milestone 1 | 2026-12-13 | Accepted | History and blame |
+| [DES-0145](0145-interface-zoom-in-milestone-1.md) | Interface zoom is placed in milestone 1 | 2026-12-13 | Accepted | Layout |
+| [DES-0146](0146-window-size-and-position-remembered-in-milestone-1.md) | The window's size and position, remembered between launches, are placed in milestone 1 | 2026-12-13 | Accepted | Layout |
+| [DES-0147](0147-open-file-and-show-in-finder-in-milestone-1.md) | "Open file" and "Show in Finder" in a file's right-click menu are placed in milestone 1 | 2026-12-13 | Accepted | History and blame |
+| [DES-0148](0148-open-default-window-layout.md) | Open: what should change so that the default window does not open in the compact graph layout? | 2026-12-13 | Open | Layout |
+| [DES-0149](0149-read-only-features-after-milestone-1.md) | Eleven features of early GitKraken are placed after milestone 1, with no milestone chosen | 2026-12-13 | Accepted | Features |
 
 ## By area
 
@@ -174,6 +187,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0008: Git Flow, submodules, Git LFS, Git hooks and profiles are not in the vision](0008-not-in-the-vision.md) (Accepted)
 - [DES-0009: gitMedussa is pure Git, with no accounts or sign-in](0009-pure-git-no-accounts.md) (Accepted)
 - [DES-0093: The version is shown in an About card with the logo, the name, the version line and a link](0093-about-dialog.md) (Accepted)
+- [DES-0149: Eleven features of early GitKraken are placed after milestone 1, with no milestone chosen](0149-read-only-features-after-milestone-1.md) (Accepted)
 
 ### Layout
 
@@ -186,6 +200,9 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md) (Accepted)
 - [DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md) (Open)
 - [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md) (Open)
+- [DES-0145: Interface zoom is placed in milestone 1](0145-interface-zoom-in-milestone-1.md) (Accepted)
+- [DES-0146: The window's size and position, remembered between launches, are placed in milestone 1](0146-window-size-and-position-remembered-in-milestone-1.md) (Accepted)
+- [DES-0148: Open: what should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (Open)
 
 ### Graph
 
@@ -208,6 +225,9 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md) (Open)
 - [DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md) (Open)
 - [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md) (Open)
+- [DES-0138: Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1](0138-hide-and-solo-branches-in-milestone-1.md) (Accepted)
+- [DES-0139: J and K, and keys to jump to the first and the last commit, are placed in milestone 1](0139-graph-keys-in-milestone-1.md) (Accepted)
+- [DES-0140: The author's name shown on hovering an avatar is placed in milestone 1](0140-author-name-on-avatar-hover-in-milestone-1.md) (Accepted)
 
 ### Panels
 
@@ -232,6 +252,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md) (Accepted)
 - [DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md) (Open)
 - [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (Open)
+- [DES-0142: "View all files" of a past commit, its whole tree, is placed in milestone 1](0142-view-all-files-in-milestone-1.md) (Accepted)
 
 ### Diff
 
@@ -246,10 +267,12 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0037: The whole-file switch converts large files in the background](0037-whole-file-switch-background.md) (Working choice, not confirmed)
 - [DES-0038: Words inside strings and comments get their own word marks](0038-word-marks-inside-strings.md) (Working choice, not confirmed)
 - [DES-0061: A file that needs a filter program is listed, and its diff says the diff is not available](0061-files-that-need-a-filter.md) (Accepted)
+- [DES-0137: A diff between two or more commits selected in the graph is placed in milestone 1](0137-multi-commit-diff-in-milestone-1.md) (Accepted)
+- [DES-0143: A configurable tab width in diffs is placed in milestone 1](0143-diff-tab-width-in-milestone-1.md) (Accepted)
 
 ### History and blame
 
-- [DES-0099: A file's history is opened from the diff header, a row icon or a three-item right-click menu](0099-history-ways-in.md) (Accepted)
+- [DES-0099: A file's history is opened from the diff header, a row icon or a three-item right-click menu](0099-history-ways-in.md) (Amended by DES-0147)
 - [DES-0100: A file's history starts at the commit the user came from and goes back in time, following renames](0100-history-start-point.md) (Accepted)
 - [DES-0101: A "Show N later commits" line adds the file's later commits on the checked-out branch](0101-show-later-commits.md) (Accepted)
 - [DES-0102: The file history has one "Uncommitted changes" row at the top when the file on disk differs from HEAD](0102-history-uncommitted-row.md) (Amended by DES-0126)
@@ -268,6 +291,8 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0125: A blame entry stays pinned at the top of the gutter when its first line scrolls off](0125-pinned-blame-entry.md) (Accepted)
 - [DES-0126: The history's "Uncommitted changes" row looks like a real row, with a marker and a detail line](0126-uncommitted-row-real-row.md) (Accepted)
 - [DES-0130: Open: should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md) (Open)
+- [DES-0144: Copying a selection from the file view is placed in milestone 1](0144-copy-selection-from-file-view-in-milestone-1.md) (Accepted)
+- [DES-0147: "Open file" and "Show in Finder" in a file's right-click menu are placed in milestone 1](0147-open-file-and-show-in-finder-in-milestone-1.md) (Accepted)
 
 ### Search and finder
 
@@ -328,6 +353,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0111: The caret of an empty text box is drawn before the placeholder, not over its first letter](0111-caret-before-placeholder.md) (Accepted)
 - [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md) (Accepted)
 - [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (Open)
+- [DES-0141: Arrow keys that move between the files of a commit are placed in milestone 1](0141-arrow-keys-between-files-in-milestone-1.md) (Accepted)
 
 ### Project
 
@@ -355,6 +381,7 @@ Nobody but the maintainer decides these. Each record states the question and wha
 - [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md) (2026-12-13)
 - [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (2026-12-13)
 - [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (2026-12-13)
+- [DES-0148: Open: what should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (2026-12-13)
 
 Items 10 to 14 of the 0.5.1 open list in the roadmap are engineering questions and are not design records.
 

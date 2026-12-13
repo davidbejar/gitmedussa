@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [ADR-0125](0125-add-feature-iterations-to-milestone-1-before-its-reviews.md) |
 | Date | 2026-12-03 |
 | Decided by | The maintainer |
 | Area | Process |
