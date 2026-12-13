@@ -110,6 +110,7 @@ nav:
       - architecture/settings-and-state.md
       - architecture/memory.md
       - architecture/ui-gpui.md
+      - architecture/reference.md
       - Decision records:
           - decisions/index.md
           # design-records:begin (generated)
