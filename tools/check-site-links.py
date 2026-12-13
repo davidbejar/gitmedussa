@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fails when a link or a resource of the BUILT documentation site points to a file that is not in
 the built site. Standard library only, no network. Run after `mkdocs build`:
-python3 tools/check-site-links.py [site folder]   (default: site)
+python3 tools/check-site-links.py [--base /path/] [site folder]   (default folder: site)
 
 Why it exists: MkDocs reports a link to a page that the site leaves out (for example the raw
 benchmark folders, which `exclude_docs` keeps out) only as an INFO line, so `mkdocs build --strict`
@@ -12,9 +12,13 @@ It reads every HTML file and checks each `href` of `a`, `link` and `area` and ea
 `poster` and `data` of the resource tags. It skips an empty value, an anchor alone and anything
 with a scheme (`https:`, `mailto:`, `data:`, `tel:`, `javascript:`) or a leading `//`. For the rest
 it drops the query and the fragment, decodes the percent-encoding, and resolves the path from the
-page's own folder (a leading `/` from the site's root). A path that names a folder, with or without
-the closing slash, needs an `index.html` in it. It does not check that a fragment exists in the
-target page: `mkdocs build --strict` does that for links between pages.
+page's own folder. A leading `/` is read from the site's root, or, with `--base /gitmedussa/`, from
+under that path (the folder of the published address): the theme's 404 page links that way, and a
+link that does not start with the base is then not in the site. A path that names a folder, with or
+without the closing slash, needs an `index.html` in it. It does not check that a fragment exists in
+the target page: `mkdocs build --strict` does that for links between pages.
+
+Usage: python3 tools/check-site-links.py [--base /path/] [site folder]
 """
 import os
 import posixpath
@@ -60,7 +64,7 @@ class Page(HTMLParser):
     handle_startendtag = handle_starttag
 
 
-def resolve(page_rel, value):
+def resolve(page_rel, value, base=""):
     """The site-relative path a link names, or None if it is not a file of the site (empty, an
     anchor alone, another scheme or host)."""
     value = value.strip()
@@ -70,6 +74,10 @@ def resolve(page_rel, value):
     if not path:
         return None
     if path.startswith("/"):
+        if base:
+            if not (path + "/").startswith(base):
+                return ".."
+            path = path[len(base) - 1:] if path.startswith(base) else "/"
         joined = path.lstrip("/")
     else:
         joined = posixpath.join(posixpath.dirname(page_rel), path)
@@ -92,7 +100,7 @@ def exists(site, rel):
     return os.path.isfile(full)
 
 
-def check(site):
+def check(site, base=""):
     problems = []
     for dirpath, _, names in sorted(os.walk(site)):
         for name in sorted(names):
@@ -104,18 +112,23 @@ def check(site):
             with open(path, encoding="utf-8", errors="replace") as f:
                 page.feed(f.read())
             for tag, attr, value in page.found:
-                rel = resolve(page_rel, value)
+                rel = resolve(page_rel, value, base)
                 if rel is not None and not exists(site, rel):
                     problems.append("%s: <%s %s=%s> is not in the site" % (page_rel, tag, attr, value.strip()))
     return problems
 
 
 def main(argv):
-    site = argv[1] if len(argv) > 1 else "site"
+    args = argv[1:]
+    base = ""
+    if args[:1] == ["--base"] and len(args) > 1:
+        base = "/" + args[1].strip("/") + "/"
+        args = args[2:]
+    site = args[0] if args else "site"
     if not os.path.isdir(site):
         print("no site folder: %s (run mkdocs build first)" % site)
         return 2
-    problems = check(site)
+    problems = check(site, base)
     for p in problems:
         print(p)
     print("%d link(s) to a file the site does not have" % len(problems))
