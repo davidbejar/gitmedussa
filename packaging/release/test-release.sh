@@ -492,7 +492,7 @@ has "retry: each wait says what it waits for" "$out" "release: the draft of v0.4
 
 start "[]"
 FAKE_LIST_HIDE=9999 expect "retry: a draft the list never shows fails" 1 publish
-has "retry: and says it" "$(cat "$work/stderr")" "wanted exactly one draft for v0.4.1, found:"
+has "retry: and says it" "$(cat "$work/stderr")" "release: wanted exactly one draft for v0.4.1, found: none; read 10 times, 3 s apart"
 same "retry: after 10 reads (1 + 10 list calls, bounded)" "$(list_calls)" "11"
 same "retry: with 9 pauses of 3 seconds (27 s)" "$(grep -c '^sleep 3$' "$FAKE_SLEEPS")" "9"
 same "retry: no pause after the last try" "$(sleeps)" "9"
@@ -501,7 +501,7 @@ same "retry: the draft stays a draft" "$(state '[.[].draft]')" '[true]'
 
 start "[]"
 FAKE_LIST_EXTRA=9999 expect "retry: two drafts that stay fail" 1 publish
-has "retry: naming both" "$(cat "$work/stderr")" "wanted exactly one draft for v0.4.1, found: 101 1101"
+has "retry: naming both" "$(cat "$work/stderr")" "release: wanted exactly one draft for v0.4.1, found: 101 1101; read 10 times, 3 s apart"
 same "retry: after the bounded tries" "$(list_calls)" "11"
 same "retry: nothing was made public (two drafts)" "$(patches)" "0"
 
@@ -518,7 +518,7 @@ same "retry: the list was read 1 + 3 times" "$(list_calls)" "4"
 
 start "[]"
 FAKE_LIST_ERROR=9999 expect "retry: a list call that always errors fails" 1 publish
-has "retry: with the plain message" "$(cat "$work/stderr")" "cannot list the releases"
+has "retry: with the plain message" "$(cat "$work/stderr")" "release: cannot list the releases; tried 10 times, 3 s apart"
 same "retry: after the bounded tries" "$(list_calls)" "11"
 same "retry: nothing was made public (list errors)" "$(patches)" "0"
 
@@ -535,7 +535,7 @@ same "retry: the publish step ran once (draft)" "$(patches)" "1"
 
 start "[]"
 FAKE_TAGS_404=9999 expect "retry: a release never readable by its tag fails" 1 publish
-has "retry: and says it may already be public" "$(cat "$work/stderr")" "may already be public"
+has "retry: and says it may already be public" "$(cat "$work/stderr")" "release: the published release of v0.4.1 could not be confirmed after 10 reads, 3 s apart: HTTP 404: Not Found. The publish step was sent, so the release may already be public: check the release page by hand;"
 has "retry: and what to do" "$(cat "$work/stderr")" "check the release page"
 same "retry: read 10 times (bounded)" "$(tag_calls)" "10"
 same "retry: with 9 pauses" "$(sleeps)" "9"

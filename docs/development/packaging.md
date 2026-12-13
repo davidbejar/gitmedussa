@@ -209,10 +209,25 @@ The `publish` job is the only one with a write token (`contents: write`). It:
 4. reads the draft back: exactly the four files, all uploaded, none empty; the title; and every
    hand-written line on unsigned installers in the notes. It checks the tag still names the built
    commit, and only then publishes the draft;
-5. reads the published release back and checks its four files again.
+5. reads the published release back by its tag and checks that it is the same release, no longer a
+   draft, and holds its four files again.
 
 A failure at any step before the last leaves at most a draft, which only people with write access
 can see.
+
+Two of these reads come right after a write, and GitHub can answer them a moment late: the list
+that must show the new draft (step 3 to 4), and the read by tag after the draft is made public
+(step 5). Each is tried up to 10 times, 3 seconds apart, so up to 27 seconds of waiting, and every
+wait prints one line saying what it waits for. The list must show exactly one draft for the tag:
+none, or two (the draft deleted just before can still be listed next to the new one), or a failing
+call counts as a try; a published release for the tag stops the run at once. The release is made
+public only once the list shows that one draft. The publish step itself is sent once and never
+repeated. If the read by tag still fails after the tries, the run fails with a message that the
+release may already be public. The count and the pause can be set with the environment variables
+`RELEASE_READ_TRIES` (1 to 100) and `RELEASE_READ_PAUSE` (0 to 60 seconds); the tests use them. On
+0.5.1 the first attempt failed at the list because it did not yet show the draft two seconds after
+it was made, although the draft existed; re-running the failed jobs deleted that draft, made a new
+one and published it.
 
 ### How to release
 
@@ -236,9 +251,9 @@ takes about 20 minutes.
 | `check`: not on main | nothing | Delete the tag, merge to main first, tag a commit of main (on its first-parent line). If anyone may have fetched the tag, bump the version instead. |
 | `check`: the tag names another commit | nothing | The tag was moved while the run waited; the run of the newer tag push is the one that counts. |
 | `build`: an installer or smoke test | nothing | A runner problem: re-run the failed jobs. A real fault: delete the tag, fix through a pull request, tag again; if anyone may have fetched the tag, bump the version instead. |
-| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. If the same step fails again, it is not a passing fault: either check the draft by hand (four files, title, notes) and publish it on the release page, or fix through a pull request and release a bumped version. |
+| `publish`, before the draft is made public | at most a draft | Re-run the failed jobs: every draft of the tag is deleted and made again. (The read-back of the draft retries for about 27 seconds before it fails; on 0.5.1 a single read failed although the draft existed, and a re-run published it.) If the same step fails again, it is not a passing fault: either check the draft by hand (four files, title, notes) and publish it on the release page, or fix through a pull request and release a bumped version. |
 | `publish`, a published release already exists | the published release | Nothing is changed. Releasing the same version again is a decision for the maintainer: delete that release by hand first, or bump the version. |
-| `publish`, after the release was made public (the final read-back) | the published release | Check the release page by hand. A re-run stops at "already published" and changes nothing. |
+| `publish`, after the release was made public (the final read-back, retried for about 27 seconds) | the published release, probably | The message says the release may already be public. Check the release page by hand. A re-run stops at "already published" and changes nothing. |
 
 Use "Re-run failed jobs", not "Re-run all jobs": a full re-run uploads the installer artifacts
 again under the same names, which has not been tried. Do not delete the tag of a published
