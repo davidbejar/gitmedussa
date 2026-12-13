@@ -10,7 +10,7 @@
 
 ## Context
 
-A stash saves uncommitted work aside. Git stores it as a small group of commits: the stash itself and internal helper commits for the index and the untracked files. Early GitKraken drew stashes as their own nodes in the graph ([research](../../research/early-gitkraken-features-and-design.md)), and the approved mockup draws a stash as a dashed square.
+A stash saves uncommitted work aside. Early GitKraken drew stashes as their own nodes in the graph ([research](../../research/early-gitkraken-features-and-design.md)), and the approved mockup draws a stash as a dashed square.
 
 ## Options considered
 

@@ -4,7 +4,7 @@
 |---|---|
 | Status | Working choice, not confirmed |
 | Date | 2026-12-05 |
-| Decided by | The package's author (a PROPOSAL the maintainer confirms) |
+| Decided by | The package's author (a PROPOSAL, for the maintainer to confirm) |
 | Area | Diff |
 | Applies from | Iteration 2 |
 

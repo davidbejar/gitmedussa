@@ -10,7 +10,7 @@
 
 ## Context
 
-Since 2026-12-11 the product carries versions: `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its fix rounds. This is a decision about the project's process, recorded with the design decisions of the round because it was decided in the same question dialog.
+Since 2026-12-11 the product carries versions: `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its fix rounds. This is a decision about the project's process. The former design decisions file held it, so it is kept with the design records.
 
 ## Options considered
 

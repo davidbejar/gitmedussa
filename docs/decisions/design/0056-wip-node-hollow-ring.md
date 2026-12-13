@@ -30,7 +30,7 @@ Replaced on 2026-12-10 by a snake head ([DES-0070](0070-wip-snake-head-first.md)
 
 ## Related
 
-- [DES-0070: The uncommitted-changes row is marked by the logo's snake head (first version)](0070-wip-snake-head-first.md)
+- [DES-0070: The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day)](0070-wip-snake-head-first.md)
 - [DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Work-in-progress node". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

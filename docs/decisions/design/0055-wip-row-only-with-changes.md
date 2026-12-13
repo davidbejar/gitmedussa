@@ -22,13 +22,13 @@ Work-in-progress row: Drawn only when the repository has uncommitted changes; on
 
 ## Consequences
 
-A clean repository has no such row. Its text and node are set by [DES-0057](0057-wip-row-text.md) and [DES-0056](0056-wip-node-hollow-ring.md).
+A clean repository has no such row. Its text and node are set by [DES-0057](0057-wip-row-text.md) and [DES-0056](0056-wip-node-hollow-ring.md). Since 2026-12-10 the row is a snake, and its dashed line is the snake's tail ([DES-0071](0071-wip-snake-head-and-tail.md)).
 
 ## As built
 
 The row is built in [`graph/uncommitted.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/uncommitted.rs). Since 2026-12-10 the dashed line is drawn as the banded, tapering tail of a snake whose head marks the row ([DES-0071](0071-wip-snake-head-and-tail.md)). See [the commit graph](../../guide/graph.md).
 
-![The uncommitted changes row in the graph](../../design/screenshots/uncommitted-changes.png)
+<!-- picture: uncommitted | the graph's top rows of 0.5.1 with the uncommitted-changes row, its WIP badge, counts and snake head joined to HEAD | alt: The uncommitted-changes row at the top of the graph, marked by a snake head joined to the HEAD commit | caption: The uncommitted-changes row in version 0.5.1. Since 2026-12-10 it is marked by a snake head (DES-0071). -->
 
 ## Related
 

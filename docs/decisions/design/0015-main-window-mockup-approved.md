@@ -31,6 +31,6 @@ The mockup is [`Main.dc.html`](https://github.com/davidbejar/gitmedussa/blob/mai
 ## Related
 
 - [DES-0010: The visual style is faithful in spirit to early GitKraken, modernised](0010-visual-style-faithful-modernised.md)
-- [DES-0022: The iteration 1 window draws every part of the Main mockup, with unfinished parts disabled](0022-iteration-1-window-draws-whole-mockup.md)
+- [DES-0022: Iteration 1 draws the whole Main mockup and disables what does not work yet](0022-iteration-1-window-draws-whole-mockup.md)
 
 Source: the former design decisions file, section "Look and feel", row "Main window". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

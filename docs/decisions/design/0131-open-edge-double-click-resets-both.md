@@ -26,7 +26,7 @@ Not decided. Nobody but the maintainer decides this.
 
 ## Related
 
-- [DES-0120: Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes](0120-divider-limits.md)
+- [DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes](0120-divider-limits.md)
 - [DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)
 
-Source: the former design decisions file, section "Fix round 0.5.1 (package 6): the graph's column edges, as built", the reading of "that column"; and item 4 of the roadmap's open points of fix round 0.5.1. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
+Source: the former design decisions file, section "Fix round 0.5.1 (package 6): the graph's column edges, as built", the reading of "that column"; and item 4 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

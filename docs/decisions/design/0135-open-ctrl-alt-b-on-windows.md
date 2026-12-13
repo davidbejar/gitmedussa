@@ -28,4 +28,4 @@ Not decided. Nobody but the maintainer decides this.
 
 - [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md)
 
-Source: the former design decisions file, section "Fix round 0.5.1 (package 4): the side panels, as built", "The keys"; and item 8 of the roadmap's open points of fix round 0.5.1. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
+Source: the former design decisions file, section "Fix round 0.5.1 (package 4): the side panels, as built", "The keys"; and item 8 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

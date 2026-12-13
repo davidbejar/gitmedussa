@@ -30,6 +30,6 @@ On Windows the path is shown with `~` and backslashes; the status bar and other 
 
 ## Related
 
-- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md)
+- [DES-0090: Choosing an item in the finder does what a click in the panels does, and the finder lists at most 5,000 files](0090-finder-sources-package-13.md)
 
 Source: the former design decisions file, section "Iteration 5: file history and blame", row "Finder paths". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

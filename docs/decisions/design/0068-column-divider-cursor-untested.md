@@ -1,4 +1,4 @@
-# DES-0068: The resize cursor on the column dividers stays untested
+# DES-0068: The column dividers' resize cursor has no test, under the standing exception
 
 | Field | Value |
 |---|---|
@@ -10,7 +10,7 @@
 
 ## Context
 
-The project writes every behaviour test-first. On 2026-12-04 the maintainer approved a standing exception for code that the GPUI test platform cannot observe: pixel painting, window size and placement, the program entry point and quit behaviour. The mouse cursor shown over a column divider is one such thing. This is a decision about testing, recorded with the design decisions because it concerns a control of the graph.
+The project writes every behaviour test-first. On 2026-12-04 the maintainer approved a standing exception for code that the GPUI test platform cannot observe: pixel painting, window size and placement, the program entry point and quit behaviour. The mouse cursor shown over a column divider is one such thing. This is a decision about testing. The former design decisions file held it, so it is kept with the design records.
 
 ## Options considered
 

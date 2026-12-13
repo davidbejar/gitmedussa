@@ -1,10 +1,10 @@
-# DES-0042: The words of the diff's special states were written by the package's author
+# DES-0042: The diff's too-large, unchanged, missing, failed and MD5-failure states use wording the package's author wrote
 
 | Field | Value |
 |---|---|
 | Status | Working choice, not confirmed |
 | Date | 2026-12-05 |
-| Decided by | The package's author (a PROPOSAL the maintainer confirms) |
+| Decided by | The package's author (a PROPOSAL, for the maintainer to confirm) |
 | Area | Wording |
 | Applies from | Iteration 2 |
 

@@ -1,4 +1,4 @@
-# DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind
+# DES-0090: Choosing an item in the finder does what a click in the panels does, and the finder lists at most 5,000 files
 
 | Field | Value |
 |---|---|

@@ -22,7 +22,7 @@ Detached HEAD: A row "HEAD (detached at &lt;short hash&gt;)" with the tick, at t
 
 ## Consequences
 
-The user always sees what is checked out. The finder lists it as "Detached HEAD" ([DES-0090](0090-finder-sources-package-13.md)).
+The finder lists it as "Detached HEAD" ([DES-0090](0090-finder-sources-package-13.md)).
 
 ## As built
 
@@ -30,6 +30,6 @@ The row is made in the core ([`panel/model.rs`](https://github.com/davidbejar/gi
 
 ## Related
 
-- [DES-0045: The left panel shows Local, Remote, Stashes and Tags with real counts, folders, a filter and a tick on the checked-out branch](0045-left-panel-content.md)
+- [DES-0045: The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick](0045-left-panel-content.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Detached HEAD". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

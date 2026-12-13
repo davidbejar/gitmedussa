@@ -26,11 +26,11 @@ Nothing large is read or hashed unless the user asks. The words of this and the 
 
 ## As built
 
-Binary detection and the MD5 stream are in the core ([`diff/binary.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/binary.rs), [`diff/md5.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/md5.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md). On the uncommitted row of a file history the MD5 button answers "not available", as in the graph's diff of uncommitted files ([roadmap, iteration 5 open points](../../roadmap.md#open-points-for-the-maintainer)).
+Binary detection and the MD5 stream are in the core ([`diff/binary.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/binary.rs), [`diff/md5.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/md5.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md). On the uncommitted row of a file history the MD5 button answers "not available", as in the graph's diff of uncommitted files ([roadmap, iteration 5 open points](../../project/open-points.md)).
 
 ## Related
 
 - [DES-0026: A very large diff is not loaded until the user chooses "Load anyway"](0026-large-diffs-load-anyway.md)
-- [DES-0042: The words of the diff's special states were written by the package's author](0042-diff-state-wording.md)
+- [DES-0042: The diff's too-large, unchanged, missing, failed and MD5-failure states use wording the package's author wrote](0042-diff-state-wording.md)
 
 Source: the former design decisions file, section "Iteration 2: commit details and the diff views", row "Binary files and images". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

@@ -10,7 +10,7 @@
 
 ## Context
 
-The licence decides who may use, change and share the program. It was settled with the product's other basic facts in the first design interview. It is recorded among the design decisions because that interview was where it was asked, not because it is a design matter.
+It was settled with the product's other basic facts in the first design interview. It is not a design matter. The former design decisions file held it, so it is kept with the design records.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Licence: GPL-3.0, public repository.
 
 ## Consequences
 
-The source is open to read on GitHub, and so is the record of how it is built, these decision records included.
+The record states no consequence beyond the licence itself.
 
 ## As built
 

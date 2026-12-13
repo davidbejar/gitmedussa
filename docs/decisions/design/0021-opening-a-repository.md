@@ -10,7 +10,7 @@
 
 ## Context
 
-Iteration 1 had to let the user point gitMedussa at a repository before anything else could be shown. Early GitKraken used a full-window Open, Clone and Init view ([research](../../research/early-gitkraken-features-and-design.md)); cloning and creating repositories write to disk and are outside milestone 1.
+Early GitKraken used a full-window Open, Clone and Init view ([research](../../research/early-gitkraken-features-and-design.md)); cloning and creating repositories write to disk and are outside milestone 1.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Opening a repository: With the system folder picker, from a welcome screen, or b
 
 ## Consequences
 
-The welcome screen is the first thing a new user sees. Ways to open another repository from a running window came in iteration 2 ([DES-0030](0030-opening-another-repository.md)).
+Ways to open another repository from a running window came in iteration 2 ([DES-0030](0030-opening-another-repository.md)).
 
 ## As built
 

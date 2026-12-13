@@ -10,7 +10,7 @@
 
 ## Context
 
-Git reports a new folder that holds only untracked files as one entry.
+The record gives no context beyond the decision.
 
 ## Options considered
 

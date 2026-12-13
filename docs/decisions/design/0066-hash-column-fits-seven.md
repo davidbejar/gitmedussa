@@ -31,6 +31,6 @@ Built in iteration 3 (package 6), in [`graph/columns.rs`](https://github.com/dav
 ## Related
 
 - [DES-0012: A graph row shows labels, graph, message and relative date; author, date and SHA columns can be switched on](0012-graph-row-early-style.md)
-- [DES-0068: The resize cursor on the column dividers stays untested](0068-column-divider-cursor-untested.md)
+- [DES-0068: The column dividers' resize cursor has no test, under the standing exception](0068-column-divider-cursor-untested.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Hash column". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

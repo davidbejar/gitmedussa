@@ -29,4 +29,4 @@ Not decided. Nobody but the maintainer decides this.
 - [DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)
 - [DES-0036: A one-column graph sits beside an open diff](0036-one-column-graph-beside-diff.md)
 
-Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Stash rows, a lesser snake head (fix round 0.5.1)", working choice (3); and item 2 of the roadmap's open points of fix round 0.5.1. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
+Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Stash rows, a lesser snake head (fix round 0.5.1)", working choice (3); and item 2 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

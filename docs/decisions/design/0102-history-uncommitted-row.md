@@ -10,7 +10,7 @@
 
 ## Context
 
-A file's history lists commits. The file on disk may have changes not committed yet, and blame on disk needs to say which lines those are.
+A file's history lists commits. The file on disk may have changes not committed yet.
 
 ## Options considered
 

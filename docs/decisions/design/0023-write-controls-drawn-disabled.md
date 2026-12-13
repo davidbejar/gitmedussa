@@ -30,7 +30,7 @@ The diff view is [`diff/view.rs`](https://github.com/davidbejar/gitmedussa/blob/
 
 ## Related
 
-- [DES-0022: The iteration 1 window draws every part of the Main mockup, with unfinished parts disabled](0022-iteration-1-window-draws-whole-mockup.md)
+- [DES-0022: Iteration 1 draws the whole Main mockup and disables what does not work yet](0022-iteration-1-window-draws-whole-mockup.md)
 - [DES-0035: The disabled diff controls leave out "Stage picked", the trash icon and the hunk header pill](0035-no-stage-picked-trash-pill.md)
 
 Source: the former design decisions file, section "Iteration 2: commit details and the diff views", row "Write controls on a commit's diff". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

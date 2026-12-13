@@ -1,4 +1,4 @@
-# DES-0058: During a merge, rebase, cherry-pick or revert a notice such as "Merge in progress" stands in front of the row text
+# DES-0058: A merge, rebase, cherry-pick or revert in progress shows a notice before the row text, and conflicted files are not marked
 
 | Field | Value |
 |---|---|
@@ -10,7 +10,7 @@
 
 ## Context
 
-A merge, rebase, cherry-pick or revert started in a terminal can stop half-way, for example on a conflict. Early GitKraken showed a notice while an external rebase was in progress (2.6.0) ([research](../../research/early-gitkraken-features-and-design.md)).
+A merge, rebase, cherry-pick or revert started outside gitMedussa can be in progress when a repository is shown. Early GitKraken showed a notice while an external rebase was in progress (2.6.0) ([research](../../research/early-gitkraken-features-and-design.md)).
 
 ## Options considered
 

@@ -28,7 +28,7 @@ The right-click menu on a file is the only right-click menu in 0.5.1.
 
 The menu opens on the files of a commit, of a stash and of the uncommitted lists, and its items are turned off where they cannot work; the full rules are in the [file menu note](../../design/notes/file-context-menu.md). The History button and the row icon use one rule for which commit and name to start from (`history_path`). The code is in [`shell/file_menu.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/file_menu.rs), [`shell/history_icon.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/history_icon.rs) and [`shell/commit_details/history_button.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/commit_details/history_button.rs). See [file history and blame](../../guide/file-history-and-blame.md).
 
-![The file history screen with blame](../../design/screenshots/file-history-blame.png)
+<!-- picture: history-blame | the file history screen of 0.5.1 with the File view and blame on: the list of commits on the left, the gutter beside the text | alt: The file history screen with the list of a file's commits and the file's text with the blame gutter | caption: File history and blame in version 0.5.1, reached from a file's right-click menu. -->
 
 ## Not seen on a screen
 

@@ -24,7 +24,7 @@ Working choice, not the maintainer's: the badge is built by the same function as
 
 ## Consequences
 
-A stash and uncommitted work are told apart by the badge as well as by the marker. In fix round 0.5.1 the stash's marker changed too ([DES-0112](0112-stash-rows-lesser-snake-head.md)).
+In fix round 0.5.1 the stash's marker changed too ([DES-0112](0112-stash-rows-lesser-snake-head.md)).
 
 ## As built
 

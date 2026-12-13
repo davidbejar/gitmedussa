@@ -31,7 +31,7 @@ The row also carries a "WIP" badge in front of its text ([`graph/view.rs`](https
 ## Related
 
 - [DES-0055: The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD](0055-wip-row-only-with-changes.md)
-- [DES-0058: During a merge, rebase, cherry-pick or revert a notice such as "Merge in progress" stands in front of the row text](0058-in-progress-notice.md)
+- [DES-0058: A merge, rebase, cherry-pick or revert in progress shows a notice before the row text, and conflicted files are not marked](0058-in-progress-notice.md)
 - [DES-0075: Stash rows carry a "STASH" badge in front of their message](0075-stash-badge.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Work-in-progress row text". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

@@ -103,4 +103,4 @@ on, has the two switches and the progress of the run.
 **Not seen.** No screenshot, no look at the real window, no benchmark on a real repository. The
 widths and colours were not looked at by eye.
 (Added 2026-12-12: the File side with the blame gutter was first seen in a README screenshot taken
-after the iteration; see the open points of the [iteration 5 outcome](../../roadmap.md#iteration-5-outcome).)
+after the iteration; see the open points of the [iteration 5 outcome](../../project/iterations/iteration-5.md#iteration-5-outcome).)

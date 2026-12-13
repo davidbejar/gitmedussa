@@ -10,7 +10,7 @@
 
 ## Context
 
-A desktop application has to choose which systems it serves. The project's priorities put one codebase for Windows and macOS third, after speed and a beautiful interface.
+The project's priorities put one codebase for Windows and macOS third, after speed and a beautiful interface.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Platforms: Windows and macOS. Linux carries no weight in decisions.
 
 ## Consequences
 
-Keys are defined in pairs: Cmd on the Mac, Ctrl on Windows (see [DES-0085](0085-keys-finder-search-tabs.md)). Where the two systems differ, both are designed for: for example Windows has no native menu bar in the pinned toolkit ([DES-0044](0044-opening-on-windows-no-menu-bar.md)) and gets a dark title bar by a Windows call ([DES-0109](0109-windows-title-bar-dark.md)). A choice that would help only Linux is not a reason to change a design.
+Keys are defined in pairs: Cmd on the Mac, Ctrl on Windows (see [DES-0085](0085-keys-finder-search-tabs.md)). Where the two systems differ, both are designed for: for example Windows has no native menu bar in the pinned toolkit ([DES-0044](0044-opening-on-windows-no-menu-bar.md)) and gets a dark title bar by a Windows call ([DES-0109](0109-windows-title-bar-dark.md)).
 
 ## As built
 

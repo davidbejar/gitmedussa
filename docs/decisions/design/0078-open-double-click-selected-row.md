@@ -1,4 +1,4 @@
-# DES-0078: Open: a double click on the selected row clears and selects it again
+# DES-0078: Open: should a double click on the selected row leave it selected?
 
 | Field | Value |
 |---|---|

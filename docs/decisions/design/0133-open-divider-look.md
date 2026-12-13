@@ -29,4 +29,4 @@ Not decided. Nobody but the maintainer decides this.
 - [DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)
 - [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 
-Source: the former design decisions file, section "Fix round 0.5.1 (package 4): the side panels, as built", "Dividers can be found"; and item 6 of the roadmap's open points of fix round 0.5.1. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
+Source: the former design decisions file, section "Fix round 0.5.1 (package 4): the side panels, as built", "Dividers can be found"; and item 6 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

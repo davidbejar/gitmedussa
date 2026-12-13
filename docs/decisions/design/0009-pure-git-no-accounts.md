@@ -22,7 +22,7 @@ Integrations: Pure Git with no accounts or sign-in: any remote through the user'
 
 ## Consequences
 
-gitMedussa never asks for a password, a token or a login of its own. Whatever the user's Git can reach, gitMedussa can reach, with the same credentials. Pull requests and other hosting features are not designed for milestone 1.
+Remotes are to be reached through the user's existing Git credentials and SSH keys, when fetch, pull and push come in milestone 2. Pull requests and other hosting features are not designed for milestone 1.
 
 ## As built
 

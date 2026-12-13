@@ -1,4 +1,4 @@
-# DES-0022: The iteration 1 window draws every part of the Main mockup, with unfinished parts disabled
+# DES-0022: Iteration 1 draws the whole Main mockup and disables what does not work yet
 
 | Field | Value |
 |---|---|
@@ -10,7 +10,7 @@
 
 ## Context
 
-Iteration 1 built only the graph, but the approved main window ([DES-0015](0015-main-window-mockup-approved.md)) has tabs, a toolbar, two side panels and a status bar. The question was whether the first window shows only what works or the whole layout.
+Iteration 1 built only the graph, but the approved main window ([DES-0015](0015-main-window-mockup-approved.md)) has tabs, a toolbar, two side panels and a status bar.
 
 ## Options considered
 

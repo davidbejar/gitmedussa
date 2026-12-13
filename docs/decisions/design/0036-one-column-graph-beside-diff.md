@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-05 |
-| Decided by | The maintainer (moved into iteration 3 on 2026-12-06) |
+| Date | 2026-12-06 |
+| Decided by | Not named in the record (moved into iteration 3, decided 2026-12-06) |
 | Area | Graph |
 | Applies from | Iteration 3 |
 

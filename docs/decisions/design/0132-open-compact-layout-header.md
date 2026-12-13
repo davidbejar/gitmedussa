@@ -30,4 +30,4 @@ Not decided. Nobody but the maintainer decides this.
 - [DES-0012: A graph row shows labels, graph, message and relative date; author, date and SHA columns can be switched on](0012-graph-row-early-style.md)
 - [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
 
-Source: the former design decisions file, section "Fix round 0.5.1 (package 6): the graph's column edges, as built", "Not changed, and open for the maintainer"; and item 5 of the roadmap's open points of fix round 0.5.1. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
+Source: the former design decisions file, section "Fix round 0.5.1 (package 6): the graph's column edges, as built", "Not changed, and open for the maintainer"; and item 5 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

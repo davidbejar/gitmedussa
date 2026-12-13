@@ -26,12 +26,12 @@ The finder does not list every tracked file, and does not open a file's history;
 
 ## As built
 
-The groups are BRANCHES, COMMANDS, FILES and REPOSITORIES ([`finder/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/view.rs)). The details of each source are in [DES-0090](0090-finder-sources-package-13.md). See [search and the finder](../../guide/search-and-finder.md).
+The groups are BRANCHES, COMMANDS, FILES and REPOSITORIES ([`finder/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/source.rs)). The details of each source are in [DES-0090](0090-finder-sources-package-13.md). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 
 - [DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md)
 - [DES-0084: The finder's files are those of the selection, and greyed-out commands rank lower](0084-finder-working-choices.md)
-- [DES-0085: Cmd/Ctrl+P opens the finder, Cmd/Ctrl+Shift+P its commands, Cmd/Ctrl+F the search, Cmd/Ctrl+1..9 and Ctrl+Tab switch tabs](0085-keys-finder-search-tabs.md)
+- [DES-0085: Cmd on the Mac and Ctrl on Windows, with P, Shift+P, F and 1 to 9, open the finder, its commands and the search, and switch tabs](0085-keys-finder-search-tabs.md)
 
 Source: the former design decisions file, section "Iteration 4: search, finder, command palette, tabs", row "Finder contents". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

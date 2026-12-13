@@ -19,7 +19,7 @@ The record words it: "360 points show eleven lanes fully (columns 0 to 10), so a
 ## Options considered: what each answer would change
 
 - Keep 360 points: a snake in the twelfth lane (column 11) or beyond is drawn on the last visible lane, where it may run along another branch's line, as today.
-- Grow to 372 points: twelve lanes show fully, as the option's text said, and the graph can take 12 points more from the other columns.
+- Grow to 372 points: twelve lanes show fully, as the option's text said.
 
 The record does not weigh these further.
 

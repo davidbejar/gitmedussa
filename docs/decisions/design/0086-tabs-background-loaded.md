@@ -10,7 +10,7 @@
 
 ## Context
 
-Repository tabs were added from a later era of GitKraken ([DES-0007](0007-later-era-extras.md)). A tab that is not shown can either keep its repository in memory or drop it and load again when selected.
+Repository tabs were added from a later era of GitKraken ([DES-0007](0007-later-era-extras.md)).
 
 ## Options considered
 

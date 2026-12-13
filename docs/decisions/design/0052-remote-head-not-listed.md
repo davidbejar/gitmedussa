@@ -10,7 +10,7 @@
 
 ## Context
 
-A clone usually has `origin/HEAD`, a pointer that names the remote's default branch. It is not a branch of its own.
+The record gives no context beyond the decision.
 
 ## Options considered
 
@@ -30,6 +30,6 @@ The Remote section lists only real remote branches.
 
 ## Related
 
-- [DES-0045: The left panel shows Local, Remote, Stashes and Tags with real counts, folders, a filter and a tick on the checked-out branch](0045-left-panel-content.md)
+- [DES-0045: The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick](0045-left-panel-content.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Remote `HEAD` pointer". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

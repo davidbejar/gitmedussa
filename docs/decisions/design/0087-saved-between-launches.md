@@ -26,7 +26,7 @@ At launch only the active tab loads. A settings file is written to the per-user 
 
 ## As built
 
-The working choices of the build are in [DES-0088](0088-view-choices-saved-once.md) and [DES-0092](0092-saving-restoring-working-choices.md). Restoring is in [`session/restore.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/session/restore.rs). Fix round 0.5.1 added the sizes of the dividers and the left panel's collapsed state ([DES-0121](0121-sizes-saved-one-set.md)). Every key of the file is described in [the settings file](../../development/settings-file.md); see also [settings](../../guide/settings.md).
+The working choices of the build are in [DES-0088](0088-view-choices-saved-once.md) and [DES-0092](0092-saving-restoring-working-choices.md). Restoring is in [`session/restore.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/session/restore.rs). Fix round 0.5.1 added the sizes of the dividers and the left panel's collapsed state ([DES-0121](0121-sizes-saved-one-set.md)). The decision's words "Close and Choose folder" no longer match the page: in 0.5.1 this page offers Retry, Show the rows loaded (only when part of the history is loaded) and Open another folder; the tab is closed with its own close control or Cmd/Ctrl+W ([`shell/notices.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/notices.rs)). Every key of the file is described in [the settings file](../../development/settings-file.md); see also [settings](../../guide/settings.md).
 
 ## Related
 

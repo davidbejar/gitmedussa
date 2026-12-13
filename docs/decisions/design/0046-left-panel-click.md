@@ -30,7 +30,7 @@ In [`shell/left_panel/view.rs`](https://github.com/davidbejar/gitmedussa/blob/ma
 
 ## Related
 
-- [DES-0045: The left panel shows Local, Remote, Stashes and Tags with real counts, folders, a filter and a tick on the checked-out branch](0045-left-panel-content.md)
+- [DES-0045: The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick](0045-left-panel-content.md)
 - [DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Click". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

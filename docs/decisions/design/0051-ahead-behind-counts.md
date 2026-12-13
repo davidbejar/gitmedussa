@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Amended on 2026-12-10 by an architecture decision |
+| Status | Amended by an [architecture decision of 2026-12-10](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind) |
 | Date | 2026-12-06 |
 | Decided by | The maintainer |
 | Area | Panels |
@@ -26,11 +26,11 @@ The panel appears first; the counts fill in.
 
 ## As built
 
-Replaced on 2026-12-10 by the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the next refresh": the counts are made in batches (the checked-out branch first, then the rows in view, then the rest), with up to four Git processes at once, and cached by the two commit ids; past a 3 s safety net only the checked-out branch is counted, and the next refresh tries again. The counting is in the core ([`panel/tracking.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/tracking.rs)). The full record is in the architecture decisions and the [roadmap](../../roadmap.md#iteration-3-left-panel-uncommitted-changes-automatic-refresh). Since 0.5.1 the counts start only after a frame that draws the panel, so they wait while the panel is collapsed ([side panels note](../../design/notes/side-panels.md)).
+Replaced on 2026-12-10 by the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the next refresh": the counts are made in batches (the checked-out branch first, then the rows in view, then the rest), with up to four Git processes at once, and cached by the two commit ids; past a 3 s safety net only the checked-out branch is counted, and the next refresh tries again. The counting is in the core ([`panel/tracking.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/tracking.rs)). The full record is in the architecture decisions and the [roadmap](../../project/iterations/iteration-3.md). Since 0.5.1 the counts start only after a frame that draws the panel, so they wait while the panel is collapsed ([side panels note](../../design/notes/side-panels.md)).
 
 ## Related
 
-- [DES-0045: The left panel shows Local, Remote, Stashes and Tags with real counts, folders, a filter and a tick on the checked-out branch](0045-left-panel-content.md)
+- [DES-0045: The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick](0045-left-panel-content.md)
 - [DES-0004: gitMedussa stays lightning fast at about 100,000 commits and hundreds of branches](0004-performance-target.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Ahead and behind". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

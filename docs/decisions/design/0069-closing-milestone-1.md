@@ -26,7 +26,7 @@ Milestone 2 is not planned until the review and documentation work is done and t
 
 ## As built
 
-The documentation push of 2026-12-13, which produced these records, is part of this work ([roadmap](../../roadmap.md#after-iteration-5-code-review-and-documentation)).
+The documentation push of 2026-12-13, which produced these records, is part of this work ([roadmap](../../project/iterations/code-review-and-documentation.md)).
 
 ## Related
 

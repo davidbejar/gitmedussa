@@ -1,4 +1,4 @@
-# DES-0070: The uncommitted-changes row is marked by the logo's snake head (first version)
+# DES-0070: The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day)
 
 | Field | Value |
 |---|---|

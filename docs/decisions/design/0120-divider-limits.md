@@ -1,4 +1,4 @@
-# DES-0120: Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes
+# DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes
 
 | Field | Value |
 |---|---|

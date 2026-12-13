@@ -22,7 +22,7 @@ Which view opens first: The history screen always opens in Diff view, from the b
 
 ## Consequences
 
-Every opening starts from a known state.
+Which view opens depends only on the way in, since none of it is saved.
 
 ## As built
 

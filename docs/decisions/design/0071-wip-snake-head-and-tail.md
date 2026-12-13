@@ -30,7 +30,7 @@ The marker and the link to the commit form one drawing in the lane colour. The t
 
 The shape is drawn in [`graph/snake.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/snake.rs) and the tail in [`graph/tail.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/tail.rs). The seven working choices of the build (the taper length, band shape, bent tails, where the first band starts, the one-column graph, the column while `HEAD` is not loaded, and the fallback lane) are in the [snake head and tail note](../../design/notes/snake-head-and-tail.md). See [the commit graph](../../guide/graph.md).
 
-![The uncommitted changes row with the snake head](../../design/screenshots/uncommitted-changes.png)
+<!-- picture: uncommitted | the graph's top rows of 0.5.1 with the uncommitted-changes row: the snake head and its banded, tapering tail down to HEAD | alt: The uncommitted-changes row marked by the logo's snake head, with a banded tail down to the HEAD commit | caption: The snake head and tail of the uncommitted-changes row in version 0.5.1. -->
 
 ## Not seen on a screen
 
@@ -38,7 +38,8 @@ How it looks on macOS and on Windows is judged by the maintainer in the running 
 
 ## Related
 
-- [DES-0070: The uncommitted-changes row is marked by the logo's snake head (first version)](0070-wip-snake-head-first.md)
+- [DES-0055: The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD](0055-wip-row-only-with-changes.md)
+- [DES-0070: The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day)](0070-wip-snake-head-first.md)
 - [DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](0072-snake-tail-follows-head-lane.md)
 - [DES-0073: The graph column grows up to 360 points to show the snake's lane](0073-graph-grows-to-360-for-snake.md)
 - [DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)

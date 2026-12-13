@@ -28,7 +28,7 @@ The mockups were drawn for this surface ([DES-0017](0017-screen-mockups-approved
 
 ## As built
 
-Milestone 1 builds the read-only part: the graph, the left panel with folders and filter, the diff, file history and blame, the finder and command palette, commit search and repository tabs. Staging, stash actions, the merge conflict tool, undo and redo, menus on commits and drag and drop change the repository and wait for later milestones. See the [roadmap](../../roadmap.md) and the [limits](../../guide/limits.md).
+Milestone 1 builds the read-only part: the graph, the left panel with folders and filter, the diff, file history and blame, the finder and command palette, commit search and repository tabs. Staging, stash actions, the merge conflict tool, undo and redo, menus on commits and drag and drop change the repository and wait for later milestones. See the [roadmap](../../project/roadmap.md) and the [limits](../../guide/limits.md).
 
 ## Related
 

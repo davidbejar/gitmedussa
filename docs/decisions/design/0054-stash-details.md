@@ -10,7 +10,7 @@
 
 ## Context
 
-A stash holds changes to the index, changes to working files and, optionally, untracked files, in separate internal commits. The right panel has to show what a stash contains.
+The record gives no context beyond the decision.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Stash details: Selecting a stash shows its message, date and branch, and one fil
 
 ## Consequences
 
-The panel shows one list, not Git's internal split.
+The untracked files a stash saved are in the same list as its other files.
 
 ## As built
 

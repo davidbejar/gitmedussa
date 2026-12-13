@@ -10,7 +10,7 @@
 
 ## Context
 
-The project needed a name before anything was designed. It is a desktop Git client inspired by the early, free versions of GitKraken, whose name and mascot are a kraken. The maintainer's logo brief (see [DES-0016](0016-logo-concept-d.md)) answers the kraken with a Medusa, the creature of Greek myth with snakes for hair.
+It is a desktop Git client inspired by the early, free versions of GitKraken, whose name and mascot are a kraken. The maintainer's logo brief (see [DES-0016](0016-logo-concept-d.md)) answers the kraken with a Medusa, the creature of Greek myth with snakes for hair.
 
 ## Options considered
 

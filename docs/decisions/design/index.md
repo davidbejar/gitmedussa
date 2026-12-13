@@ -10,6 +10,8 @@ These records explain why gitMedussa looks and behaves as it does: its features,
     - *Open*: a question only the maintainer can answer. The record states the question and what each answer would change.
     - *Superseded by DES-NNNN*: replaced by a later decision.
     - *Amended by DES-NNNN*: still in force, with a later decision changing part of it.
+    - *Amended by an architecture decision of 2026-12-10*: still in force, with part of it changed by a decision kept in the [architecture decisions](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind). One record has this status: the ahead and behind counts.
+- **Id and file name.** A record's id and file name are permanent. They are never renumbered or reused. A decision that changes gets a new record, and the old record's status changes.
 - **Decided by.** The maintainer, or the person or agent whose working choice it is, as the original record says.
 - **Decision.** The words of the original record, kept exactly, so that sizes, colours, wording and keys are the ones that were decided. Quoted text is the maintainer's own wording or the text of the option he chose.
 - **Options considered.** Only what the project recorded. Where the record names no alternatives, the section says so; nothing is invented.
@@ -43,7 +45,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0019](0019-commit-order-newest-first.md) | Commits are listed by date, newest first | 2026-12-04 | Accepted | Graph |
 | [DES-0020](0020-avatars-initials-in-circle.md) | Avatars are an initial or two in a coloured circle | 2026-12-04 | Accepted | Graph |
 | [DES-0021](0021-opening-a-repository.md) | A repository is opened with the system folder picker, from a welcome screen, or by a path on the command line | 2026-12-04 | Accepted | Interaction |
-| [DES-0022](0022-iteration-1-window-draws-whole-mockup.md) | The iteration 1 window draws every part of the Main mockup, with unfinished parts disabled | 2026-12-04 | Accepted | Layout |
+| [DES-0022](0022-iteration-1-window-draws-whole-mockup.md) | Iteration 1 draws the whole Main mockup and disables what does not work yet | 2026-12-04 | Accepted | Layout |
 | [DES-0023](0023-write-controls-drawn-disabled.md) | Stage, Discard, hunk and line controls on a commit's diff are drawn disabled | 2026-12-04 | Accepted | Diff |
 | [DES-0024](0024-path-and-tree-file-list.md) | The file list has both Path and Tree views, with a switch | 2026-12-04 | Accepted | Panels |
 | [DES-0025](0025-binary-files-sizes-and-hashes.md) | A binary file shows its sizes and hashes, and MD5 is computed on a click | 2026-12-04 | Accepted | Diff |
@@ -57,29 +59,29 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0033](0033-diff-fonts-menlo-consolas.md) | The diff uses Menlo on macOS and Consolas on Windows, not JetBrains Mono | 2026-12-05 | Working choice, not confirmed | Diff |
 | [DES-0034](0034-hunk-header-and-hatch.md) | The hunk header has no function name and the hatch has 7 px stripes at 45 degrees | 2026-12-05 | Working choice, not confirmed | Diff |
 | [DES-0035](0035-no-stage-picked-trash-pill.md) | The disabled diff controls leave out "Stage picked", the trash icon and the hunk header pill | 2026-12-05 | Working choice, not confirmed | Diff |
-| [DES-0036](0036-one-column-graph-beside-diff.md) | A one-column graph sits beside an open diff | 2026-12-05 | Accepted | Graph |
+| [DES-0036](0036-one-column-graph-beside-diff.md) | A one-column graph sits beside an open diff | 2026-12-06 | Accepted | Graph |
 | [DES-0037](0037-whole-file-switch-background.md) | The whole-file switch converts large files in the background | 2026-12-05 | Working choice, not confirmed | Diff |
 | [DES-0038](0038-word-marks-inside-strings.md) | Words inside strings and comments get their own word marks | 2026-12-05 | Working choice, not confirmed | Diff |
 | [DES-0039](0039-details-panel-layout.md) | The details panel has a fixed header, a scrolling message and a separately scrolling file list | 2026-12-05 | Working choice, not confirmed | Panels |
 | [DES-0040](0040-commit-path-tree-switch.md) | The commit file list gets a Path/Tree switch, and its tree is flat with one row per folder | 2026-12-05 | Working choice, not confirmed | Panels |
 | [DES-0041](0041-details-panel-additions.md) | The details panel adds a Committer row, the UTC offset, line counts and notes for special changes | 2026-12-05 | Working choice, not confirmed | Panels |
-| [DES-0042](0042-diff-state-wording.md) | The words of the diff's special states were written by the package's author | 2026-12-05 | Working choice, not confirmed | Wording |
+| [DES-0042](0042-diff-state-wording.md) | The diff's too-large, unchanged, missing, failed and MD5-failure states use wording the package's author wrote | 2026-12-05 | Working choice, not confirmed | Wording |
 | [DES-0043](0043-click-gives-keys-to-diff.md) | A click in the panel while a diff is shown gives the keyboard to the diff | 2026-12-05 | Working choice, not confirmed | Interaction |
 | [DES-0044](0044-opening-on-windows-no-menu-bar.md) | On Windows, Ctrl+O and the tab "+" open a repository, because there is no native menu bar | 2026-12-05 | Working choice, not confirmed | Interaction |
-| [DES-0045](0045-left-panel-content.md) | The left panel shows Local, Remote, Stashes and Tags with real counts, folders, a filter and a tick on the checked-out branch | 2026-12-06 | Accepted | Panels |
+| [DES-0045](0045-left-panel-content.md) | The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick | 2026-12-06 | Accepted | Panels |
 | [DES-0046](0046-left-panel-click.md) | One click on a left-panel item jumps the graph to its commit | 2026-12-06 | Accepted | Panels |
 | [DES-0047](0047-left-panel-filter.md) | The left-panel filter is a case-insensitive "contains" across all four sections | 2026-12-06 | Accepted | Search and finder |
 | [DES-0048](0048-left-panel-order.md) | The left panel lists names alphabetically with folders first, tags highest first and stashes newest first | 2026-12-06 | Accepted | Panels |
 | [DES-0049](0049-left-panel-folding.md) | On first open only Local is unfolded, and folds are kept until the program quits | 2026-12-06 | Amended by DES-0087 | Panels |
 | [DES-0050](0050-detached-head-row.md) | A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local | 2026-12-06 | Accepted | Panels |
-| [DES-0051](0051-ahead-behind-counts.md) | Ahead and behind counts are computed in the background for every tracking branch | 2026-12-06 | Amended on 2026-12-10 by an architecture decision | Panels |
+| [DES-0051](0051-ahead-behind-counts.md) | Ahead and behind counts are computed in the background for every tracking branch | 2026-12-06 | Amended by an [architecture decision of 2026-12-10](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind) | Panels |
 | [DES-0052](0052-remote-head-not-listed.md) | The remote's own HEAD pointer (origin/HEAD) is not listed | 2026-12-06 | Working choice, not confirmed | Panels |
 | [DES-0053](0053-stash-rows-in-graph.md) | Each stash is its own row in the graph, attached to the commit it was made on | 2026-12-06 | Amended by DES-0075 and DES-0112 | Graph |
 | [DES-0054](0054-stash-details.md) | Selecting a stash shows its message, date, branch and one list of everything it holds | 2026-12-06 | Accepted | Panels |
 | [DES-0055](0055-wip-row-only-with-changes.md) | The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD | 2026-12-06 | Amended by DES-0071 | Graph |
 | [DES-0056](0056-wip-node-hollow-ring.md) | The work-in-progress node is a hollow ring in the lane colour | 2026-12-06 | Superseded by DES-0070 | Graph |
 | [DES-0057](0057-wip-row-text.md) | The work-in-progress row reads "Uncommitted changes" with counts per kind | 2026-12-06 | Accepted | Wording |
-| [DES-0058](0058-in-progress-notice.md) | During a merge, rebase, cherry-pick or revert a notice such as "Merge in progress" stands in front of the row text | 2026-12-06 | Accepted | Wording |
+| [DES-0058](0058-in-progress-notice.md) | A merge, rebase, cherry-pick or revert in progress shows a notice before the row text, and conflicted files are not marked | 2026-12-06 | Accepted | Wording |
 | [DES-0059](0059-three-lists.md) | The right panel lists uncommitted changes as Staged, Unstaged and Untracked, at most 1,000 files each | 2026-12-06 | Accepted | Panels |
 | [DES-0060](0060-untracked-folders.md) | An untracked folder is one row that opens with a chevron | 2026-12-06 | Accepted | Panels |
 | [DES-0061](0061-files-that-need-a-filter.md) | A file that needs a filter program is listed, and its diff says the diff is not available | 2026-12-06 | Accepted | Diff |
@@ -89,9 +91,9 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0065](0065-git-not-answering.md) | After 30 seconds of silence from a command the user started, gitMedussa asks "Keep waiting or stop?" | 2026-12-06 | Accepted | Interaction |
 | [DES-0066](0066-hash-column-fits-seven.md) | The hash column never wraps and its default width fits seven characters of the real font | 2026-12-06 | Accepted | Graph |
 | [DES-0067](0067-empty-author-cell.md) | An author with neither name nor email leaves the cell empty | 2026-12-06 | Accepted | Wording |
-| [DES-0068](0068-column-divider-cursor-untested.md) | The resize cursor on the column dividers stays untested | 2026-12-06 | Accepted | Interaction |
+| [DES-0068](0068-column-divider-cursor-untested.md) | The column dividers' resize cursor has no test, under the standing exception | 2026-12-06 | Accepted | Interaction |
 | [DES-0069](0069-closing-milestone-1.md) | Milestone 1 ends with one or more iterations of code review and documentation | 2026-12-06 | Accepted | Project |
-| [DES-0070](0070-wip-snake-head-first.md) | The uncommitted-changes row is marked by the logo's snake head (first version) | 2026-12-10 | Superseded by DES-0071 | Graph |
+| [DES-0070](0070-wip-snake-head-first.md) | The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day) | 2026-12-10 | Superseded by DES-0071 | Graph |
 | [DES-0071](0071-wip-snake-head-and-tail.md) | The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour | 2026-12-10 | Accepted | Graph |
 | [DES-0072](0072-snake-tail-follows-head-lane.md) | The snake keeps the colour of HEAD's lane, and its tail follows that lane | 2026-12-10 | Accepted | Graph |
 | [DES-0073](0073-graph-grows-to-360-for-snake.md) | The graph column grows up to 360 points to show the snake's lane | 2026-12-10 | Accepted | Graph |
@@ -99,19 +101,19 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0075](0075-stash-badge.md) | Stash rows carry a "STASH" badge in front of their message | 2026-12-10 | Accepted | Graph |
 | [DES-0076](0076-right-panel-collapsible.md) | The right panel collapses to a thin "Details" strip when nothing is selected | 2026-12-10 | Amended by DES-0122 | Panels |
 | [DES-0077](0077-open-layout-when-right-panel-collapses.md) | Open: should collapsing the right panel switch the graph to its wide layout? | 2026-12-10 | Open | Layout |
-| [DES-0078](0078-open-double-click-selected-row.md) | Open: a double click on the selected row clears and selects it again | 2026-12-10 | Open | Interaction |
+| [DES-0078](0078-open-double-click-selected-row.md) | Open: should a double click on the selected row leave it selected? | 2026-12-10 | Open | Interaction |
 | [DES-0079](0079-search-highlights-not-filters.md) | Searching commits highlights matches and dims the rest; the graph is not filtered | 2026-12-10 | Accepted | Search and finder |
 | [DES-0080](0080-search-fields.md) | Commit search looks in the first message line, the author and the hash, not the message body | 2026-12-10 | Accepted | Search and finder |
 | [DES-0081](0081-search-working-choices.md) | Search is a case-insensitive substring match, the hash matches by prefix, and results grow while loading | 2026-12-10 | Working choice, not confirmed | Search and finder |
 | [DES-0082](0082-finder-contents.md) | One finder box offers repositories, branches, tags, stashes, changed files and commands | 2026-12-10 | Accepted | Search and finder |
 | [DES-0083](0083-finder-commands.md) | The finder's commands are what the app can do, plus the mockup's write commands greyed out | 2026-12-10 | Accepted | Search and finder |
 | [DES-0084](0084-finder-working-choices.md) | The finder's files are those of the selection, and greyed-out commands rank lower | 2026-12-10 | Working choice, not confirmed | Search and finder |
-| [DES-0085](0085-keys-finder-search-tabs.md) | Cmd/Ctrl+P opens the finder, Cmd/Ctrl+Shift+P its commands, Cmd/Ctrl+F the search, Cmd/Ctrl+1..9 and Ctrl+Tab switch tabs | 2026-12-10 | Accepted | Interaction |
+| [DES-0085](0085-keys-finder-search-tabs.md) | Cmd on the Mac and Ctrl on Windows, with P, Shift+P, F and 1 to 9, open the finder, its commands and the search, and switch tabs | 2026-12-10 | Accepted | Interaction |
 | [DES-0086](0086-tabs-background-loaded.md) | A background tab stays loaded, and opening an open folder switches to its tab | 2026-12-10 | Accepted | Tabs |
 | [DES-0087](0087-saved-between-launches.md) | Open tabs, recent repositories and view choices are saved between launches | 2026-12-10 | Amended by DES-0121 | Tabs |
 | [DES-0088](0088-view-choices-saved-once.md) | View choices and column widths are saved once for the app, not per repository | 2026-12-10 | Working choice, not confirmed | Tabs |
 | [DES-0089](0089-no-right-panel-slide.md) | The right panel opens and closes in one frame, with no slide animation | 2026-12-10 | Accepted | Panels |
-| [DES-0090](0090-finder-sources-package-13.md) | The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind | 2026-12-11 | Working choice, not confirmed | Search and finder |
+| [DES-0090](0090-finder-sources-package-13.md) | Choosing an item in the finder does what a click in the panels does, and the finder lists at most 5,000 files | 2026-12-11 | Working choice, not confirmed | Search and finder |
 | [DES-0091](0091-tabs-working-choices.md) | New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls | 2026-12-11 | Working choice, not confirmed | Tabs |
 | [DES-0092](0092-saving-restoring-working-choices.md) | Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced | 2026-12-11 | Working choice, not confirmed | Tabs |
 | [DES-0093](0093-about-dialog.md) | The version is shown in an About card with the logo, the name, the version line and a link | 2026-12-11 | Accepted | Features |
@@ -141,7 +143,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0117](0117-release-0-5-1-version.md) | Fix round 0.5.1 is version 0.5.1, released only on the maintainer's word | 2026-12-12 | Accepted | Project |
 | [DES-0118](0118-show-blame-from-diff-side.md) | "Show blame" works from the Diff side and switches to the File side with blame on | 2026-12-12 | Accepted | History and blame |
 | [DES-0119](0119-draggable-dividers.md) | The side panels, the history list, the blame gutter and the graph's columns have draggable edges | 2026-12-12 | Accepted | Layout |
-| [DES-0120](0120-divider-limits.md) | Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes | 2026-12-12 | Accepted | Layout |
+| [DES-0120](0120-divider-limits.md) | Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes | 2026-12-12 | Accepted | Layout |
 | [DES-0121](0121-sizes-saved-one-set.md) | Panel sizes and collapsed states are saved, one set for all tabs, across restarts | 2026-12-12 | Accepted | Layout |
 | [DES-0122](0122-collapsible-side-panels.md) | Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph | 2026-12-12 | Accepted | Panels |
 | [DES-0123](0123-panel-shortcuts.md) | Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel | 2026-12-12 | Accepted | Interaction |
@@ -177,10 +179,10 @@ A record's area is its main subject. "Project" marks the few records about the p
 
 - [DES-0015: The main window mockup is approved as the look and feel](0015-main-window-mockup-approved.md) (Accepted)
 - [DES-0017: The mockups of the menus, diff, history and blame, merge tool, rebase and finder are approved as designed](0017-screen-mockups-approved.md) (Accepted)
-- [DES-0022: The iteration 1 window draws every part of the Main mockup, with unfinished parts disabled](0022-iteration-1-window-draws-whole-mockup.md) (Accepted)
+- [DES-0022: Iteration 1 draws the whole Main mockup and disables what does not work yet](0022-iteration-1-window-draws-whole-mockup.md) (Accepted)
 - [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md) (Open)
 - [DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md) (Accepted)
-- [DES-0120: Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes](0120-divider-limits.md) (Accepted)
+- [DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes](0120-divider-limits.md) (Accepted)
 - [DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md) (Accepted)
 - [DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md) (Open)
 - [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md) (Open)
@@ -196,7 +198,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0055: The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD](0055-wip-row-only-with-changes.md) (Amended by DES-0071)
 - [DES-0056: The work-in-progress node is a hollow ring in the lane colour](0056-wip-node-hollow-ring.md) (Superseded by DES-0070)
 - [DES-0066: The hash column never wraps and its default width fits seven characters of the real font](0066-hash-column-fits-seven.md) (Accepted)
-- [DES-0070: The uncommitted-changes row is marked by the logo's snake head (first version)](0070-wip-snake-head-first.md) (Superseded by DES-0071)
+- [DES-0070: The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day)](0070-wip-snake-head-first.md) (Superseded by DES-0071)
 - [DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md) (Accepted)
 - [DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](0072-snake-tail-follows-head-lane.md) (Accepted)
 - [DES-0073: The graph column grows up to 360 points to show the snake's lane](0073-graph-grows-to-360-for-snake.md) (Accepted)
@@ -214,12 +216,12 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0039: The details panel has a fixed header, a scrolling message and a separately scrolling file list](0039-details-panel-layout.md) (Working choice, not confirmed)
 - [DES-0040: The commit file list gets a Path/Tree switch, and its tree is flat with one row per folder](0040-commit-path-tree-switch.md) (Working choice, not confirmed)
 - [DES-0041: The details panel adds a Committer row, the UTC offset, line counts and notes for special changes](0041-details-panel-additions.md) (Working choice, not confirmed)
-- [DES-0045: The left panel shows Local, Remote, Stashes and Tags with real counts, folders, a filter and a tick on the checked-out branch](0045-left-panel-content.md) (Accepted)
+- [DES-0045: The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick](0045-left-panel-content.md) (Accepted)
 - [DES-0046: One click on a left-panel item jumps the graph to its commit](0046-left-panel-click.md) (Accepted)
 - [DES-0048: The left panel lists names alphabetically with folders first, tags highest first and stashes newest first](0048-left-panel-order.md) (Accepted)
 - [DES-0049: On first open only Local is unfolded, and folds are kept until the program quits](0049-left-panel-folding.md) (Amended by DES-0087)
 - [DES-0050: A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local](0050-detached-head-row.md) (Accepted)
-- [DES-0051: Ahead and behind counts are computed in the background for every tracking branch](0051-ahead-behind-counts.md) (Amended on 2026-12-10 by an architecture decision)
+- [DES-0051: Ahead and behind counts are computed in the background for every tracking branch](0051-ahead-behind-counts.md) (Amended by an [architecture decision of 2026-12-10](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind))
 - [DES-0052: The remote's own HEAD pointer (origin/HEAD) is not listed](0052-remote-head-not-listed.md) (Working choice, not confirmed)
 - [DES-0054: Selecting a stash shows its message, date, branch and one list of everything it holds](0054-stash-details.md) (Accepted)
 - [DES-0059: The right panel lists uncommitted changes as Staged, Unstaged and Untracked, at most 1,000 files each](0059-three-lists.md) (Accepted)
@@ -276,7 +278,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md) (Accepted)
 - [DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md) (Accepted)
 - [DES-0084: The finder's files are those of the selection, and greyed-out commands rank lower](0084-finder-working-choices.md) (Working choice, not confirmed)
-- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md) (Working choice, not confirmed)
+- [DES-0090: Choosing an item in the finder does what a click in the panels does, and the finder lists at most 5,000 files](0090-finder-sources-package-13.md) (Working choice, not confirmed)
 - [DES-0095: Two arrow buttons in the search box go to the previous and next match](0095-search-arrows.md) (Accepted)
 - [DES-0110: The finder shortens the home folder to "~" in repository paths](0110-finder-home-tilde.md) (Accepted)
 - [DES-0127: Focusing the toolbar's search box while a file history is open closes the history](0127-search-closes-history.md) (Accepted)
@@ -292,9 +294,9 @@ A record's area is its main subject. "Project" marks the few records about the p
 
 ### Wording
 
-- [DES-0042: The words of the diff's special states were written by the package's author](0042-diff-state-wording.md) (Working choice, not confirmed)
+- [DES-0042: The diff's too-large, unchanged, missing, failed and MD5-failure states use wording the package's author wrote](0042-diff-state-wording.md) (Working choice, not confirmed)
 - [DES-0057: The work-in-progress row reads "Uncommitted changes" with counts per kind](0057-wip-row-text.md) (Accepted)
-- [DES-0058: During a merge, rebase, cherry-pick or revert a notice such as "Merge in progress" stands in front of the row text](0058-in-progress-notice.md) (Accepted)
+- [DES-0058: A merge, rebase, cherry-pick or revert in progress shows a notice before the row text, and conflicted files are not marked](0058-in-progress-notice.md) (Accepted)
 - [DES-0064: The status bar says when automatic refresh is off, and "Refreshing…" during a catch-up](0064-status-bar-notes.md) (Accepted)
 - [DES-0067: An author with neither name nor email leaves the cell empty](0067-empty-author-cell.md) (Accepted)
 - [DES-0096: In a narrow window the match count reads "2/2" instead of "2 of 2"](0096-short-match-count.md) (Accepted)
@@ -319,9 +321,9 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0044: On Windows, Ctrl+O and the tab "+" open a repository, because there is no native menu bar](0044-opening-on-windows-no-menu-bar.md) (Working choice, not confirmed)
 - [DES-0063: Refresh by hand from View > Refresh, Cmd+R, Ctrl+R or F5, or a toolbar button](0063-manual-refresh.md) (Accepted)
 - [DES-0065: After 30 seconds of silence from a command the user started, gitMedussa asks "Keep waiting or stop?"](0065-git-not-answering.md) (Accepted)
-- [DES-0068: The resize cursor on the column dividers stays untested](0068-column-divider-cursor-untested.md) (Accepted)
-- [DES-0078: Open: a double click on the selected row clears and selects it again](0078-open-double-click-selected-row.md) (Open)
-- [DES-0085: Cmd/Ctrl+P opens the finder, Cmd/Ctrl+Shift+P its commands, Cmd/Ctrl+F the search, Cmd/Ctrl+1..9 and Ctrl+Tab switch tabs](0085-keys-finder-search-tabs.md) (Accepted)
+- [DES-0068: The column dividers' resize cursor has no test, under the standing exception](0068-column-divider-cursor-untested.md) (Accepted)
+- [DES-0078: Open: should a double click on the selected row leave it selected?](0078-open-double-click-selected-row.md) (Open)
+- [DES-0085: Cmd on the Mac and Ctrl on Windows, with P, Shift+P, F and 1 to 9, open the finder, its commands and the search, and switch tabs](0085-keys-finder-search-tabs.md) (Accepted)
 - [DES-0094: About is reached from the Mac's application menu and from a finder command on both systems](0094-reaching-about.md) (Accepted)
 - [DES-0111: The caret of an empty text box is drawn before the placeholder, not over its first letter](0111-caret-before-placeholder.md) (Accepted)
 - [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md) (Accepted)
@@ -339,7 +341,7 @@ Nobody but the maintainer decides these. Each record states the question and wha
 
 - [DES-0074: Open: should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md) (2026-12-10)
 - [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md) (2026-12-10)
-- [DES-0078: Open: a double click on the selected row clears and selects it again](0078-open-double-click-selected-row.md) (2026-12-10)
+- [DES-0078: Open: should a double click on the selected row leave it selected?](0078-open-double-click-selected-row.md) (2026-12-10)
 - [DES-0113: Open: should the blame switches' strip stay above the lines, or go in the header?](0113-open-blame-strip-place.md) (2026-12-12)
 - [DES-0114: Open: what should the File view show for a deleted file and for a symlink?](0114-open-deleted-and-symlink-notices.md) (2026-12-12)
 - [DES-0115: Open: should blame colours follow the commit id, or the graph lane or the run as in the mockup?](0115-open-blame-colours-by-commit.md) (2026-12-12)
@@ -354,6 +356,8 @@ Nobody but the maintainer decides these. Each record states the question and wha
 - [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (2026-12-13)
 - [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (2026-12-13)
 
+Items 10 to 14 of the 0.5.1 open list in the roadmap are engineering questions and are not design records.
+
 ## Working choices not confirmed by the maintainer
 
 These are in use. They were made by the person or agent named in each record, and the maintainer has not confirmed them.
@@ -367,7 +371,7 @@ These are in use. They were made by the person or agent named in each record, an
 - [DES-0039: The details panel has a fixed header, a scrolling message and a separately scrolling file list](0039-details-panel-layout.md) (2026-12-05)
 - [DES-0040: The commit file list gets a Path/Tree switch, and its tree is flat with one row per folder](0040-commit-path-tree-switch.md) (2026-12-05)
 - [DES-0041: The details panel adds a Committer row, the UTC offset, line counts and notes for special changes](0041-details-panel-additions.md) (2026-12-05)
-- [DES-0042: The words of the diff's special states were written by the package's author](0042-diff-state-wording.md) (2026-12-05)
+- [DES-0042: The diff's too-large, unchanged, missing, failed and MD5-failure states use wording the package's author wrote](0042-diff-state-wording.md) (2026-12-05)
 - [DES-0043: A click in the panel while a diff is shown gives the keyboard to the diff](0043-click-gives-keys-to-diff.md) (2026-12-05)
 - [DES-0044: On Windows, Ctrl+O and the tab "+" open a repository, because there is no native menu bar](0044-opening-on-windows-no-menu-bar.md) (2026-12-05)
 - [DES-0052: The remote's own HEAD pointer (origin/HEAD) is not listed](0052-remote-head-not-listed.md) (2026-12-06)
@@ -375,7 +379,7 @@ These are in use. They were made by the person or agent named in each record, an
 - [DES-0081: Search is a case-insensitive substring match, the hash matches by prefix, and results grow while loading](0081-search-working-choices.md) (2026-12-10)
 - [DES-0084: The finder's files are those of the selection, and greyed-out commands rank lower](0084-finder-working-choices.md) (2026-12-10)
 - [DES-0088: View choices and column widths are saved once for the app, not per repository](0088-view-choices-saved-once.md) (2026-12-10)
-- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md) (2026-12-11)
+- [DES-0090: Choosing an item in the finder does what a click in the panels does, and the finder lists at most 5,000 files](0090-finder-sources-package-13.md) (2026-12-11)
 - [DES-0091: New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls](0091-tabs-working-choices.md) (2026-12-11)
 - [DES-0092: Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced](0092-saving-restoring-working-choices.md) (2026-12-11)
 - [DES-0098: The About card paints the logo as paths, is 320 px wide and blocks the keys behind it](0098-about-dialog-working-choices.md) (2026-12-11)
