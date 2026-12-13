@@ -1,0 +1,41 @@
+name: Docs
+
+# Checks the documentation site and the links between the Markdown files. It is its own workflow so
+# that it never waits for, or slows, the Rust jobs of ci.yml. See docs/development/documentation-site.md.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - "iteration/**"
+      - "it[0-9]*/**"
+      - "docs/**"
+      - "docs-push/**"
+
+# A newer run on the same ref makes the older one pointless.
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the pinned documentation tools
+        run: |
+          python3 -m venv .venv-docs
+          .venv-docs/bin/pip install -r docs/requirements.txt
+      - name: Build the site (any warning fails)
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: .venv-docs/bin/mkdocs build --strict
+      - name: Check the links outside the site
+        run: python3 tools/check-doc-links.py
+      - name: Test the link check
+        run: python3 -m unittest discover -s tools -p 'test_check_doc_links.py'
