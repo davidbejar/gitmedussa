@@ -37,11 +37,11 @@ The roadmap will split this into iterations; this is the whole intended surface.
 | Brand assets | gitMedussa's own. GitKraken's name, logo, mascot, icons and images are never used. | 2026-11-30 |
 | Design review format | Interactive HTML mockup, iterated until approved. It is a design prototype and implies nothing about the final technology. | 2026-11-30 |
 | Main window | The main window mockup (tabs, toolbar, left panel, commit graph, right panel, palette and typeface) is approved as the look and feel. | 2026-11-30 |
-| Logo | Approved: concept D. A green Medusa face (curved inverted triangle, almond eyes, no mouth) with five multicolour snake-lanes rising upward, pink and blue crossing and swapping places, each ending in a small snake head in its lane colour with a forked tongue. Wordmark: "git" in green, "Medussa" in bold white (Inter). Artwork: [docs/design/logo](logo/). | 2026-11-30 |
-| Screens and interactions | The mockups of the right-click and drag-and-drop menus, the diff view (unified, split, inline, word-level), file history and blame, the merge conflict tool, interactive rebase, and the fuzzy finder and command palette are approved as designed. The blame file view is left as drawn; panel widths are tuned in the real application. Sources: [docs/design/mockup](mockup/). | 2026-11-30 |
+| Logo | Approved: concept D. A green Medusa face (curved inverted triangle, almond eyes, no mouth) with five multicolour snake-lanes rising upward, pink and blue crossing and swapping places, each ending in a small snake head in its lane colour with a forked tongue. Wordmark: "git" in green, "Medussa" in bold white (Inter). Artwork: [docs/design/logo](logo/README.md). | 2026-11-30 |
+| Screens and interactions | The mockups of the right-click and drag-and-drop menus, the diff view (unified, split, inline, word-level), file history and blame, the merge conflict tool, interactive rebase, and the fuzzy finder and command palette are approved as designed. The blame file view is left as drawn; panel widths are tuned in the real application. Sources: [docs/design/mockup](mockup/README.md). | 2026-11-30 |
 | Commit menu | "Edit commit message" stays in the commit and branch menus, as in the original. | 2026-11-30 |
 
-The mockup sources are in [docs/design/mockup](mockup/).
+The mockup sources are in [docs/design/mockup](mockup/README.md).
 
 ### Logo
 
@@ -191,7 +191,7 @@ Taken by the author of package 2 of the 0.4.1 round; the maintainer has not deci
 ## Iteration 5: file history and blame
 
 Decided on 2026-12-11 in the question dialog. The approved mockup is
-[History.dc.html](mockup/History.dc.html), built as drawn except where a row below says otherwise.
+[History.dc.html](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html), built as drawn except where a row below says otherwise.
 Only the sentence and the chosen option in the "Where a file's history starts" row are the
 maintainer's own words; other quoted text is the names of buttons, rows and menu items. This table
 is what was decided. The history screen (package 5) is built against it; what was built, and where
@@ -223,7 +223,7 @@ and the [roadmap](../roadmap.md#iteration-5-file-history-and-blame).
 ### The file history screen as built (iteration 5, package 5)
 
 What was built against the table above, and how the screen differs from the
-[mockup](mockup/History.dc.html). Only the first list below is decided; the working choices were
+[mockup](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html). Only the first list below is decided; the working choices were
 made by the package's author while building, none of them was asked of the maintainer, and each can
 be changed.
 
@@ -296,7 +296,7 @@ answered, the search box works as before and Escape in it gives the keyboard bac
 ### The File view and the blame as built (iteration 5, package 6)
 
 What was built against the table "Iteration 5: file history and blame", and how it differs from the
-[mockup](mockup/History.dc.html). The decisions are the maintainer's, from 2026-12-11; everything
+[mockup](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html). The decisions are the maintainer's, from 2026-12-11; everything
 under "Working choices" and "Differences from the mockup" is the package author's own choice. None
 of it was asked of the maintainer, and each point can be changed. Found by reading the mockup's
 markup against the code; no screenshot was taken or compared, because capturing the screen needs
@@ -448,7 +448,7 @@ by the package's author; none was asked of the maintainer.
 ### The right-click menu on a file as built (iteration 5, package 8)
 
 What was built against the "Ways in" and "Which view opens first" rows above and the mockup
-[Menus.dc.html](mockup/Menus.dc.html). The first part is decided; the second part is the working
+[Menus.dc.html](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/Menus.dc.html). The first part is decided; the second part is the working
 choices of the package's author, none of which was asked of the maintainer, and each can be changed.
 
 **Decided** (the table above, maintainer's decision of 2026-12-11):

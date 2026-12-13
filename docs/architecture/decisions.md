@@ -1815,3 +1815,35 @@ The window's shell element has the key context `MainWindow`. Without a context o
 nothing inside the window focused (the welcome screen) the context stack is empty and the
 Windows form of the right panel key (`!TextInput`) is false there, so it did nothing; the Windows
 CI run found it. A test binds that form on any host and tries it on the welcome screen.
+
+## Decisions of 2026-12-13: the documentation push
+
+Decided by the maintainer on 2026-12-13, for a documentation-only push on version 0.5.1 (no change
+to the application's behaviour and no version change). A later package of the push turns these
+entries, and the older ones in this file, into numbered decision records.
+
+1. **README.** It is rewritten for a developer who has never heard of the tool: what it is, a
+   picture, what you can do with it, why it is fast in plain words, how to get it. Then, with equal
+   weight, how the project is built by one maintainer with AI agents. The old README was judged low
+   quality: wrong order, assumed knowledge, too technical.
+2. **Voice.** Confident and plain. Short concrete sentences, benefits first, a figure only where it
+   impresses at a glance, no hype words. The Medusa theme is a light touch (name, logo, one or two
+   phrases), not in every heading.
+3. **Technical detail is linked, not shown, in the README.** Benchmark gates, measures and methods
+   are linked from it. "Lightning fast, low memory" in plain words is enough there.
+4. **More pictures.** Stills and two or three short animations of the application on an invented
+   demo repository. Mac pictures only; the start of the status-bar path is redacted.
+5. **A documentation site.** MkDocs with the Material theme, published on GitHub Pages by a
+   workflow. Parts: User guide; Architecture; Performance; Development and method; Security (how
+   the application handles your data, a threat model, releases and supply chain; no
+   vulnerability-reporting page).
+6. **Decision records.** One numbered record per decision (architecture and design): status, date,
+   context, options considered, decision, consequences, links.
+7. **Diagrams.** Mermaid in the pages, plus a few hand-drawn SVG pictures for the key ones.
+8. **Moving documents.** Existing documents may be moved, split and renamed freely. Nothing is
+   lost. Old paths referenced from `CLAUDE.md`, code comments, scripts and workflows are updated,
+   and a check proves no link is broken.
+9. **Detail.** A high level of technical detail in the site's technical parts, including
+   architecture decisions and diagrams.
+
+How the site is built, checked and published: [documentation-site.md](../development/documentation-site.md).

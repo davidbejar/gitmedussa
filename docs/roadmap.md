@@ -136,7 +136,7 @@ the maintainer decides what to do.
 - Nothing uses `osascript`: it raises permission dialogs.
 
 GPUI stops drawing when the window is not visible, which includes a locked screen (see
-[spikes/probe-gpui/NOTES.md](../spikes/probe-gpui/NOTES.md)). If the screen is locked anyway, or the
+[spikes/probe-gpui/NOTES.md](https://github.com/davidbejar/gitmedussa/blob/main/spikes/probe-gpui/NOTES.md)). If the screen is locked anyway, or the
 Mac is on battery, the run waits and the report says so.
 
 ## Milestone 1, iteration by iteration
@@ -193,7 +193,7 @@ Dated 2026-12-03. All six packages are reviewed and merged into `iteration/0-fou
   not adopted, see the [architecture decisions](architecture/decisions.md).)
 - **b. Parallel work.** [parallel-work.md](development/parallel-work.md): one git worktree per
   actor, separate build folders, at most two builds at once.
-- **c. Skeleton.** The Cargo workspace and its crates (see [crates/README.md](../crates/README.md)),
+- **c. Skeleton.** The Cargo workspace and its crates (see [crates/README.md](https://github.com/davidbejar/gitmedussa/blob/main/crates/README.md)),
   an empty window with the product name, and CI on macOS arm64, Windows x64 and Windows ARM64.
 - **d. Installers.** A `.dmg` and Inno Setup installers for Windows x64 and ARM64, built by CI;
   see [packaging.md](development/packaging.md).
@@ -202,7 +202,7 @@ Dated 2026-12-03. All six packages are reviewed and merged into `iteration/0-fou
 - **f. Product benchmark.** Bench flags in the product, the script and analyser in `tools/bench/`,
   results and rules in [docs/benchmarks/](benchmarks/README.md).
 
-**Official benchmark, attempt 1** ([summary](benchmarks/iteration-0/attempt-1-20261203T113806Z/summary.md)).
+**Official benchmark, attempt 1** ([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-0/attempt-1-20261203T113806Z/summary.md)).
 On the maintainer's Mac (M1 Pro, 120 Hz display, on mains power). Result: nothing gated yet. All
 three gates are "not measurable yet": they need the 100,000-commit repository and scrolling, which
 arrive in iteration 1. Recorded figures for the empty window, not gates:
@@ -270,7 +270,7 @@ Dated 2026-12-04. All ten packages are built, reviewed and merged into `iteratio
 Package 9 was built in two halves: the groundwork in parallel with the graph view (package 8), and
 the repository scenarios after it.
 
-**Official benchmark, attempt 1** ([summary](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md)).
+**Official benchmark, attempt 1** ([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md)).
 Commit `5e81bbf`, clean working tree, on the maintainer's Mac (M1 Pro, 120 Hz display, on mains
 power), dataset `synthetic-100k` (100,000 commits). Result: **PASS**, all three gates, in one
 valid pass with no discarded run.
@@ -303,7 +303,7 @@ Installers from CI for the same commit (sizes of the CI artefacts, which are zip
 1,000,000 bytes): macOS arm64 `.dmg` 2.0 MB, Windows x64 setup 4.1 MB, Windows ARM64 setup 3.8 MB.
 Iteration 0, same measure: 1.9, 4.0 and 3.7 MB.
 
-Results folder: [docs/benchmarks/iteration-1/](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md).
+Results folder: [docs/benchmarks/iteration-1/](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md).
 
 Tried by hand by the maintainer (2026-12-04):
 
@@ -398,7 +398,7 @@ last round of documentation corrections follows it. Several packages were built 
 step, and some were resumed after review findings.
 
 **Official benchmark, attempt 1**
-([summary](benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md)). Commit `9a89533`, clean
+([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md)). Commit `9a89533`, clean
 working tree, on the maintainer's Mac (M1 Pro, 16 GB, 120 Hz display, on mains power), dataset
 `synthetic-100k` (100,000 commits). Result: **PASS**, all three gates, in one valid pass with no
 discarded run. The script waited 771 s for its conditions (the Mac's screen was locked at first;
@@ -668,11 +668,11 @@ passed all three gates. Attempt 2 was not a retry after a miss. It was run after
 the anomalies of attempt 1, and the product code and the script were not changed between them.
 
 - Attempt 1
-  ([summary](benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md)): commit
+  ([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md)): commit
   `d95d751`. The script waited 0 s for its conditions. Its launches sum to about 20.0 minutes
   (1,200 s, of which 664 s are the two discarded scroll launches).
 - Attempt 2
-  ([summary](benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md)): commit
+  ([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md)): commit
   `fb5d2a3`, the merge of attempt 1's close-out; only documents differ from `d95d751`. The script
   waited 1,649 s: the screen was locked until it was unlocked. Nothing was discarded. Its launches
   sum to about 8.9 minutes (535 s).
@@ -972,7 +972,7 @@ branch, checked against `git log --first-parent --merges`.
 working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power), dataset `synthetic-100k`
 (100,000 commits), release build. The script waited 0 s for its conditions (load average 5.05 at
 the start, 2.77 at the end), so the conditions were met. Summary:
-[iteration-3/attempt-1-20261209T131906Z](benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
+[iteration-3/attempt-1-20261209T131906Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
 
 | Gate | Limit | Figure | Verdict |
 |---|---|---|---|
@@ -1029,7 +1029,7 @@ tags and stashes. The gates apply to `synthetic-100k` only (the maintainer's dec
 top of `6f10aa7` (only the benchmark results of the first run were added), with a clean tree, after
 the script waited 101 s for its conditions (load average 9.99 at the start, 4.52 at the end).
 Summary:
-[iteration-3-refs/attempt-1-20261209T141117Z](benchmarks/iteration-3-refs/attempt-1-20261209T141117Z/summary.md).
+[iteration-3-refs/attempt-1-20261209T141117Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3-refs/attempt-1-20261209T141117Z/summary.md).
 Figures: first rows median 235 ms, worst of 10 launches 245 ms; idle memory median 84.8 MB, worst
 of 3 runs 85.0 MB; growth after the five-minute scroll -1.8 % (111.9 MB to 109.9 MB); empty window
 to first frame 186.2 ms from `main`; scroll frame p95 9.7 ms, p99 12.6 ms, maximum 129.3 ms over
@@ -1059,9 +1059,9 @@ recorded speed measurements, and no gate launches). They are not gate attempts a
 verdict. The plain data set was run on `de32a32` and the refs data set on `b9e0e7e`, a results-only
 commit on top of it; both trees were clean. A separate Sonnet, medium agent made the runs.
 Summaries:
-[iteration-3-recorded/attempt-1-20261209T155315Z](benchmarks/iteration-3-recorded/attempt-1-20261209T155315Z/summary.md)
+[iteration-3-recorded/attempt-1-20261209T155315Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3-recorded/attempt-1-20261209T155315Z/summary.md)
 and
-[iteration-3-recorded-refs/attempt-1-20261209T155606Z](benchmarks/iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md).
+[iteration-3-recorded-refs/attempt-1-20261209T155606Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md).
 
 | Figure | `synthetic-100k` | `synthetic-100k-refs` |
 |---|---|---|
@@ -1957,7 +1957,7 @@ working choices.
 on commit `e5b8c2b`, clean working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power),
 dataset `synthetic-100k` (100,000 commits), release build. The script waited 0 s for its
 conditions (load average 6.71 at the start, 5.34 at the end). Summary:
-[iteration-4/attempt-1-20261210T212136Z](benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md).
+[iteration-4/attempt-1-20261210T212136Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md).
 
 | Gate | Limit | Iteration 4 | Iteration 3 |
 |---|---|---|---|
@@ -2103,7 +2103,7 @@ package 5 tip were green on all three systems.
 **Benchmark: official attempt 1 of the round passed all three gates.** The run is on commit
 `d81b4c9` (the tip before package 5, which changes no application code), clean working tree, on the
 maintainer's Mac, dataset `synthetic-100k`. Summary:
-[iteration-4-fixes/attempt-1-20261211T085024Z](benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md).
+[iteration-4-fixes/attempt-1-20261211T085024Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md).
 
 | Gate | Limit | Fix round | Iteration 4 |
 |---|---|---|---|
@@ -2177,7 +2177,7 @@ that last changed it, and jump from there to the commit.
 **Go.** The maintainer gave the go on 2026-12-11. The iteration runs on the branch
 `iteration/5-history-blame`, cut from main at `4e359d3`. Work branches are `it5/<name>`, each in
 its own worktree. The version is 0.5.0, in the workspace `Cargo.toml` only; a release follows only on
-the maintainer's word. The mockup is [History.dc.html](design/mockup/History.dc.html).
+the maintainer's word. The mockup is [History.dc.html](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html).
 
 **Decisions of the interview of 2026-12-11.** Recorded in the
 [design decisions](design/decisions.md#iteration-5-file-history-and-blame) and the
@@ -2286,7 +2286,7 @@ What the user gets:
 on commit `85df4864`, clean working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power),
 dataset `synthetic-100k` (100,000 commits, with the long file), release build. The script waited 0 s
 for its conditions; the load average was 5.76 at the start and 2.72 at the end. Summary:
-[iteration-5/attempt-1-20261212T025544Z](benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md).
+[iteration-5/attempt-1-20261212T025544Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md).
 
 | Gate | Limit | Iteration 5 | Fix round (0.4.1) |
 |---|---|---|---|
@@ -2592,7 +2592,7 @@ Package 9 is this close-out (the benchmark result and these documents).
 
 **Benchmark: official attempt 1 passed all three gates.** The run is on commit `078596762d`,
 working tree clean, on the maintainer's Mac, dataset `synthetic-100k`. Summary:
-[iteration-5-fixes/attempt-1-20261213T000406Z](benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md).
+[iteration-5-fixes/attempt-1-20261213T000406Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md).
 
 | Gate | Limit | Fix round 0.5.1 | Iteration 5 (0.5.0) |
 |---|---|---|---|
@@ -2793,6 +2793,16 @@ the decisions of 2026-12-08 in the [architecture decisions](architecture/decisio
 - A Git process that cannot be killed is given up after 30 s and stays a zombie until exit on macOS
   (item 27).
 
+### Documentation push (version 0.5.1, no new version)
+
+Decided 2026-12-13 by the maintainer, in the nine decisions recorded in the
+[architecture decisions](architecture/decisions.md) under "Decisions of 2026-12-13: the
+documentation push". It is documentation only: a new README, a documentation site built with
+MkDocs and published on GitHub Pages, and numbered decision records. It changes no behaviour of
+the application and no version: the product stays at 0.5.1. It changes documents only; the application
+and its version stay as they are. It reaches main through one pull request from the branch `docs/documentation-push`.
+How the site is built and published: [documentation-site.md](development/documentation-site.md).
+
 ## Milestones 2 to 4
 
 These are in outline only and are detailed after milestone 1, when its lessons are known.
@@ -2844,7 +2854,7 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`; moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84` (fix round after iteration 3) | [architecture decisions](architecture/decisions.md) |
 | Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](architecture/decisions.md) |
 | When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
-| Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
+| Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md) |
 | Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |
 
 Settled in the interview of 2026-12-08:
