@@ -780,6 +780,9 @@ class Builder(object):
                 area = self.r.pick(self.areas)
                 continue
             path = self.r.weighted(pool)
+            if path in (LONG_OLD, LONG_NEW) and self.r.chance(0.3):
+                # a cross-team fix: the long file has many hands
+                who = self.author_of(self.r.pick(self.areas), None)
             text = b.state[path]
             op = self.r.weighted([("add", 5), ("tweak", 4), ("log", 1), ("remove", 1)])
             fn = {"add": self.op_add, "tweak": self.op_tweak, "log": self.op_logline, "remove": self.op_remove}[op]
@@ -1043,7 +1046,7 @@ class Builder(object):
                     # a branch forked before the rename never merges into a tree that has it unless it left the file alone
                     self.merge(b, into, r.below(3))
                     b.live = False
-                    if r.chance(0.18) and len(self.kept) < 6:
+                    if r.chance(0.18) and len(self.kept) < 4:
                         b.keep_ref = True
                         self.kept.append(b)
                     continue

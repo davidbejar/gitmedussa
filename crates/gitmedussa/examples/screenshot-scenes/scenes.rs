@@ -22,15 +22,15 @@
 //! | `scroll PIXELS`, `scroll-row N` | scrolls the graph by pixels, or puts row N at the top |
 //! | `history START-HEX PATH [file] [blame]` | opens the file history of PATH from that commit |
 //! | `close-history` | closes the file history |
-//! | `finder`, `about`, `escape` | opens the finder or the About card, or presses Escape |
+//! | `finder`, `commands`, `about`, `escape` | opens the finder, the command palette or the About card, or presses Escape |
 //! | `key KEYSTROKE` | presses a key combination, for example `cmd-p` or `down` |
 //! | `type TEXT` | types text into whatever has the keyboard focus |
-//! | `mouse down\|up\|move X Y [right]` | sends a pointer event at window point (X, Y) |
+//! | `mouse down\|up\|move X Y [right] [held]` | sends a pointer event at window point (X, Y); `held` on a move says the left button is down (a drag) |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
 //! | `state` | prints what is loaded and shown |
 
-use gitmedussa::{About, MainView, OpenFinder, ViewKind};
+use gitmedussa::{About, MainView, OpenFinder, OpenFinderCommands, ViewKind};
 use gitmedussa_core::ObjectId;
 use gpui::AppContext as _;
 use gpui::{
@@ -62,6 +62,7 @@ pub enum Command {
     },
     CloseHistory,
     Finder,
+    Commands,
     About,
     Escape,
     Key(String),
@@ -71,6 +72,7 @@ pub enum Command {
         x: f32,
         y: f32,
         right: bool,
+        held: bool,
     },
     Layout,
     Measure,
@@ -148,6 +150,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         }
         "close-history" => Command::CloseHistory,
         "finder" => Command::Finder,
+        "commands" => Command::Commands,
         "about" => Command::About,
         "escape" => Command::Escape,
         "key" if !rest.is_empty() => Command::Key(rest.trim().to_string()),
@@ -169,8 +172,21 @@ pub fn parse(line: &str) -> Result<Command, String> {
             };
             let x = coordinate("X")?;
             let y = coordinate("Y")?;
-            let right = parts.next() == Some("right");
-            Command::Mouse { kind, x, y, right }
+            let (mut right, mut held) = (false, false);
+            for flag in parts {
+                match flag {
+                    "right" => right = true,
+                    "held" => held = true,
+                    other => return Err(format!("unknown mouse option `{other}`")),
+                }
+            }
+            Command::Mouse {
+                kind,
+                x,
+                y,
+                right,
+                held,
+            }
         }
         "layout" => Command::Layout,
         "measure" => Command::Measure,
@@ -376,6 +392,10 @@ pub fn apply(
             window.dispatch_action(Box::new(OpenFinder), cx);
             "finder".to_string()
         }),
+        Command::Commands => with_window(window, cx, |window, cx| {
+            window.dispatch_action(Box::new(OpenFinderCommands), cx);
+            "command palette".to_string()
+        }),
         Command::About => with_window(window, cx, |window, cx| {
             window.dispatch_action(Box::new(About), cx);
             "about".to_string()
@@ -404,7 +424,13 @@ pub fn apply(
                 format!("typed {} characters", text.chars().count())
             })
         }
-        Command::Mouse { kind, x, y, right } => {
+        Command::Mouse {
+            kind,
+            x,
+            y,
+            right,
+            held,
+        } => {
             let (kind, position) = (*kind, point(px(*x), px(*y)));
             let button = if *right {
                 MouseButton::Right
@@ -428,7 +454,7 @@ pub fn apply(
                 }),
                 PointerKind::Move => PlatformInput::MouseMove(MouseMoveEvent {
                     position,
-                    pressed_button: None,
+                    pressed_button: held.then_some(MouseButton::Left),
                     modifiers,
                 }),
             };
@@ -525,7 +551,18 @@ mod parse_tests {
                 kind: PointerKind::Down,
                 x: 10.5,
                 y: 20.0,
-                right: true
+                right: true,
+                held: false
+            })
+        );
+        assert_eq!(
+            parse("mouse move 1 2 held"),
+            Ok(Command::Mouse {
+                kind: PointerKind::Move,
+                x: 1.0,
+                y: 2.0,
+                right: false,
+                held: true
             })
         );
         assert_eq!(

@@ -233,6 +233,13 @@ fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
     assert_eq!(finder.read_with(cx, |f, cx| f.query(cx)), "Second");
     assert!(run(cx, window, "escape").is_ok());
     assert!(main.read_with(cx, |m, _| m.finder_view().is_none()));
+    assert!(run(cx, window, "commands").is_ok());
+    let palette = main.read_with(cx, |m, _| m.finder_view().expect("the palette is open"));
+    assert_eq!(
+        palette.read_with(cx, |f, _| f.mode()),
+        gitmedussa::FinderMode::Commands
+    );
+    assert!(run(cx, window, "escape").is_ok());
     let _ = std::fs::remove_dir_all(&folder);
 }
 

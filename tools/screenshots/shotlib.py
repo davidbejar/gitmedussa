@@ -1,0 +1,268 @@
+"""The pieces of the documentation's picture tooling that work on pixels and on windows.
+
+Nothing here captures anything by itself. `capture_window` is the only function that takes a
+picture, it takes one window by its id (`screencapture -l <id> -o -x`), and the caller says which
+window: the one of the process this tooling started (`find_window`). `redact_status_path`,
+`assemble_animation` and `optimise_png` work on image files and on `PIL.Image` objects only.
+
+Needs Pillow; `find_window` needs `pyobjc-framework-Quartz` (macOS). Both are imported when
+they are used, so the geometry functions and their tests run without either of them.
+Python 3.9 or later.
+"""
+import io
+import os
+import subprocess
+
+# The status bar of the application (crates/gitmedussa/src/shell/status_bar.rs): 26 points
+# high at the bottom of the window, text 11.5 points, 12 points of padding at the left.
+STATUS_BAR_HEIGHT_PT = 26.0
+STATUS_TEXT_LEFT_PT = 12.0
+# How far past the end of the folder-name-less path the box reaches, and how far left of the text
+# it starts, in points. The box is made wider than the text on purpose: too much is covered, never too little.
+REDACTION_MARGIN_PT = 2.0
+BOX_COLOUR = (0, 0, 0)
+
+
+class RedactionError(Exception):
+    """The start of the path could not be covered with certainty; the picture must not be used."""
+
+
+# --------------------------------------------------------------------------------------------
+# Redaction of the start of the status-bar path.
+# --------------------------------------------------------------------------------------------
+
+
+def scale_of(image_width_px, window_width_pt):
+    """Pixels per point of a captured window: the image is the whole window, so its width over
+    the window's width in points (2.0 on a Retina display)."""
+    if window_width_pt <= 0 or image_width_px <= 0:
+        raise RedactionError("no window width to work out the scale from")
+    return float(image_width_px) / float(window_width_pt)
+
+
+def status_path_rect(image_size, scale, prefix_end_pt, margin_pt=REDACTION_MARGIN_PT):
+    """The rectangle, in pixels, that covers the start of the status-bar path: from just left of
+    where the text starts to `margin_pt` past the end of the part of the path before the
+    repository's folder (`prefix_end_pt`, measured by the application itself, the `measure`
+    command of the screenshot example). It spans the whole height of the bar, anchored to the
+    bottom-left corner of the image. Returns (left, top, right, bottom), right and bottom
+    exclusive. This is the function that says what is covered: the test pins it."""
+    width, height = image_size
+    left = max(0, int(round((STATUS_TEXT_LEFT_PT - 6.0) * scale)))
+    right = min(width, int(round((prefix_end_pt + margin_pt) * scale)) + 1)
+    top = max(0, height - int(round(STATUS_BAR_HEIGHT_PT * scale)) + max(1, int(round(scale))))
+    if right <= left:
+        raise RedactionError("the box is empty: prefix_end_pt=%r" % (prefix_end_pt,))
+    return (left, top, right, height)
+
+
+def ink_extent_of_status_text(image, scale, gap_pt=12.0, threshold=40):
+    """Fallback when the application could not measure the path: the right edge, in pixels, of
+    the first run of text in the status bar (the path), found from the picture. The path is one
+    run, followed by a gap of 16 points before the branch name; a gap of `gap_pt` points ends it.
+    Raises RedactionError when there is no text at all."""
+    pixels = image.convert("RGB").load()
+    width, height = image.size
+    top = height - int(round(STATUS_BAR_HEIGHT_PT * scale)) + max(1, int(round(scale))) + 1
+    background = pixels[width // 2, height - 2]
+    first = None
+    last = None
+    quiet = 0
+    for x in range(int(STATUS_TEXT_LEFT_PT * scale) - int(2 * scale), width):
+        inked = False
+        for y in range(top, height - 1):
+            p = pixels[x, y]
+            if sum(abs(p[i] - background[i]) for i in range(3)) > threshold:
+                inked = True
+                break
+        if inked:
+            if first is None:
+                first = x
+            last = x
+            quiet = 0
+        elif first is not None:
+            quiet += 1
+            if quiet >= gap_pt * scale:
+                break
+    if first is None:
+        raise RedactionError("no text found in the status bar")
+    return last + 1
+
+
+def redact(image, rect, colour=BOX_COLOUR):
+    """Fills `rect` with a solid box, in place. Returns the rectangle."""
+    from PIL import ImageDraw  # imported here: see the module header
+
+    left, top, right, bottom = rect
+    ImageDraw.Draw(image).rectangle([left, top, right - 1, bottom - 1], fill=colour)
+    return rect
+
+
+def rect_is_solid(image, rect, colour=BOX_COLOUR):
+    """True when every pixel of `rect` is exactly `colour` (the check a reviewer's eye makes)."""
+    left, top, right, bottom = rect
+    pixels = image.convert("RGB").load()
+    want = tuple(colour)
+    for y in range(top, bottom):
+        for x in range(left, right):
+            if pixels[x, y] != want:
+                return False
+    return True
+
+
+def redact_status_path(image, scale, prefix_end_pt=None):
+    """Covers the start of the status-bar path in `image` and returns the covered rectangle.
+
+    With `prefix_end_pt` (measured by the application) the box ends just after the part of the
+    path that comes before the repository's folder name. Without it the whole path text is
+    covered, folder name included: nothing leaks, and the picture is not fit to publish unless
+    the caller accepts that. A picture whose status bar has no text raises RedactionError."""
+    if prefix_end_pt is not None:
+        rect = status_path_rect(image.size, scale, prefix_end_pt)
+    else:
+        end_px = ink_extent_of_status_text(image, scale)
+        rect = status_path_rect(image.size, scale, end_px / scale - REDACTION_MARGIN_PT)
+    redact(image, rect)
+    if not rect_is_solid(image, rect):
+        raise RedactionError("the box is not solid after drawing it")
+    return rect
+
+
+def redact_rects(image, rects_pt, scale):
+    """Covers extra regions (given in points from the top-left of the image: the finder's path
+    text, a welcome screen's recent list) and returns the rectangles in pixels."""
+    out = []
+    for left, top, right, bottom in rects_pt:
+        rect = (int(round(left * scale)), int(round(top * scale)), int(round(right * scale)), int(round(bottom * scale)))
+        redact(image, rect)
+        out.append(rect)
+    return out
+
+
+# --------------------------------------------------------------------------------------------
+# Files: stills and animations.
+# --------------------------------------------------------------------------------------------
+
+
+def optimise_png(image, path, palette=False):
+    """Writes `image` as a PNG, lossless by default (`optimize=True`). With `palette=True` the
+    colours are reduced to 256 (adaptive, no dithering), which is much smaller and fine for a
+    flat user interface; the caller decides when a picture is too big. Returns the size in bytes."""
+    to_save = image.convert("RGB")
+    if palette:
+        to_save = to_save.quantize(colors=256, method=2, dither=0)
+    to_save.save(path, format="PNG", optimize=True)
+    return os.path.getsize(path)
+
+
+def resized(image, width):
+    """`image` scaled to `width` pixels wide, keeping its proportions."""
+    from PIL import Image
+
+    if image.width <= width:
+        return image
+    height = int(round(image.height * float(width) / image.width))
+    return image.resize((width, height), Image.LANCZOS)
+
+
+def assemble_animation(frames, durations_ms, out_path, kind="webp", width=None, quality=80):
+    """Writes an animation. `frames` are PIL images, `durations_ms` the time each is shown (one
+    number for all, or a list). `kind` is "webp" (animated WebP, lossy at `quality`) or "gif"
+    (256 colours, the fallback). `width` shrinks every frame first. Returns the size in bytes."""
+    if not frames:
+        raise ValueError("no frames")
+    if isinstance(durations_ms, int):
+        durations_ms = [durations_ms] * len(frames)
+    if len(durations_ms) != len(frames):
+        raise ValueError("one duration per frame")
+    frames = [resized(f.convert("RGB"), width) if width else f.convert("RGB") for f in frames]
+    if kind == "webp":
+        frames[0].save(out_path, format="WEBP", save_all=True, append_images=frames[1:],
+                       duration=list(durations_ms), loop=0, quality=quality, method=4)
+    elif kind == "gif":
+        paletted = [f.quantize(colors=256, method=2, dither=0) for f in frames]
+        paletted[0].save(out_path, format="GIF", save_all=True, append_images=paletted[1:],
+                         duration=list(durations_ms), loop=0, optimize=True, disposal=1)
+    else:
+        raise ValueError("kind is webp or gif")
+    return os.path.getsize(out_path)
+
+
+def fit_animation(frames, durations_ms, out_path, max_bytes, kind="webp", widths=(1200, 1000, 900, 800, 720, 640), qualities=(80, 70, 60, 50)):
+    """Tries smaller widths and lower qualities until the file is under `max_bytes`. Returns
+    (size, width, quality) of the file written. Raises if even the smallest is too big."""
+    last = None
+    for width in widths:
+        for quality in (qualities if kind == "webp" else (None,)):
+            size = assemble_animation(frames, durations_ms, out_path, kind=kind, width=width, quality=quality or 80)
+            last = (size, width, quality)
+            if size <= max_bytes:
+                return last
+    raise RuntimeError("the animation stays above %d bytes: last try %r" % (max_bytes, last))
+
+
+def drop_repeats(frames, durations_ms):
+    """Merges neighbouring identical frames into one that lasts as long as both: a hold costs
+    one frame, not many."""
+    from PIL import ImageChops
+
+    out_frames = [frames[0]]
+    out_durations = [durations_ms[0]]
+    for frame, duration in zip(frames[1:], durations_ms[1:]):
+        if ImageChops.difference(frame.convert("RGB"), out_frames[-1].convert("RGB")).getbbox() is None:
+            out_durations[-1] += duration
+        else:
+            out_frames.append(frame)
+            out_durations.append(duration)
+    return out_frames, out_durations
+
+
+# --------------------------------------------------------------------------------------------
+# Windows: only the one this tooling started.
+# --------------------------------------------------------------------------------------------
+
+
+def screen_capture_allowed():
+    """Whether this process may read other processes' window pictures (`screencapture -l` needs
+    the same permission, under System Settings, Privacy and Security, Screen & System Audio
+    Recording, for the terminal program that runs this). Does not capture and does not prompt."""
+    import Quartz
+
+    return bool(Quartz.CGPreflightScreenCaptureAccess())
+
+
+def find_window(pid):
+    """(window id, (width, height) in points) of the biggest normal on-screen window owned by
+    process `pid`, or None. Only the keys owner pid, layer, number and bounds are read; the
+    titles and names of other programs' windows are never looked at."""
+    import Quartz
+
+    listing = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
+    best = None
+    for entry in listing or []:
+        if entry.get(Quartz.kCGWindowOwnerPID) != pid or entry.get(Quartz.kCGWindowLayer) != 0:
+            continue
+        bounds = entry.get(Quartz.kCGWindowBounds) or {}
+        size = (float(bounds.get("Width", 0)), float(bounds.get("Height", 0)))
+        if size[0] <= 0 or size[1] <= 0:
+            continue
+        if best is None or size[0] * size[1] > best[1][0] * best[1][1]:
+            best = (int(entry[Quartz.kCGWindowNumber]), size)
+    return best
+
+
+def capture_command(window_id, out_path):
+    """The command that captures one window: by id, no shadow (-o), no sound (-x). Never the screen."""
+    return ["/usr/sbin/screencapture", "-l", str(int(window_id)), "-o", "-x", out_path]
+
+
+def capture_window(window_id, out_path):
+    """Captures the window with this id into `out_path` (a PNG) and returns the image."""
+    from PIL import Image
+
+    subprocess.run(capture_command(window_id, out_path), check=True, timeout=20)
+    with open(out_path, "rb") as f:
+        data = f.read()
+    image = Image.open(io.BytesIO(data))
+    image.load()
+    return image
