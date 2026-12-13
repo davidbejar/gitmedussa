@@ -140,8 +140,9 @@ chip and a generated test repository of 100,000 commits and about 400 branches. 
 
 - **About a fifth of a second** from launch to the first rows on screen: a median of 217 ms over
   ten launches, after one warm-up launch.
-- **About 80 to 110 MB of memory** with that repository open: 78.4 MB just after it opened, and
-  about 107 MB while scrolling through it for five minutes, growing by less than 1 % in that time.
+- **About 80 to 110 MB of memory** with that repository open: 78.4 MB at rest before any
+  scrolling, and about 107 MB while scrolling through it for five minutes, growing by less than 1 %
+  in that time. Three repositories of that size open as tabs take about 120 MB at rest.
 - **8.3 ms per frame** at the median while scrolling, one refresh of the 120 Hz display; 99 % of
   frames took 10.8 ms or less.
 
