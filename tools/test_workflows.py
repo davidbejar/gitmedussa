@@ -339,6 +339,14 @@ class DocsWorkflows(unittest.TestCase):
         self.assertNotRegex(text, r":\s*write\b")
         self.assertIn("mkdocs build --strict", text)
 
+    def test_docs_workflow_checks_the_links_of_the_built_site_after_the_build(self):
+        # MkDocs reports a link to a page the site leaves out only as an INFO line, so the strict
+        # build passes; tools/check-site-links.py reads the built site and fails on it.
+        text = strip_comments(read(WORKFLOWS, "docs.yml"))
+        self.assertRegex(text, r"python3 tools/check-site-links\.py --base /gitmedussa/ site\b")
+        self.assertLess(text.index("mkdocs build --strict"), text.index("tools/check-site-links.py"))
+        self.assertIn("test_check_site_links.py", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,8 +29,7 @@ is a set of pure functions with no thread and no Git run;
 [`crates/gitmedussa/src/graph/refreshing.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/refreshing.rs)
 wires it into the window.
 
-<!-- decision: File watcher (Decided table) -->
-The watcher uses the systems' own calls rather than the `notify` crate. The measurements behind that choice are in the [watcher comparison](watcher-comparison.md), and the decision in the [decision records](../decisions/index.md).
+The watcher uses the systems' own calls rather than the `notify` crate. The measurements behind that choice are in the [watcher comparison](watcher-comparison.md), and the decision in [ADR-0073](../decisions/adr/0073-use-our-own-calls-to-the-os-for-file-watching.md).
 
 ## What is watched
 

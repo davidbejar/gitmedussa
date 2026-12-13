@@ -5,7 +5,7 @@ How the panes are resized with one shared divider, how sizes are saved, and the 
 Decision records that rely on it: [ADR-0113](../../decisions/adr/0113-give-each-saved-size-exactly-one-settings-key.md). Moved whole from "Fix round 0.5.1 (package 3): the shared divider and the saved layout" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
 
 What the user sees and the rules are in the
-[design decisions](../../design/decisions.md).
+[design note](../../design/notes/shared-divider.md) and the [design records](../../decisions/design/index.md).
 The choices below are the package author's working choices unless a decision is named.
 
 **Modules** (`crates/gitmedussa/src/shell/divider/`).

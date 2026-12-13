@@ -102,9 +102,7 @@ file arrives through GPUI.
 | `raw-window-handle` 0.6 | application, Windows only | To get the window's `HWND` from GPUI for the title bar call |
 | `embed-resource` 3 | application, build time | Embeds the icon and version information in the Windows executable |
 
-<!-- decision: Diff engine (Decided table) -->
-<!-- decision: Decision of 2026-12-10 (iteration 4, package 8): the finder's matcher -->
-The reasons for the diff library and the matcher are recorded as decisions; see the [decision records](../decisions/index.md).
+The reasons for the diff library and the matcher are recorded as decisions: [ADR-0044](../decisions/adr/0044-compute-line-diffs-in-rust.md) (line diffs computed in Rust), [ADR-0053](../decisions/adr/0053-use-gix-imara-diff.md) (the diff crates; a working choice, not confirmed) and [ADR-0103](../decisions/adr/0103-use-nucleo-matcher-without-rayon.md) (the finder's matcher).
 
 Some system calls are declared by hand rather than through a bindings crate: the three
 process-group or job-object calls of the Git engine on each system

@@ -11,9 +11,7 @@ processes live long, what is never run, what the engine does not guarantee, and 
 stopped. The full tables (every invocation, every option and variable, every constant) are in the
 [reference](reference.md#git-runs).
 
-<!-- decision: Git engine (Decided table) -->
-<!-- decision: Which Git (Decided table) -->
-Using the installed Git rather than a library or a bundled copy is a recorded decision; see the [decision records](../decisions/index.md).
+Using the installed Git rather than a library or a bundled copy is a recorded decision: [ADR-0014](../decisions/adr/0014-let-the-git-program-do-the-git-work.md) (the `git` program does the Git work; its read path was later amended by [ADR-0023](../decisions/adr/0023-read-through-long-lived-git-processes.md)) and [ADR-0015](../decisions/adr/0015-use-the-git-installed-on-the-machine.md) (the installed Git, none bundled).
 
 ## Typed runs
 
@@ -81,8 +79,7 @@ or newer". The crate guide, [`crates/README.md`](https://github.com/davidbejar/g
 gives this check as about 10 ms on a Mac and 35 to 45 ms on Windows, undated and with no machine
 named.
 
-<!-- decision: Decided: minimum Git version 2.31.0 -->
-The minimum version and its evidence are a recorded decision; see the [decision records](../decisions/index.md).
+The minimum version and its evidence are a recorded decision: [ADR-0089](../decisions/adr/0089-require-git-2-31-0.md).
 
 ## Opening a repository, and pinning it
 
@@ -123,9 +120,7 @@ starting `git` costs about 9 ms on macOS, 34 ms on Windows x64 and 46 ms on Wind
 request, against 15 to 45 ms for a `git` run of its own. So object contents (commit objects, blobs, trees) go through long-lived readers,
 and everything else is a run of its own.
 
-<!-- decision: Git read path (Decided table) -->
-<!-- decision: Long-lived `git` process (Decided table) -->
-The decision records describe reads through "a long-lived `git` process"; see the [decision records](../decisions/index.md). What 0.5.1 builds is narrower, and the [loading page](loading-history.md) uses the same wording:
+The decision records describe reads through "a long-lived `git` process": [ADR-0023](../decisions/adr/0023-read-through-long-lived-git-processes.md), refined by [ADR-0042](../decisions/adr/0042-build-the-long-lived-git-process-in-iteration-2.md) and [ADR-0046](../decisions/adr/0046-serve-file-contents-through-one-cat-file-per-repository.md). What 0.5.1 builds is narrower, and the [loading page](loading-history.md) uses the same wording:
 
 - **Only `cat-file` is long-lived.** The history is one streamed `git log` per load. Changed files,
   status, refs, ahead and behind counts and blame are separate runs.
@@ -219,8 +214,7 @@ vector, its switch and the tests are listed in the
 Why each vector matters, and what an attacker could still do, is the subject of the
 [threat model](../security/threat-model.md) in the Security part.
 
-<!-- decision: PROPOSAL, for the maintainer: threat model for reading a repository -->
-That threat model is recorded as a working choice that the maintainer has not yet confirmed; see the [decision records](../decisions/index.md).
+That threat model is recorded as a working choice that the maintainer has not yet confirmed: [ADR-0080](../decisions/adr/0080-threat-model-for-reading-a-repository.md) (status: working choice, not confirmed).
 
 ## What the engine does not guarantee
 

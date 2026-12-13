@@ -16,7 +16,7 @@ The diff engine decision named `imara-diff` ([ADR-0044](0044-compute-line-diffs-
 
 Built in iteration 2 and awaiting the maintainer's confirmation. Figures were measured on the
 maintainer's Mac unless said otherwise. Windows was not measured. The outcome and the open points
-are in the [roadmap](../../roadmap.md).
+are in the [iteration 2 page](../../project/iterations/iteration-2.md).
 
 ## Options considered
 

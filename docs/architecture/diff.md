@@ -11,9 +11,7 @@ of each version; Rust computes the line diff, the word marks and the layouts. Th
 under the program's own control (limits, cancellation, no external diff program can run) and lets
 the view ask for exactly the rows it shows.
 
-<!-- decision: Diff engine (Decided table) -->
-<!-- decision: Diff safety (Decided table) -->
-Both choices are recorded decisions; see the [decision records](../decisions/index.md).
+Both choices are recorded decisions: [ADR-0044](../decisions/adr/0044-compute-line-diffs-in-rust.md) (Rust computes the diff) and [ADR-0045](../decisions/adr/0045-never-run-external-diff-programs-or-textconv.md) (no external diff program or `textconv` runs).
 
 | Stage | Where | Runs on |
 |---|---|---|
@@ -112,9 +110,7 @@ as `u32`). The size check runs on the object headers before any content is read,
 costs one `--batch-check` request, not a read. The constants are in the
 [reference](reference.md#commit-details-and-diffs).
 
-<!-- decision: Large diffs (Decided table) -->
-<!-- decision: Binary file hashes (Decided table) -->
-Not loading large diffs until asked and hashing binaries only on request are recorded decisions; see the [decision records](../decisions/index.md).
+Not loading large diffs until asked and hashing binaries only on request are recorded decisions: [ADR-0048](../decisions/adr/0048-do-not-load-very-large-diffs-until-asked.md), with its limits in [ADR-0054](../decisions/adr/0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md) (a working choice, not confirmed), and [ADR-0049](../decisions/adr/0049-compute-a-binary-files-md5-only-on-request.md).
 
 ## The Diff view
 

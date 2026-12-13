@@ -11,8 +11,8 @@ const GIT_FILE_NAME: &str = if cfg!(windows) { "git.exe" } else { "git" };
 /// Finds the `git` program and returns its absolute path. Does not run it (see
 /// [`Git::start`](crate::Git::start) for the version check).
 ///
-/// - With `explicit` (a path the user chose in settings): that file, or [`Error::GitNotFound`]
-///   if it is not a file.
+/// - With `explicit` (a path the caller chose; 0.5.1 has no setting for it and the application
+///   passes `None`): that file, or [`Error::GitNotFound`] if it is not a file.
 /// - Otherwise the first `git` in the folders of `PATH`, skipping relative and empty entries so
 ///   that a `git` in the working folder (perhaps a repository someone else made) is never picked.
 ///   On macOS a file must also be executable.
@@ -23,7 +23,8 @@ const GIT_FILE_NAME: &str = if cfg!(windows) { "git.exe" } else { "git" };
 ///
 /// A Mac app started from the Finder gets the short system `PATH`
 /// (`/usr/bin:/bin:/usr/sbin:/sbin`), so it finds Apple's `/usr/bin/git`, not one installed with
-/// Homebrew; a setting for an explicit path is how a user picks another.
+/// Homebrew. 0.5.1 has no setting for a path of the user's own; `explicit` is how a caller picks
+/// another.
 pub fn find_git(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         return if is_runnable(path) {

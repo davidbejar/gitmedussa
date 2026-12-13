@@ -46,14 +46,14 @@ From the repository root:
 
 ```sh
 cargo build --release       # the program lands in target/release/gitmedussa
-cargo run --release         # or: cargo run --release -- <folder of a repository>
-cargo run --release -- --version
+cargo run --release -p gitmedussa         # or: cargo run --release -p gitmedussa -- <folder of a repository>
+cargo run --release -p gitmedussa -- --version
 cargo test --workspace      # headless: no window and no GPU are needed
 ```
 
 - With no argument the application opens its welcome screen. With one folder path it opens that repository.
 - `--version` prints the version and exits without a window. The application shows its version as "Version 0.5.1 (abc1234)": the version and the short commit of the build. The commit is baked in at build time by `crates/gitmedussa/build.rs`, from the `GITMEDUSSA_COMMIT` variable or from `git`.
-- A debug build (`cargo run`) works but is not the speed the project measures. Use `--release` to judge speed or memory.
+- A debug build (`cargo run -p gitmedussa`) works but is not the speed the project measures. Use `--release` to judge speed or memory.
 - The first build is long: the release profile uses whole-program optimisation (`lto = "fat"`, one code-generation unit per crate) on purpose, because speed outranks build time. The release build in CI with no cache takes 7 to 9 minutes per installer job on the hosted runners. The repository holds no build time for this product on a developer machine: the figures of 52 s and about 1.3 GB of peak memory in [parallel work](parallel-work.md#measurements) belong to a smaller GPUI program, not to this one.
 - `Cargo.lock` is committed, and CI builds with `--locked`: a change that would alter the lock file has to commit the new lock file.
 

@@ -33,10 +33,8 @@ maintainer decision that overrides the rule, not a clean pass. Cold start and Wi
 measured for either toolkit. How the shipped product's frames compare is in the
 [overview's limits](overview.md#limits-and-open-questions).
 
-<!-- decision: UI toolkit (Decided table) -->
-<!-- decision: UI parts (Decided table) -->
 The interface's parts are built directly on GPUI rather than on the `gpui-component` library,
-whose trial missed the start-up, idle memory and binary size limits. Both decisions are in the [decision records](../decisions/index.md); the numbers are in the [toolkit probe results](../research/ui-toolkit-probe-results.md).
+whose trial missed the start-up, idle memory and binary size limits. Both decisions are recorded, [ADR-0022](../decisions/adr/0022-use-gpui-for-the-interface.md) (GPUI for the interface) and [ADR-0039](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) (the parts built directly on GPUI); the numbers are in the [toolkit probe results](../research/ui-toolkit-probe-results.md).
 
 ## The pin
 
@@ -47,8 +45,7 @@ The pin moved there on 2026-12-10 for an upstream fix: a macOS window stopped dr
 external display slept and woke. The same GPUI change made `App::open_window` return a `Task`, so
 the product's `open_main_window*` functions return one too.
 
-<!-- decision: Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin -->
-See the [decision records](../decisions/index.md). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
+The pin is [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), moved by [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (accepted, with parts that are working choices). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
 
 The project keeps its own rule book for this exact GPUI, with each rule citing the pinned source, in
 [`.claude/skills/gpui-rules/SKILL.md`](https://github.com/davidbejar/gitmedussa/blob/main/.claude/skills/gpui-rules/SKILL.md).

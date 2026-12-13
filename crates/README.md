@@ -922,7 +922,7 @@ Run these from the repository root. You need the Rust toolchain pinned in
 ```sh
 cargo build --release     # the program lands in target/release/gitmedussa
 cargo test --workspace    # headless: no window and no GPU are needed
-cargo run --release
+cargo run --release -p gitmedussa
 ```
 
 Set `GITMEDUSSA_DEBUG=1` to make the application print `gitmedussa: first frame presented` to the

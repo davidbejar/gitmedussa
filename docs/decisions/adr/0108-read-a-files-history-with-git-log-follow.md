@@ -15,7 +15,7 @@ This record reads a file's history with a streamed `git log --follow`, and finds
 Iteration 5 brought file history and blame.
 
 Answered by the maintainer in the question dialog on 2026-12-11. The user-facing decisions are in
-the [design decisions](../../design/decisions.md). The runs in the core and the history screen are
+the [design records](../design/index.md) (DES-0099 to DES-0108 are the file history and blame ones). The runs in the core and the history screen are
 built (the sections at the end of this file); the other parts of the iteration are described when
 they are built.
 

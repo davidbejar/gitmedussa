@@ -46,8 +46,7 @@ Read these with four cautions:
   is loaded, what the allocator kept), so subtracting one from another does not give the cost of a
   component.
 
-<!-- decision: Decisions of 2026-12-10 (fix round after iteration 3): the third window drawable -->
-How the third drawable is handled, and that nothing is built for it yet, is in the [decision records](../decisions/index.md).
+How the third drawable is handled, and that nothing is built for it yet, is in [ADR-0099](../decisions/adr/0099-postpone-the-third-window-drawable.md) (status: open, postponed).
 
 ## What is known about where it goes
 
@@ -139,8 +138,7 @@ was opened and closed, and 140.9 to 144.9 MB over the next four cycles. The heap
 this macOS the allocator does not give freed, grown buffers back to the system. Only an arena, or
 mapping buffers of 64 KiB and more directly, would return it at once; neither is built.
 
-<!-- decision: Decisions of 2026-12-09 (iteration 3, close-out) -->
-The maintainer accepted this as a known issue on 2026-12-09. Windows was not measured; the expectation that the Windows heap returns large blocks sooner is an assumption written down at the maintainer's request, not a measurement. See the [decision records](../decisions/index.md).
+The maintainer accepted this as a known issue on 2026-12-09. Windows was not measured; the expectation that the Windows heap returns large blocks sooner is an assumption written down at the maintainer's request, not a measurement. See [ADR-0093](../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) (accepted, with parts that are working choices).
 
 ## Limits and open questions
 

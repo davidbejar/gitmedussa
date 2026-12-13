@@ -5,7 +5,7 @@ How the two side panels are sized, collapsed and saved, and what was added after
 Decision records that rely on it: [ADR-0113](../../decisions/adr/0113-give-each-saved-size-exactly-one-settings-key.md). Moved whole from "Fix round 0.5.1 (package 4): the side panels" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
 
 What the user sees is in the
-[design decisions](../../design/decisions.md).
+[design note](../../design/notes/side-panels.md) and the [design records](../../decisions/design/index.md).
 
 **What is saved.**
 

@@ -616,7 +616,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   probe, measured by the final harness (run `mac-20261201-2258`), had first rows at a median 215 ms
   (max 235 ms) and idle memory at most 93.9 MB by `footprint`: about 6 MB of headroom for the whole
   product, so every cache is a decision. It missed the frame-timing marks. Proof:
-  `repo:docs/roadmap.md#Speed gates`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
+  `repo:docs/project/iteration-process.md#Speed gates and the benchmark`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
 - **F2. Idle must draw nothing.** No timers that `notify` on a loop, no permanent
   `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
 - **F3. Never build per-frame `String`s or `Vec`s for rows you do not draw** (L4, R5), and do not
