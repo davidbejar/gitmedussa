@@ -77,7 +77,7 @@ The File view scrolls with **Up**, **Down**, **Page Up**, **Page Down**, **Home*
 ## See who wrote a line
 
 <figure markdown="span">
-  ![The blame gutter beside the file, one entry per block of lines, with a tooltip showing a commit's message](../assets/screens/blame-gutter.png)
+  ![The blame gutter beside the file: for each block of lines the author's initials and name, the age, the short hash and a coloured band, then the line numbers](../assets/screens/blame-gutter.png)
   <figcaption>The blame gutter: who changed each block of lines, how long ago, and in which commit.</figcaption>
 </figure>
 

@@ -7,8 +7,8 @@ ends with what to expect on a very large repository.
 ## What the rows are
 
 <figure markdown="span">
-  ![Rows of the commit graph with coloured lanes, author initials, branch and tag labels and a merge commit](../assets/screens/graph-lanes-crop.png)
-  <figcaption>Each row is a commit: its labels, its place in the lanes, its message, author, date and hash.</figcaption>
+  ![Rows of the commit graph with coloured lanes, author initials in circles, branch labels, three stash rows with their snake heads, and each commit's message](../assets/screens/graph-lanes-crop.png)
+  <figcaption>Each row is a commit: its labels at the left, its place in the lanes with the author's initials, and its message.</figcaption>
 </figure>
 
 Each row is one commit. The graph shows every commit that can be reached from a local branch, a

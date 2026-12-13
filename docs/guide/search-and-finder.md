@@ -110,8 +110,8 @@ When nothing matches, the box says **Nothing matches** followed by your text.
 ## Run a command from the keyboard
 
 <figure markdown="span">
-  ![The command palette listing commands, with the write commands greyed out at the end](../assets/screens/command-palette.png)
-  <figcaption>The command palette lists every command; the ones that would change a repository are greyed out.</figcaption>
+  ![The command palette with an empty query, listing commands with their descriptions and keys, such as Open repository, Refresh and Search commits](../assets/screens/command-palette.png)
+  <figcaption>The command palette lists every command with its description and its key. The commands that would change a repository are greyed out further down.</figcaption>
 </figure>
 
 Press **Cmd+Shift+P** (macOS) or **Ctrl+Shift+P** (Windows) to open the command palette: the
