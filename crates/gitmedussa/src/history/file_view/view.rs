@@ -16,7 +16,8 @@
 //!   off, when the user stops it, and (through the screen's stop hook) when the screen closes.
 //! - A change of a switch clears the gutter and the new run's results show as they arrive (the
 //!   maintainer's words, decision 7). One blame model is held at a time. The alternative, keeping
-//!   the old gutter until the new run is complete, is listed in docs/design/decisions.md.
+//!   the old gutter until the new run is complete, is open in
+//!   docs/decisions/design/0116-open-keep-old-gutter.md.
 
 use super::index::Indexed;
 use super::points::{FilePoint, FileSink};
