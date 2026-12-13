@@ -25,6 +25,21 @@ A newer or older toolchain may build the project, but CI does not check it. `too
 - `crates/gitmedussa/build.rs` embeds the application icon and the version into `gitmedussa.exe` when the target is Windows. It does this with the `embed-resource` crate; the hosted Windows runners of CI have what it needs.
 - Windows is built and tested by CI on `windows-latest` and `windows-11-arm`. This page cannot say more about setting up a developer machine on Windows than that: the repository holds no instructions for it, and nothing of 0.5.1 has been tried on Windows beyond CI.
 
+## Get the code and the toolchain
+
+The repository is public on GitHub. Install `rustup` (the Rust installer) first, then:
+
+```sh
+git clone https://github.com/davidbejar/gitmedussa.git
+cd gitmedussa
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+rustup default 1.100.1
+```
+
+The two `rustup` lines are the commands CI uses (without its `--target`, which is only for cross-builds). The first build fetches the pinned GPUI revision, and a few other pinned dependencies, from Zed's repository and other git repositories on GitHub over the network, so the first build needs a connection.
+
+The only macOS and Xcode combination known to work is the one CI uses: macOS 27 with Xcode 27 (the `xcode-27` runner image). The repository does not establish that any other combination works.
+
 ## Build and run
 
 From the repository root:
@@ -39,14 +54,14 @@ cargo test --workspace      # headless: no window and no GPU are needed
 - With no argument the application opens its welcome screen. With one folder path it opens that repository.
 - `--version` prints the version and exits without a window. The application shows its version as "Version 0.5.1 (abc1234)": the version and the short commit of the build. The commit is baked in at build time by `crates/gitmedussa/build.rs`, from the `GITMEDUSSA_COMMIT` variable or from `git`.
 - A debug build (`cargo run`) works but is not the speed the project measures. Use `--release` to judge speed or memory.
-- The first build is long: the release profile uses whole-program optimisation (`lto = "fat"`, one code-generation unit per crate) on purpose, because speed outranks build time. The release build in CI, with no cache, takes about 20 minutes for all three installers; a clean GPUI release build used about 1.3 GB of memory at its peak in the measurement of [parallel work](parallel-work.md#measurements) (a smaller GPUI program than this one).
+- The first build is long: the release profile uses whole-program optimisation (`lto = "fat"`, one code-generation unit per crate) on purpose, because speed outranks build time. The release build in CI with no cache takes 8 to 9 minutes per installer job on the hosted runners. The repository holds no build time for this product on a developer machine: the figures of 52 s and about 1.3 GB of peak memory in [parallel work](parallel-work.md#measurements) belong to a smaller GPUI program, not to this one.
 - `Cargo.lock` is committed, and CI builds with `--locked`: a change that would alter the lock file has to commit the new lock file.
 
 The release profile in the root `Cargo.toml` is: `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`. A panic therefore ends the process.
 
 ## What to run before you push
 
-CI runs these on every pull request. Run the same on your machine first:
+CI runs these on every pull request into `main`. Run the same on your machine first:
 
 ```sh
 cargo fmt --all --check

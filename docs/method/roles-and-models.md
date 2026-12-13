@@ -6,7 +6,7 @@ Who does what in this project, which model does which kind of work, and how the 
 
 | Role | Who | Does | Never does |
 |---|---|---|---|
-| **The maintainer** | One person | Decides features, architecture, framework, security, testing and documents. Gives the go for each iteration. Tries each build by hand. Merges every pull request into `main`. Says when a version is released. | Write the code: in this method the agents do. |
+| **The maintainer** | One person | Decides features, architecture, framework, security, testing and documents. Gives the go for each iteration. Tries builds by hand. Merges every pull request into `main`. Says when a version is released. | Does not write the code, by the rules of the method. |
 | **The main agent** | One long Claude Code session, on the model Fable | Interviews the maintainer, plans, explains the work packages, writes the briefs, reviews what comes back, runs the benchmark and writes the report. May read the repository and the pull request state. | Implement. `CLAUDE.md`: "Fable is the project advisor. It runs the main session: it interviews, plans, briefs, reviews and reports. It does not implement." |
 | **Subagents** | Many short sessions, each on one model at one effort | Write the code, the tests and the documents; review each other's work; merge reviewed work into the iteration branch; run the benchmark; look things up. | Answer a question for the maintainer, merge into `main`, tag or publish. |
 
@@ -16,7 +16,7 @@ The main agent is also the one who writes things down. The reports in [the itera
 
 ### What the maintainer actually does
 
-The maintainer's part is judgement, in short messages. Two examples from the record, in the maintainer's words. On the speed gates, on 2026-12-10: "Probably for 100k repo, we should lift a bit the gates, I am quite happy with the speed and memory footprint of the app so far." And when GitHub stopped giving the project macOS runners, on 2026-12-09: the maintainer asked whether a local CI could run the Mac checks, which became [`tools/ci-local.sh`](../development/local-ci.md) ([iteration 3 report](../project/iterations/iteration-3.md), "Checks"). Neither is a coding instruction. The maintainer also tries each build on the Mac and in a Windows virtual machine, and the reports list what was tried and what was not.
+The maintainer's part is judgement, in short messages. Two examples from the record, in the maintainer's words. On the speed gates, on 2026-12-10: "Probably for 100k repo, we should lift a bit the gates, I am quite happy with the speed and memory footprint of the app so far." And when GitHub stopped giving the project macOS runners, on 2026-12-09: the maintainer asked whether a local CI could run the Mac checks, which became [`tools/ci-local.sh`](../development/local-ci.md) ([iteration 3 report](../project/iterations/iteration-3.md), "Checks"). Neither is a coding instruction. The maintainer tries builds by hand on the Mac, and in a Windows virtual machine when one is at hand; the reports list what was tried and what was not (nothing of fix round 0.5.1 had been seen on a screen when its report was written).
 
 ## Which model for which work
 
@@ -63,7 +63,9 @@ Counted on `main` at `45fa4897`, with `git log origin/main --format='%(trailers:
 The last two rows are where the rule was not fully kept, and the record can say exactly how:
 
 - The 7 Fable commits are all from the first day, 2026-11-30: the repository's first commit (the working method, the licence), the research report, the design record, the mockups and logo, and the early README. They are the one place where the main agent's own model made commits, against the rule that it does not implement; the record does not say why.
-- Of the 77 commits with no trailer, 28 are GitHub's own "Merge pull request" commits, made when the maintainer merged. 48 are merges of the iteration branch into a work branch (titles such as "Merge remote-tracking branch 'origin/iteration/...'"), made during agent work to bring a branch up to date. One is a test commit titled "Green: ..." from 2026-12-13.
+- Of the 77 commits with no trailer, 28 are GitHub's own "Merge pull request" commits, made when the maintainer merged. 48 are merges of the iteration branch into a work branch (titles such as "Merge remote-tracking branch 'origin/iteration/...'"), made during agent work to bring a branch up to date. One is a test commit titled "Green: ..." from 2026-12-12.
+
+The trailers are self-declared. Every commit has the maintainer's name as author, so Git alone cannot show who wrote what. The model named in `Co-Authored-By` is written by the agent that made the commit, so it is a statement, not a proof. The rule says the maintainer writes no code; the repository holds nothing that contradicts it, and nothing that proves it.
 
 Counting commits is a rough way to weigh the models: a Haiku merge is not worth a Sonnet feature. The count shows who touched the history, not who did how much of the thinking.
 

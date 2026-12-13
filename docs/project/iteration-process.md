@@ -2,7 +2,7 @@
 
 This page is the working plan of every iteration (the steps from the explanation to the pull request) and the speed gates each iteration is measured against. It is for anyone who wants the exact rules; the [roadmap](roadmap.md) has the short version. The text is the original of the roadmap written on 2026-12-03 and amended since, kept whole.
 
-# How an iteration runs
+## How an iteration runs
 
 Milestone 1 is built in six feature iterations (0 to 5), followed by one or more iterations of code
 review and documentation. An iteration is one whole feature, not a thin slice. Inside it the work
@@ -45,7 +45,7 @@ the model and reasoning effort that suits its chunk.
     publishes the GitHub release with the three installers. The decision is in the
     [architecture decisions](../architecture/decisions.md).
 
-## The end-of-iteration report
+### The end-of-iteration report
 
 The pull request description carries:
 
@@ -57,7 +57,7 @@ The pull request description carries:
 - a table of the subagents used: task, model, effort, tokens and duration, since this repository
   shows how the work is done.
 
-# Speed gates and the benchmark
+## Speed gates and the benchmark
 
 Speed outranks everything else in this project, so each iteration is measured against fixed gates.
 They are the probe pass marks of [2026-11-30](../architecture/decisions.md) that the maintainer kept.
@@ -90,13 +90,13 @@ There are no timing checks in CI. CI builds and tests. The main agent itself run
 script on the Mac at the end of each iteration, and the figures are committed to the repository
 (PROPOSAL: under `docs/benchmarks/`; settled in iteration 0, package f).
 
-## Three attempts
+### Three attempts
 
 If a gate is missed, the iteration is retried. Each attempt's figures and what was tried are
 recorded. After three failed attempts the figures for that iteration become recorded, not gated, and
 the maintainer decides what to do.
 
-## Conditions for a run
+### Conditions for a run
 
 - It runs as soon as the iteration's work is done.
 - The machine is kept awake with `caffeinate`, display included, so the screen does not lock by

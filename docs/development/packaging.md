@@ -1,6 +1,6 @@
 # Packaging: dmg and Windows installers
 
-How the installers are made, tested and published as a release, and how to open an unsigned one. It is for the maintainer and for anyone who wants to build or inspect an installer; [making a release](release.md) is the short version. A **dmg** is the macOS disk image that holds the application. **Unsigned** means the installer carries no publisher certificate, so the operating system warns before it runs. **CI** is GitHub's automatic build of every pull request.
+How the installers are made, tested and published as a release, and how to open an unsigned one. It is for the maintainer and for anyone who wants to build or inspect an installer; [making a release](release.md) is the short version. A **dmg** is the macOS disk image that holds the application. **Unsigned** means the installer carries no publisher certificate, so the operating system warns before it runs. **CI** is GitHub's automatic build of every pull request into `main`.
 
 CI turns the release executable into one installer per target. All installers are unsigned. The
 work is done by `.github/workflows/package.yml` and the scripts in `packaging/`.
@@ -227,8 +227,9 @@ git tag -a v0.4.1 -m "gitMedussa 0.4.1" && git push origin v0.4.1
 
 Push the one tag by name, never with `git push --tags`: GitHub creates no push event when more
 than three tags are pushed at once, so the release would silently not start. Then follow the run
-under Actions, Release (`gh run list --workflow release.yml`). Without a cargo cache the build
-takes about 20 minutes.
+under Actions, Release (`gh run list --workflow release.yml`). Without a cargo cache the run
+takes about 10 minutes: the three installer jobs run side by side, each 8 to 9 minutes on the
+last three releases.
 
 ### Recovery
 
@@ -263,7 +264,7 @@ on your Mac" (support.apple.com/102445), for macOS Catalina and later with Sequo
 That page does not mention Control-click or right-click, and its steps carry no version caveat. The
 Control-click, Open route of older macOS versions is not described there; the author could not verify that
 Apple removed it in macOS Sequoia. Advanced alternative, not from
-Apple's page: `xattr -dr com.apple.quarantine /Applications/gitMedussa.app`. the author could not test any
+Apple's page: `xattr -dr com.apple.quarantine /Applications/gitMedussa.app`. The author could not test any
 of this here (no downloaded copy was run on a Mac). The Open Anyway steps are confirmed by Apple's
 page; the exact wording on macOS 26 is not.
 
