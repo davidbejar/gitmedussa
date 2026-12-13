@@ -61,7 +61,7 @@ class Redaction(unittest.TestCase):
     def test_the_rectangle_is_known_for_known_metrics(self):
         # 2x display, window 1280 by 800 points, the folder name starts at 330 points
         rect = shotlib.status_path_rect((2560, 1600), 2.0, 330.0)
-        self.assertEqual(rect, (12, 1550, 661, 1600))
+        self.assertEqual(rect, (12, 1550, 662, 1600))
 
     def test_the_rectangle_stays_inside_the_picture_and_covers_the_bottom_edge(self):
         left, top, right, bottom = shotlib.status_path_rect((2560, 1600), 2.0, 5000.0)
@@ -112,6 +112,16 @@ class Redaction(unittest.TestCase):
         self.assertAlmostEqual(shotlib.check_measurement(image, 2.0, 700.0), 700.0, delta=2.0)
         with self.assertRaises(shotlib.RedactionError):
             shotlib.check_measurement(image, 2.0, 640.0)
+
+    def test_the_measurement_must_agree_to_two_points(self):
+        image = synthetic_window(path_end_pt=700.0)
+        seen = shotlib.ink_extent_of_status_text(image, 2.0) / 2.0
+        shotlib.check_measurement(image, 2.0, seen + 1.5)
+        shotlib.check_measurement(image, 2.0, seen - 1.5)
+        for wrong in (seen + 2.5, seen - 2.5):
+            with self.assertRaises(shotlib.RedactionError):
+                shotlib.check_measurement(image, 2.0, wrong)
+        self.assertEqual(shotlib.REDACTION_MARGIN_PT, 1.0)
 
     def test_a_still_keeps_its_alpha_channel(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -426,6 +436,42 @@ class Guards(unittest.TestCase):
                                        sleep=sleeps.append, clock=lambda: next(clock))
         self.assertEqual(len(sleeps), 2)
 
+    def test_a_second_of_clear_time_is_needed_and_a_pointer_inside_restarts_it(self):
+        t = [0.0]
+        positions = {0.0: "out", 0.1: "out", 0.2: "out", 0.3: "in", 0.4: "out"}
+
+        def clock():
+            return t[0]
+
+        def sleep(seconds):
+            t[0] = round(t[0] + seconds, 3)
+
+        def pointer():
+            where = positions.get(round(t[0], 1), "out")
+            return (500.0, 500.0) if where == "in" else (10.0, 10.0)
+
+        shotlib.wait_for_clear_pointer(77, lambda: (77, (100.0, 100.0, 1280.0, 800.0)), pointer, wait=0.1,
+                                       sleep=sleep, clock=clock, clear_seconds=1.0)
+        # the pointer was inside at 0.3, so the clear second started at 0.4 and ended at 1.4
+        self.assertGreaterEqual(t[0], 1.4 - 1e-6)
+        self.assertLess(t[0], 1.6)
+
+    def test_the_pointer_is_polled_through_the_settle(self):
+        t = [0.0]
+        seen = []
+
+        def pointer():
+            seen.append(round(t[0], 1))
+            return (10.0, 10.0)
+
+        def sleep(seconds):
+            t[0] = round(t[0] + seconds, 3)
+
+        shotlib.wait_for_clear_pointer(77, lambda: (77, (100.0, 100.0, 1280.0, 800.0)), pointer, wait=0.1,
+                                       sleep=sleep, clock=lambda: t[0], settle=1.0, clear_seconds=0.5)
+        self.assertGreaterEqual(t[0], 1.0)
+        self.assertGreaterEqual(len(seen), 10)
+
     def test_it_fails_when_the_pointer_stays_for_the_time_allowed(self):
         clock = iter(range(0, 1000, 10))
         with self.assertRaises(shotlib.PointerError):
@@ -466,7 +512,7 @@ class Guards(unittest.TestCase):
         try:
             path = os.path.join(work, "raw.png")
             measured = {"status_prefix_end": "330", "status_text_end": "700"}
-            return capture.take_picture(shot, rig or FakeRig(), 77, 1280.0, measured, path, pointer_timeout=0.0), path
+            return capture.take_picture(shot, rig or FakeRig(), 77, 1280.0, measured, path, pointer_timeout=0.0, clear_seconds=0.0), path
         finally:
             for p in patches:
                 p.stop()

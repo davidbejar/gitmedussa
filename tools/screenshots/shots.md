@@ -22,11 +22,11 @@ the start of the status-bar path covered by a black box. The final files go to
    one window, no shadow, no sound. It never captures the screen, the desktop, the menu bar or any other window.
 3. **The redaction.** The program measures where the repository's folder name starts in the status bar
    (`measure`, using GPUI's own text layout); `shotlib.status_path_rect` turns that into the box (the
-   whole height of the 26-point bar, from 6 points left of the text to half a point past the end of the part
+   whole height of the 26-point bar, from 6 points left of the text to one point past the end of the part
    of the path before the folder name, rounded outwards, anchored to the bottom-left of the picture; the test
-   pins the rectangle). Half a point covers the separator that ends the hidden part and leaves the first letter
-   of the folder name alone (the earlier 2 points clipped it). Before the box is drawn, the measured end of the
-   status text is compared with the text found in the picture; a difference of more than 4 points refuses the
+   pins the rectangle). One point covers the separator that ends the hidden part with a little to spare and leaves the first letter
+   of the folder name alone (2 points clipped it, half a point left a sliver risk). Before the box is drawn, the measured end of the
+   status text is compared with the text found in the picture; a difference of more than 2 points refuses the
    picture. The function that draws the box checks that it is solid and the run prints the rectangle. If the
    measurement is missing, the whole path is covered, folder name included. A reviewer must still look at every
    picture (CLAUDE.md), and the first picture is looked at before the run goes on: if the first letter of the
@@ -55,10 +55,12 @@ refusal.
 **The pointer rule (operator rule, and a code guard).** While a picture is being made the pointer must not
 be over the application window: a tab's hover tooltip shows the full path of its repository, outside the
 redacted box. Keep the pointer on another display, or on the desktop outside the window's rectangle, and do not
-click. The guard: before every capture, and again right after, the tool reads the pointer position with Quartz
-(`CGEventGetLocation(CGEventCreate(None))`: it only reads) and compares it with the window's bounds (4 points
-of margin); while the pointer is inside it waits, up to 30 s, and then fails that picture. The rig's own
-in-window events do not move the real pointer.
+click. The guard: the tool polls the pointer position with Quartz (`CGEventGetLocation(CGEventCreate(None))`:
+it only reads) through the whole settle time of a still, and requires one full second of the pointer being
+outside the window (plus 4 points of margin) immediately before the capture; a pointer seen inside restarts
+that second; after 30 s the picture fails. The check is made once more right after the capture. (An animation
+frame is held to the one-second rule on its first frame and checked before and after on the others.) The rig's
+own in-window events do not move the real pointer.
 4. **Waiting for the right state.** A command that cannot work yet answers `ERR` (for example `file 0`
    before the changed-file list has arrived) and the tool tries it again for up to 15 s; before each
    picture it polls the `state` command until the window is in the state the picture needs (the diff is open,

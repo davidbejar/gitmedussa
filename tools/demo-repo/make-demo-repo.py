@@ -484,14 +484,14 @@ ADD = {
     "c_irq": ["Count {np} pulses in an interrupt handler", "Debounce the {np} interrupt", "Count {np} events without polling"],
     "c_encode": ["Send {np} in the radio frame", "Encode {np} for the radio", "Add a {np} field to the frame format"],
     "c_calibrate": ["Calibrate {np} against the reference", "Apply a stored offset to {np}", "Correct {np} drift on the station"],
-    "c_sleep": ["Sleep until {np} is ready", "Wait for {np} in light sleep", "Save power while waiting for {np}"],
-    "c_consts": ["Make the {np} timing configurable", "Add a timeout and retries for {np}", "Add settings for {np}"],
+    "c_sleep": ["Sleep until {np} is ready", "Wait for {np} without busy-looping", "Save power while waiting for {np}"],
+    "c_consts": ["Make the {np} timing configurable", "Add a timeout and retries for {np}", "Read the {np} limits from config.h"],
     "p_decode": ["Decode {np} frames", "Decode {np} from the station payload", "Add a decoder for {np}"],
     "p_plausible": ["Reject implausible {np} readings", "Check that {np} is plausible before storing", "Add a plausibility check for {np}"],
     "p_store": ["Store {np} readings", "Save {np} in the readings table", "Write {np} to the database"],
     "p_route": ["Serve {np} over the API", "Add the {np} endpoint", "Expose {np} history in the API"],
     "p_offset": ["Apply per-station offsets to {np}", "Add a station offset for {np}", "Correct {np} per station"],
-    "p_consts": ["Add limits for {np}", "Configure how long {np} is kept", "Batch {np} writes"],
+    "p_consts": ["Cap how much {np} history is kept", "Configure how long {np} is kept", "Batch {np} writes"],
     "j_format": ["Format {np} with its unit", "Show the unit next to {np}", "Round {np} for display"],
     "j_fetch": ["Fetch {np} from the API", "Load {np} history on start", "Add a client call for {np}"],
     "j_series": ["Chart {np} over time", "Plot {np} on the main chart", "Add a {np} series to the chart"],
@@ -536,7 +536,7 @@ IMPROVE_FIX = {
     "j_fetch": ["Fix {np} request errors hiding the cause", "Fix the {np} request failing on an empty answer"],
 }
 ROLES = [
-    ("sleep_until_", "wake-up wait"), ("_irq_handler", "interrupt handler"), ("_in_range", "range check"),
+    ("sleep_until_", "sleep helper"), ("_irq_handler", "interrupt handler"), ("_in_range", "range check"),
     ("_is_plausible", "plausibility check"), ("read_", "reader"), ("filter_", "filter"), ("encode_", "encoder"),
     ("decode_", "decoder"), ("calibrate_", "calibration"), ("store_", "storage code"), ("get_", "endpoint"),
     ("apply_", "offset code"), ("format", "formatter"), ("fetch", "request code"), ("render", "card"),
@@ -565,6 +565,10 @@ def humanise_constant(name):
     while len(tokens) > 1 and tokens[-1] in ("ms", "s", "mv"):
         tokens.pop()
     text = " ".join(tokens)
+    for old, new in (("points", "chart point limit"), ("batch", "write batch size"), ("max age", "maximum age"),
+                     ("refresh", "refresh interval"), ("settle", "settle time")):
+        if text.endswith(old):
+            text = text[: -len(old)] + new
     for n in NOUNS:
         text = text.replace(words(n), NOUN_PHRASE[n])
     return text
@@ -939,7 +943,7 @@ class Builder(object):
             role = role_of(name)
             if noun:
                 thing = NOUN_PHRASE[noun] + ((" " + role) if role else "")
-                return ["Log when the %s runs" % thing, "Add debug output to the %s" % thing, "Trace the %s for field debugging" % thing]
+                return ["Log when the %s runs" % thing, "Add debug output to the %s" % thing, "Add trace output to the %s" % thing]
             return ["Add debug output to %s" % stem, "Log the main steps of %s" % stem]
         # remove
         if area == "docs":
@@ -950,7 +954,7 @@ class Builder(object):
         role = role_of(name)
         if noun and role:
             thing = NOUN_PHRASE[noun] + " " + role
-            return ["Remove the unused %s" % thing, "Drop the %s: nothing calls it" % thing, "Delete the dead %s" % thing]
+            return ["Remove the unused %s" % thing, "Drop the %s: nothing calls it" % thing, "Remove the old %s" % thing]
         return ["Remove dead code from %s" % stem, "Clean up unused code in %s" % stem]
 
     def message_for(self, area, kind, op, path, branch_kind, fix, release=None):
@@ -1352,7 +1356,27 @@ class Builder(object):
             pool = [(main, 22)] + [(b, 5) for b in transient] + [(b, 6) for b in keepers_live]
             b = r.weighted(pool)
             self.ordinary_commit(b)
+        for b in self.branches:
+            if b.name == "feature/solar-forecast":
+                self.forecast_commit(b)
         return main
+
+    def forecast_commit(self, b):
+        """The newest commit of the checked-out branch is the most visible row of every picture, so
+        it is written by hand: a real, well-described change to the chart."""
+        path = "dashboard/src/chart.js"
+        if path not in b.state:
+            return
+        self.step = self.total - 1
+        name, lines = j_series(self.r, "pressure")
+        blocks = self.blocks(b.state[path])
+        blocks.append("\n".join(lines))
+        text = self.join(blocks)
+        b.state[path] = text
+        msg = ("Chart the pressure trend beside the forecast\n\nThe forecast card compares its prediction with the trend the station "
+               "measured over\nthe last six hours, so both lines need the same time axis.")
+        self.commit(b, self.author_of("dashboard", None), msg, {path: text})
+        b.made += 1
 
     def rename_long(self, main):
         old, new = LONG_OLD, LONG_NEW

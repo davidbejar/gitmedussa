@@ -21,10 +21,10 @@ STATUS_BAR_HEIGHT_PT = 26.0
 STATUS_TEXT_LEFT_PT = 12.0
 # How far past the end of the part of the path before the folder name the box reaches, in points.
 # The application measures where the folder name starts (the text system, the same one that draws
-# it), so half a point is enough to cover the last character before it (the separator) and does
-# not touch the first letter of the folder name. The box starts 6 points left of the text and is
+# it), so one point is enough to cover the last character before it (the separator) and a little
+# more, and it does not reach the first letter of the folder name. The box starts 6 points left of the text and is
 # rounded outwards: if anything is unsure the box is too big, never too small.
-REDACTION_MARGIN_PT = 0.5
+REDACTION_MARGIN_PT = 1.0
 BOX_COLOUR = (0, 0, 0)
 
 
@@ -94,7 +94,7 @@ def ink_extent_of_status_text(image, scale, gap_pt=12.0, threshold=40):
     return last + 1
 
 
-def check_measurement(image, scale, status_text_end_pt, tolerance_pt=4.0):
+def check_measurement(image, scale, status_text_end_pt, tolerance_pt=2.0):
     """Compares the application's measured end of the status-bar path with the end of the text in
     the captured picture. A mismatch means the measurement used another font or size than the
     window drew with, and a box computed from it cannot be trusted: RedactionError."""
@@ -365,21 +365,33 @@ def pointer_over(rect, point, margin=4.0):
     return x - margin <= point[0] <= x + width + margin and y - margin <= point[1] <= y + height + margin
 
 
-def wait_for_clear_pointer(expected_id, locate, pointer, wait=0.5, timeout=30.0, sleep=time.sleep, clock=time.time):
-    """Returns once the window `locate()` finds is the one with id `expected_id` and the pointer is
-    outside it. A pointer over the window makes hover texts appear (a tab's tooltip shows its full
-    path, outside the redacted box), so a picture must not be taken then. Waits up to `timeout`
-    seconds for the person to move it away, then raises PointerError. `locate` returns
-    (id, (x, y, width, height)) or None; `pointer` returns (x, y)."""
-    end = clock() + timeout
+def wait_for_clear_pointer(expected_id, locate, pointer, wait=0.1, timeout=30.0, sleep=None, clock=None,
+                           settle=0.0, clear_seconds=0.0):
+    """Returns once the window `locate()` finds is the one with id `expected_id`, at least `settle`
+    seconds have passed, and the pointer has been outside the window for `clear_seconds` in a row,
+    counted up to this moment. The pointer is polled the whole time, settle included: a pointer seen
+    inside restarts the clear time. A pointer over the window makes hover texts appear (a tab's
+    tooltip shows its full path, outside the redacted box), so a picture must not be taken then.
+    Gives up with PointerError `timeout` seconds after the settle. `locate` returns
+    (id, (x, y, width, height)) or None; `pointer` returns (x, y). Returns the window's bounds."""
+    sleep = sleep or time.sleep
+    clock = clock or time.time
+    start = clock()
+    end = start + settle + timeout
+    clear_since = None
     while True:
         found = locate()
         if not found or found[0] != expected_id:
             raise PointerError("the window %r is gone or changed (now %r)" % (expected_id, found and found[0]))
-        if not pointer_over(found[1], pointer()):
+        now = clock()
+        if pointer_over(found[1], pointer()):
+            clear_since = None
+        elif clear_since is None:
+            clear_since = now
+        if clear_since is not None and now - clear_since >= clear_seconds and now - start >= settle:
             return found[1]
-        if clock() >= end:
-            raise PointerError("the pointer stayed over the window for %d seconds" % timeout)
+        if now >= end:
+            raise PointerError("the pointer stayed over the window (or came back) for %d seconds" % timeout)
         sleep(wait)
 
 

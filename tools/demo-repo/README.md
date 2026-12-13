@@ -9,10 +9,10 @@ invented people with e-mail addresses on the reserved `.example` domain.
 
 | What | Count (profile `station`) |
 | --- | --- |
-| Commits (all refs) | 585, among them 6 that change 6 to 12 files at once, 24 that rewrite a function (10 to 30 changed lines) and two of about 400 added lines |
+| Commits (all refs) | 590, among them 6 that change 6 to 12 files at once, 24 that rewrite a function (10 to 30 changed lines) and two of about 400 added lines |
 | Authors | 8, joining and leaving at different times, in four time zones |
 | Local branches | 19, several running in parallel with merges between them |
-| Remote-tracking branches | 22, from two remotes (`origin`, `upstream`), some ahead and some behind |
+| Remote-tracking branches | 23, from two remotes (`origin`, `upstream`), some ahead and some behind |
 | Tags | 14 (`v0.1.0` to `v2.4.0`, every other one annotated) |
 | Stashes | 3, made on three different branches |
 | Uncommitted change | 2 modified files (one staged) and 1 new file, on `feature/solar-forecast` |

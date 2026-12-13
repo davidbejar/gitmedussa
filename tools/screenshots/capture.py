@@ -267,8 +267,9 @@ def shots():
                     "mouse up {filter_x} {filter_y}", "type feat"], settle=1.0,
              note="clicks the filter box at a guessed position (filter_x, filter_y in run_shot); check the first picture"),
         Shot("command-palette", "still", STANDARD_SIZE, "user guide: the command palette",
-             setup=["commands"], settle=1.0, expect={"finder": "true"},
-             note="the greyed-out write commands show what is not built yet"),
+             setup=["commands"], settle=1.0, expect={"finder": "true", "finder_repos": "0"},
+             post_expect={"finder": "true", "finder_repos": "0"},
+             note="the greyed-out write commands show what is not built yet; saved only if no repository row is listed"),
         Shot("welcome", "still", STANDARD_SIZE, "user guide: the welcome screen (no repository open)",
              no_repo=True, settle=1.0, expect={"tabs": "0"}, post_expect={"tabs": "0"},
              note="no repository, no tab and an empty recent list (a fresh settings folder), so no path shows; "
@@ -458,12 +459,15 @@ def state_matches(seen, expect):
     return all((want(seen.get(key, "")) if callable(want) else seen.get(key) == want) for key, want in expect.items())
 
 
-def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=None, pointer_timeout=30.0):
+def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=None, pointer_timeout=30.0,
+                 settle=0.0, clear_seconds=1.0):
     """One guarded picture of the window with id `window_id` (the window of `rig`'s process):
 
     1. the window of the process is looked up again and must still have this id (O1);
-    2. the pointer must be outside the window (it waits up to 30 s, then fails): a hover text such as
-       a tab's tooltip shows a full path outside the redacted box;
+    2. the pointer is polled through the settle time (`settle` seconds) and must have been outside the
+       window for one second in a row (`clear_seconds`) immediately before the capture; a pointer seen
+       inside restarts the wait, bounded at 30 s, then the picture fails: a hover text such as a tab's
+       tooltip shows a full path outside the redacted box;
     3. the window is captured, the raw capture is deleted at once, and the pointer is checked again;
     4. `shot.post_expect` is read from `state` right after the capture; if the window does not say
        it, the picture is refused and never reaches the disk (the finder: no row of the repositories
@@ -475,7 +479,8 @@ def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=No
     def locate():
         return shotlib.window_bounds(rig.pid)
 
-    shotlib.wait_for_clear_pointer(window_id, locate, shotlib.pointer_position, timeout=pointer_timeout)
+    shotlib.wait_for_clear_pointer(window_id, locate, shotlib.pointer_position, timeout=pointer_timeout,
+                                   settle=settle, clear_seconds=clear_seconds)
     try:
         image = shotlib.capture_window(window_id, raw_path)
     finally:
@@ -550,12 +555,12 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         raw_path = os.path.join(work, shot.name + "-raw.png")
         os.makedirs(out_dir, exist_ok=True)
 
-        def grab():
-            return take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts)
+        def grab(settle=0.0, clear_seconds=1.0):
+            return take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts,
+                                settle=settle, clear_seconds=clear_seconds)
 
         if shot.kind == "still":
-            time.sleep(shot.settle)
-            image = grab()
+            image = grab(settle=shot.settle)
             target = os.path.join(out_dir, shot.name + ".png")
             size = shotlib.optimise_png(image, target)
             return {"file": target, "bytes": size}
@@ -563,8 +568,8 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         for commands, settle, hold in shot.steps(context):
             for command in commands:
                 send_retrying(rig, fill(command, picks, context))
-            time.sleep(settle)
-            image = grab()
+            # the first frame needs a second of clear pointer; the later ones are checked before and after
+            image = grab(settle=settle, clear_seconds=1.0 if not frames else 0.0)
             frames.append(shotlib.resized(image, CAPTURE_WIDTH_FOR_ANIMATION))
             holds.append(hold)
         frames, holds = shotlib.drop_repeats(frames, holds)
