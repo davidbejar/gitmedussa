@@ -11,10 +11,16 @@ site_dir: site
 exclude_docs: |
   benchmarks/*/attempt-*/
   requirements*.txt
+  assets/vendor/README.md
+  # The mockups load web fonts from another host; the site makes no request to a third party.
+  design/mockup/*.html
 
 theme:
   name: material
+  custom_dir: overrides
   logo: assets/logo.svg
+  # No web font: the site makes no request to a third party when it is viewed.
+  font: false
   favicon: assets/favicon.svg
   palette:
     - media: "(prefers-color-scheme)"
@@ -40,6 +46,11 @@ theme:
     - search.highlight
     - content.code.copy
     - toc.follow
+
+# Mermaid is vendored (docs/assets/vendor/README.md): the theme's own loader would fetch it from
+# unpkg.com, but it loads nothing when a global `mermaid` already exists.
+extra_javascript:
+  - assets/vendor/mermaid.min.js
 
 plugins:
   - search

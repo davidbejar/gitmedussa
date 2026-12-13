@@ -2177,7 +2177,7 @@ that last changed it, and jump from there to the commit.
 **Go.** The maintainer gave the go on 2026-12-11. The iteration runs on the branch
 `iteration/5-history-blame`, cut from main at `4e359d3`. Work branches are `it5/<name>`, each in
 its own worktree. The version is 0.5.0, in the workspace `Cargo.toml` only; a release follows only on
-the maintainer's word. The mockup is [History.dc.html](design/mockup/History.dc.html).
+the maintainer's word. The mockup is [History.dc.html](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html).
 
 **Decisions of the interview of 2026-12-11.** Recorded in the
 [design decisions](design/decisions.md#iteration-5-file-history-and-blame) and the
@@ -2799,8 +2799,8 @@ Decided 2026-12-13 by the maintainer, in the nine decisions recorded in the
 [architecture decisions](architecture/decisions.md) under "Decisions of 2026-12-13: the
 documentation push". It is documentation only: a new README, a documentation site built with
 MkDocs and published on GitHub Pages, and numbered decision records. It changes no behaviour of
-the application and no version: the product stays at 0.5.1. It is not an iteration and has no
-benchmark. It reaches main through one pull request from the branch `docs/documentation-push`.
+the application and no version: the product stays at 0.5.1. It changes documents only; the application
+and its version stay as they are. It reaches main through one pull request from the branch `docs/documentation-push`.
 How the site is built and published: [documentation-site.md](development/documentation-site.md).
 
 ## Milestones 2 to 4
