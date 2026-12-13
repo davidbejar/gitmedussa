@@ -33,8 +33,7 @@ for each statement; [Known gaps](#known-gaps) lists what was not verified.
     **Who checked this.** An AI agent wrote this page from the code of version 0.5.1. A second AI
     agent checked an earlier version against the code and settings on 2026-12-13; the page was
     rewritten after that check. A third AI agent, which wrote none of it, re-checked the
-    revised pages on 2026-12-13, and its corrections were applied; it did not check Windows,
-    Git's source and release notes, Git 2.31.0, the shipped programs or the `unsafe` code.
+    revised pages on 2026-12-13, and its corrections were applied; what it did not check, among them Windows, Git's source and release notes, Git 2.31.0, the shipped programs and the `unsafe` code, is listed in the [threat model's appendix](threat-model-evidence.md#how-this-model-was-made).
     The author ran no test for this page; the third agent ran the core tests once, on one Mac
     ([details](threat-model-evidence.md#how-this-model-was-made)). No human security audit has
     taken place. The installers are not signed; see

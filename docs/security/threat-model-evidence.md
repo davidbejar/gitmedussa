@@ -17,10 +17,12 @@ then named as evidence, ran plain Git on gitMedussa's own command lines to see w
 fire, and named the rows where a test showed less than claimed; those rows were corrected. It
 checked an earlier version; the rows added or split after its review (T28, T33, T34, T65, T78 and
 the split rows) and the counts were not checked again by it. A third AI agent, which wrote none of
-it, re-checked the revised pages on 2026-12-13: it opened the tests of every row then marked
-Tested, recounted the rows, ran plain Git by hand and ran the core tests once (below). Its
-corrections were applied. It did not check Windows, Git's source and release notes, Git 2.31.0,
-the shipped programs or the `unsafe` code. Nobody watched gitMedussa's network traffic. No human
+it, re-checked the revised pages on 2026-12-13: it opened the named tests of every row then marked Tested, except the tests in
+`git/run/silence_tests.rs` (T57), of which it read only the names; it recounted the rows, ran
+plain Git by hand and ran the core tests once (below). Its corrections were applied. It did not
+check Windows, Git's source and release notes, Git 2.31.0, the shipped programs or the `unsafe`
+code. It did not re-read the code of T53 to T55, relying on the second agent's reading, and did
+not run `tests/work_tree_traps.rs` without `--ignore-submodules=dirty`. Nobody watched gitMedussa's network traffic. No human
 security audit or penetration test has taken place, and the maintainer has not accepted the
 model.
 

@@ -37,9 +37,7 @@ tests by name and links to the source, is in the appendix,
     **Who checked this.** An AI agent wrote this page. A second AI agent checked an earlier version
     against the code; what it did not check again is listed in the
     [appendix](threat-model-evidence.md#how-this-model-was-made). A third AI agent, which wrote
-    none of it, re-checked the revised pages on 2026-12-13, and its corrections were applied; it
-    did not check Windows, Git's source and release notes, Git 2.31.0, the shipped programs or the
-    `unsafe` code. The author ran no test for this page; the third agent ran the core tests once,
+    none of it, re-checked the revised pages on 2026-12-13, and its corrections were applied; what it did not check, among them Windows, Git's source and release notes, Git 2.31.0, the shipped programs and the `unsafe` code, is listed in the same appendix. The author ran no test for this page; the third agent ran the core tests once,
     on one Mac. No human security audit has taken place.
 
 !!! warning "Status: a proposal, not an accepted model"
