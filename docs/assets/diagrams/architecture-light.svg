@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="t d">
+<title id="t">gitMedussa 0.5.1: processes, threads, crates, Git child processes and the disk</title>
+<desc id="d">One gitmedussa process. On the left the main thread, owned by GPUI, holds every view of the gitmedussa crate and the per-tab data the views read: the commit store, the lane layout, the diff document and the blame model. In the middle the worker threads of gitmedussa-core: the history loader and its refs thread, the details worker with its file and compute threads, the ahead and behind counter, the file history and File view workers, the Git helper threads and, on Windows, the watcher thread; GPUI's background executor runs the status and refs reads and the settings write. Workers send results to the main thread over channels that a foreground task drains. On the right the git child processes: streamed and one-shot runs, and long-lived cat-file readers that are started on first use. At the bottom the disk: the repository, which only Git and a few safe reads touch, the settings file, which only the settings store writes, and the operating system's change notifications, which reach the watcher.</desc>
+<style>text{font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;fill:#1f2328} .m{fill:#57606a} .a{fill:#1a7f5a} .w{fill:#b35900} .b{font-weight:600} .mono{font-family: ui-monospace, Menlo, Consolas, monospace}</style>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker><marker id="arra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f5a"/></marker></defs>
+<rect x="10" y="10" width="640" height="470" rx="12" fill="none" stroke="#8c959f" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="24" y="34" font-size="14" text-anchor="start" class="b">gitmedussa process (one per user, one window)</text>
+<rect x="24" y="50" width="250" height="415" rx="8" fill="#eef6f1" stroke="#8c959f" stroke-width="1.2"/>
+<text x="38" y="74" font-size="14" text-anchor="start" class="b">Main thread (GPUI)</text>
+<text x="38" y="92" font-size="12" text-anchor="start" class="m mono">crate gitmedussa</text>
+<rect x="38" y="108" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="126" font-size="12.5" text-anchor="start">MainView: tabs, toolbar, panels</text>
+<rect x="38" y="158" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="176" font-size="12.5" text-anchor="start">RepositoryPage per tab</text>
+<rect x="38" y="208" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="226" font-size="12.5" text-anchor="start">GraphView</text>
+<text x="48" y="242" font-size="11" text-anchor="start" class="m">CommitTable + LaneLayout</text>
+<rect x="38" y="258" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="276" font-size="12.5" text-anchor="start">Commit search slices, finder</text>
+<text x="48" y="292" font-size="11" text-anchor="start" class="m">500 µs a frame</text>
+<rect x="38" y="308" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="326" font-size="12.5" text-anchor="start">DiffView</text>
+<text x="48" y="342" font-size="11" text-anchor="start" class="m">DiffDocument, bounded caches</text>
+<rect x="38" y="358" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="376" font-size="12.5" text-anchor="start">HistoryView, File view</text>
+<text x="48" y="392" font-size="11" text-anchor="start" class="m">BlameModel</text>
+<rect x="38" y="408" width="222" height="42" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="48" y="426" font-size="12.5" text-anchor="start">Painting</text>
+<text x="48" y="442" font-size="11" text-anchor="start" class="m">visible rows only</text>
+<rect x="300" y="50" width="336" height="312" rx="8" fill="#f1f0fa" stroke="#8c959f" stroke-width="1.2"/>
+<text x="314" y="74" font-size="14" text-anchor="start" class="b">Worker threads</text>
+<text x="314" y="92" font-size="12" text-anchor="start" class="m mono">crate gitmedussa-core (named threads)</text>
+<rect x="314" y="102" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="324" y="118" font-size="12" text-anchor="start" class="mono">gitmedussa-loader, gitmedussa-refs</text>
+<text x="324" y="133" font-size="11" text-anchor="start" class="m">history load, refs listing</text>
+<rect x="314" y="144" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="324" y="160" font-size="12" text-anchor="start" class="mono">commit-details, file-content</text>
+<text x="324" y="175" font-size="11" text-anchor="start" class="m">details worker, cat-file readers</text>
+<rect x="314" y="186" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="324" y="202" font-size="12" text-anchor="start" class="mono">file-diff-compute</text>
+<text x="324" y="217" font-size="11" text-anchor="start" class="m">line and word diff in Rust</text>
+<rect x="314" y="228" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="324" y="244" font-size="12" text-anchor="start" class="mono">gitmedussa-tracking(-batch)</text>
+<text x="324" y="259" font-size="11" text-anchor="start" class="m">ahead and behind, at most 4 runs</text>
+<rect x="314" y="270" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="324" y="286" font-size="12" text-anchor="start" class="mono">file-history-*, file-view-*</text>
+<text x="324" y="301" font-size="11" text-anchor="start" class="m">file log, sides, text, blame</text>
+<rect x="314" y="312" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="324" y="328" font-size="12" text-anchor="start" class="mono">git-stderr, git-input, git-silence</text>
+<text x="324" y="343" font-size="11" text-anchor="start" class="m">per run helpers, one watchdog</text>
+<rect x="300" y="372" width="166" height="93" rx="8" fill="#fbf3ea" stroke="#8c959f" stroke-width="1.2"/>
+<text x="312" y="394" font-size="13" text-anchor="start" class="b">GPUI background</text>
+<text x="312" y="410" font-size="13" text-anchor="start" class="b">executor</text>
+<text x="312" y="428" font-size="11" text-anchor="start" class="m">status and refs reads,</text>
+<text x="312" y="443" font-size="11" text-anchor="start" class="m">layout builds, frees,</text>
+<text x="312" y="458" font-size="11" text-anchor="start" class="m">settings writes</text>
+<rect x="474" y="372" width="162" height="93" rx="8" fill="#fbf3ea" stroke="#8c959f" stroke-width="1.2"/>
+<text x="486" y="394" font-size="13" text-anchor="start" class="b">Watcher</text>
+<text x="486" y="412" font-size="11" text-anchor="start" class="m">macOS: FSEvents on a</text>
+<text x="486" y="427" font-size="11" text-anchor="start" class="m">serial dispatch queue</text>
+<text x="486" y="444" font-size="11" text-anchor="start" class="m">Windows: thread</text>
+<text x="486" y="459" font-size="11" text-anchor="start" class="m mono">gitmedussa-watch</text>
+<line x1="300" y1="180" x2="276" y2="180" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="300" y1="260" x2="276" y2="260" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="300" y1="420" x2="276" y2="420" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)"/>
+<text x="279" y="170" font-size="10" text-anchor="start"></text>
+<rect x="670" y="50" width="280" height="415" rx="8" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.2"/>
+<text x="684" y="74" font-size="14" text-anchor="start" class="b">git child processes</text>
+<text x="684" y="92" font-size="12" text-anchor="start" class="m">the Git installed on the machine</text>
+<text x="684" y="122" font-size="12.5" text-anchor="start" class="b">Streamed or one-shot</text>
+<text x="694" y="144" font-size="11.5" text-anchor="start" class="mono">log (history, file log)</text>
+<text x="694" y="163" font-size="11.5" text-anchor="start" class="mono">for-each-ref, rev-parse</text>
+<text x="694" y="182" font-size="11.5" text-anchor="start" class="mono">diff-tree --raw, --numstat</text>
+<text x="694" y="201" font-size="11.5" text-anchor="start" class="mono">status, ls-files, check-attr</text>
+<text x="694" y="220" font-size="11.5" text-anchor="start" class="mono">merge-base, config, remote</text>
+<text x="694" y="239" font-size="11.5" text-anchor="start" class="mono">blame --incremental</text>
+<text x="684" y="280" font-size="12.5" text-anchor="start" class="b">Long-lived, started on first use</text>
+<text x="694" y="302" font-size="11.5" text-anchor="start" class="mono">cat-file --batch</text>
+<text x="694" y="321" font-size="11.5" text-anchor="start" class="mono">cat-file --batch-check</text>
+<text x="694" y="350" font-size="11" text-anchor="start" class="m">One pair per object reader: the</text>
+<text x="694" y="367" font-size="11" text-anchor="start" class="m">details worker, its file thread,</text>
+<text x="694" y="384" font-size="11" text-anchor="start" class="m">the history sides and the File</text>
+<text x="694" y="401" font-size="11" text-anchor="start" class="m">view text. Each run in its own</text>
+<text x="694" y="418" font-size="11" text-anchor="start" class="m">process group or job object.</text>
+<line x1="636" y1="200" x2="668" y2="200" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)" marker-start="url(#arr)"/>
+<text x="640" y="220" font-size="11" text-anchor="start" class="m">pipes</text>
+<rect x="10" y="500" width="940" height="90" rx="12" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.2"/>
+<text x="24" y="524" font-size="14" text-anchor="start" class="b">Disk</text>
+<rect x="24" y="534" width="260" height="46" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="36" y="553" font-size="11.5" text-anchor="start" class="m">Read once before GPUI starts:</text>
+<text x="36" y="570" font-size="11.5" text-anchor="start" class="m">settings.txt (one small file)</text>
+<rect x="300" y="512" width="166" height="68" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="312" y="532" font-size="12.5" text-anchor="start" class="mono">settings.txt</text>
+<text x="312" y="550" font-size="11" text-anchor="start" class="m">the only file written:</text>
+<text x="312" y="566" font-size="11" text-anchor="start" class="m">atomic, 0.4 s after</text>
+<rect x="474" y="512" width="162" height="68" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="486" y="532" font-size="12" text-anchor="start">Change notifications</text>
+<text x="486" y="550" font-size="11" text-anchor="start" class="m">from the system, sorted</text>
+<text x="486" y="566" font-size="11" text-anchor="start" class="m">into classes, no queue</text>
+<rect x="670" y="512" width="266" height="68" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+<text x="682" y="532" font-size="12" text-anchor="start">Repository: .git and working files</text>
+<text x="682" y="550" font-size="11" text-anchor="start" class="m">read by Git; gitMedussa writes</text>
+<text x="682" y="566" font-size="11" text-anchor="start" class="m">nothing here</text>
+<line x1="383" y1="467" x2="383" y2="510" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="555" y1="510" x2="555" y2="467" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="810" y1="467" x2="810" y2="510" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)" marker-start="url(#arr)"/>
+<line x1="150" y1="532" x2="150" y2="467" stroke="#8c959f" stroke-width="1.4" marker-end="url(#arr)" stroke-dasharray="4 3"/>
+</svg>
