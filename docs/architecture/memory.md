@@ -14,7 +14,7 @@ The project measures the **physical footprint**, as macOS's `/usr/bin/footprint`
 | The 100,000-commit repository open, idle (**the gate**, under 120 MB) | 78.4 MB (max 79.2) | 33.3 MB | 2 | 3 |
 | During five minutes of continuous scrolling, start to end (**the gate**, growth under 10 %) | 107.0 to 107.8 MB (0.8 %) | | | 1 |
 | The file history screen open, File view shown, blame complete | 100.5 MB | 49.9 MB | 3 | 3 |
-| Three 100,000-commit repositories open as tabs, idle | 120.5 MB | 49.9 MB | 3 | 3 |
+| Three 100,000-commit repositories open as tabs, idle (recorded, not gated: the 120 MB idle limit is for one repository and does not apply here) | 120.5 MB | 49.9 MB | 3 | 3 |
 | The diff dataset before any diff is opened | 80.2 MB | | | 1 |
 | The same after opening and closing a 200,000-line diff, five cycles | 136.0 to 144.9 MB | | | 1 |
 
@@ -65,9 +65,9 @@ There is no cache of file contents or diffs: a diff's texts are held only while 
 
 **Processes only while needed.** The object readers' `cat-file` processes start on first use; the file reader's pair is closed as soon as the diff closes; the file history screen's processes end with the screen.
 
-**Memory returned off the main thread.** Freeing a large diff text (1 MiB or more) runs on GPUI's background executor, so the main thread never stalls on a large free.
+**Memory returned off the main thread.** Freeing a large diff text (1 MiB or more) runs on GPUI's background executor, so the main thread does not stall on freeing a large diff text. Other memory is freed where it was last used, often on the main thread.
 
-**Tested, not only intended.** Allocation tests fail a change that allocates more than a set bound: [`tests/layout_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/layout_alloc.rs) (3 allocations for 20,000 pushes, none for a warm window) and [`crates/gitmedussa/tests/graph_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/tests/graph_alloc.rs), which caps the allocations of one redraw of the whole window with 500 commits loaded (2,464 in the wide layout and 1,789 in the compact one with the left panel open; 2,235 and 1,560 with it collapsed), and requires a pointer move over a column edge, which must not redraw the graph, to cost fewer than 6. Most of what is left is GPUI's own work for the 30 or so rows in view.
+**Tested, not only intended.** Allocation tests fail a change that allocates more than a set bound: [`tests/layout_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/layout_alloc.rs) (fewer than 100 allocations for 20,000 pushes, of which 3 were measured, and none for a warm window) and [`crates/gitmedussa/tests/graph_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/tests/graph_alloc.rs), which caps the allocations of one redraw of the whole window with 500 commits loaded (2,464 in the wide layout and 1,789 in the compact one with the left panel open; 2,235 and 1,560 with it collapsed), and requires a pointer move over a column edge, which must not redraw the graph, to cost fewer than 6. Most of what is left is GPUI's own work for the 30 or so rows in view.
 
 ## Known issue: memory kept after a large diff
 

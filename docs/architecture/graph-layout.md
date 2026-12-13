@@ -101,7 +101,7 @@ The module documentation records a benchmark of the layout alone (`tests/layout_
 | Widest row against most lines open | 418 against 417 lanes |
 | A naive layout that never reuses a lane | 7,770 lanes wide |
 
-The same documentation reports the project's benchmark repository at 85 lanes at its widest, 310 KB of layout, and 6.5 µs for a 60-row window. [`tests/layout_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/layout_alloc.rs) checks that pushing 20,000 commits makes 3 allocations and a warm window fill makes none.
+The same documentation reports the project's benchmark repository at 85 lanes at its widest, 310 KB of layout, and 6.5 µs for a 60-row window. [`tests/layout_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/layout_alloc.rs) fails if pushing 20,000 commits makes 100 or more allocations (3 were measured) or if a warm window fill makes any.
 
 ## From rows to pixels
 

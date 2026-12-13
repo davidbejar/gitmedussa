@@ -26,6 +26,7 @@ flowchart LR
     nucleo["nucleo-matcher 0.3.1"]
     winsys["windows-sys 0.61.2 (Windows only)"]
     rwh["raw-window-handle 0.6 (Windows only)"]
+    embed["embed-resource 3 (build, Windows resources)"]
     app --> core
     app --> gpui
     app --> futures
@@ -35,11 +36,12 @@ flowchart LR
     core --> md5
     core --> nucleo
     core --> winsys
+    app -. "build-dependency" .-> embed
     app -. "dev-dependency" .-> testrepo
     core -. "dev-dependency" .-> testrepo
 ```
 
-The arrows are direct dependencies from the crate manifests ([`crates/gitmedussa/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/Cargo.toml), [`crates/gitmedussa-core/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/Cargo.toml), [`crates/gitmedussa-testrepo/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-testrepo/Cargo.toml)). Dashed arrows are test-only. The lock file holds 634 packages in all, almost all of them brought in by GPUI.
+The arrows are direct dependencies from the crate manifests ([`crates/gitmedussa/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/Cargo.toml), [`crates/gitmedussa-core/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/Cargo.toml), [`crates/gitmedussa-testrepo/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-testrepo/Cargo.toml)). Dashed arrows are test-only or build-time. Features the tests turn on are not drawn. The lock file holds 634 packages in all, almost all of them brought in by GPUI.
 
 ## The rules that keep the crates apart
 
@@ -101,7 +103,7 @@ Only a handful of crates are named by the product's own manifests. Everything el
 | Crate | Used by | Why |
 |---|---|---|
 | `gpui`, `gpui_platform` | application | Zed's GPU-drawn interface library, chosen by the maintainer after a probe comparison with Slint in which neither toolkit passed every mark (see [Interface layer](ui-gpui.md)). `gpui_platform` is built with the `font-kit` feature everywhere and `runtime_shaders` on macOS |
-| `futures` 0.3 | application | The unbounded and bounded channels that carry results from worker threads to the main thread, and `poll_fn` for the drain tasks |
+| `futures` 0.3 | application | The unbounded and bounded channels that carry results from worker threads to the main thread, and `StreamExt`. The drain tasks use `std::future::poll_fn` |
 | `gix-imara-diff` 0.3.4 | core | The line diff (histogram, Myers above 100,000 lines). gitoxide's maintained copy of `imara-diff`, chosen because `imara-diff` 0.2.0 takes quadratic time on repeated lines |
 | `md-5` 0.10.6 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5" |
 | `nucleo-matcher` 0.3.1 | core | Fuzzy scoring for the finder: the scoring part of the Helix editor's matcher, without the high-level `nucleo` crate and without a rayon thread pool |

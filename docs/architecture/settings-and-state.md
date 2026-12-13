@@ -9,7 +9,7 @@ This page describes what state gitMedussa keeps, where it lives while the progra
 | Per repository and per load: commits, layout, refs, details, diffs, blame | the views and models of each tab (see the other architecture pages) | no; read again from Git |
 | The user's choices: open tabs and the active one, up to 10 recent repositories, the diff layout, word diff, ignore whitespace, whole file, Path or Tree in each right-side panel, column and panel sizes, the left panel's collapsed state, the left panel's folds per repository | the window (`MainView`), the `Sizes` entity, the graph's columns and each panel | yes, in `settings.txt` |
 
-The settings file is **the only file gitMedussa writes**. It never writes into a repository. The file holds the user's folder paths, so it stays on the machine and nothing logs its content.
+The settings file is **the only file gitMedussa writes**, apart from its own temporary file and backups in the same folder. It never writes into a repository. The file holds the user's folder paths, so it stays on the machine and nothing logs its content.
 
 ## The pieces
 

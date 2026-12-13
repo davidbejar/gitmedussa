@@ -29,15 +29,15 @@ flowchart LR
 
 ## Finding Git and checking its version
 
-`find_git` in [`git/locate.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/locate.rs) returns an absolute path, found once and reused for every run (there is no `PATH` search per run):
+`find_git` in [`git/locate.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/locate.rs) returns an absolute path. It is found once per `Git` value and reused for every run of that value; each worker that opens the repository makes its own. There is no `PATH` search per run.
 
 1. The first runnable `git` in the **absolute** folders of `PATH`. Relative and empty entries are skipped, so a `git` in the current folder or inside a repository is never picked. "Runnable" means a regular file and, on macOS, an execute bit.
 2. On Windows only, if none: `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` and `%LOCALAPPDATA%\Programs` (a per-user install).
 3. Otherwise `Error::GitNotFound`.
 
-A Mac app started from the Finder gets the short system `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), so it runs Apple's `/usr/bin/git`, not a Homebrew one. The function takes an explicit path as a parameter, but 0.5.1 has no setting for it and always passes none.
+According to a comment in the code, a Mac app started from the Finder gets the short system `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), so it runs Apple's `/usr/bin/git`, not a Homebrew one. The function takes an explicit path as a parameter, but 0.5.1 has no setting for it and always passes none.
 
-`Git::start` then runs `git --version` and compares it with `MINIMUM_GIT_VERSION`, 2.31.0 ([`git/mod.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/mod.rs)). The hard floor is `git rev-parse --path-format=absolute`, which the open step needs and which arrived in Git 2.31.0. Apple's stand-in `git` on a Mac without the command line tools is reported as Git not found. An older Git is refused with "Git X is installed, but gitMedussa needs Git 2.31.0 or newer". The crate guide measured this check at about 10 ms on a Mac and 35 to 45 ms on Windows.
+`Git::start` then runs `git --version` and compares it with `MINIMUM_GIT_VERSION`, 2.31.0 ([`git/mod.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/mod.rs)). The hard floor is `git rev-parse --path-format=absolute`, which the open step needs and which arrived in Git 2.31.0. Apple's stand-in `git` on a Mac without the command line tools is reported as Git not found. An older Git is refused with "Git X is installed, but gitMedussa needs Git 2.31.0 or newer". The crate guide, [`crates/README.md`](https://github.com/davidbejar/gitmedussa/blob/main/crates/README.md), gives this check as about 10 ms on a Mac and 35 to 45 ms on Windows, undated and with no machine named.
 
 <!-- decision: Decided: minimum Git version 2.31.0 -->
 The minimum version and its evidence are a recorded decision; see the [decision records](../decisions/index.md).
@@ -60,7 +60,7 @@ Every later run in that repository passes `--git-dir=<git dir>` and, when there 
 A `GitCommand` ([`git/run/command.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/command.rs)) always has:
 
 - **The absolute program path** found at start-up.
-- **Stdin from nothing**, so `git` can never wait for input, except for the runs whose input the engine writes itself (the object readers, `check-attr`, `ls-files` path lists, and a history with stash starts).
+- **Stdin from nothing**, so `git` can never wait for input, except for the runs whose input the engine writes itself (the object readers, `check-attr` with its path list, and a history with stash starts).
 - **These global options**, before the run's own arguments. Command-line `-c` settings beat the system, user and repository config, so a repository cannot turn them back on:
 
 | Option | Why |
@@ -95,8 +95,8 @@ The table lists each typed run with its arguments after the global options and t
 
 | Run | Arguments (after the global options) | Started by | Lifetime |
 |---|---|---|---|
-| `Version` | `--version` | `Git::start`, once per load | one-shot |
-| `Open` | `rev-parse --path-format=absolute ...` (above) | `Git::open`, once per load | one-shot |
+| `Version` | `--version` | `Git::start`: once per load, and once for each other worker that opens the repository (details worker, left panel, uncommitted-changes port, file history, File view) | one-shot |
+| `Open` | `rev-parse --path-format=absolute ...` (above) | `Git::open`: as for `Version` | one-shot |
 | `History` | `log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags [--ignore-missing --stdin] [HEAD] --`, with `GIT_FLUSH=0`; stash ids on stdin | the loader thread, once per load and per history refresh | streamed |
 | `Refs` | `for-each-ref --format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD) refs/heads refs/remotes refs/tags` | the refs thread beside each load; refresh catch-ups | one-shot |
 | `Head` | `rev-parse --verify --quiet HEAD^{commit}` | only for a detached `HEAD`; blame on disk | one-shot |
@@ -150,7 +150,7 @@ A request blocks its thread until `git` answers. Replies are framed by length (a
 
 A streamed run returns a `GitStream` ([`git/stream.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/stream.rs)): an `io::Read` over stdout, read on the caller's own thread. The callers read in large blocks: the history loader in blocks of 256 KiB (`READ_BLOCK`), the file log and blame in blocks of 64 KiB. stderr is drained by a small `git-stderr` thread (64 KiB stack) that keeps the first 16 KiB for the error message and throws the rest away, so a chatty `git` neither blocks nor fills memory. Input for stdin is written by a `git-input` thread, so a full output pipe can never stall the writer.
 
-Every output format is chosen so that its boundaries are certain. The history uses `-z` and six NUL-terminated fields; no field can contain a NUL, so tabs, control bytes and invalid UTF-8 in a commit cannot break the parse. Parsers are bounded: names and emails are cut at 1 KiB and subjects at 2 KiB in the history; blame lines at 64 KiB, authors at 1 KiB and summaries at 2 KiB; file-log paths at 64 KiB. There is no general cap on the size of Git's output. The one-shot runs are read whole into memory with no size limit (`Repository::run` reads to the end): `Refs`, `Head`, `Remotes`, `Attributes`, the two config reads, `IndexSizes`, `RefFormat` and the stash list. The changed-file list of a commit is streamed but has no cap on the number of files it holds. On an ordinary repository these outputs are small; a repository built to make them huge would cost memory.
+Every output format is chosen so that its boundaries are certain. The history uses `-z` and six NUL-terminated fields; no field can contain a NUL, so tabs, control bytes and invalid UTF-8 in a commit cannot break the parse. Parsers are bounded: names and emails are cut at 1 KiB and subjects at 2 KiB in the history; blame lines at 64 KiB, authors at 1 KiB and summaries at 2 KiB; file-log paths at 64 KiB. There is no general cap on the size of Git's output. The one-shot runs are read whole into memory with no size limit (`Repository::run` reads to the end): `Refs`, `Head`, `Remotes`, `Attributes`, the two config reads, `IndexSizes`, `RefFormat` and the stash-details list. The loader's own stash reads are capped: the reflog file at `REFLOG_CAP` and the `log -g` list at `LISTING_CAP`, 16 MiB each. The changed-file list of a commit is streamed but has no cap on the number of files it holds. On an ordinary repository these outputs are small; a repository built to make them huge would cost memory.
 
 `GitStream::finish()` reaps the process and reports its exit: a non-zero exit becomes `Error::GitFailed` with an excerpt of stderr. Dropping a stream before its end kills `git` and everything it started, then reaps it. `GitStream::canceller()` gives a `GitCancel` that kills the run from any thread, so a read blocked on another thread returns end of file.
 
@@ -173,7 +173,7 @@ A repository someone else made can name programs in its config. The engine's ans
 | `pretty.<name>` aliases | Every format contains `%` |
 | `blame.ignoreRevsFile`, `diff.algorithm`, `diff.renames`, `diff.renameLimit`, `log.follow` and similar | Overridden on the command line for the runs that read them |
 
-The test [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs) arms a repository with trap programs and hostile names, runs every typed run against it, and asserts that no trap fires and nothing in the folder changes, byte for byte. For some vectors the same test first shows that plain Git does fire the trap (the external diff, textconv, the clean and process filters, fsmonitor and the signature program); for others (the merge driver, SSH and upload-pack commands, the pager, `pretty` aliases) no run could reach the setting, so the test only shows that nothing started. [`tests/work_tree_traps.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/work_tree_traps.rs) does the same for the working-tree reads, with every filter, hook and fsmonitor armed and plain Git shown to fire each of them first. What the engine does not guarantee is written at the end of the `run.rs` module documentation: Git still reads the files a config names (includes, attributes and exclude files, replace refs), alternates make Git read objects from another folder, and a filter driver added to the config between the config read and a working-tree run is not switched off.
+The test [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs) arms a repository with trap programs and hostile names, runs every typed run against it, and asserts that no trap fires and nothing in the folder changes, byte for byte. For some vectors the same test first shows that plain Git does fire the trap (the external diff, textconv, the clean and process filters, fsmonitor and the signature program); for others (the merge driver, SSH and upload-pack commands, the pager, `pretty` aliases) no run could reach the setting, so the test only shows that nothing started. [`tests/work_tree_traps.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/work_tree_traps.rs) does the same for the working-tree reads, with every filter, hook and fsmonitor armed and plain Git shown to fire each of them first. What the engine does not guarantee is written at the end of the `run.rs` module documentation: Git still reads the files a config names (includes, attributes and exclude files, replace refs), alternates make Git read objects from another folder, a folder above the opened one that `core.worktree` names and that holds its own `.git` naming this git dir is read as a work tree, and a filter driver added to the config between the config read and a working-tree run is not switched off.
 
 <!-- decision: PROPOSAL, for the maintainer: threat model for reading a repository -->
 The threat model for reading a repository is a proposal the maintainer has not yet confirmed; see the [decision records](../decisions/index.md).
@@ -187,7 +187,7 @@ The silence watchdog ([`git/silence.rs`](https://github.com/davidbejar/gitmeduss
 | The user (opening, a manual refresh, a selection) | `USER_SILENCE`, 30 s | The window asks "Git is not answering. Keep waiting or stop?"; nothing is stopped without a click. One question covers every silent run |
 | The automatic refresh | `REFRESH_SILENCE`, 45 s | The run is stopped by itself with `Error::GitStopped`, and a note appears in the status bar. The refresh is retried once after `STOPPED_RETRY_AFTER`, 180 s |
 
-The watchdog costs two atomic stores, two atomic loads and a clock read per blocked read, about 100 bytes per live run, and no wake-ups at all when no run is blocked. Stopping kills the process group (`SIGKILL`) or terminates the job object, neither of which can be ignored. A process stuck in the kernel (an unreachable network share) is waited for with growing pauses, up to four looks a second, and given up after 30 s (`STUCK_LIMIT`); it stays a zombie until gitMedussa exits on macOS.
+The watchdog costs two atomic stores, two atomic loads and a clock read per blocked read, about 100 bytes per live run, and no wake-ups at all when no run is blocked. Stopping kills the process group (`SIGKILL`) or terminates the job object, neither of which can be ignored. A process stuck in the kernel (an unreachable network share) is waited for with growing pauses, up to four looks a second, and given up after 30 s (`STUCK_LIMIT`); it is then left to the system.
 
 ## Errors the user sees
 

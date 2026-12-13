@@ -101,12 +101,12 @@ The diff of a working file (in the "Uncommitted changes" view) goes another way:
 
 ## Measured
 
-From the official 0.5.1 benchmark on the maintainer's M1 Pro (diff measurements, recorded, not gated; 100,000-commit synthetic repository with two commits of large files on top; medians of 5):
+From the official 0.5.1 benchmark on the maintainer's M1 Pro (diff measurements, recorded, not gated; 100,000-commit synthetic repository with two commits of large files on top; medians of 5 runs, except the ordinary commit, a median of 50):
 
 | Figure | Median |
 |---|---|
 | Selection to the changed-file list, ordinary commit, from Git | 14.6 ms |
-| Selection to the changed-file list, from the worker's cache | 2.1 ms |
+| Selection to the changed-file list, the fixture commit, from the worker's cache | 2.1 ms |
 | File click to first painted rows, typical file (about 300 lines) | 31.3 ms |
 | File click to first painted rows, file at the limit (20,000 lines, both sides) | 43.2 ms |
 | "Load anyway" to first painted rows, 200,000 lines a side | 73.5 ms |

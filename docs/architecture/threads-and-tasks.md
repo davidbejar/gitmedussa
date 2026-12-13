@@ -152,7 +152,7 @@ Not every channel is bounded, and that is deliberate. Where a producer could out
 ## What must never block
 
 - **The main thread never runs `git`, never waits for a worker and never joins a thread.** The loader's handle is dropped, not joined; dropping a `DetailsWorker` only sets a flag, cancels and wakes the thread.
-- **The main thread does no disk I/O while the window runs**, with two exceptions that are one small file each: the settings file is read once before GPUI starts, and written synchronously at quit and at window close so the last state reaches the disk.
+- **The main thread does no file reads or writes while the window runs**, with two exceptions that are one small file each: the settings file is read once before GPUI starts, and written synchronously at quit and at window close so the last state reaches the disk. It also makes a few single-entry lookups: whether a repository folder still exists, and whether a folder has a `.git` entry when it is opened.
 - **Painting does no work proportional to the history.** It fills a reusable `RowWindow` for the visible rows only and reads text from a cache of at most 512 rows.
 - **A worker's sink must only hand the event on.** The worker waits for it.
 - **The watcher callback does no I/O and no allocation per event**; it classifies the path and sets bits.

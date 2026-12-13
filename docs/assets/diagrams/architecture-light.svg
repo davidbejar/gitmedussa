@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="t d">
 <title id="t">gitMedussa 0.5.1: processes, threads, crates, Git child processes and the disk</title>
-<desc id="d">One gitmedussa process. On the left the main thread, owned by GPUI, holds every view of the gitmedussa crate and the per-tab data the views read: the commit store, the lane layout, the diff document and the blame model. In the middle the worker threads of gitmedussa-core: the history loader and its refs thread, the details worker with its file and compute threads, the ahead and behind counter, the file history and File view workers, the Git helper threads and, on Windows, the watcher thread; GPUI's background executor runs the status and refs reads and the settings write. Workers send results to the main thread over channels that a foreground task drains. On the right the git child processes: streamed and one-shot runs, and long-lived cat-file readers that are started on first use. At the bottom the disk: the repository, which only Git and a few safe reads touch, the settings file, which only the settings store writes, and the operating system's change notifications, which reach the watcher.</desc>
+<desc id="d">One gitmedussa process. On the left the main thread, owned by GPUI, holds every view of the gitmedussa crate and the per-tab data the views read: the commit store, the lane layout, the diff document and the blame model. In the middle the worker threads of gitmedussa-core (the history loader and its refs thread, the details worker with its file and compute threads, the ahead and behind counter, the Git helper threads and, on Windows, the watcher thread) and of the gitmedussa crate (the file history and File view workers); GPUI's background executor runs the status and refs reads and the settings write. Workers send results to the main thread over channels that a foreground task drains. On the right the git child processes: streamed and one-shot runs, and long-lived cat-file readers that are started on first use. At the bottom the disk: the repository, which only Git and a few safe reads touch, the settings file, which only the settings store writes, and the operating system's change notifications, which reach the watcher.</desc>
 <style>text{font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;fill:#1f2328} .m{fill:#57606a} .a{fill:#1a7f5a} .w{fill:#b35900} .b{font-weight:600} .mono{font-family: ui-monospace, Menlo, Consolas, monospace}</style>
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker><marker id="arra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f5a"/></marker></defs>
 <rect x="10" y="10" width="640" height="470" rx="12" fill="none" stroke="#8c959f" stroke-width="1.2" stroke-dasharray="6 4"/>
@@ -29,7 +29,7 @@
 <text x="48" y="442" font-size="11" text-anchor="start" class="m">visible rows only</text>
 <rect x="300" y="50" width="336" height="312" rx="8" fill="#f1f0fa" stroke="#8c959f" stroke-width="1.2"/>
 <text x="314" y="74" font-size="14" text-anchor="start" class="b">Worker threads</text>
-<text x="314" y="92" font-size="12" text-anchor="start" class="m mono">crate gitmedussa-core (named threads)</text>
+<text x="314" y="92" font-size="11.5" text-anchor="start" class="m">named threads, crate gitmedussa-core unless marked</text>
 <rect x="314" y="102" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <text x="324" y="118" font-size="12" text-anchor="start" class="mono">gitmedussa-loader, gitmedussa-refs</text>
 <text x="324" y="133" font-size="11" text-anchor="start" class="m">history load, refs listing</text>
@@ -44,7 +44,7 @@
 <text x="324" y="259" font-size="11" text-anchor="start" class="m">ahead and behind, at most 4 runs</text>
 <rect x="314" y="270" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <text x="324" y="286" font-size="12" text-anchor="start" class="mono">file-history-*, file-view-*</text>
-<text x="324" y="301" font-size="11" text-anchor="start" class="m">file log, sides, text, blame</text>
+<text x="324" y="301" font-size="11" text-anchor="start" class="m">crate gitmedussa: file log, sides, blame</text>
 <rect x="314" y="312" width="308" height="38" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <text x="324" y="328" font-size="12" text-anchor="start" class="mono">git-stderr, git-input, git-silence</text>
 <text x="324" y="343" font-size="11" text-anchor="start" class="m">per run helpers, one watchdog</text>
@@ -91,7 +91,7 @@
 <text x="36" y="570" font-size="11.5" text-anchor="start" class="m">settings.txt (one small file)</text>
 <rect x="300" y="512" width="166" height="68" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <text x="312" y="532" font-size="12.5" text-anchor="start" class="mono">settings.txt</text>
-<text x="312" y="550" font-size="11" text-anchor="start" class="m">the only file written:</text>
+<text x="312" y="550" font-size="11" text-anchor="start" class="m">+ temp file and backups;</text>
 <text x="312" y="566" font-size="11" text-anchor="start" class="m">atomic, 0.4 s pause</text>
 <rect x="474" y="512" width="162" height="68" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <text x="486" y="532" font-size="12" text-anchor="start">Change notifications</text>
