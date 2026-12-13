@@ -3,6 +3,8 @@
 GitHub's hosted macOS jobs were often cancelled while they waited in the queue (decision of
 2026-12-10). `tools/ci-local.sh` runs the same steps on this Mac, so a change can be checked
 before a merge without waiting for a runner. It is a script, not a self-hosted runner.
+The documentation site is checked by a separate workflow: see
+[documentation-site.md](documentation-site.md).
 
 ## Run it
 
