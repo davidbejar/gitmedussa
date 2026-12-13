@@ -707,7 +707,7 @@ short forked tongue in the lane colour and the logo's eyes, and the link to the 
 snake's tail, banded and tapering, in the lane colour, from the head down to the commit's circle, in
 the full graph and in the one-column graph. The shape, the numbers and the working choices of the
 build (taper length, short and bent tails, band shape) are in "Work-in-progress node, snake head and
-tail (rework)" in `docs/design/decisions.md`. The approved mockup still shows the old circle. Not
+tail (rework)" in [DES-0071](../../decisions/design/0071-wip-snake-head-and-tail.md) and its [as-built note](../../design/notes/snake-head-and-tail.md). The approved mockup still shows the old circle. Not
 judged without eyes: how it looks on macOS and on Windows, at the scalings of each, and whether it
 reads as a snake at a glance; that is the maintainer's look in the running app.
 
@@ -723,7 +723,7 @@ snake's lane, to at most 360 points (eleven lanes fully visible; twelve would ne
 the maintainer); beyond that, or when the user dragged the column narrower, the tail is drawn on
 the last visible lane, a documented limit. A dragged width still wins, and the message column
 keeps its minimum; the room comes from the message column first in the wide layout and from the
-labels first in the compact one (details in `docs/design/decisions.md`).
+labels first in the compact one (details in [DES-0073](../../decisions/design/0073-graph-grows-to-360-for-snake.md)).
 
 **A collapsible right panel (2026-12-10), built in the fix round after iteration 3.** The
 maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is
@@ -752,6 +752,6 @@ width it had. The strip says "Show details" when the pointer rests on it. Collap
 panel's content is built or laid out; opening it again reads nothing that is already loaded. The
 working choices of the build (strip width, stacked letters, the header arrow, the layout rule, the
 edge cases of Escape and clicks) are listed in "Right panel, collapsible" in
-`docs/design/decisions.md`; they are not decisions of the maintainer. Not judged without eyes: how
+[DES-0076](../../decisions/design/0076-right-panel-collapsible.md) and its [as-built note](../../design/notes/right-panel-collapse.md); they are not decisions of the maintainer. Not judged without eyes: how
 the strip, the stacked label and the arrow look on macOS and on Windows.
 

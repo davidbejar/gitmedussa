@@ -10,7 +10,7 @@ tried it: dividers that can be dragged, collapsible side panels, the snake head 
 open points of iteration 5.
 
 **Decisions of 2026-12-12.** The maintainer decided these in a question dialog. The full record is
-in the [design decisions](../../design/decisions.md).
+in the [design decisions](../../decisions/design/index.md).
 
 - Version: this round is 0.5.1. The version lives in the workspace `Cargo.toml` only. Nothing is
   released until the maintainer says so.
@@ -54,7 +54,7 @@ checked from code and headless tests, and the checklist at the end of this outco
 at.
 
 **What was built.** The merges, in order. The "as built" notes are in the
-[design decisions](../../design/decisions.md) and the [architecture decisions](../../architecture/decisions.md).
+[design decisions](../../decisions/design/index.md) and the [architecture decisions](../../architecture/decisions.md).
 
 | Package | What it was | Merge |
 |---|---|---|
@@ -234,7 +234,7 @@ the look was not seen or not observable, and that is what is listed. Geometry th
 painting (sizes, positions, colours, which quad is painted) was tested.
 
 - The stash head's painting (outline, crown, dashed jaw, tongue, eyes): "Painting is not observable
-  on the test platform" ([design decisions](../../design/decisions.md), the stash rows row).
+  on the test platform" ([DES-0112](../../decisions/design/0112-stash-rows-lesser-snake-head.md) and its [as-built note](../../design/notes/stash-head-d2.md)).
 - The divider line (hover and held) of the shared divider and the side panels' strips: not seen by
   eye (package 4 note; its look is tested headless only).
 - The graph's column edges' line (package 6 note: "Not observable on the test platform (the
