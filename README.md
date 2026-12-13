@@ -82,7 +82,7 @@ reach any open or recent repository, branch, tag, stash, file of the selected co
 
 Each repository opens in its own tab, and background tabs stay loaded; Cmd+1 to Cmd+9 switch
 between them, and Cmd+B and Cmd+Option+B hide the side panels. Your tabs, view choices and panel
-sizes come back at the next start.
+sizes come back at the next launch.
 
 Every feature, shortcut and limit is in the
 [user guide](https://davidbejar.github.io/gitmedussa/guide/tour/).
