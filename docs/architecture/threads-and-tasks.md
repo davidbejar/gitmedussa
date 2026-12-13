@@ -166,7 +166,7 @@ Some bounded work does run there. These are its costs, with their sources:
 | Work | Bound | Cost, and its source |
 |---|---|---|
 | Laying out arriving rows | one push per row, never revisiting earlier rows | 48 ns a row in the layout's own benchmark (`tests/layout_bench.rs`, 2026-12-04), so about 0.2 ms for a batch of 4,096. A component figure, not part of the official benchmark |
-| Commit search | one slice of about 500 µs a frame, at most 512 rows and about 32 KB of text a step, only while the search is behind | 500 µs is a budget, not a measurement. In the 0.5.1 run, catching up with all 100,000 commits took 161.2 ms of wall time for a common word (18 slices) and 33.2 ms for a word that matches nothing (4 slices), paced by the frames |
+| Commit search | one slice of about 500 µs a frame, at most 512 rows and about 32 KiB of text a step, only while the search is behind | 500 µs is a budget, not a measurement. In the 0.5.1 run, catching up with all 100,000 commits took 161.2 ms of wall time for a common word (18 slices) and 33.2 ms for a word that matches nothing (4 slices), paced by the frames |
 | The finder's matching | the entries the window already holds: tabs, refs, the files the right panel lists | Not measured |
 | Split and inline diff layouts | up to 40,000 lines and 2,000 hunks; larger ones are built on the background executor | About 2.4 ms per 20,000 lines, by a comment in the code (`diff/body.rs`), undated |
 | Painting | the rows in view, from reusable buffers | Measured as frame times; see the [overview](overview.md#limits-and-open-questions) |
@@ -197,5 +197,4 @@ starts. It writes it synchronously at quit and at window close, so the last stat
 - **Panics.** The release build aborts on a panic, so a panic on any thread ends the process.
 - **Races.** Which tests cover races between threads was not examined for this page.
 - **Thread count.** The number of threads alive at idle has not been measured.
-- **Windows.** The Windows watcher thread and the job objects are read from the code and run in CI
-  only; 0.5.1 has not been tried on Windows by hand.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the Windows watcher thread and the job objects.

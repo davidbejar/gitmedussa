@@ -139,5 +139,4 @@ of its run. It never overwrites the other copy's new file.
   examined for this page.
 - **Two copies** overwrite each other's choices, last writer wins, as above.
 - **A downgrade** to 0.5.0 drops the 0.5.1 sizes at its next save.
-- **Windows.** The file's place and the sharing-violation retries on Windows come from the code and
-  CI; they have not been tried by hand for 0.5.1.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the file's place and the sharing-violation retries.

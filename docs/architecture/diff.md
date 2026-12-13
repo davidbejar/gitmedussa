@@ -195,5 +195,4 @@ What a diff costs in memory, and why the footprint stays up after a diff closes,
 - **Equivalence with Git.** The engine uses the histogram algorithm, as `git diff --histogram`
   does. This page does not record a test that compares the two outputs.
 - **Memory after a large diff** stays high on macOS; see the known issue on [Memory](memory.md).
-- **Windows.** The diff code is the same on both systems and runs in CI; the Diff view has not been
-  tried on Windows by hand for 0.5.1.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows.

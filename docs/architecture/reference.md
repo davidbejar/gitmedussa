@@ -137,7 +137,9 @@ How each program a repository could name is kept out of reach:
   `GIT_CONFIG_COUNT`, plus `core.useBuiltinFSMonitor=false`. `-c core.fsmonitor=` stops the
   file-system monitor hook.
 - **No hooks.** No run writes, and `GIT_OPTIONAL_LOCKS=0` stops index refreshes in passing.
-- **No signature program.** `log.showSignature=false`, and no format asks for a signature.
+- **No signature program.** `log.showSignature=false`, and no format asks for a signature, so
+  `gpg.program` and its SSH and X.509 forms (`gpg.ssh.program`, `gpg.x509.program`) are never
+  reached.
 - **No merge driver.** No `--remerge-diff`, no merge.
 - **No transport.** `protocol.allow=never`, `GIT_ALLOW_PROTOCOL=none` and `GIT_NO_LAZY_FETCH=1`;
   no fetch command exists. So `core.sshCommand`, `remote.<name>.uploadpack`, remote helpers,
@@ -326,7 +328,7 @@ The fields of a `CommitBatch` ([`store/batch.rs`](https://github.com/davidbejar/
 | `author_base`, `author_text`, `author_starts` | the author name and email pairs new since the batch before; authors are numbered once per load |
 
 Commit search ([`store/search.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/store/search.rs)):
-each step looks at up to `STEP_ROWS` (512) rows and about `SLICE_BYTES` (32 KB) of text, and the
+each step looks at up to `STEP_ROWS` (512) rows and about `SLICE_BYTES` (32 KiB) of text, and the
 view spends one slice of about `SLICE` (500 µs) per frame while the search is behind.
 
 ### Commit details and diffs
@@ -416,6 +418,10 @@ The layout's own benchmark (`tests/layout_bench.rs`, release build, Apple M1 Pro
 | Persistent memory, rows plus checkpoints | 701 KiB |
 | Widest row against most lines open | 418 against 417 lanes |
 | A naive layout that never reuses a lane | 7,770 lanes wide |
+
+The same module documentation gives, on the project's benchmark repository, 85 lanes at the widest
+row, 2.2 bytes a row, 310 KiB of layout and 6.5 µs for a 60-row window; and on one real repository
+of 41,000 commits, a widest row of 15 lanes for 14 lines open, at 1.35 bytes a row.
 
 ### Watcher and refresh
 
@@ -508,6 +514,7 @@ The terms are the ones these pages use. Each is also explained where it first ap
 | footprint | The memory that counts against a process on macOS, as `/usr/bin/footprint` reports it, including the window's GPU surfaces |
 | gate | A pass-or-fail limit every iteration must meet: first rows under 350 ms, idle memory under 120 MB, memory growth under 10 % over five minutes of scrolling. See [Gates](../performance/gates.md) |
 | generation | A number a worker or view bumps on every new request. A reply carries the number of its request, and a reply with an older number is dropped |
+| GPUI | The GPU-drawn interface library of the Zed editor, on which gitMedussa's interface is built. See [Interface layer (GPUI)](ui-gpui.md) |
 | hub | The watcher's shared state: the pending change classes and at most one timer, between the system's callback and the main thread |
 | IOSurface | The macOS kind of memory that holds a window's drawables |
 | iteration, fix round | A planned stretch of work that ends in a version (iteration 5 is 0.5.0); a fix round is a shorter one after it (0.5.1). See the [roadmap](../project/roadmap.md) |

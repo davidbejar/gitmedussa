@@ -181,19 +181,11 @@ layout tests run their results through it.
 
 ### Measured cost
 
-The module documentation records a benchmark of the layout alone (`tests/layout_bench.rs`, release
-build, Apple M1 Pro, 2026-12-04). It used a seeded 100,000-commit history with about 400 branches
-alive at once. These are component figures, not part of the official benchmark. The source writes
-sizes in KB; its bytes-a-row figures show that it means binary kilobytes, so this page writes KiB.
+In the layout's own benchmark (a component figure from 2026-12-04, not the official benchmark),
+pushing 100,000 commits took 4.8 ms and a 60-row window anywhere took 24 µs on average, and the rows
+took 288 KiB. The full table, with the benchmark repository's and a real repository's figures, is
+in the [reference](reference.md#the-graph).
 
-Pushing all 100,000 commits took 4.8 ms (48 ns each), and a 60-row window anywhere took 24 µs on
-average. The rows took 288 KiB (2.95 bytes a row), and rows plus checkpoints 701 KiB. The widest
-row was 418 lanes for 417 lines open, against 7,770 lanes for a layout that never reuses a lane.
-The full table is in the [reference](reference.md#the-graph).
-
-On the project's benchmark repository the same documentation gives 85 lanes at the widest row,
-2.2 bytes a row, 310 KiB of layout, and 6.5 µs for a 60-row window. On one real repository of
-41,000 commits it gives a widest row of 15 lanes for 14 lines open, at 1.35 bytes a row.
 [`tests/layout_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/layout_alloc.rs)
 fails if pushing 20,000 commits makes 100 or more allocations (3 were measured) or if a warm window
 fill makes any.
@@ -248,5 +240,4 @@ Until the user drags its edge, the graph column is as wide as the lanes loaded s
 - **Very wide graphs.** `MAX_LANE` folding happens only at 65,534 lanes. What a user sees when
   more lanes are open than the column can show was not examined for this page.
 - **Lines that do not shift left** remain an open question for the maintainer, as above.
-- **Windows.** The painting rules (whole device pixels, one path per colour) have run in CI only on
-  Windows; how they look at Windows' fractional scales has not been checked by hand for 0.5.1.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: how the painting rules look at Windows' fractional scales.

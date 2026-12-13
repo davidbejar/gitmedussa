@@ -84,7 +84,8 @@ flowchart TB
             cmenu["ContextMenu"]
             aboutv["About card"]
         end
-        subgraph page["RepositoryPage, one per tab"]
+        pagev["RepositoryPage, one per tab"]
+        subgraph page["The views of a page"]
             gview["GraphView"]
             dview["DiffView, while a diff is open"]
             hview["HistoryView and File view, while open"]
@@ -96,11 +97,12 @@ flowchart TB
     mainv --> fview
     mainv --> cmenu
     mainv --> aboutv
-    mainv --> gview
-    mainv --> dview
-    mainv --> hview
-    mainv --> leftp
-    mainv --> rightp
+    mainv --> pagev
+    pagev --> gview
+    pagev --> dview
+    pagev --> hview
+    pagev --> leftp
+    pagev --> rightp
     gview -. "SelectionChanged, GraphEvent" .-> mainv
     rightp -. "FileSelected, FileHistoryRequested" .-> mainv
     dview -. "DiffEvent" .-> mainv
@@ -221,6 +223,6 @@ maintainer approved on 2026-12-04; everything else is written test first. The pr
   repository staying available.
 - **Drawables.** The window's memory depends on how many drawables GPUI's macOS renderer keeps,
   which the product does not control; see [Memory](memory.md).
-- **Windows.** The dark title bar of 0.5.0 is the only interface part of 0.5.0 or 0.5.1 the
-  maintainer has seen on Windows. Rendering with DirectX 11, Consolas, the fractional scales and
-  Ctrl+Alt+B on an AltGr keyboard have not been checked by hand for 0.5.1.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. The dark title bar of 0.5.0 is the only interface part the maintainer has
+  seen there. Specific here: rendering with DirectX 11, Consolas, the fractional scales and
+  Ctrl+Alt+B on an AltGr keyboard.

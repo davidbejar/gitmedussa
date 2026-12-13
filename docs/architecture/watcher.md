@@ -41,7 +41,8 @@ loader thread as soon as the history load has opened the repository (`OpenedHook
 [Loading the history](loading-history.md)), before the first read, so no change can fall between
 the read and the watch.
 
-On macOS one FSEvents stream covers the folders, with file-level events and a latency of 50 ms,
+On macOS one FSEvents stream (the macOS service that reports changes in a folder tree) covers the
+folders, with file-level events and a latency of 50 ms,
 and its callback runs on a system dispatch queue. On Windows one `gitmedussa-watch` thread reads
 `ReadDirectoryChangesW` on one handle per folder, taking the folders in turn so a busy one cannot
 starve the others. Both systems refuse a folder on a network volume (`NotLocal`); other systems
@@ -178,5 +179,4 @@ of the 316 ms was not broken down.
   the manual refresh still work there.
 - **Not measured**: the cost of watching a very large work tree, a large checkout or rebase,
   folders kept in sync by cloud storage, and case-insensitive file systems.
-- **Windows.** The Windows watcher is read from the code and runs in CI. It has not been tried by
-  hand for 0.5.0 or 0.5.1, and there are no Windows figures.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the `ReadDirectoryChangesW` watcher, with no Windows figures.

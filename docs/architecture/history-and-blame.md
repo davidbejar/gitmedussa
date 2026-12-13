@@ -228,5 +228,5 @@ The memory of this scenario is on the [Memory](memory.md) page.
 - **Moves.** At most 32 later moves are followed; a file moved and then given its old name again is
   not followed; a rename on a side branch the later run does not reach stays a deletion.
 - **`.mailmap`.** Blame can show a mapped name where the graph shows the recorded one.
-- **Windows.** Names with a backslash or a colon, or not UTF-8, are refused there. The screen has
-  not been tried on Windows by hand for 0.5.0 or 0.5.1.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: names with a backslash or a colon, or not UTF-8, are
+  refused there.

@@ -63,17 +63,18 @@ view already in place.
 ## What the loader thread does
 
 `start_load(folder, options, sink)` returns a `LoadHandle` at once and starts the thread
-`gitmedussa-loader`. In order:
+`gitmedussa-loader`. In order, except where noted:
 
 1. **Check Git and open the repository.** `git --version` and the `rev-parse` open run (see
    [How Git is run](git-process.md)). Nothing else runs in the folder before both pass, so an
    unchecked `git` never runs there and a folder Git refuses is never read. Then `Opened` is sent.
    The application's sink runs its `OpenedHook` here, still on the loader thread. That is how the
    watcher starts for this repository before the history arrives.
-2. **Find the stashes.** In a repository using the files ref format, the loader reads the reflog
-   file of `refs/stash` directly: a few `stat`s and one read, no `git` run. Only in a *reftable*
-   repository (Git's newer ref storage, which has no reflog file to read) does it ask Git:
-   `rev-parse --show-ref-format`, then `log -g refs/stash`.
+2. **Find the stashes.** In a repository using the files ref format, the loader reads the *reflog*
+   of `refs/stash` (the file in which Git records each value a ref has had) directly: a few
+   `stat`s and one read, no `git` run. Only in a *reftable* repository (Git's newer ref storage,
+   which has no reflog file to read) does it ask Git, after `git log` has started and while the log
+   waits for the answer: `rev-parse --show-ref-format`, then `log -g refs/stash`.
 3. **Start `git log`.** The command, after the global options of every run, is:
 
     ```text
@@ -182,7 +183,8 @@ The timeline shows the official 0.5.1 benchmark on the reference machine: the 10
 synthetic repository, warm start, medians of 10 launches. The process reaches `main` at 6.6 ms,
 presents its first frame at 216.9 ms (210.3 ms after `main`), and presents its first frame with
 commit rows at 217.5 ms (worst launch 242 ms). The loader timings drawn under the axis come from an older measurement in the crate guide, on a
-machine under some load. They are for orientation only. With a commit-graph file, `Opened` came at about 20 ms, `RefsKnown` at 37 to 40 ms, and the first batch of 64 rows at 68 to 72 ms after `start_load`. They are drawn from `main`.
+machine under some load. They are for orientation only. With a *commit-graph file* (an index Git can write that lists every commit with its parents and
+date, so the history need not be walked first), `Opened` came at about 20 ms, `RefsKnown` at 37 to 40 ms, and the first batch of 64 rows at 68 to 72 ms after `start_load`. They are drawn from `main`.
 
 In the measurements there are, **the window, not Git, is the long pole**. The first batch is parsed
 well before GPUI has opened the window and presented its first frame, so it waits in the channel
@@ -200,9 +202,9 @@ sequenceDiagram
     L->>G: git --version, then rev-parse (open)
     L-->>M: Opened (queued)
     M->>M: GPUI starts, window opens
+        L->>G: git log -z (streamed)
     L->>R: start the refs thread
     R->>G: for-each-ref
-    L->>G: git log -z (streamed)
     G-->>L: first records
     L-->>M: Commits, first 64 rows (queued)
     R-->>M: RefsKnown (queued)
@@ -320,5 +322,4 @@ and session; loads of different tabs share nothing.
   guide, on a loaded machine, undated.
 - **The stash rule's independence from timing** is stated in the code's documentation; this page
   did not check which test pins it.
-- **Windows.** The loader runs the same code on Windows, through CI only; there are no Windows
-  load figures.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. There are no Windows load figures.

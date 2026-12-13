@@ -127,9 +127,9 @@ bound:
   window fill makes any.
 - [`crates/gitmedussa/tests/graph_alloc.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/tests/graph_alloc.rs)
   caps one redraw of the whole window with 500 commits loaded: 2,464 allocations in the wide layout
-  and 1,789 in the compact one with the left panel open, 2,235 and 1,560 with it collapsed. A
-  pointer move over a column edge, which must not redraw the graph, must cost fewer than 6. Most of
-  a redraw's allocations are GPUI's own work for the 30 or so rows in view.
+  and 1,789 in the compact one with the left panel open, 2,235 and 1,560 with it collapsed.
+  Twenty pointer moves over a column edge, which must not redraw the graph, must cost at most 120
+  allocations in all (6 a move). Most of a redraw's allocations are GPUI's own work for the 30 or so rows in view.
 
 ## Known issue: memory kept after a large diff
 

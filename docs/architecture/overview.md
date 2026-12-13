@@ -13,8 +13,9 @@ read-only by decision, and the interface draws its write controls dimmed, with n
 
 ## How it works, in five sentences
 
-1. gitMedussa is one native process: GPUI's main thread owns the window, the commit store and the
-   lane layout and draws only the rows in view, while named worker threads do the slow work.
+1. gitMedussa is one native process built on GPUI, the Zed editor's GPU-drawn interface library:
+   its main thread owns the window, the commit store and the lane layout and draws only the rows in
+   view, while named worker threads do the slow work.
 2. Every Git operation is a run of the installed `git` as a child process, mostly one-shot or
    streamed, with a few `cat-file` processes kept alive to answer single-object reads.
 3. Opening a repository starts a loader thread that streams `git log` and parses it into compact
@@ -117,8 +118,8 @@ graph.
    Git does not trust. Every later run is pinned to that repository ([How Git is run](git-process.md)).
 4. **The watcher starts** on the loader thread, before any read, so no change on disk can fall
    between the read and the watch ([Watcher and automatic refresh](watcher.md)).
-5. **`git log` streams the history**, while a second thread lists the refs. Stashes are read from
-   the reflog file without a Git run and become extra starting points.
+5. **`git log` streams the history**, while a second thread lists the refs. In a repository that uses the files ref format, stashes are read from the reflog file without a
+   Git run; they become extra starting points.
 6. **Meanwhile GPUI starts** on the main thread, binds the keys and opens the window.
 7. **The first 64 commits arrive as one compact batch** over a channel. The main thread appends
    them to the commit store and lays out their lanes ([Graph layout](graph-layout.md)).
@@ -158,7 +159,8 @@ The reasons behind the larger choices are in the [decision records](../decisions
   started on Windows ARM64, on a machine with no Git. On 2026-12-10 the maintainer opened a real repository with an earlier
   build. On 2026-12-11 the maintainer tried 0.4.1 (search and tab names worked), and on 2026-12-12
   saw the dark title bar of 0.5.0. Nothing else of 0.5.0 or 0.5.1 has been tried on Windows, and there are
-  no Windows measurements. The Windows paths on these pages are read from the code.
+  no Windows measurements. The Windows paths on these pages are read from the code and exercised by CI only; each
+  page's limits name what is specific to its subject.
 - **One machine, synthetic data.** Every figure on these pages comes from the reference machine,
   mostly with synthetic repositories. Cold starts are not measured.
 - **Frame timing.** The toolkit probe missed its frame-timing mark (85.96 to 88.83 % of scroll

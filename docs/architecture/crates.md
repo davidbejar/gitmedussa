@@ -147,8 +147,7 @@ real Git cannot produce on demand) and in `crates/gitmedussa/tests/` (GPUI's tes
 
 ## Limits and open questions
 
-- **Windows.** CI builds both crates for Windows x64 and ARM64 and runs the tests there. Beyond
-  that, and the C runtime import check, 0.5.1 has not been tried on Windows by hand.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the C runtime import check runs in CI only.
 - **GPUI's weight.** Almost all of the 634 packages in the lock file come with GPUI. The build time
   and binary size this costs are not recorded on these pages.
 - **The pin.** GPUI is a library its authors publish for their own editor, with no promise of a

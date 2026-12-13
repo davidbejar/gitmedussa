@@ -99,7 +99,8 @@ The answers are:
 - the git dir, and the common dir (for linked worktrees);
 - whether the repository is bare;
 - the object format (a SHA-256 repository is refused as unsupported);
-- where the commit-graph file would be;
+- where the commit-graph file would be (an index of the commits that Git can write, so that a
+  history need not be walked before it is printed);
 - the top of the work tree. `--show-toplevel` is last because it fails when there is no work tree,
   after the others are printed.
 
@@ -278,10 +279,9 @@ A run is stopped in every way the program can leave it:
 
 ## Limits and open questions
 
-- **Windows.** The Windows paths on this page (the program search, job objects and kill-on-close,
-  the wrapper) are read from the code and exercised by CI, which builds and tests x64 and ARM64.
-  0.5.1 has not been run through them by hand. The project's records list as untried on Windows,
-  since 0.4.1: Stop killing `git.exe`, and closing or quitting leaving no process.
+- **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the program search, job objects and kill-on-close, and the
+  wrapper. The project's records list as untried on Windows since 0.4.1: Stop killing `git.exe`,
+  and closing or quitting leaving no process.
 - **Start costs.** The only figures for starting `git` come from GitHub-hosted machines, the
   `spikes/git-cost` probe and the undated crate guide. The cost on the reference machine, or in the real
   product on Windows, has not been measured.
