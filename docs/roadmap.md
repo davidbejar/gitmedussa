@@ -2500,7 +2500,7 @@ iteration 4 worktrees and their build output (about 55 GB) under `.worktrees/`; 
 folders; about 70 temporary folders left by an older test fixture on 7 December in the system
 temporary folder; the untracked `docs/.Rhistory`.
 
-### Fix round 0.5.1 (planned)
+### Fix round 0.5.1
 
 **Goal.** Fix and complete the file history, blame and graph work of iteration 5 as the maintainer
 tried it: dividers that can be dragged, collapsible side panels, the snake head of a stash, and four
@@ -2617,8 +2617,12 @@ disk to the view 316.0 ms; idle processor use with the watcher on 0.00 % of one 
 **Conditions of the run, said plainly.** The load average at the start was 5.92 (5.26 and 3.72 over
 the longer spans; at the end 2.82), which is higher than on a quiet machine. Three small leftover
 waiting scripts of earlier subagents were alive during the run; they wake every 3 to 10 seconds to
-look for a process. The script's conditions held (it waited 0 s) and the run is official. No cause
-is claimed for any figure. The run was not repeated.
+look for a process. That is the orchestrator's observation (seen in the process list just before the
+run, gone when checked after it), not recorded in the result files. The script's conditions held
+(it waited 0 s) and the run is official. No cause is claimed for any figure. The run was not
+repeated. The comparison is one run against one run, both taken under load (load average at the
+start 5.76 in 0.5.0, 5.92 now); the faster figures are not shown to be improvements made by this
+round.
 
 **Window-buffer level (recorded, not gated).** The three-tab idle footprint is 120.5 MB (median of
 three, 120.2 to 120.9) against 106.8 MB in 0.5.0, and the footprint with the history open is 100.5
@@ -2639,11 +2643,12 @@ part of the footprint that is not IOSurface was 73.5 MB in 0.5.0 and is 70.6 MB 
 for the median run); the history runs the same way: 53.4 MB (103.3 less 49.9) in 0.5.0 and 50.6 MB
 (100.5 less 49.9) now. That is arithmetic on three launches, not a measurement of what the program
 uses; it shows that the rise of the three-tab figure is the window buffer level, not more memory
-held by the program. The other groups were on the low level in both results. The figures are
+held by the program. The empty-window and with-repository groups were on the low level in both results, and the history runs were on the high level in both. The figures are
 recorded, not gated, and the memory gate reads the idle run, which was on the low level. See [the
 research note](research/gpui-third-drawable.md).
 
-**Windows.** Nothing of this round has been tried on Windows beyond CI. That includes the stash head
+**Windows.** Nothing of this round has been tried on Windows beyond CI. (The maintainer saw the
+dark Windows title bar of 0.5.0 on 2026-12-12 and said it looks good.) That includes the stash head
 at 100 %, the dividers, the strips, the glyph and Ctrl+Alt+B with an AltGr keyboard.
 
 **Release.** 0.5.1 is released by the maintainer's word after the merge, by pushing the tag (see
@@ -2678,7 +2683,8 @@ the round; the round took the conservative choice named in each, and each can be
    because the layout is chosen as if both panels were open. Should it choose from the room it
    really has? That would switch layout when a panel is collapsed.
 8. *On Windows, Ctrl+Alt+B is bound only outside text boxes (AltGr), and it still works while a
-   right-click menu is open.* Keep both, or bind it in text boxes too (AltGr+B types a character on
+   right-click menu is open* (source: the package 4 re-review, a reading of the key contexts, not a
+   test). Keep both, or bind it in text boxes too (AltGr+B types a character on
    some keyboards, for example Czech and Slovak), or make it do nothing while a menu is open.
 9. *The left panel's control sits at the right end of the filter row and takes 36 px from the filter
    box (134 px left at the panel's minimum width).* Keep, or move it to a row of its own (which costs
@@ -2711,7 +2717,8 @@ Plain facts, as reported by the round's packages and the orchestrator:
   listeners are trimmed).
 - The finder key-hint test was fixed after a Windows CI failure, not before it (the repository's
   fix is `eebf00a4`: the test reads the keymap so that the Windows context rule is tried on any
-  host).
+  host). The Windows CI then found a real defect: the right-panel key did nothing on the welcome
+  screen. It was fixed test first (`2c3c3179` Red, `d077b35a` Green).
 - The orchestrator told the maintainer at the start of the round that only the left panel's edge
   was draggable. That was wrong: 0.5.0 already had a draggable right edge and draggable graph column
   edges, hard to find.

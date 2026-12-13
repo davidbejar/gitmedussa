@@ -46,7 +46,7 @@ version 0.5.1 build, 2026-12-13, a MacBook Pro with an M1 Pro chip and 16 GB):
 
 | What is measured | Result | Limit |
 |---|---|---|
-| First rows of the graph, warm start | median 218 ms, worst of 10 launches 242 ms | under 350 ms |
+| First rows of the graph, warm start | median 217 ms, worst of 10 launches 242 ms | under 350 ms |
 | Memory when idle, with the repository open | median 78.4 MB | under 120 MB |
 | Memory growth after five minutes of scrolling | 0.8 % | under 10 % |
 
@@ -195,8 +195,9 @@ speed measurement. The full plan is in the [roadmap](docs/roadmap.md).
 | 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
 
 *Status on 2026-12-13.* Iteration 5 and its fix round 0.5.1 each passed all three speed limits on
-their first official run. Nothing of either has been tried on Windows beyond CI, and nothing of 0.5.1
-has been seen on a screen. The open points for the maintainer are in the
+their first official run. Nothing of either has been tried on Windows beyond CI, except that the maintainer saw the dark
+Windows title bar of 0.5.0 on 2026-12-12 and said it looks good. Nothing of 0.5.1 has been seen on
+a screen. The open points for the maintainer are in the
 [iteration 5 outcome](docs/roadmap.md#iteration-5-outcome) and the
 [fix round 0.5.1 outcome](docs/roadmap.md#fix-round-051-outcome).
 Tried by hand on Windows with 0.4.1: search and the tab name. Still untried there: close and quit
