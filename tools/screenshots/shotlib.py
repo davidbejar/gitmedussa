@@ -196,6 +196,45 @@ def annotate(image, marks_pt, scale, radius_pt=CALLOUT_RADIUS_PT, avoid=()):
     return boxes
 
 
+def to_srgb(image):
+    """`image` converted, colour-managed, from the profile the capture embeds (the display's) to sRGB,
+    with no profile left in the result: an untagged picture is read as sRGB, and the display's profile
+    (which carries a value that identifies the display) goes nowhere. The alpha channel is kept as it
+    is. Without an embedded profile the pixels are taken as sRGB already. Do not strip the profile
+    without converting: the pixel values are in the display's space and the colours would shift."""
+    from PIL import ImageCms
+
+    alpha = image.getchannel("A") if "A" in image.getbands() else None
+    rgb = image.convert("RGB")
+    icc = image.info.get("icc_profile")
+    if icc:
+        source = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        target = ImageCms.createProfile("sRGB")
+        rgb = ImageCms.profileToProfile(rgb, source, target, renderingIntent=ImageCms.Intent.RELATIVE_COLORIMETRIC,
+                                        outputMode="RGB")
+    out = rgb.copy()
+    out.info.pop("icc_profile", None)
+    if alpha is not None:
+        out.putalpha(alpha)
+    return out
+
+
+def window_alpha(image):
+    """The alpha channel of a window capture (its rounded corners are transparent), or None."""
+    return image.getchannel("A") if "A" in image.getbands() else None
+
+
+def restore_window_alpha(image, alpha):
+    """Puts the window's own alpha back after the boxes and callouts were drawn, so that the rounded
+    corners stay round and transparent: a box over a corner would otherwise square it off. It only
+    changes the alpha channel; every pixel inside the window shape keeps the colour the box gave it."""
+    if alpha is not None:
+        if alpha.size != image.size:
+            raise ValueError("the window's alpha is %r but the picture is %r" % (alpha.size, image.size))
+        image.putalpha(alpha)
+    return image
+
+
 PALETTE_TOLERANCE = 6  # the largest error per colour channel (of 255) that still counts as visually lossless
 
 
@@ -253,6 +292,23 @@ def resized(image, width):
     return image.resize((width, height), Image.LANCZOS)
 
 
+GIF_TRANSPARENT = 255  # the palette entry that stands for "transparent" in a GIF (1-bit transparency)
+
+
+def gif_frame(frame):
+    """`frame` as a palette image of 255 colours plus one transparent entry: the pixels that are mostly
+    transparent (the window's rounded corners) take the transparent entry, all others are opaque."""
+    rgba = frame.convert("RGBA")
+    alpha = rgba.getchannel("A")
+    paletted = rgba.convert("RGB").quantize(colors=GIF_TRANSPARENT, method=2, dither=0)
+    palette = list(paletted.getpalette() or [])
+    palette += [0] * (768 - len(palette))
+    paletted.putpalette(palette)
+    paletted.paste(GIF_TRANSPARENT, mask=alpha.point(lambda a: 255 if a < 128 else 0))
+    paletted.info["transparency"] = GIF_TRANSPARENT
+    return paletted
+
+
 def assemble_animation(frames, durations_ms, out_path, kind="webp", width=None, quality=80):
     """Writes an animation. `frames` are PIL images, `durations_ms` the time each is shown (one
     number for all, or a list). `kind` is "webp" (animated WebP, lossy at `quality`) or "gif"
@@ -263,14 +319,14 @@ def assemble_animation(frames, durations_ms, out_path, kind="webp", width=None, 
         durations_ms = [durations_ms] * len(frames)
     if len(durations_ms) != len(frames):
         raise ValueError("one duration per frame")
-    frames = [resized(f.convert("RGB"), width) if width else f.convert("RGB") for f in frames]
+    frames = [resized(f.convert("RGBA"), width) if width else f.convert("RGBA") for f in frames]
     if kind == "webp":
         frames[0].save(out_path, format="WEBP", save_all=True, append_images=frames[1:],
                        duration=list(durations_ms), loop=0, quality=quality, method=4)
     elif kind == "gif":
-        paletted = [f.quantize(colors=256, method=2, dither=0) for f in frames]
+        paletted = [gif_frame(f) for f in frames]
         paletted[0].save(out_path, format="GIF", save_all=True, append_images=paletted[1:],
-                         duration=list(durations_ms), loop=0, optimize=True, disposal=1)
+                         duration=list(durations_ms), loop=0, optimize=False, disposal=2, transparency=GIF_TRANSPARENT)
     else:
         raise ValueError("kind is webp or gif")
     return os.path.getsize(out_path)

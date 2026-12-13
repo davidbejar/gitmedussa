@@ -228,6 +228,49 @@ fn the_panels_the_search_and_the_scroll_obey(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
+    let folder = repository("search-step");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "search commit").is_ok());
+    // nothing is selected before the step, so the first step makes the first match current
+    assert!(main.read_with(cx, |m, cx| m
+        .graph()
+        .unwrap()
+        .read(cx)
+        .selected_commit_id()
+        .is_none()));
+    let count = |cx: &mut VisualTestContext| {
+        main.update(cx, |m, cx| {
+            m.graph().unwrap().update(cx, |g, _| g.search_count_text())
+        })
+        .map(|c| c.to_string())
+        .unwrap_or_default()
+    };
+    assert!(run(cx, window, "search-step").is_ok());
+    assert!(main
+        .read_with(cx, |m, cx| m.graph().unwrap().read(cx).selected_commit_id())
+        .is_some());
+    let one = count(cx);
+    assert!(
+        one.starts_with("1 of") || one.starts_with("1/"),
+        "the count reads {one:?}"
+    );
+    // a count: two more steps from here make the third match current
+    assert!(run(cx, window, "search-step 2").is_ok());
+    let three = count(cx);
+    assert!(
+        three.starts_with("3 of") || three.starts_with("3/"),
+        "the count reads {three:?}"
+    );
+    assert!(run(cx, window, "search-step 0").is_err());
+    assert!(run(cx, window, "search-step x").is_err());
+    // without a query there is nothing to step to
+    assert!(run(cx, window, "search-clear").is_ok());
+    assert!(run(cx, window, "search-step").is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
 fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
     let folder = repository("overlays");
     let (window, main, cx) = open(cx, &folder);

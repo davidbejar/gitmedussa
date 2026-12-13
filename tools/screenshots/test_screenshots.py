@@ -681,3 +681,119 @@ class Picks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+P3_PROFILE = "/System/Library/ColorSync/Profiles/Display P3.icc"
+
+
+def rounded_window(width=640, height=400, radius=20):
+    """A made-up window capture: opaque, with transparent rounded corners, like screencapture's."""
+    image = Image.new("RGBA", (width, height), (30, 33, 40, 255))
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, width - 1, height - 1], radius=radius, fill=255)
+    image.putalpha(mask)
+    return image
+
+
+@needs_pillow
+class ColourAndCorners(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists(P3_PROFILE), "no Display P3 profile on this machine")
+    def test_a_picture_with_a_display_profile_comes_out_srgb_with_no_profile(self):
+        from PIL import ImageCms
+
+        profile = ImageCms.ImageCmsProfile(P3_PROFILE)
+        image = Image.new("RGBA", (64, 64), (200, 80, 60, 255))
+        image.putpixel((0, 0), (0, 0, 0, 0))
+        image.info["icc_profile"] = profile.tobytes()
+        out = shotlib.to_srgb(image)
+        self.assertNotIn("icc_profile", out.info)
+        self.assertEqual(out.getpixel((0, 0))[3], 0)  # alpha untouched
+        self.assertEqual(out.getpixel((10, 10))[3], 255)
+        # P3 red-orange is more saturated than the same numbers in sRGB: the numbers must have changed
+        self.assertNotEqual(out.getpixel((10, 10))[:3], (200, 80, 60))
+        # visually equal: converting back to P3 gives the colour that went in, within a small tolerance
+        back = ImageCms.profileToProfile(out.convert("RGB"), ImageCms.createProfile("sRGB"), profile, outputMode="RGB")
+        for want, got in zip((200, 80, 60), back.getpixel((10, 10))):
+            self.assertLessEqual(abs(want - got), 2)
+        # and the written file carries no profile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.png")
+            shotlib.optimise_png(out, path)
+            with open(path, "rb") as f:
+                self.assertNotIn(b"iCCP", f.read())
+
+    def test_a_picture_without_a_profile_is_left_as_it_is(self):
+        image = noisy_image(32, 32)
+        out = shotlib.to_srgb(image)
+        self.assertEqual(out.tobytes(), image.tobytes())
+
+    def test_the_box_does_not_square_off_the_rounded_corner(self):
+        window = rounded_window(1280 * 2, 800 * 2, radius=48)
+        corners = shotlib.window_alpha(window)
+        bottom = 800 * 2 - 1
+        self.assertEqual(corners.getpixel((14, bottom)), 0)  # inside the box's columns, outside the window shape
+        rect = shotlib.status_path_rect(window.size, 2.0, 330.0)
+        shotlib.redact(window, rect)  # the box covers that transparent pixel too
+        self.assertEqual(window.getpixel((14, bottom))[3], 255)
+        shotlib.restore_window_alpha(window, corners)
+        self.assertEqual(window.getpixel((14, bottom))[3], 0)  # round again
+        self.assertEqual(window.getpixel((rect[0] + 60, bottom)), (0, 0, 0, 255))  # the box itself is whole
+        self.assertTrue(shotlib.rect_is_solid(window, (rect[0] + 60, rect[1] + 2, rect[2], rect[3])))
+
+    def test_take_picture_keeps_the_corner_round_and_the_box_black(self):
+        guards = Guards("test_the_pointer_rule")
+        with tempfile.TemporaryDirectory() as work:
+            window = synthetic_window().convert("RGBA")
+            mask = Image.new("L", window.size, 0)
+            ImageDraw.Draw(mask).rounded_rectangle([0, 0, window.width - 1, window.height - 1], radius=48, fill=255)
+            window.putalpha(mask)
+            image, _ = guards.run_take(guards.shot("about"), work=work, image=window)
+            bottom = image.height - 1
+            self.assertEqual(image.getpixel((14, bottom))[3], 0)
+            self.assertEqual(image.getpixel((image.width - 14, bottom))[3], 0)
+            rect = shotlib.status_path_rect(image.size, 2.0, 330.0)
+            self.assertEqual(image.getpixel((rect[0] + 60, bottom)), (0, 0, 0, 255))
+
+    def test_the_animation_corners_stay_transparent_in_webp_and_gif(self):
+        frames = [rounded_window(320, 200, 16) for _ in range(3)]
+        for i, frame in enumerate(frames):
+            ImageDraw.Draw(frame).rectangle([100, 100, 100 + 20 * i, 140], fill=(200, 100, 50, 255))
+        with tempfile.TemporaryDirectory() as tmp:
+            for kind in ("webp", "gif"):
+                path = os.path.join(tmp, "a." + kind)
+                shotlib.assemble_animation(frames, 100, path, kind)
+                with Image.open(path) as image:
+                    self.assertEqual(image.n_frames, 3)
+                    for i in range(3):
+                        image.seek(i)
+                        rgba = image.convert("RGBA")
+                        self.assertEqual(rgba.getpixel((0, 0))[3], 0, kind)
+                        self.assertEqual(rgba.getpixel((319, 199))[3], 0, kind)
+                        self.assertEqual(rgba.getpixel((160, 20))[3], 255, kind)
+
+
+@needs_pillow
+class DerivedStills(unittest.TestCase):
+    def test_the_graph_crop_is_cut_from_the_picture_above_the_status_bar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "graph-lanes.png")
+            synthetic_window(scale=2.0, width_pt=1280, height_pt=832).save(source)
+            target = os.path.join(tmp, "graph-lanes-crop.png")
+            capture.derive_still(source, target, capture.GRAPH_LANES_CROP)
+            with Image.open(target) as image:
+                left, top, right, bottom = capture.GRAPH_LANES_CROP
+                self.assertEqual(image.size, (int((right - left) * 2), int((bottom - top) * 2)))
+                self.assertTrue(1600 <= image.width <= 2100)  # the README asks for about 1600 to 2000 px at 2x
+
+    def test_a_crop_that_reaches_the_status_bar_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "a.png")
+            synthetic_window(scale=2.0, width_pt=1280, height_pt=832).save(source)
+            with self.assertRaises(ValueError):
+                capture.derive_still(source, os.path.join(tmp, "b.png"), (0.0, 100.0, 500.0, 820.0))
+
+    def test_the_derived_list_names_a_taken_picture(self):
+        taken = [s.name for s in capture.shots()]
+        for name, source, crop in capture.DERIVED_STILLS:
+            self.assertIn(source, taken)
+            self.assertNotIn(name, taken)

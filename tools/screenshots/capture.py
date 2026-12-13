@@ -147,7 +147,7 @@ def resolve_picks(repo):
 class Shot(object):
     def __init__(self, name, kind, size, uses, setup=(), settings=None, tabs=0, settle=0.8,
                  steps=None, extra_redactions=(), note="", expect=None, post_expect=None,
-                 crop=None, guide_only=False, caption="", no_repo=False, callouts=()):
+                 crop=None, guide_only=False, caption="", no_repo=False, callouts=(), gif=True):
         self.name = name
         self.kind = kind  # "still" or "animation"
         self.size = size
@@ -168,6 +168,7 @@ class Shot(object):
         self.caption = caption  # required text under a guide-only animation; {count} is the commit count
         self.no_repo = no_repo  # the welcome screen: no repository, no tab, an empty recent list; no path to measure
         self.callouts = list(callouts)  # (number, x, y) in points, drawn after the redactions
+        self.gif = gif  # an animation also gets a GIF (the README's fallback) unless this says no
 
 
 def scroll_steps(context):
@@ -226,7 +227,7 @@ FINDER_QUERY = "mode"
 # window, in points: a measured guess from the earlier screenshots. Check the first picture;
 # `--crop blame-gutter=L,T,R,B` corrects it without editing the code.
 TAB_BAR_CROP = (0.0, 0.0, 560.0, 76.0)
-BLAME_GUTTER_CROP = (546.0, 250.0, 1000.0, 470.0)
+BLAME_GUTTER_CROP = (546.0, 250.0, 1000.0, 459.0)  # the bottom edge above the line that the first guess cut through
 
 
 def shots():
@@ -256,10 +257,11 @@ def shots():
         Shot("uncommitted", "still", STANDARD_SIZE, "user guide: uncommitted changes",
              setup=["scroll-row 0", "wip"], settle=1.5),
         Shot("stash-row", "still", STANDARD_SIZE, "user guide: stashes in the graph",
-             setup=["scroll-row 0", "row 1"], settle=1.5,
-             note="the first stash row selected (row 0 is the uncommitted row): its details and files on the right"),
+             setup=["scroll-row 0", "row 0"], settle=1.5,
+             note="the newest stash (On main) selected, with its parent commit on main in view in the lane below"),
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",
-             setup=["search wind"], settle=2.5),
+             setup=["search wind", "wait 1.0", "search-step 2"], settle=2.0,
+             note="the search with the second match current: the counter reads 2/N"),
         Shot("finder", "still", STANDARD_SIZE, "user guide: the finder",
              setup=["commit {merge}", "finder", "type " + FINDER_QUERY], settle=1.0,
              expect={"finder": "true", "finder_repos": "0"}, post_expect={"finder": "true", "finder_repos": "0"},
@@ -300,7 +302,7 @@ def shots():
         Shot("open-commit-diff", "animation", ANIMATION_SIZE, "README; user guide: commit details and diff",
              steps=open_diff_steps),
         Shot("panels", "animation", ANIMATION_SIZE, "user guide: the panels", steps=panel_steps,
-             setup=["commit {merge}"]),
+             setup=["commit {merge}"], gif=False),  # the 640 px GIF that fits the cap is unreadable: WebP only
     ]
 
 
@@ -515,8 +517,8 @@ def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=No
             raise PictureRefused("%s: the window says %r after the capture, not %r: not saved"
                                  % (shot.name, {k: seen.get(k) for k in shot.post_expect}, sorted(shot.post_expect)))
     scale = shotlib.scale_of(image.width, window_w)
-    if shot.kind == "animation":
-        image = image.convert("RGB")
+    image = shotlib.to_srgb(image)  # colour-managed, no display profile left in the file
+    corners = shotlib.window_alpha(image)  # the window's rounded corners, put back after the boxes
     boxes = []
     if shot.no_repo:
         # No repository: the status bar has no path. Whatever text is found at its left is covered whole.
@@ -531,6 +533,7 @@ def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=No
     marks = callouts if callouts is not None else shot.callouts
     if marks:
         shotlib.annotate(image, marks, scale, avoid=boxes)
+    shotlib.restore_window_alpha(image, corners)
     if shot.crop:
         image = shotlib.crop_points(image, shot.crop, scale)
     return image
@@ -596,7 +599,7 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         target = os.path.join(out_dir, shot.name + ".webp")
         size, width, quality = shotlib.fit_animation(frames, holds, target, MAX_ANIMATION_BYTES, "webp")
         result = {"file": target, "bytes": size, "frames": len(frames), "width": width, "quality": quality}
-        if not shot.guide_only:  # the GIF is the README's fallback; a guide-only animation has no README use
+        if shot.gif and not shot.guide_only:  # the GIF is the README's fallback; a guide-only animation has no README use
             gif = os.path.join(out_dir, shot.name + ".gif")
             gif_size, gif_width, _ = shotlib.fit_animation(frames, holds, gif, MAX_ANIMATION_BYTES, "gif", widths=(960, 800, 720, 640, 560))
             result["gif"] = gif
@@ -672,6 +675,36 @@ def command_dry_run(args):
     os.makedirs(out, exist_ok=True)
     print(json.dumps(synthetic_self_check(out), sort_keys=True))
     print("dry run: nothing was launched and nothing was captured")
+    return 0
+
+
+# Derived stills: a crop of a picture that was already taken (no new capture). (name, source, crop in points of
+# the window image). `graph-lanes-crop` is the graph alone for the README: no side strips, no toolbar, no status
+# bar; the edges fall between two rows and cut no text.
+GRAPH_LANES_CROP = (32.0, 133.0, 1036.0, 778.0)
+DERIVED_STILLS = [("graph-lanes-crop", "graph-lanes", GRAPH_LANES_CROP)]
+
+
+def derive_still(source_path, out_path, crop_pt, window_w_pt=1280.0):
+    """Writes the crop `crop_pt` (points) of the picture at `source_path` to `out_path`. The scale is the
+    picture's width over the window's. A crop that reaches the status bar is refused: the box rule is
+    applied by the capture, not here, so a derived picture stays above the bar."""
+    from PIL import Image
+
+    with Image.open(source_path) as source:
+        source.load()
+        scale = source.width / float(window_w_pt)
+        if crop_pt[3] > source.height / scale - shotlib.STATUS_BAR_HEIGHT_PT:
+            raise ValueError("the crop reaches the status bar")
+        image = shotlib.crop_points(source, crop_pt, scale)
+    return shotlib.optimise_png(image, out_path)
+
+
+def command_derive(args):
+    for name, source, crop in DERIVED_STILLS:
+        src = os.path.join(args.out, source + ".png")
+        target = os.path.join(args.out, name + ".png")
+        print("%s: %d bytes" % (target, derive_still(src, target, crop)))
     return 0
 
 
@@ -764,7 +797,7 @@ def command_run(args):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "dry-run", "run", "check-permission"):
+    for name in ("plan", "dry-run", "run", "check-permission", "derive"):
         p = sub.add_parser(name)
         p.add_argument("--binary")
         p.add_argument("--repo")
@@ -782,7 +815,7 @@ def main(argv):
             print("capture.py: %s" % error, file=sys.stderr)
             return 2
     return {"plan": command_plan, "dry-run": command_dry_run, "run": command_run,
-            "check-permission": command_check_permission}[args.command](args)
+            "check-permission": command_check_permission, "derive": command_derive}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@
 //! | `file N` | clicks file N of the selected commit's changed-file list: its diff opens |
 //! | `close-diff` | closes the diff |
 //! | `search TEXT` / `search-clear` | sets or clears the commit search |
+//! | `search-step [N]` | steps N times (1 if omitted) to the next match of the search, as the Enter key or the stepper does: with nothing selected the first step makes the first match current |
 //! | `left on\|off`, `right on\|off` | shows or collapses the side panels |
 //! | `tab N`, `open PATH` | shows tab N (from 0), or opens a folder as a tab |
 //! | `scroll PIXELS`, `scroll-row N` | scrolls the graph by pixels, or puts row N at the top |
@@ -48,6 +49,7 @@ pub enum Command {
     CloseDiff,
     Search(String),
     SearchClear,
+    SearchStep(u32),
     Left(bool),
     Right(bool),
     Tab(usize),
@@ -169,6 +171,17 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "close-diff" => Command::CloseDiff,
         "search" if !rest.is_empty() => Command::Search(rest.to_string()),
         "search-clear" => Command::SearchClear,
+        "search-step" => match rest.trim() {
+            "" => Command::SearchStep(1),
+            count => match count.parse::<u32>() {
+                Ok(n) if n >= 1 => Command::SearchStep(n),
+                _ => {
+                    return Err(format!(
+                        "search-step needs a count of 1 or more, not `{count}`"
+                    ))
+                }
+            },
+        },
         "left" => Command::Left(flag(rest)?),
         "right" => Command::Right(flag(rest)?),
         "tab" => Command::Tab(number(rest)? as usize),
@@ -344,6 +357,22 @@ pub fn apply(
                     let graph = main.graph().ok_or("no repository is shown")?;
                     graph.update(cx, |graph, cx| graph.set_search_query(&text, cx));
                     Ok(format!("search `{text}`"))
+                })
+                .map_err(gone)?
+        }
+        Command::SearchStep(times) => {
+            let times = *times;
+            window
+                .update(cx, |main, _, cx| {
+                    let graph = main.graph().ok_or("no repository is shown")?;
+                    let mut last = None;
+                    for _ in 0..times {
+                        last = graph.update(cx, |graph, cx| graph.step_search(false, cx));
+                        if last.is_none() {
+                            return Err("no match to step to".to_string());
+                        }
+                    }
+                    Ok(format!("search step: row {}", last.unwrap_or(0)))
                 })
                 .map_err(gone)?
         }
@@ -635,6 +664,9 @@ mod parse_tests {
     fn a_line_becomes_a_command() {
         assert_eq!(parse("row 12\n"), Ok(Command::Row(12)));
         assert_eq!(parse("left off"), Ok(Command::Left(false)));
+        assert_eq!(parse("search-step"), Ok(Command::SearchStep(1)));
+        assert_eq!(parse("search-step 2"), Ok(Command::SearchStep(2)));
+        assert!(parse("search-step 0").is_err());
         assert_eq!(
             parse("search wind gust"),
             Ok(Command::Search("wind gust".to_string()))

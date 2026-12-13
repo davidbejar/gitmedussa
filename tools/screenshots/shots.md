@@ -67,7 +67,12 @@ own in-window events do not move the real pointer.
    before the changed-file list has arrived) and the tool tries it again for up to 15 s; before each
    picture it polls the `state` command until the window is in the state the picture needs (the diff is open,
    the blame is `Done`, the menu is open, ...). A picture that never gets there fails alone; the others go on.
-5. **The files.** Stills: lossless true-colour PNG at 2x (a 1280 by 800 point window is 2560 by 1600 pixels;
+5. **Colour and corners.** The capture embeds the display's colour profile, which identifies the display.
+   `shotlib.to_srgb` converts every capture, colour-managed (ImageCms, from the embedded profile to sRGB), and no
+   profile is written; animation frames take the same path. The window's own alpha channel (its rounded corners)
+   is taken before the box is drawn and put back after it (`restore_window_alpha`), so the bottom-left corner
+   stays round; animations keep it too (WebP alpha, GIF 1-bit transparency).
+6. **The files.** Stills: lossless true-colour PNG at 2x (a 1280 by 800 point window is 2560 by 1600 pixels;
    the hero is 1300 by 880 points), alpha kept (the corners are transparent), written with Pillow's
    `optimize=True`. A 256-colour palette was measured on the four earlier screenshots of the project
    (`docs/design/screenshots`): it makes them about four times smaller (150 to 190 KB instead of 540 to
@@ -153,18 +158,19 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 | `diff-unified` | 1280 x 800 | The same with `diff.mode = unified`. | User guide, the diff |
 | `diff-inline` | 1280 x 800 | The same with `diff.mode = inline` (the Inline layout). | User guide, the diff |
 | `uncommitted` | 1280 x 800 | `scroll-row 0`, `wip`. The uncommitted row selected: staged, unstaged and untracked lists. | User guide, uncommitted changes |
-| `stash-row` | 1280 x 800 | `commit {stash_parent}`. The stash head with its badge beside the commit it was made on. Needs a look that the head is in view. | User guide, stashes |
-| `search` | 1280 x 800 | `search wind`. Matches highlighted, the rest dimmed, the count in the box. | User guide, search |
+| `stash-row` | 1280 x 800 | `scroll-row 0`, `row 0`: the newest stash ("On main") selected, with its lane running down to the `main` commit it was made on, both in view. | User guide, stashes |
+| `search` | 1280 x 800 | `search wind`, `search-step 2`: the second match is current (the counter reads "2/145", not "0/145": no match is current until a step, which is the application's behaviour), its row marked, the other matches lit. The step selects the commit, so its details open on the right. | User guide, search |
 | `finder` | 1280 x 800 | `commit {merge}`, `finder`, `type mode`. Branches (for example `feature/dark-mode`), files and commands that match. Saved only if `state` reports `finder_repos=0` (the finder rule above). | User guide, the finder |
 | `history-blame` | 1280 x 800 | `history {head} firmware/src/sampling.c blame`, then a wait for `blame=Done`. The File side with blame, two switches, the list of commits with a "Renamed from" row. | README features; user guide, file history and blame |
-| `blame-gutter` | crop of 1280 x 800 | The same state, cropped to the blame gutter (author, age, commit, colour bar, line numbers). The rectangle `BLAME_GUTTER_CROP` (540, 178, 1010, 440 points) is measured from the earlier screenshots: check the first picture and correct it with `--crop blame-gutter=L,T,R,B`. The redaction is done on the whole picture first. | README close-up; user guide, blame |
+| `blame-gutter` | crop of 1280 x 800 | The same state, cropped to the blame gutter (author, age, commit, colour bar, line numbers). The rectangle `BLAME_GUTTER_CROP` is (546, 250, 1000, 459) points, read off the first captures (the bottom edge falls between two lines of code); correct it with `--crop blame-gutter=L,T,R,B`. The redaction is done on the whole picture first. | README close-up; user guide, blame |
+| `graph-lanes-crop` | derived | **Derived still, no capture:** `capture.py derive --out <folder>` crops `graph-lanes.png` to `GRAPH_LANES_CROP` (32, 133, 1036, 778 points): the graph alone, above the status bar, with no side strips and no toolbar; the edges fall between two rows. About 2000 px wide at 2x. | README, the graph |
 | `context-menu` | 1280 x 800 | `commit {multi}`, a right button down and up at a point over the first changed file (a guess: 80 points in from the left edge of the right panel, 330 points down). It has to be corrected by looking at the first picture (`--menu-at X,Y`). The menu: File history, File blame, Copy file path. | User guide, the right-click menu |
 | `panels-collapsed` | 1280 x 800 | `commit {merge}`, `left off`, `right off`: both panels reduced to the Branches and Details strips (0.5.1). | User guide, the panels |
 | `left-panel` | 1280 x 800 | `commit {merge}`, a click on the filter box (a guessed point: check the first picture), `type feat`. The refs filtered. | User guide, the left panel |
 | `command-palette` | 1280 x 800 | `commands`: the runnable commands and the greyed-out write commands. | User guide, the command palette |
 | `welcome` | 1280 x 800 | No repository, no tab, an EMPTY recent list: a fresh settings folder and no folder argument. No path can show; the first picture is still looked at for any. The status bar has nothing to measure. | User guide, the welcome screen |
 | `tab-bar` | crop of 1280 x 800 | Three tabs open, cropped to the title bar and the tab strip, `TAB_BAR_CROP` (0, 0, 560, 76 points). The pointer rule keeps a tab tooltip out of it. | User guide, the tabs |
-| `about` | 1280 x 800 | `about`. The card with "Version 0.5.1 (45fa489)" (build with `GITMEDUSSA_COMMIT=45fa4897`, above). | User guide, the About card; the install page |
+| `about` | 1280 x 800 | `about`. The card with "Version 0.5.1 (45fa489)" (build with `GITMEDUSSA_COMMIT=45fa4897`, above). **Not published: it shows the repository URL, which contains the maintainer's account name.** The shot stays in the list; its picture is not committed. | none |
 | `scroll` (animation) | 1280 x 800 | `commit {merge}`, then 75 steps of `scroll N` with N following a sine (a push and a glide, 15 frames a second, about 5 s). **GUIDE ONLY: never the README, never as proof of speed.** | User guide, the graph, with the caption below |
 | `open-commit-diff` (animation) | 1280 x 800 | Select three commits, then `commit {diffc}`, `file 0` (the diff opens), `close-diff`; each state held 0.9 to 2.6 s. | README; user guide, details and diff |
 | `panels` (animation) | 1280 x 800 | `mouse move/down/move held.../up` on the left divider (in, out, back), then `left off`, `left on`, `right off`, `right on`. If the drag does not engage, the toggles still make the animation. | User guide, the panels |
@@ -172,10 +178,10 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 **The `scroll` caption is required** wherever the animation is shown (the run also writes it next to the file as
 `scroll.caption.txt`, with the commit count the window reports in `state`):
 
-> A scripted scroll through the 585-commit demo repository, captured one frame at a time and played back at 15
+> A scripted scroll through the 588-commit demo repository, captured one frame at a time and played back at 15
 > frames per second. It shows the layout while scrolling, not the application's speed.
 
-(585 is `git rev-list --count --all` of the current demo repository; the run substitutes the count of the window.
+(588 is the count the window reports for the current demo repository, 590 by `git rev-list --count --all`; the run substitutes the count of the window.
 If the caption is ever shortened it must still say that it is scripted, stepped, and not a measure of speed.)
 
 Spare still, made only with `--only history-diff` (`history {head} firmware/src/sampling.c`: the Diff side).
@@ -215,7 +221,7 @@ now the defaults in `capture.py`; none needs an option.
 |---|---|
 | Hero window | 1300 x 880 points (a centred 1440 wide window covered the pointer's resting place; the rig never moves the pointer, so a window that clears it was used). `--hero-size W,H` changes it. |
 | `context-menu` | right click at window point (60, 577) from the right panel's left edge (`RIGHT_CLICK_OFFSET`), the first file row; the pointer then waits 300 points higher (`MENU_ITEM_OFFSET`) so that no file row shows its hover text over the menu. `--menu-at X,Y` overrides. |
-| `blame-gutter` crop | (546, 250, 1000, 470) points of the window image (`BLAME_GUTTER_CROP`) |
+| `blame-gutter` crop | (546, 250, 1000, 459) points of the window image (`BLAME_GUTTER_CROP`) |
 | `tab-bar` crop | (0, 0, 560, 76) points (`TAB_BAR_CROP`) |
 | `overview-callouts` | (1, 600, 55), (2, 905, 103), (3, 150, 250), (4, 396, 238), (5, 1285, 340), (6, 962, 899) |
 | Panel drag | takes hold 3 points inside the left panel's right edge: the handle is 6 points wide and lies inside the panel |
