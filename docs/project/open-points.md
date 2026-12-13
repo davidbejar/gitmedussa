@@ -8,7 +8,7 @@ This page holds the table of open points and proposals of the original roadmap, 
 
 Written on 2026-12-03 from an interview with the maintainer. It follows the
 [architecture decisions](../decisions/index.md) and the approved
-[design](../design/decisions.md), and it says in what order the product is built and how each stretch
+[design](../decisions/design/index.md), and it says in what order the product is built and how each stretch
 of work runs.
 
 Two words are used with care. A **PROPOSAL** is something this document suggests and the maintainer
@@ -37,7 +37,7 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md) |
 | When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](../decisions/adr/0042-build-the-long-lived-git-process-in-iteration-2.md) |
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md) |
-| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](../design/decisions.md) |
+| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](../decisions/design/index.md) |
 
 Settled in the interview of 2026-12-08:
 
@@ -89,7 +89,7 @@ except the proposals, which the maintainer confirms or changes.
 | Point | State | Where |
 |---|---|---|
 | PROPOSAL, in use: the diff library, limits, Myers switch and forced-load refusal, two `diff-tree` runs, the 100 ms stall rule, and the other assumptions listed in the iteration 2 outcome | The maintainer confirms | Iteration 2 outcome; [architecture decisions](../decisions/adr/source-map.md#proposal-in-use-iteration-2-diff-and-details-choices) |
-| PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [design decisions](../design/decisions.md) |
+| PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [DES-0032](../decisions/design/0032-diff-long-lines-scroll.md), [DES-0033](../decisions/design/0033-diff-fonts-menlo-consolas.md) |
 | The one-column graph beside the diff is not built | BUILT in iteration 3 (package 9); the diff follows the selection (accepted 2026-12-08) | Iteration 3 outcome |
 | The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
 | After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | DECIDED 2026-12-09: a known issue, nothing built; about 48 MB kept on macOS after a 200,000-line diff; Windows not measured, assumed smaller | [architecture decisions](../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) |

@@ -17,7 +17,7 @@ again at the next launch.
 
 **Decisions of the interview of 2026-12-10.** The maintainer answered in the question dialog and
 gave the go for the iteration as explained ("ok, undertood. Go."). The full record is in the
-[architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-10-interview-for-iteration-4-gates-tabs-saving-matcher) and the [design decisions](../../design/decisions.md).
+[architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-10-interview-for-iteration-4-gates-tabs-saving-matcher) and the [design decisions](../../decisions/design/index.md).
 
 - Gates: first rows 350 ms and idle memory 120 MB from this iteration on ("Lift to 350 ms", "Lift to
   120 MB now"); growth stays under 10%. The collapsed start's first-rows cost (about 16 ms) is
