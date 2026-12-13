@@ -1,0 +1,302 @@
+//! The commands of the documentation's picture rig (`examples/screenshot-scenes`), run against a
+//! real repository in the window on GPUI's test platform: what each command does to the window,
+//! and that a wrong command is an error and not a panic. The example's own entry point (its
+//! window size, its reader of standard input) is not covered here: it is program entry.
+#![allow(dead_code)]
+
+mod common;
+
+#[path = "../examples/screenshot-scenes/scenes.rs"]
+mod scenes;
+
+use gitmedussa::{open_main_window_with_options, real_loader, MainView, Session, StartState};
+use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use scenes::{apply, parse};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn git(folder: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=Ada Lovelace",
+            "-c",
+            "user.email=ada@example.org",
+        ])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+        ])
+        .args(args)
+        .current_dir(folder)
+        .env("GIT_AUTHOR_DATE", "2023-11-14T22:13:20+01:00")
+        .env("GIT_COMMITTER_DATE", "2023-11-14T22:13:20+01:00")
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?}");
+}
+
+/// Three commits, the second and third changing `src/lib.rs`, and one uncommitted change.
+fn repository(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("gitmedussa-scenes-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("README.md"), "one\n").unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "fn a() {}\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "First commit"]);
+    std::fs::write(dir.join("src/lib.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "Second commit"]);
+    std::fs::write(dir.join("src/lib.rs"), "fn a() {}\nfn b() {}\nfn c() {}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "one\ntwo\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "Third commit"]);
+    // The uncommitted change.
+    std::fs::write(dir.join("README.md"), "one\ntwo\nthree\n").unwrap();
+    dir
+}
+
+fn head(folder: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn poll(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The window on `folder`, loaded and showing its rows, as the example opens it.
+fn open(
+    cx: &mut TestAppContext,
+    folder: &Path,
+) -> (
+    WindowHandle<MainView>,
+    gpui::Entity<MainView>,
+    &'static mut VisualTestContext,
+) {
+    cx.update(|cx| {
+        gitmedussa::bind_graph_keys(cx);
+        gitmedussa::bind_main_keys(cx);
+        gitmedussa::bind_finder_keys(cx);
+        gitmedussa::bind_text_input_keys(cx);
+        gitmedussa::bind_history_keys(cx);
+        gitmedussa::bind_file_view_keys(cx);
+        gitmedussa::bind_diff_keys(cx);
+    });
+    cx.executor().allow_parking();
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_options(
+            StartState::Repository(folder.to_path_buf()),
+            Some(Session::start(
+                folder,
+                gitmedussa_core::LoadOptions::default(),
+            )),
+            real_loader(),
+            |_, _| {},
+            |_, _| {},
+            cx,
+        )
+    });
+    let main = window.root(cx).expect("open");
+    let mut app = cx.clone();
+    let vcx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+    let _ = &mut app;
+    poll(vcx, "the history", |cx| {
+        main.read_with(cx, |m, _| m.load_finished())
+    });
+    poll(vcx, "the rows", |cx| {
+        cx.debug_bounds("graph-row-2").is_some()
+    });
+    (window, main, vcx)
+}
+
+thread_local! {
+    /// The test's app context, for commands: the window cannot be updated from inside an update of
+    /// the visual context, which holds it.
+    static APP: std::cell::RefCell<Option<TestAppContext>> = const { std::cell::RefCell::new(None) };
+}
+
+fn run(
+    cx: &mut VisualTestContext,
+    window: WindowHandle<MainView>,
+    line: &str,
+) -> Result<String, String> {
+    let command = parse(line)?;
+    let reply = APP.with(|slot| {
+        let app = slot.borrow().clone().expect("the window is open");
+        app.update(|app| apply(&command, window, app))
+    });
+    cx.run_until_parked();
+    reply
+}
+
+#[gpui::test]
+fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppContext) {
+    let folder = repository("row");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "row 0").is_ok());
+    poll(cx, "the details", |cx| {
+        main.read_with(cx, |m, _| m.details().is_some())
+    });
+    poll(cx, "the file list", |cx| {
+        let panel = main.read_with(cx, |m, _| m.details().unwrap());
+        panel.read_with(cx, |p, _| {
+            p.shown().is_some_and(|s| {
+                matches!(&s.files, gitmedussa::Files::Listed { listing, .. } if !listing.files().is_empty())
+            })
+        })
+    });
+    assert!(run(cx, window, "file 0").is_ok());
+    poll(cx, "the diff", |cx| main.read_with(cx, |m, _| m.has_diff()));
+    assert!(run(cx, window, "close-diff").is_ok());
+    assert!(!main.read_with(cx, |m, _| m.has_diff()));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn a_commit_by_id_and_the_uncommitted_row_can_be_selected(cx: &mut TestAppContext) {
+    let folder = repository("id");
+    let (window, main, cx) = open(cx, &folder);
+    let id = head(&folder);
+    assert!(run(cx, window, &format!("commit {id}")).is_ok());
+    let selected = main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).selected_commit_id());
+    assert_eq!(selected.map(|id| id.to_string()), Some(id));
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    assert!(run(cx, window, "wip").is_ok());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn the_panels_the_search_and_the_scroll_obey(cx: &mut TestAppContext) {
+    let folder = repository("panels");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(main.read_with(cx, |m, cx| m.left_panel_open(cx)));
+    assert!(run(cx, window, "left off").is_ok());
+    assert!(!main.read_with(cx, |m, cx| m.left_panel_open(cx)));
+    assert!(run(cx, window, "left on").is_ok());
+    assert!(main.read_with(cx, |m, cx| m.left_panel_open(cx)));
+    assert!(run(cx, window, "search Second").is_ok());
+    let query = main.read_with(cx, |m, cx| {
+        m.graph().unwrap().read(cx).search_query().to_string()
+    });
+    assert_eq!(query, "Second");
+    assert_eq!(
+        main.read_with(cx, |m, cx| m.search_input().read(cx).text().to_string()),
+        "Second"
+    );
+    assert!(run(cx, window, "search-clear").is_ok());
+    assert!(run(cx, window, "scroll 10").is_ok());
+    assert!(run(cx, window, "scroll-row 1").is_ok());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
+    let folder = repository("overlays");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "about").is_ok());
+    assert!(main.read_with(cx, |m, _| m.about_card().is_some()));
+    assert!(run(cx, window, "escape").is_ok());
+    assert!(main.read_with(cx, |m, _| m.about_card().is_none()));
+    assert!(run(cx, window, "finder").is_ok());
+    assert!(main.read_with(cx, |m, _| m.finder_view().is_some()));
+    assert!(run(cx, window, "type Second").is_ok());
+    let finder = main.read_with(cx, |m, _| m.finder_view().unwrap());
+    assert_eq!(finder.read_with(cx, |f, cx| f.query(cx)), "Second");
+    assert!(run(cx, window, "escape").is_ok());
+    assert!(main.read_with(cx, |m, _| m.finder_view().is_none()));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
+    let folder = repository("history");
+    let (window, main, cx) = open(cx, &folder);
+    let id = head(&folder);
+    assert!(run(cx, window, &format!("history {id} src/lib.rs blame")).is_ok());
+    assert!(main.read_with(cx, |m, _| m.has_history()));
+    assert!(run(cx, window, "close-history").is_ok());
+    assert!(!main.read_with(cx, |m, _| m.has_history()));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppContext) {
+    let folder = repository("reports");
+    let (window, main, cx) = open(cx, &folder);
+    let layout = run(cx, window, "layout").unwrap();
+    assert!(
+        layout.contains("window=") && layout.contains("left="),
+        "{layout}"
+    );
+    let measured = run(cx, window, "measure").unwrap();
+    let name = folder.file_name().unwrap().to_string_lossy().to_string();
+    assert!(measured.contains(&format!("folder={name}")), "{measured}");
+    let end: f32 = measured
+        .split("status_prefix_end=")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|number| number.parse().ok())
+        .expect("a number");
+    assert!(end > 12.0, "the prefix has a width: {measured}");
+    assert!(run(cx, window, "state").unwrap().contains("loaded=true"));
+    for line in [
+        "mouse move 300 300",
+        "mouse down 300 300",
+        "mouse up 300 300",
+        "mouse down 300 300 right",
+        "mouse up 300 300 right",
+    ] {
+        assert!(run(cx, window, line).is_ok(), "{line}");
+    }
+    let _ = main;
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
+    let folder = repository("errors");
+    let (window, _main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "row 99999")
+        .unwrap_err()
+        .contains("not loaded"));
+    assert!(run(
+        cx,
+        window,
+        "commit 0000000000000000000000000000000000000001"
+    )
+    .is_err());
+    assert!(run(cx, window, "commit nothex").is_err());
+    assert!(run(cx, window, "tab 7").is_err());
+    assert!(run(cx, window, "key not-a-key-at-all-").is_err());
+    assert!(run(cx, window, "no-such-command").is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+}
