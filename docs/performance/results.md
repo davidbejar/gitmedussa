@@ -88,7 +88,7 @@ xychart-beta
     line [300.0, 300.0, 300.0, 300.0, 300.0, 350.0, 350.0, 350.0, 350.0]
 ```
 
-Lines in the chart, in order: median, worst of 10, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. 
+Lines in the chart, in order: median, worst of 10, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
 
 ## Gate 2: idle memory with the repository open
 
@@ -116,7 +116,7 @@ xychart-beta
     line [100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0, 120.0]
 ```
 
-Lines in the chart, in order: median, worst of 3, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The 0.4.1 median and the two iteration 2 fix round worst launches sit about 16.6 MB higher because the window held a third drawing buffer. Before 0.5.0 the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement. 
+Lines in the chart, in order: median, worst of 3, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The 0.4.1 median and the two iteration 2 fix round worst launches sit about 16.6 MB higher, which fits a third drawing buffer. Before 0.5.0 the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement.
 
 ## Gate 3: memory growth during five minutes of scrolling
 

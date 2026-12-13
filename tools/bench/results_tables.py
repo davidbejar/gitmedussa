@@ -647,7 +647,7 @@ def render_page(runs):
     def section(heading, intro, *blocks):
         parts.append("## %s\n\n%s\n" % (heading, intro))
         for block in blocks:
-            parts.append(block.rstrip("\n") + "\n")
+            parts.append(block.rstrip() + "\n")
 
     section("Index of the results folders", "All %d results folders under `docs/benchmarks/`, oldest first. The Run column links to the "
             "run's `summary.md` on GitHub; the last column links to its `summary.json`. Iteration 3 has three more folders "
@@ -669,7 +669,7 @@ def render_page(runs):
             "[Lessons](lessons.md)); earlier summaries did not record it." % (n_idle, limit_history(runs, "idle_memory", "MB")),
             idle_table(runs), c["idle"],
             "Lines in the chart, in order: median, worst of %s, limit at the time. %s The 0.4.1 median and the two iteration 2 "
-            "fix round worst launches sit about 16.6 MB higher because the window held a third drawing buffer. Before 0.5.0 "
+            "fix round worst launches sit about 16.6 MB higher, which fits a third drawing buffer. Before 0.5.0 "
             "the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement. %s"
             % (n_idle, ONE_RUN, axis_note(c["idle"])))
     section("Gate 3: memory growth during five minutes of scrolling",

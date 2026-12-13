@@ -127,11 +127,16 @@ What the history shows, and does not:
       summaries of that time did not record, so that reading is an inference.
 - **The lift of the limits.** The maintainer lifted the first-rows limit to 350 ms and the idle limit
   to 120 MB on 2026-12-10, the same day as the 0.3.1 measurement below. The
-  [iteration 3 fix round report](../project/iterations/fix-round-iteration-3.md) records that the 16 ms first-rows cost that measurement found (worst launches near the 300 ms limit)
-  was accepted on 2026-12-10 and that the gate is 350 ms. The maintainer's words for the lift are that
+  [iteration 3 fix round report](../project/iterations/fix-round-iteration-3.md) records that
+  the 16 ms first-rows cost that measurement found (worst launches near the 300 ms limit) was accepted on 2026-12-10 and that the gate is 350 ms. The maintainer's words for the lift are that
   the limits should be lifted a bit for a 100,000-commit repository and that he is happy with the speed
-  and memory so far; they do not mention the measurement. The records do not say that one caused the
-  other. Every run from 0.4.0 on would also have passed the old 300 ms and 100 MB limits
+  and memory so far; they do not mention the measurement. For the idle limit, the same report lists
+  the margin in the same bullet as the lift: "The idle memory gate and the third drawable: were owed
+  to iteration 4 (above); settled on 2026-12-10: the gate is lifted to 120 MB and package I moved to
+  iteration 5. The idle margin at the high level is 2.3 MB (97.7 MB against 100 MB in the close-out
+  gate run), tied to the third-drawable question." The bullet ties the 2.3 MB margin to the
+  third-drawable question; it does not say that the margin was the reason for the lift, and the
+  records state no reason beyond the maintainer's words above. Every run from 0.4.0 on would also have passed the old 300 ms and 100 MB limits
   (worst first-rows launch 279 ms in 0.4.1, worst idle launch 94.8 MB in 0.4.1).
 - **0.3.1 (the iteration 3 fix round) was measured outside the script.** The round measured the
   gates with a driver that copies the script's launch, on 2026-12-10, in three blocks: first rows
