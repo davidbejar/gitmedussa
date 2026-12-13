@@ -296,5 +296,57 @@ class ReleaseBuild(unittest.TestCase):
         self.assertLess(found[0], names.index("Find the tagged commit"))
 
 
+class DocsWorkflows(unittest.TestCase):
+    """pages.yml deploys the documentation site: only on a push to main, with narrow permissions
+    and every action pinned to a full commit SHA. docs.yml only reads."""
+
+    SHA_PIN = re.compile(r"^[\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40}(\s+#.*)?$")
+
+    def uses_lines(self, name):
+        text = strip_comments(read(WORKFLOWS, name))
+        return [m.strip() for m in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.M)]
+
+    def test_pages_runs_only_on_a_push_to_main(self):
+        text = strip_comments(read(WORKFLOWS, "pages.yml"))
+        on = text[text.index("on:"):text.index("concurrency:")]
+        self.assertRegex(on, r"push:\s*\n\s*branches:\s*\[main\]")
+        for other in ("pull_request", "workflow_dispatch", "workflow_call", "schedule", "tags"):
+            self.assertNotIn(other, on)
+        self.assertNotIn("pages.yml", dispatchable(WORKFLOWS))
+
+    def test_pages_permissions_are_minimal(self):
+        text = strip_comments(read(WORKFLOWS, "pages.yml"))
+        top = text[text.index("\npermissions:"):text.index("\njobs:")]
+        self.assertEqual(re.findall(r"^[ \t]+([\w-]+):[ \t]*(\w+)[ \t]*$", top, re.M), [("contents", "read")])
+        deploy = text[text.index("\n  deploy:"):]
+        self.assertEqual(sorted(re.findall(r"^[ \t]+([\w-]+):[ \t]*(read|write)[ \t]*$", deploy, re.M)),
+                         [("contents", "read"), ("id-token", "write"), ("pages", "write")])
+        self.assertIn("name: github-pages", deploy)
+        self.assertRegex(text, r"concurrency:\s*\n\s*group:\s*pages")
+
+    def test_docs_workflows_pin_every_action_to_a_commit(self):
+        for name in ("docs.yml", "pages.yml"):
+            lines = self.uses_lines(name)
+            self.assertTrue(lines, name)
+            for line in lines:
+                full = [l for l in read(WORKFLOWS, name).splitlines() if line in l][0].split("uses:")[1].strip()
+                self.assertRegex(full, self.SHA_PIN, "%s: %s" % (name, line))
+                self.assertRegex(full, r"#\s*v\d", "%s names its version in a comment" % name)
+
+    def test_docs_workflow_only_reads(self):
+        text = strip_comments(read(WORKFLOWS, "docs.yml"))
+        self.assertRegex(text, r"permissions:\s*\n\s+contents:\s*read\b")
+        self.assertNotRegex(text, r":\s*write\b")
+        self.assertIn("mkdocs build --strict", text)
+
+    def test_docs_workflow_checks_the_links_of_the_built_site_after_the_build(self):
+        # MkDocs reports a link to a page the site leaves out only as an INFO line, so the strict
+        # build passes; tools/check-site-links.py reads the built site and fails on it.
+        text = strip_comments(read(WORKFLOWS, "docs.yml"))
+        self.assertRegex(text, r"python3 tools/check-site-links\.py --base /gitmedussa/ site\b")
+        self.assertLess(text.index("mkdocs build --strict"), text.index("tools/check-site-links.py"))
+        self.assertIn("test_check_site_links.py", text)
+
+
 if __name__ == "__main__":
     unittest.main()

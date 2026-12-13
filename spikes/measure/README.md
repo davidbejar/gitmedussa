@@ -20,7 +20,7 @@ applied by the maintainer.
 | `CHECKLIST.md` | The hands-on check the harness cannot do. |
 | `results/` | One folder per run (`mac-<date>-<time>`, `windows-<arch>-<date>-<time>`). Not git-ignored: results are committed as evidence. The two Mac runs of 2026-12-01 (`mac-20261201-2139`, loaded; `mac-20261201-2258`, quieter) are committed as the raw record. |
 
-## Pass marks and the decision rule (verbatim from `docs/architecture/decisions.md`)
+## Pass marks and the decision rule (verbatim from the old `docs/architecture/decisions.md`, now [ADR-0019](../../docs/decisions/adr/0019-choose-the-ui-toolkit-by-measured-probes.md))
 
 > Probe pass marks (on the Mac, 100,000-commit data): First drawn rows in under 300 ms warm and
 > under 1 s cold. Under 100 MB of memory idle, and under 10% growth after five minutes of

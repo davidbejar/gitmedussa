@@ -48,7 +48,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **T6. Do not use Zed's `ui`/`editor` crates, and do not add `gpui-component`.**
   Reason: Zed's crates need Zed's theme and settings globals (`probe:NOTES.md#What was used`).
   The maintainer decided on 2026-12-04 that UI parts are built by us on plain `gpui`
-  (`repo:docs/architecture/decisions.md#UI parts are built by us on Zed's GPUI`); these rules cover
+  (`repo:docs/decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md`); these rules cover
   plain `gpui` only. Reading Zed's `ui` crate to learn how a part works (L10, L11) is fine.
 
 ## 2. Start-up and windows
@@ -616,7 +616,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   probe, measured by the final harness (run `mac-20261201-2258`), had first rows at a median 215 ms
   (max 235 ms) and idle memory at most 93.9 MB by `footprint`: about 6 MB of headroom for the whole
   product, so every cache is a decision. It missed the frame-timing marks. Proof:
-  `repo:docs/roadmap.md#Speed gates`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
+  `repo:docs/project/iteration-process.md#Speed gates and the benchmark`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
 - **F2. Idle must draw nothing.** No timers that `notify` on a loop, no permanent
   `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
 - **F3. Never build per-frame `String`s or `Vec`s for rows you do not draw** (L4, R5), and do not

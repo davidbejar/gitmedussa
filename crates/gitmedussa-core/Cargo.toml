@@ -47,7 +47,7 @@ gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }
 
 # A stand-in `git` for the Git engine's tests (missing, too old, garbage, failing, flooding stderr,
 # never exiting, a wrapper with a grandchild). It is an example, not a binary, so that it never
-# ships and `cargo run` in the workspace still has one program to run; `cargo test` builds
+# ships (the workspace's programs are `gitmedussa` and `gitmedussa-testrepo`); `cargo test` builds
 # examples before it runs the tests, which find it beside their own executable.
 [[example]]
 name = "fake-git"

@@ -2,7 +2,7 @@
 
 This folder holds throwaway probes built in late November and early December 2026 to choose the UI
 toolkit between GPUI and Slint. The outcome: GPUI was chosen on 2026-12-02. See
-[docs/architecture/decisions.md](../docs/architecture/decisions.md) for the decision and
+[ADR-0022](../docs/decisions/adr/0022-use-gpui-for-the-interface.md) for the decision and
 [docs/research/ui-toolkit-probe-results.md](../docs/research/ui-toolkit-probe-results.md) for the
 numbers and their limits.
 

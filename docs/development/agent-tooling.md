@@ -1,5 +1,7 @@
 # Agent tooling
 
+The files this repository keeps for its AI coding agents: the two skills for writing GPUI code, the language server, and how they are kept true. It is for anyone who wants to see how agents are prepared for this codebase; [how the project is built](../method/overview.md) says how they are used. A **skill** is a folder of instructions that an agent loads when a task matches it. **GPUI** is the user-interface library of the product, pinned to one commit of Zed's repository. **`CLAUDE.md`** is the file of rules that every agent session in this repository reads first.
+
 What the repository gives its coding subagents beyond `CLAUDE.md`, why, and how it is kept true.
 Written for iteration 0, package e, on 2026-12-03. The parallel-work convention is a separate page:
 [parallel-work.md](parallel-work.md).
@@ -24,7 +26,7 @@ subagent, and makes it checkable.
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
 
 Not added on purpose: Rust workflow commands in `CLAUDE.md` (they belong in subagent briefs and CI;
-architecture decision of 2026-12-03 in `docs/architecture/decisions.md`).
+decision of 2026-12-03, [ADR-0032](../decisions/adr/0032-give-agents-rust-analyzer-and-gpui-skills.md)).
 
 ## The two skills
 
@@ -74,8 +76,8 @@ The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (git `rev` for 
 `gpui_platform`), since 2026-12-10. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
 taken from the iteration 0 brief and equals the probe's pin; package a's trial report recommends
 options for the library question and the maintainer's decision of 2026-12-04 (build our own parts
-on Zed's GPUI, keep this pin) is recorded in `docs/architecture/decisions.md`, with the move of
-2026-12-10 (past the macOS display-sleep fix). **If the product ends up on any other GPUI snapshot,
+on Zed's GPUI, keep this pin) is recorded in [ADR-0039](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) and [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), with the move of
+2026-12-10 (past the macOS display-sleep fix) in [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md). **If the product ends up on any other GPUI snapshot,
 redo everything below before UI work starts.** When the pin changes:
 
 1. Make sure the new commit is in cargo's git cache (any build of it does that), then update the
@@ -178,7 +180,7 @@ This part was prepared by reading; **nothing here was run**, and nothing was ins
   machine it can compete with the builds that [parallel-work.md](parallel-work.md) caps at two.
   Watch for this once the workspace exists.
 - That subagents (as opposed to the main session) get the language server's diagnostics. The plugin
-  documentation describes the plugin for Claude Code sessions; I found nothing about subagents.
+  documentation describes the plugin for Claude Code sessions; the author found nothing about subagents.
 - That `cargo` itself is on the `PATH` of subagent shells: an agent in this repository found it was
   not, and used `$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin`. Subagent briefs that
   build must give that path or the maintainer must fix `PATH`.
@@ -191,7 +193,7 @@ GPL-3.0-or-later (vendoring allowed); the plugin command is as above, still unru
 
 | Item | Why not |
 |---|---|
-| `AprilNEA/gpui-skills` | Looked at only its file listing on GitHub (a `gpui` and a `gpui-component` skill, each with `rules/`). I did not read the rules, so none of their text informed ours. The GitHub API reports no licence for the repository and it has no licence file at its top level (the brief expected MIT; not confirmed), so nothing could be copied anyway. |
+| `AprilNEA/gpui-skills` | Looked at only its file listing on GitHub (a `gpui` and a `gpui-component` skill, each with `rules/`). The author did not read the rules, so none of their text informed ours. The GitHub API reports no licence for the repository and it has no licence file at its top level (the brief expected MIT; not confirmed), so nothing could be copied anyway. |
 | `longbridge/gpui-component` agent files | Looked at only the names at its top level (`.agents`, `.claude`, `AGENTS.md`, `skills`) and its licence field (`NOASSERTION`; an `LICENSE-APACHE` file is present). Not read: the component library is out of scope for the product, and the brief said not to write rules about it. |
 | Zed's other skills at the pin (`gpui-bench`, `lint-creator`, `zed-cherry-pick`) | `gpui-bench` is about Zed's Criterion benchmarks; revisit when the product benchmark (package f) needs GPUI frame measurements. `lint-creator` and `zed-cherry-pick` are about Zed's own repository. |
 | Zed's `AGENTS.md` | Zed's Rust style rules and workflow, including an instruction to edit `README.md`; third-party text, read for the GPUI summary and the timer rule only. Cited, not copied. |

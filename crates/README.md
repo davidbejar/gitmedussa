@@ -11,7 +11,7 @@ frozen reference code outside the workspace.
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
   graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
   refresh planning (`refresh`), the finder's fuzzy matching (see "Fuzzy matching" below) and blame (see "Blame" below); see
-  the [architecture decisions](../docs/architecture/decisions.md).
+  the [decision records](../docs/decisions/index.md).
   Its `settings` module is what the program remembers between launches (open tabs, recent
   repositories, view choices, panel folds): plain data, a text file in the per-user application
   folder and an atomic, change-only store. The format is in
@@ -95,7 +95,7 @@ iteration 2.
 | Item | What it does |
 |---|---|
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
-| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
+| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [decision record ADR-0089](../docs/decisions/adr/0089-require-git-2-31-0.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
 | The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the file history (earlier and later commits, and the ancestor check), the stashes, `status`, the ignored folders, the index sizes, the untracked folder, the blame of a file (`blame --incremental`, at a commit or on disk), `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
@@ -438,7 +438,7 @@ builder of `gitmedussa-testrepo` (`Script`, `ScriptCommit`: commits, renames, de
 and any path bytes through `git fast-import`, no work tree). The benchmark
 (`tests/file_log_bench.rs`, ignored) prints the time to the first batch and to the end. The runs'
 options and the figures are in the
-[architecture decisions](../docs/architecture/decisions.md).
+[implementation note on the file history runs](../docs/architecture/notes/file-history-runs.md).
 
 ## Graph layout
 
@@ -482,7 +482,7 @@ calling thread. A `BlameModel` takes the batches in any order: runs of consecuti
 table of commits, and indices instead of strings. `BlameCancel::cancel` kills `git`; dropping
 the run does too. Lines that are in no commit yet are `Attribution::NotCommitted`. The full
 account is in the module documentation (`blame/mod.rs`) and in the
-[architecture decisions](../docs/architecture/decisions.md).
+[implementation note on blame in the core](../docs/architecture/notes/blame-core.md).
 
 ## Fuzzy matching (the finder)
 
@@ -922,7 +922,7 @@ Run these from the repository root. You need the Rust toolchain pinned in
 ```sh
 cargo build --release     # the program lands in target/release/gitmedussa
 cargo test --workspace    # headless: no window and no GPU are needed
-cargo run --release
+cargo run --release -p gitmedussa
 ```
 
 Set `GITMEDUSSA_DEBUG=1` to make the application print `gitmedussa: first frame presented` to the

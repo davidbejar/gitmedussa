@@ -28,7 +28,7 @@
 //!   waits until [`LaterStarts`] sends them or is dropped, which closes stdin.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
-//! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
+//! - `Head`: `rev-parse --verify --quiet HEAD^{commit}`: the commit `HEAD` names, peeled. No input.
 //! - `Remotes`: `remote`. No input.
 //! - `TrackingAll`, `Upstreams`: `for-each-ref` with a fixed format on fixed ref folders.
 //!   No input.
@@ -375,7 +375,7 @@ const FILE_LOG_CONFIG: &[&str] = &["-c", "core.precomposeUnicode=false"];
 /// repository that sets it to a small number loses a rename among several others).
 const FILE_LOG_FOLLOW_CONFIG: &[&str] = &["-c", "diff.renameLimit=1000"];
 /// The options of every blame, in order (working choices of iteration 5, see
-/// `docs/architecture/decisions.md`).
+/// `docs/architecture/notes/blame-core.md`).
 ///
 /// - `-c blame.showRoot=false`: a root commit keeps Git's `boundary` mark whatever the config
 ///   says.
