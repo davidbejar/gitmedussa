@@ -14,7 +14,7 @@ gitMedussa 0.5.1: every choice is made in the window itself and remembered for y
 | **Word diff**, **Ignore whitespace**, **Hunks** or **Whole file** | The diff's option bar, or the command palette |
 | **Path** or **Tree**, separately for a commit's files, the uncommitted changes and a stash's files | The switch above each list |
 | The widths of the side panels, the graph's columns, the file history's list and the blame gutter | Dragging an edge ([Panels and layout](panels-and-layout.md)) |
-| Whether the branches panel is folded | **Cmd+B** or **Ctrl+B**, or its button |
+| Whether the branches panel is collapsed | **Cmd+B** or **Ctrl+B**, or its button |
 | Which sections and folders of the branches panel are folded, for each repository | Clicking them |
 
 These are kept once for the whole application, not per repository, except the folds of the

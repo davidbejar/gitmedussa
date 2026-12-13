@@ -53,9 +53,6 @@ release's number, such as `0.5.1`:
 | `gitmedussa-<version>-windows-arm64-setup.exe` | A Windows PC with an ARM64 processor |
 | `SHA256SUMS` | The checksums of the three installers, to check your download |
 
-To see which processor a Windows PC has, open **Settings > System > About** and read
-**System type**.
-
 This guide describes version 0.5.1.
 
 ## Check the download
@@ -77,15 +74,16 @@ Put `SHA256SUMS` in the same folder as the installer, then:
 
 === "Windows"
 
-    In PowerShell, in the folder that holds both files (usually Downloads). Write the installer's
-    real name in place of `gitmedussa-<version>-windows-x64-setup.exe`, and `windows-arm64` in
-    place of `windows-x64` if that is the one you downloaded:
+    In PowerShell, in the folder that holds both files (usually Downloads). If you downloaded the
+    ARM64 installer, write `windows-arm64` in place of `windows-x64` in both lines:
 
     ```powershell
     cd $HOME\Downloads
-    (Get-FileHash .\gitmedussa-<version>-windows-x64-setup.exe -Algorithm SHA256).Hash.ToLower()
+    (Get-FileHash .\gitmedussa-*-windows-x64-setup.exe -Algorithm SHA256).Hash.ToLower()
     Select-String -Path .\SHA256SUMS -Pattern "windows-x64"
     ```
+
+    Keep only one downloaded version in the folder, so that the `*` matches one file.
 
     The first command prints the file's checksum. The second prints the line of `SHA256SUMS` for
     that installer. The long string of letters and digits must be the same in both. If it is not,
@@ -121,10 +119,10 @@ Checking the download as shown above is how you can be sure of it.
     1. Run the setup file you downloaded.
     2. If SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**.
     3. Follow the setup. It installs gitMedussa for your user account only and needs no
-       administrator rights. At the end you can tick **Start gitMedussa**.
+       administrator rights. Its last page offers to **Start gitMedussa**.
 
     Setup puts gitMedussa in `%LOCALAPPDATA%\Programs\gitMedussa`, adds it to the Start menu, and
-    adds an entry to **Installed apps** in Settings.
+    adds an entry to the list of installed apps in Windows Settings.
 
     !!! warning "When Windows does not let it run"
         - If **Smart App Control** is on, Windows blocks unsigned installers such as this one and
@@ -140,13 +138,12 @@ Your tabs and choices are kept in a separate settings file, so they carry over t
 
 === "macOS"
 
-    Quit gitMedussa. Download the new `.dmg`, open it and drag **gitMedussa** onto
-    **Applications**, replacing the old copy. If macOS refuses to open the new copy, follow the
-    first-launch steps above again.
+    Quit gitMedussa, then install the new `.dmg` as above, replacing the copy in Applications.
+    If macOS refuses to open the new copy, follow the first-launch steps above again.
 
 === "Windows"
 
-    Download and run the new setup file. It replaces the installed version.
+    Download and run the new setup file. It upgrades the installed version in place.
 
 ## Uninstall
 
@@ -156,7 +153,8 @@ Your tabs and choices are kept in a separate settings file, so they carry over t
 
 === "Windows"
 
-    Open **Settings > Apps > Installed apps**, find **gitMedussa** and choose **Uninstall**.
+    Uninstall **gitMedussa** from the list of installed apps in Windows Settings, as for any
+    other app. Setup registers it there, with an uninstaller.
 
 The settings file is not part of the installation and stays behind. Delete its folder by hand if
 you want it gone (see below).

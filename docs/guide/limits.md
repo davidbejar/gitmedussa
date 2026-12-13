@@ -77,10 +77,10 @@ show where they will be.
   Windows 10 before build 18985 the title bar may stay light. The speed and memory figures were measured on a Mac only.
 - **Git is not included.** You need Git 2.31.0 or newer installed.
 
-## Other things not planned
+## Later, or not planned
 
-Git Flow, managing submodules, Git LFS or hooks, profiles, and integration with hosting services
-(pull requests and the like) are not part of the plan today.
+- Integration with hosting services (pull requests and the like) is a later roadmap item.
+- Git Flow, managing submodules, Git LFS or hooks, and profiles are not part of the plan today.
 
 ## Known issues
 
@@ -98,8 +98,8 @@ These are recorded in the roadmap as known issues of 0.5.1:
   gitMedussa quits.
 - On macOS, after a large diff closes, the memory the system reports for gitMedussa stays higher
   than before, because the system's allocator keeps freed memory for reuse. In the 0.5.1
-  measurement it was about 80 MB before the first diff and about 136 to 145 MB after diffs were
-  opened and closed.
+  benchmark run on the maintainer's M1 Pro it was about 80 MB before the first diff and about 136
+  to 145 MB after diffs were opened and closed.
 - When the list of branches takes more than 250 ms to read as a repository opens, stashes are not
   shown until the next refresh.
 - A minimised window is not refreshed until it is shown again.

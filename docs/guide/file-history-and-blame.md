@@ -109,8 +109,8 @@ they came from.
 
 ## Leave the history screen
 
-- **Escape** (with the list selected) or the **✕** in the header returns to the graph exactly as you
-  left it.
+- **Escape** (when the list or the File view has the keyboard) or the **✕** in the header returns
+  to the graph exactly as you left it.
 - **Show in graph** closes the screen and selects the commit in the graph.
 - Putting the caret in **Search commits** (**Cmd+F**, **Ctrl+F**, or a click) also closes it.
 

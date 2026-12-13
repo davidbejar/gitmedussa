@@ -96,7 +96,7 @@ The graph has two layouts and chooses one from the room the centre has.
 | **Compact** | The centre is narrower | No header. The labels, the graph, the message and one column with the date |
 
 The width that decides is the window's width less the branches panel and the details panel at
-their set widths, counted as if both were open. Folding a panel gives the message more room but
+their set widths, counted as if both were open. Collapsing a panel gives the message more room but
 never switches the layout, so rows do not jump under the pointer.
 
 In the default 1280-point window with the panels at their default widths, the centre is 660 points,
@@ -116,7 +116,7 @@ diff gets the room. There, a stash keeps a small dashed square as its marker.
 - **Click** a row to select it. The details panel opens with its details.
 - **Up** and **Down** select the row above or below.
 - **Escape** closes an open diff; pressed again, it clears the selection, and the details panel
-  folds away.
+  collapses to its strip.
 - **Click the selected row** to clear the selection.
 - **Scroll** with the mouse wheel, the trackpad or the scroll bar at the right. There are no Page
   Up, Page Down, Home or End keys in the graph.

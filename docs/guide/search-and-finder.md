@@ -96,8 +96,7 @@ The finder does not find commits by their message: use **Search commits** for th
 the files that changed in the selection, not every file of the repository. Typing in it runs no
 Git command and reads nothing from the disk.
 
-When nothing matches, the box says **Nothing matches** followed by your text. With no repository
-open, it says **Nothing to show yet**.
+When nothing matches, the box says **Nothing matches** followed by your text.
 
 ## Run a command from the keyboard
 

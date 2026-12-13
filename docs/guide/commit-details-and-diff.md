@@ -65,7 +65,8 @@ folder has changes). The details panel shows how many changes there are in all, 
   its diff says it is not available.
 
 Click a file to see its diff. Nothing here can stage, unstage or discard: those actions come with
-the next milestone.
+the next milestone. The file lists have no keyboard movement: use the mouse, or the finder's
+**FILES** group.
 
 ## See what a stash holds
 
@@ -111,7 +112,7 @@ The same choices are in the command palette: **Diff layout: unified**, **Diff la
 ([Search and the finder](search-and-finder.md#commands-that-run)).
 
 Word marks are left out where they would cost too much: in a block of more than 64 changed lines,
-and on a line longer than 4,096 bytes or 1,024 words.
+and on a line longer than 4,096 bytes or 1,024 tokens (words and symbols).
 
 Lines longer than the view scroll sideways; they do not wrap. A line longer than 4,096 bytes is cut
 and ends with a note such as **… 995 more bytes not shown**. Tabs are four columns wide. The diff
@@ -164,7 +165,7 @@ stash's files) to open a small menu. It is the only right-click menu in gitMedus
 
 | Item | What it does | When it is greyed out |
 |---|---|---|
-| **File history** | Opens the [file history](file-history-and-blame.md) at this commit, in the Diff view | For a stash's files; for an uncommitted file the checked-out commit does not have (a new file); in a repository with no commit yet |
+| **File history** | Opens the [file history](file-history-and-blame.md) at this commit, in the Diff view | For a stash's files; for an uncommitted file the checked-out commit does not have (a new file, or a conflict in which your side deleted it); in a repository with no commit yet |
 | **File blame** | Opens the file history in the File view with blame on | As **File history**, and also for a submodule, and for a file this commit deleted |
 | **Copy file path** | Copies the file's path, from the top of the repository with forward slashes (the new path for a rename) | For a path that is not valid UTF-8 text |
 

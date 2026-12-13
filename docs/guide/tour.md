@@ -58,7 +58,7 @@ To use it:
   opened, **LOCAL** is open and the other sections are folded. What you fold is remembered for
   each repository.
 - **Type in Filter** to keep only the names that contain your text (ignoring case).
-- **Fold the whole panel** with the side-bar button at the right of the **Filter** row, or with
+- **Collapse the whole panel** with the side-bar button at the right of the **Filter** row, or with
   **Cmd+B** (macOS) or **Ctrl+B** (Windows). See [Panels and layout](panels-and-layout.md).
 
 ## The status bar
