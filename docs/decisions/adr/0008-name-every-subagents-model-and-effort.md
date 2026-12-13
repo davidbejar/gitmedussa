@@ -29,7 +29,7 @@ The first bullet is in the first commit (2026-11-30); the second was added the s
 
 ## Consequences
 
-- Every end-of-iteration report carries a table of the subagents used, with model and effort ([roadmap](../../roadmap.md), "The end-of-iteration report").
+- Every end-of-iteration report carries a table of the subagents used, with model and effort ([The end-of-iteration report](../../project/iteration-process.md#the-end-of-iteration-report)).
 - Forks of the main session are not used for work.
 
 ## As built

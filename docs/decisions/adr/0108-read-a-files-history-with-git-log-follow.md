@@ -12,12 +12,14 @@ This record reads a file's history with a streamed `git log --follow`, and finds
 
 ## Context
 
-Iteration 5 brought file history and blame. The history of one path should follow renames, appear quickly, and work from any commit the user came from, including commits on the checked-out branch made after it. Answers of the maintainer in the question dialog on 2026-12-11; the user-facing decisions are in the [design decisions](../../design/decisions.md).
+Iteration 5 brought file history and blame.
 
 Answered by the maintainer in the question dialog on 2026-12-11. The user-facing decisions are in
 the [design decisions](../../design/decisions.md). The runs in the core and the history screen are
 built (the sections at the end of this file); the other parts of the iteration are described when
 they are built.
+
+The sections at the end of the old file are now the implementation notes [The file history runs](../../architecture/notes/file-history-runs.md) and [The file history screen](../../architecture/notes/file-history-screen.md).
 
 ## Options considered
 

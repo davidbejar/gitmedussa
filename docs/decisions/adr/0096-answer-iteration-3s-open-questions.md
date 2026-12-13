@@ -120,7 +120,7 @@ The answers touched these records:
 
 ## As built
 
-The fix round's outcome is in the [roadmap](../../roadmap.md), "Iteration 3 fix round outcome".
+The fix round's outcome is in [Fix round after iteration 3](../../project/iterations/fix-round-iteration-3.md).
 
 ## Related
 

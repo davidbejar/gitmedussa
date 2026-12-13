@@ -20,7 +20,7 @@ The record names no alternatives.
 
 ## Decision
 
-From the roadmap, "After iteration 5: code review and documentation":
+From the roadmap, "After iteration 5: code review and documentation" (now [After iteration 5](../../project/iterations/code-review-and-documentation.md)):
 
 > Decided 2026-12-06 by the maintainer: at the end of milestone 1 there will be one or more iterations of code review and documentation, and milestone 1 cannot be called complete before them. Their number and content are decided when iteration 5 is done, in an interview. Only after them is milestone 1 complete. The maintainer then tries it on the Mac and in the Windows virtual machine before milestone 2 is planned.
 
@@ -41,4 +41,4 @@ Not yet held. Their number and content are decided in an interview after iterati
 
 - [ADR-0024](0024-build-milestone-1-as-a-read-only-viewer.md), [ADR-0080](0080-threat-model-for-reading-a-repository.md).
 
-Source: Roadmap, "After iteration 5: code review and documentation". This decision was not in the old decisions file; it is taken from the roadmap, which still holds it.
+Source: Roadmap, "After iteration 5: code review and documentation". This decision was not in the old decisions file; it is taken from the roadmap. That section is now the page [After iteration 5](../../project/iterations/code-review-and-documentation.md).

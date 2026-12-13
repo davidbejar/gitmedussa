@@ -2,7 +2,7 @@
 
 The `git log` runs behind a file's history and the ancestor check, with every option explained (iteration 5, package 2). An implementation note: it records how the code was built and the working choices of the package's author. It is not a decision record.
 
-Decision records that rely on it: [ADR-0047](../../decisions/adr/0047-compare-a-merge-commit-with-its-first-parent.md), [ADR-0089](../../decisions/adr/0089-require-git-2-31-0.md), [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md). Moved whole from "Iteration 5 (package 2): the file history runs" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
+Decision records that rely on it: [ADR-0047](../../decisions/adr/0047-compare-a-merge-commit-with-its-first-parent.md), [ADR-0089](../../decisions/adr/0089-require-git-2-31-0.md), [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md), [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md). Moved whole from "Iteration 5 (package 2): the file history runs" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
 
 Facts about the runs as built (`crates/gitmedussa-core/src/git/run.rs`, `src/file_log/`). The exact
 command lines are in the pinning table. Everything here that is not a Git fact is a working choice

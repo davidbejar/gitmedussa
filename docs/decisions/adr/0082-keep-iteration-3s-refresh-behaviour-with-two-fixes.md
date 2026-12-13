@@ -44,7 +44,7 @@ The record names no alternatives.
 ## Consequences
 
 - Items 6 and 8 were built in a fixes package of iteration 3.
-- The labels-only faster path and the signal-to-view times wait for an optimisation round in milestone 2 or 3 (roadmap, Milestones 2 to 4).
+- The labels-only faster path and the signal-to-view times wait for an optimisation round in milestone 2 or 3 ([roadmap, Milestones 2 to 4](../../project/roadmap.md#milestones-2-to-4)).
 
 ## As built
 

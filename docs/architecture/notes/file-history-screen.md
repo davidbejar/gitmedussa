@@ -2,7 +2,7 @@
 
 Where the file history screen lives, which thread runs what, how every run is stopped, and the seams later packages use (iteration 5, package 5). An implementation note: it records how the code was built and the working choices of the package's author. It is not a decision record.
 
-Decision records that rely on it: [ADR-0059](../../decisions/adr/0059-cancel-a-git-read-only-after-it-stalls.md), [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md). Moved whole from "Iteration 5 (package 5): the file history screen" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
+Decision records that rely on it: [ADR-0059](../../decisions/adr/0059-cancel-a-git-read-only-after-it-stalls.md), [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md), [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md). Moved whole from "Iteration 5 (package 5): the file history screen" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
 
 Where the screen lives, who runs what, and the seams the next packages use. What the user sees and
 how it differs from the mockup is in the

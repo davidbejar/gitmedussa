@@ -12,7 +12,7 @@ This record lets the main session keep working instead of stopping for a questio
 
 ## Context
 
-The roadmap says the main agent "works independently for long periods" ("How an iteration runs", step 7). The reasoning is not recorded beyond the rule's text.
+The roadmap says the main agent "works independently for long periods" ([How an iteration runs](../../project/iteration-process.md#how-an-iteration-runs), step 7). The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -25,7 +25,7 @@ The record names no alternatives.
 ## Consequences
 
 - Many records of this collection are working choices taken under this rule and still awaiting the maintainer; their status says so (for example [ADR-0035](0035-split-the-code-into-a-core-and-an-application-crate.md) to [ADR-0038](0038-abort-on-panic-in-release-builds.md) and [ADR-0053](0053-use-gix-imara-diff.md) to [ADR-0062](0062-use-the-native-menu-bar-on-macos-only.md)).
-- The end-of-iteration reports and the roadmap's "Open points and proposals" list what was parked.
+- The end-of-iteration reports and the [open points and proposals](../../project/open-points.md) list what was parked.
 
 ## As built
 

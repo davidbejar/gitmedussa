@@ -30,7 +30,7 @@ The record names no alternatives. One change is recorded: file history and blame
 
 ## As built
 
-Iterations 0 to 5 and their fix rounds are built (version 0.5.1). The plan and outcomes are in the [roadmap](../../roadmap.md).
+Iterations 0 to 5 and their fix rounds are built (version 0.5.1). The plan is in the [roadmap](../../project/roadmap.md); the outcomes are in the [iteration pages](../../project/iterations/index.md).
 
 ## Related
 

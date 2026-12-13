@@ -12,11 +12,13 @@ This record rewrites the README for a developer who has never heard of gitMeduss
 
 ## Context
 
-The maintainer judged the old README low quality: wrong order, assumed knowledge, too technical. It was the first thing a visitor reads, yet it opened with internal detail. This is the first of nine decisions the maintainer made on 2026-12-13 for a documentation push on version 0.5.1:
+The maintainer judged the old README low quality: wrong order, assumed knowledge, too technical. This is the first of nine decisions the maintainer made on 2026-12-13 for a documentation push on version 0.5.1:
 
 Decided by the maintainer on 2026-12-13, for a documentation-only push on version 0.5.1 (no change
 to the application's behaviour and no version change). A later package of the push turns these
 entries, and the older ones in this file, into numbered decision records.
+
+"This file" is the old decisions file; these records are the result.
 
 ## Options considered
 

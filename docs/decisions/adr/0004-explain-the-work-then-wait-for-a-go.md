@@ -28,12 +28,12 @@ The first version (2026-11-30) spoke of an "increment" and said "that go covers 
 
 ## Consequences
 
-- Each iteration has an explanation step before its go, recorded in the [roadmap](../../roadmap.md).
+- Each iteration has an explanation step before its go, recorded in the [iteration pages](../../project/iterations/index.md).
 - Anything outside the iteration as explained needs a new go, which is why fix rounds and extra packages are explained and approved separately (for example the fix round after iteration 3, [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)).
 
 ## As built
 
-The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md); the iteration steps are in the roadmap, "How an iteration runs".
+The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md); the iteration steps are in [How an iteration runs](../../project/iteration-process.md#how-an-iteration-runs).
 
 ## Related
 

@@ -25,7 +25,7 @@ From the research: sign and notarise on macOS (99 USD per year); on Windows, Azu
 ## Consequences
 
 - Users see operating-system warnings on both systems and must open the installers by hand; every pre-release carries a note on how ([ADR-0107](0107-release-by-pushing-a-version-tag.md)).
-- The roadmap lists "Unsigned installers trigger operating-system warnings on both systems" among the known risks.
+- The roadmap lists "Unsigned installers trigger operating-system warnings on both systems" among the [known risks](../../project/roadmap.md#known-risks-carried-in).
 - Signing can be added later in the release workflow without a change to the application.
 
 ## As built

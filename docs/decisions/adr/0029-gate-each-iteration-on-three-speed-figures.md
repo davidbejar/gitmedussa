@@ -28,7 +28,7 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## Consequences
 
-- Figures are committed per attempt ([ADR-0033](0033-record-benchmark-results-in-the-repository.md)); run conditions (mains power, `caffeinate`, no builds at the same time, no `osascript`) are in the roadmap.
+- Figures are committed per attempt ([ADR-0033](0033-record-benchmark-results-in-the-repository.md)); run conditions (mains power, `caffeinate`, no builds at the same time, no `osascript`) are in [Conditions for a run](../../project/iteration-process.md#conditions-for-a-run).
 - One machine and one run per attempt: the figures are comparable over time on that Mac, not across machines.
 - Later records add figures that are recorded but not gated ([ADR-0071](0071-benchmark-iteration-3-with-the-watcher-on.md), [ADR-0112](0112-record-file-history-and-blame-figures-without-gating.md)).
 

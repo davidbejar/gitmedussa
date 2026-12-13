@@ -45,6 +45,6 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## Related
 
-- Concerns [ADR-0044](0044-compute-line-diffs-in-rust.md): it is built with another library than the one that decision named. This is a working choice awaiting the maintainer, so it does not amend that decision. The outcome and the open points of iteration 2 are in the [roadmap](../../roadmap.md).
+- Concerns [ADR-0044](0044-compute-line-diffs-in-rust.md): it is built with another library than the one that decision named. This is a working choice awaiting the maintainer, so it does not amend that decision. The outcome and the open points of iteration 2 are in [Iteration 2](../../project/iterations/iteration-2.md).
 
 Moved from the old decisions file: PROPOSAL, in use: iteration 2 diff and details choices, row "Diff library and crates". The [source map](source-map.md) lists where every part of that file went.

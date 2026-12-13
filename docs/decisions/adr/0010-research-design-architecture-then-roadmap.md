@@ -36,7 +36,7 @@ As written in `CLAUDE.md`:
 
 ## As built
 
-The order is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md); the result is the [roadmap](../../roadmap.md).
+The order is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md); the result is the [roadmap](../../project/roadmap.md).
 
 ## Related
 

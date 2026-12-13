@@ -32,7 +32,7 @@ The record names no alternatives.
 
 ## As built
 
-The steps are in the [roadmap](../../roadmap.md), "How an iteration runs"; see [How the project is built](../../method/overview.md).
+The steps are in [How an iteration runs](../../project/iteration-process.md#how-an-iteration-runs); see [How the project is built](../../method/overview.md).
 
 ## Related
 

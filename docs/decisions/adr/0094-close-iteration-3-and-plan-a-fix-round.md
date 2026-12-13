@@ -68,7 +68,7 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## As built
 
-The outcomes are in the [roadmap](../../roadmap.md), "Iteration 3 outcome".
+The outcomes are in [Iteration 3](../../project/iterations/iteration-3.md#iteration-3-outcome).
 
 ## Related
 

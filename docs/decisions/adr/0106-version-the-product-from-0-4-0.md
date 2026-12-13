@@ -46,7 +46,7 @@ word; no subagent tags or releases anything in this iteration.
 
 ## Consequences
 
-- Each iteration ends with a version ([roadmap](../../roadmap.md), "How an iteration runs", step 11).
+- Each iteration ends with a version ([How an iteration runs](../../project/iteration-process.md#how-an-iteration-runs), step 11).
 - Versions after 1.0.0 are not decided.
 
 ## As built

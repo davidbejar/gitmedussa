@@ -25,7 +25,7 @@ The record names no alternatives.
 ## Consequences
 
 - The diff view shows plain text with line and word-level marks.
-- Which later milestone, and whether it fits the memory budget, is still open for the maintainer (roadmap, "Still open").
+- Which later milestone, and whether it fits the memory budget, is still open for the maintainer ([open points](../../project/open-points.md), "Still open, for the maintainer").
 
 ## As built
 

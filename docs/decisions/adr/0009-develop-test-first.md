@@ -28,7 +28,7 @@ As written in `CLAUDE.md`:
 
 - The ability to write a failing interface test first was one of the things the toolkit probes had to show ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md), [ADR-0021](0021-allow-untested-interface-code-in-probes-only.md)).
 - Code that the test platform cannot observe needed a standing exception ([ADR-0043](0043-allow-untested-code-the-test-platform-cannot-observe.md)); any other exception needs the maintainer's approval beforehand.
-- Each iteration report lists test-first slips; for example the slips of iteration 2 were put to the maintainer ([roadmap](../../roadmap.md), open points).
+- Each iteration report lists test-first slips; for example the slips of iteration 2 were put to the maintainer ([open points](../../project/open-points.md)).
 
 ## As built
 
