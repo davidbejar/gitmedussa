@@ -1,11 +1,11 @@
 # gitMedussa
 
-gitMedussa is a free, open-source desktop Git client for macOS and Windows that draws a
-repository's whole history, every branch at once, as one commit graph. Today it reads repositories
-and never changes them, and it is designed for histories of 100,000 commits and measured on a test
-repository of that size.
+gitMedussa is a free, open-source desktop Git client for Macs with Apple Silicon and for Windows on
+x64 and ARM64: it draws a repository's whole history, every branch at once, as one commit graph, and
+it is designed for histories of 100,000 commits. This version is a read-only viewer: it cannot
+commit, stage, check out, fetch, pull or push yet.
 
-<!-- picture: overview | The main window at 1440 x 900 points, built from 0.5.1, on the invented demo repository: three repository tabs; the branches panel open with Local folders and a tick on the checked-out branch; the graph in the wide layout with crossing coloured lanes, branch and tag labels and initials avatars; the Uncommitted changes row with its snake head at the top; nothing selected, so the details panel is the thin Details strip; the start of the status-bar path redacted | alt: The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head | caption: An invented demo repository, with two more open as tabs. The dimmed buttons in the toolbar, such as Pull, Push, Branch and Stash, belong to features that are not built yet. -->
+<!-- picture: overview | The main window at 1440 x 900 points, built from the 0.5.1 source, on the invented demo repository: three repository tabs; the branches panel open with Local folders and a tick on the checked-out branch; the graph with crossing coloured lanes, branch and tag labels and initials avatars; the Uncommitted changes row with its snake head at the top; nothing selected, so the details panel is the thin Details strip; the start of the status-bar path redacted | alt: The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head | caption: An invented demo repository, with two more open as tabs. The dimmed buttons in the toolbar, such as Pull, Push, Branch and Stash, belong to features that are not built yet. -->
 
 This site documents version 0.5.1 for everyone who meets it: people who use it, engineers who want
 to know how it works, and anyone curious about how it is built. Start where your question is.
@@ -33,8 +33,8 @@ to know how it works, and anyone curious about how it is built. Start where your
 
     ---
 
-    The limits every version must pass, how they are measured, the test repository of 100,000
-    commits and every result.
+    How speed and memory are measured, against which limits, on a test repository of 100,000
+    commits, and every result.
 
     [Performance](performance/overview.md)
 
@@ -42,8 +42,8 @@ to know how it works, and anyone curious about how it is built. Start where your
 
     ---
 
-    One maintainer directs a team of AI coding agents under written rules: the rules, the roles,
-    the reviews, and the report of every iteration.
+    One person, the maintainer, directs a team of AI coding agents under written rules: the rules,
+    the roles, the reviews, and the report of every iteration.
 
     [Method](method/overview.md)
 
@@ -59,7 +59,8 @@ to know how it works, and anyone curious about how it is built. Start where your
 
     ---
 
-    Building from source, the tests, checking your work like CI does, and how a release is made.
+    Building from source, the tests, checking your work as the continuous integration does, and
+    how a release is made.
 
     [Development](development/build.md)
 
