@@ -12,6 +12,10 @@ script="$here/release.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/release-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 failed=0
+# Every run of the script uses a private temporary folder; the last check of the suite wants it empty.
+suite_tmp="$work/tmp"
+mkdir "$suite_tmp"
+export TMPDIR="$suite_tmp"
 
 # Throwaway repositories must not depend on the user's git set-up (signing, default branch).
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -293,6 +297,12 @@ if [ "$1" = api ]; then
                 [ "$n" -le "${FAKE_LIST_HIDE:-0}" ] && { jq '[.[] | select(.draft != true)]' "$state"; exit 0; }
                 [ "$n" -le "${FAKE_LIST_EXTRA:-0}" ] &&
                     { jq '. + [.[] | select(.draft == true) | .id += 1000]' "$state"; exit 0; }
+                # The drafts this run deleted are still listed (FAKE_LIST_STALE_DELETED reads).
+                [ "$n" -le "${FAKE_LIST_STALE_DELETED:-0}" ] && [ -f "$state.deleted" ] &&
+                    { jq --slurpfile d "$state.deleted" '. + $d' "$state"; exit 0; }
+                # Someone else's published release for the tag shows up (FAKE_LIST_PUBLISHED).
+                [ -n "${FAKE_LIST_PUBLISHED:-}" ] &&
+                    { jq '. + [{"id": 900, "tag_name": "v0.4.1", "draft": false, "prerelease": true, "assets": []}]' "$state"; exit 0; }
             fi
             cat "$state" ;;
         "GET repos/owner/repo/releases/tags/"*)
@@ -302,6 +312,10 @@ if [ "$1" = api ]; then
             [ "$n" -le "${FAKE_TAGS_404:-0}" ] && { echo "HTTP 404: Not Found" >&2; exit 1; }
             if [ "$n" -le "${FAKE_TAGS_DRAFT:-0}" ]; then
                 jq '[.[] | select(.draft == false)][0] | .draft = true' "$state"
+                exit 0
+            fi
+            if [ -n "${FAKE_TAGS_OTHER_ID:-}" ]; then # another published release holds the tag
+                jq '[.[] | select(.draft == false)][0] | .id += 500' "$state"
                 exit 0
             fi
             t=${path#repos/owner/repo/releases/tags/}
@@ -316,6 +330,7 @@ if [ "$1" = api ]; then
             id=${path##*/}
             jq -e --argjson id "$id" 'any(.[]; .id == $id)' "$state" >/dev/null ||
                 { echo "HTTP 404: Not Found" >&2; exit 1; }
+            jq -c --argjson id "$id" '.[] | select(.id == $id)' "$state" >>"$state.deleted"
             save --argjson id "$id" '[.[] | select(.id != $id)]' ;;
         "PATCH repos/owner/repo/releases/"*)
             id=${path##*/}
@@ -324,7 +339,9 @@ if [ "$1" = api ]; then
             [ -n "${FAKE_PATCH_FAIL:-}" ] && { echo "HTTP 500" >&2; exit 1; }
             save --argjson id "$id" --arg drop "${FAKE_PATCH_DROP_ASSET:-}" \
                 'map(if .id == $id then .draft = false | .assets |= map(select(.name != $drop)) else . end)'
-            jq --argjson id "$id" '[.[] | select(.id == $id)][0]' "$state" ;;
+            if [ -n "${FAKE_PATCH_BLANK:-}" ]; then echo "{}"; else # an answer that is not a release
+                jq --argjson id "$id" '[.[] | select(.id == $id)][0]' "$state"
+            fi ;;
         *) echo "fake gh: unexpected api call: $method $path" >&2; exit 1 ;;
     esac
     exit 0
@@ -390,7 +407,7 @@ start() { # start <releases JSON>: a fresh fake repository and a fresh set of in
     echo "$1" >"$FAKE_STATE"
     : >"$FAKE_LOG"
     : >"$FAKE_SLEEPS"
-    rm -f "$FAKE_STATE.listreads" "$FAKE_STATE.tagreads"
+    rm -f "$FAKE_STATE.listreads" "$FAKE_STATE.tagreads" "$FAKE_STATE.deleted"
     dist "$d" 0.4.1
 }
 count() { grep -c -- "$1" "$2" || true; } # count <pattern> <file>: the lines that match
@@ -400,7 +417,7 @@ tag_calls() { count 'gh api repos/owner/repo/releases/tags/' "$FAKE_LOG"; }
 patches() { count 'PATCH' "$FAKE_LOG"; }
 sleeps() { count '^sleep' "$FAKE_SLEEPS"; }
 # shellcheck disable=SC2329 # called through expect
-publish() { PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.1 "${PRE:-true}" "${COMMIT:-$a}" owner/repo "$d" "$remote"; }
+publish() { PATH="$bin:$PATH" TMPDIR="${PUB_TMPDIR:-$suite_tmp}" "$script" publish v0.4.1 0.4.1 "${PRE:-true}" "${COMMIT:-$a}" owner/repo "$d" "$remote"; }
 state() { jq -c "$@" "$FAKE_STATE"; }
 log() { cat "$FAKE_LOG"; }
 
@@ -503,17 +520,28 @@ same "retry: no pause after the last try" "$(sleeps)" "9"
 same "retry: nothing was made public" "$(patches)" "0"
 same "retry: the draft stays a draft" "$(state '[.[].draft]')" '[true]'
 
+# Two drafts that this run did not delete are not lag (a second run, or a draft made by hand): fail at once.
 start "[]"
-FAKE_LIST_EXTRA=9999 expect "retry: two drafts that stay fail" 1 publish
-has "retry: naming both" "$(cat "$work/stderr")" "release: wanted exactly one draft for v0.4.1, found: 101 1101; read 10 times, 3 s apart"
-same "retry: after the bounded tries" "$(list_calls)" "11"
+FAKE_LIST_EXTRA=9999 expect "retry: two drafts fail at once" 1 publish
+has "retry: naming both" "$(cat "$work/stderr")" "release: wanted exactly one draft for v0.4.1, found: 101 1101; two drafts are not lag"
+same "retry: after one read (1 + 1 list calls)" "$(list_calls)" "2"
+same "retry: without a pause" "$(sleeps)" "0"
 same "retry: nothing was made public (two drafts)" "$(patches)" "0"
 
-# A draft deleted moments ago can still be listed next to the new one: that is the same lag.
+# The drafts this run deleted can still be listed beside the new one: that is lag, they are left out.
+start "[$(rel 7 v0.4.1 true),$(rel 8 v0.4.1 true)]"
+FAKE_LIST_STALE_DELETED=9 expect "stale: deleted drafts still listed beside the new one succeed" 0 publish
+same "stale: no pause needed" "$(sleeps)" "0"
+same "stale: made public once" "$(patches)" "1"
+same "stale: only the new release is left, public" "$(state '[.[] | {draft}]')" '[{"draft":false}]'
+
+# A published release for the tag that shows up while polling is no lag: stop at once.
 start "[]"
-FAKE_LIST_EXTRA=2 expect "retry: two drafts that become one succeed" 0 publish
-same "retry: the one draft is the one made public" "$(patches)" "1"
-has "retry: the wait names the count" "$out" "found 2 drafts"
+FAKE_LIST_PUBLISHED=1 expect "published: a published release in the list stops the run" 1 publish
+has "published: and says so" "$(cat "$work/stderr")" "already published"
+same "published: after one read (1 + 1 list calls)" "$(list_calls)" "2"
+same "published: without a pause" "$(sleeps)" "0"
+same "published: nothing was made public" "$(patches)" "0"
 
 start "[]"
 FAKE_LIST_ERROR=2 expect "retry: a list call that errors twice counts as tries and recovers" 0 publish
@@ -539,16 +567,32 @@ same "retry: the publish step ran once (draft)" "$(patches)" "1"
 
 start "[]"
 FAKE_TAGS_404=9999 expect "retry: a release never readable by its tag fails" 1 publish
-has "retry: and says it may already be public" "$(cat "$work/stderr")" "release: the published release of v0.4.1 could not be confirmed after 10 reads, 3 s apart: HTTP 404: Not Found. The publish step was sent, so the release may already be public: check the release page by hand;"
-has "retry: and what to do" "$(cat "$work/stderr")" "check the release page"
+has "retry: and says the release is public" "$(cat "$work/stderr")" "release: the release v0.4.1 is public: the publish step answered that it was published, but reading it by its tag could not confirm it after 10 reads, 3 s apart: HTTP 404: Not Found. Check the release page by hand;"
+hasnt "retry: and does not hedge" "$(cat "$work/stderr")" "may already be public"
 same "retry: read 10 times (bounded)" "$(tag_calls)" "10"
 same "retry: with 9 pauses" "$(sleeps)" "9"
 same "retry: the publish step was sent once, never repeated" "$(patches)" "1"
 
 start "[]"
 FAKE_TAGS_DRAFT=9999 expect "retry: a release that always reads as a draft fails" 1 publish
-has "retry: with the same warning" "$(cat "$work/stderr")" "may already be public"
+has "retry: with the same message" "$(cat "$work/stderr")" "release: the release v0.4.1 is public: the publish step answered"
 same "retry: read 10 times (draft, bounded)" "$(tag_calls)" "10"
+
+# When the publish step's own answer cannot be read as the published release, the message hedges.
+start "[]"
+FAKE_PATCH_BLANK=1 FAKE_TAGS_404=9999 expect "patch: an answer that is not the release, and no read by tag, fails" 1 publish
+has "patch: and says the release may already be public" "$(cat "$work/stderr")" "release: the published release of v0.4.1 could not be confirmed after 10 reads, 3 s apart: HTTP 404: Not Found. The publish step was sent but its answer did not show a published release, so the release may already be public: check the release page by hand;"
+same "patch: sent once" "$(patches)" "1"
+start "[]"
+FAKE_PATCH_BLANK=1 FAKE_TAGS_404=2 expect "patch: an answer that is not the release is no harm when the read by tag works" 0 publish
+
+# Another published release under the tag is a fault, not lag: no retry.
+start "[]"
+FAKE_TAGS_OTHER_ID=1 expect "other: the tag reads as another release fails at once" 1 publish
+has "other: and names both" "$(cat "$work/stderr")" "release: reading v0.4.1 by its tag gave release 601, not the draft 101 that was published; another release holds the tag. The publish step was sent: check the release page by hand."
+same "other: one read by tag" "$(tag_calls)" "1"
+same "other: without a pause" "$(sleeps)" "0"
+same "other: the publish step was sent once" "$(patches)" "1"
 
 start "[]"
 FAKE_PATCH_DROP_ASSET=SHA256SUMS expect "retry: a published release that keeps missing a file fails" 1 publish
@@ -591,12 +635,29 @@ done
 
 start "[]"
 expect "publish: a tag that is not v + version fails" 1 \
-    env PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.2 true "$a" owner/repo "$d" "$remote"
+    env PATH="$bin:$PATH" TMPDIR="$suite_tmp" "$script" publish v0.4.1 0.4.2 true "$a" owner/repo "$d" "$remote"
 expect "publish: a bad repository name fails" 1 \
-    env PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.1 true "$a" 'owner/repo;x' "$d" "$remote"
+    env PATH="$bin:$PATH" TMPDIR="$suite_tmp" "$script" publish v0.4.1 0.4.1 true "$a" 'owner/repo;x' "$d" "$remote"
 same "publish: no gh call on bad arguments" "$(log)" ""
+
+# ---------------------------------------------------------------- publish: temporary files
+fresh="$work/fresh"
+mkdir "$fresh"
+start "[]"
+PUB_TMPDIR=$fresh expect "temp: a successful publish exits 0" 0 publish
+same "temp: and prints nothing on standard error" "$(cat "$work/stderr")" ""
+same "temp: and leaves nothing in the temporary folder" "$(ls -A "$fresh")" ""
+start "[]"
+PUB_TMPDIR=$fresh FAKE_LIST_HIDE=9999 expect "temp: a failed publish exits 1" 1 publish
+same "temp: and leaves nothing in the temporary folder either" "$(ls -A "$fresh")" ""
+start "[]"
+PUB_TMPDIR=$work/none expect "temp: no temporary folder fails" 1 publish
+has "temp: with a clear message" "$(cat "$work/stderr")" "release: cannot create a temporary file; nothing is public"
+same "temp: before any change on GitHub" "$(log)" ""
 
 # ---------------------------------------------------------------- usage
 expect "an unknown command fails" 2 "$script" frobnicate
+
+same "the suite left nothing in its private temporary folder" "$(ls -A "$suite_tmp")" ""
 
 exit "$failed"
