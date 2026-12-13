@@ -1,0 +1,1 @@
+A scripted scroll through the 588-commit demo repository, captured one frame at a time and played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.
