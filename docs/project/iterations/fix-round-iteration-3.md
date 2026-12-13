@@ -189,7 +189,7 @@ idle), in ms and in MB (decimal, as in the gates):
 - The two ignored-folder points of P3, (a) a deletion alone does not read the list again, and (b)
   a folder moved into a newly ignored place is not added until the next read: "Both stand
   (Recommended)". The PROPOSAL marks are removed in the
-  [architecture decisions](../../architecture/decisions.md).
+  [architecture decisions](../../decisions/adr/0084-read-the-ignored-folder-list-when-ignore-rules-change.md).
 - The ahead and behind count: "Batches, parallel, cache"; the count limit "3 second safety net
   (Recommended)" (it replaces the 500 ms rule); the fallback "Retry on the next refresh
   (Recommended)". The details are in the architecture decisions.

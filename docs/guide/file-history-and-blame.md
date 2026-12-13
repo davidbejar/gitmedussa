@@ -157,4 +157,4 @@ they came from.
   2,815 commits in a repository of 41,203 commits. Git's first output came after about 25 ms and the
   whole blame took 3.1 s; with **Detect moved lines** 5.6 s; with **Detect copied lines** 13.7 s,
   when the Git process used about 600 MB of memory. The figures are recorded with the project's
-  [decisions of 2026-12-11](../architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame).
+  [decisions of 2026-12-11](../decisions/adr/0109-stream-blame-with-git-blame-incremental.md).
