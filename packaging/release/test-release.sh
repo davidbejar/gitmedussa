@@ -283,8 +283,27 @@ if [ "$1" = api ]; then
         esac
     done
     case "$method $path" in
-        "GET repos/owner/repo/releases?per_page=100") cat "$state" ;;
+        "GET repos/owner/repo/releases?per_page=100")
+            # Lag after the draft exists: the first reads that can see a draft may fail
+            # (FAKE_LIST_ERROR), leave it out (FAKE_LIST_HIDE) or list it twice (FAKE_LIST_EXTRA).
+            if jq -e 'any(.[]; .draft == true)' "$state" >/dev/null; then
+                n=$(( $(cat "$state.listreads" 2>/dev/null || echo 0) + 1 ))
+                echo "$n" >"$state.listreads"
+                [ "$n" -le "${FAKE_LIST_ERROR:-0}" ] && { echo "HTTP 502" >&2; exit 1; }
+                [ "$n" -le "${FAKE_LIST_HIDE:-0}" ] && { jq '[.[] | select(.draft != true)]' "$state"; exit 0; }
+                [ "$n" -le "${FAKE_LIST_EXTRA:-0}" ] &&
+                    { jq '. + [.[] | select(.draft == true) | .id += 1000]' "$state"; exit 0; }
+            fi
+            cat "$state" ;;
         "GET repos/owner/repo/releases/tags/"*)
+            # Lag after the publish step: not found (FAKE_TAGS_404) or still a draft (FAKE_TAGS_DRAFT).
+            n=$(( $(cat "$state.tagreads" 2>/dev/null || echo 0) + 1 ))
+            echo "$n" >"$state.tagreads"
+            [ "$n" -le "${FAKE_TAGS_404:-0}" ] && { echo "HTTP 404: Not Found" >&2; exit 1; }
+            if [ "$n" -le "${FAKE_TAGS_DRAFT:-0}" ]; then
+                jq '[.[] | select(.draft == false)][0] | .draft = true' "$state"
+                exit 0
+            fi
             t=${path#repos/owner/repo/releases/tags/}
             r=$(jq -e --arg t "$t" '[.[] | select(.tag_name == $t and .draft == false)][0]' "$state") ||
                 { echo "HTTP 404: Not Found" >&2; exit 1; }
@@ -352,15 +371,30 @@ echo "fake gh: unexpected call: $*" >&2
 exit 1
 EOF
 chmod +x "$bin/gh"
+# A fake sleep: it logs the pause and returns at once, so the tests run without waiting.
+cat >"$bin/sleep" <<'EOF'
+#!/usr/bin/env bash
+echo "sleep $*" >>"$FAKE_SLEEPS"
+EOF
+chmod +x "$bin/sleep"
 export FAKE_LOG="$work/gh.log" FAKE_STATE="$work/releases.json" FAKE_REMOTE="$remote"
+export FAKE_SLEEPS="$work/sleeps.log"
 
 # The remote's v0.4.1 tag points at $a; the release is built from $a.
 dist "$d" 0.4.1
 start() { # start <releases JSON>: a fresh fake repository and a fresh set of installers
     echo "$1" >"$FAKE_STATE"
     : >"$FAKE_LOG"
+    : >"$FAKE_SLEEPS"
+    rm -f "$FAKE_STATE.listreads" "$FAKE_STATE.tagreads"
     dist "$d" 0.4.1
 }
+count() { grep -c -- "$1" "$2" || true; } # count <pattern> <file>: the lines that match
+# The reads of the list of releases and the reads of one release by its tag, in the fake's log.
+list_calls() { count 'gh api --paginate' "$FAKE_LOG"; }
+tag_calls() { count 'gh api repos/owner/repo/releases/tags/' "$FAKE_LOG"; }
+patches() { count 'PATCH' "$FAKE_LOG"; }
+sleeps() { count '^sleep' "$FAKE_SLEEPS"; }
 # shellcheck disable=SC2329 # called through expect
 publish() { PATH="$bin:$PATH" "$script" publish v0.4.1 0.4.1 "${PRE:-true}" "${COMMIT:-$a}" owner/repo "$d" "$remote"; }
 state() { jq -c "$@" "$FAKE_STATE"; }
@@ -442,6 +476,114 @@ has "publish: the read-back of the published release says why" "$(cat "$work/std
 start "[]"
 FAKE_PATCH_FAIL=1 expect "publish: a failed publish step fails" 1 publish
 same "publish: the release stays a draft" "$(state '[.[].draft]')" '[true]'
+
+# ---------------------------------------------------------------- publish: the read-backs retry
+# GitHub can answer a read a moment after a write as if the write had not happened (release 0.5.1:
+# the list did not show the draft two seconds after it was made). Each read-back polls: up to 10
+# tries, 3 seconds apart, and only the end of the tries is a failure. Counts: the first list call
+# is the one before the draft exists, so n tries of the second read make n + 1 list calls.
+start "[]"
+FAKE_LIST_HIDE=3 expect "retry: a draft the list shows from the fourth read on" 0 publish
+same "retry: the list was read 1 + 4 times" "$(list_calls)" "5"
+same "retry: it paused three times, 3 seconds each" "$(grep -c '^sleep 3$' "$FAKE_SLEEPS")" "3"
+same "retry: the release was made public once" "$(patches)" "1"
+same "retry: and is public" "$(state '[.[].draft]')" '[false]'
+has "retry: each wait says what it waits for" "$out" "release: the draft of v0.4.1 is not listed yet (found none); waiting 3 s before try 2 of 10"
+
+start "[]"
+FAKE_LIST_HIDE=9999 expect "retry: a draft the list never shows fails" 1 publish
+has "retry: and says it" "$(cat "$work/stderr")" "wanted exactly one draft for v0.4.1, found:"
+same "retry: after 10 reads (1 + 10 list calls, bounded)" "$(list_calls)" "11"
+same "retry: with 9 pauses of 3 seconds (27 s)" "$(grep -c '^sleep 3$' "$FAKE_SLEEPS")" "9"
+same "retry: no pause after the last try" "$(sleeps)" "9"
+same "retry: nothing was made public" "$(patches)" "0"
+same "retry: the draft stays a draft" "$(state '[.[].draft]')" '[true]'
+
+start "[]"
+FAKE_LIST_EXTRA=9999 expect "retry: two drafts that stay fail" 1 publish
+has "retry: naming both" "$(cat "$work/stderr")" "wanted exactly one draft for v0.4.1, found: 101 1101"
+same "retry: after the bounded tries" "$(list_calls)" "11"
+same "retry: nothing was made public (two drafts)" "$(patches)" "0"
+
+# A draft deleted moments ago can still be listed next to the new one: that is the same lag.
+start "[]"
+FAKE_LIST_EXTRA=2 expect "retry: two drafts that become one succeed" 0 publish
+same "retry: the one draft is the one made public" "$(patches)" "1"
+has "retry: the wait names the count" "$out" "found 2 drafts"
+
+start "[]"
+FAKE_LIST_ERROR=2 expect "retry: a list call that errors twice counts as tries and recovers" 0 publish
+same "retry: one release, public" "$(state '[.[].draft]')" '[false]'
+same "retry: the list was read 1 + 3 times" "$(list_calls)" "4"
+
+start "[]"
+FAKE_LIST_ERROR=9999 expect "retry: a list call that always errors fails" 1 publish
+has "retry: with the plain message" "$(cat "$work/stderr")" "cannot list the releases"
+same "retry: after the bounded tries" "$(list_calls)" "11"
+same "retry: nothing was made public (list errors)" "$(patches)" "0"
+
+start "[]"
+FAKE_TAGS_404=2 expect "retry: a published release not found twice after the publish step" 0 publish
+same "retry: read three times by its tag" "$(tag_calls)" "3"
+same "retry: the publish step ran once" "$(patches)" "1"
+has "retry: the wait says what it waits for" "$out" "release: the published release of v0.4.1 is not readable yet (HTTP 404: Not Found"
+
+start "[]"
+FAKE_TAGS_DRAFT=2 expect "retry: a release that still reads as a draft twice" 0 publish
+same "retry: read three times by its tag (draft)" "$(tag_calls)" "3"
+same "retry: the publish step ran once (draft)" "$(patches)" "1"
+
+start "[]"
+FAKE_TAGS_404=9999 expect "retry: a release never readable by its tag fails" 1 publish
+has "retry: and says it may already be public" "$(cat "$work/stderr")" "may already be public"
+has "retry: and what to do" "$(cat "$work/stderr")" "check the release page"
+same "retry: read 10 times (bounded)" "$(tag_calls)" "10"
+same "retry: with 9 pauses" "$(sleeps)" "9"
+same "retry: the publish step was sent once, never repeated" "$(patches)" "1"
+
+start "[]"
+FAKE_TAGS_DRAFT=9999 expect "retry: a release that always reads as a draft fails" 1 publish
+has "retry: with the same warning" "$(cat "$work/stderr")" "may already be public"
+same "retry: read 10 times (draft, bounded)" "$(tag_calls)" "10"
+
+start "[]"
+FAKE_PATCH_DROP_ASSET=SHA256SUMS expect "retry: a published release that keeps missing a file fails" 1 publish
+has "retry: naming the file check" "$(cat "$work/stderr")" "does not hold"
+same "retry: read 10 times (assets, bounded)" "$(tag_calls)" "10"
+
+# The count and the pause can be set; a value that is not a whole number in range is replaced by the default.
+start "[]"
+RELEASE_READ_TRIES=3 RELEASE_READ_PAUSE=7 FAKE_LIST_HIDE=9999 expect "env: three tries fail when the draft never shows" 1 publish
+same "env: 1 + 3 list calls" "$(list_calls)" "4"
+same "env: two pauses of 7 seconds" "$(grep -c '^sleep 7$' "$FAKE_SLEEPS")" "2"
+same "env: and no other pause" "$(sleeps)" "2"
+
+start "[]"
+RELEASE_READ_TRIES=3 RELEASE_READ_PAUSE=7 FAKE_TAGS_404=9999 expect "env: three tries by tag" 1 publish
+same "env: three reads by tag" "$(tag_calls)" "3"
+same "env: two pauses by tag" "$(grep -c '^sleep 7$' "$FAKE_SLEEPS")" "2"
+
+start "[]"
+RELEASE_READ_TRIES=1 FAKE_LIST_HIDE=9999 expect "env: one try is one read and no pause" 1 publish
+same "env: 1 + 1 list calls" "$(list_calls)" "2"
+same "env: no pause" "$(sleeps)" "0"
+
+start "[]"
+RELEASE_READ_PAUSE=0 FAKE_LIST_HIDE=2 expect "env: a pause of 0 does not sleep" 0 publish
+same "env: no sleep call" "$(sleeps)" "0"
+
+for bad_tries in abc 0 -2 "" 1.5 "1;x" 1000 08; do
+    start "[]"
+    RELEASE_READ_TRIES=$bad_tries FAKE_LIST_HIDE=9999 expect "env: tries '$bad_tries' falls back to 10" 1 publish
+    same "env: tries '$bad_tries' reads 1 + 10 times" "$(list_calls)" "11"
+    has "env: tries '$bad_tries' says so" "$(cat "$work/stderr")" "RELEASE_READ_TRIES"
+done
+for bad_pause in abc -1 "" 2.5 "1;x" 1000; do
+    start "[]"
+    RELEASE_READ_PAUSE=$bad_pause FAKE_LIST_HIDE=9999 expect "env: pause '$bad_pause' falls back to 3" 1 publish
+    same "env: pause '$bad_pause' sleeps 3 seconds, 9 times" "$(grep -c '^sleep 3$' "$FAKE_SLEEPS")" "9"
+    has "env: pause '$bad_pause' says so" "$(cat "$work/stderr")" "RELEASE_READ_PAUSE"
+done
 
 start "[]"
 expect "publish: a tag that is not v + version fails" 1 \
