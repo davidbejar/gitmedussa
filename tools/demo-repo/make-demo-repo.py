@@ -433,22 +433,20 @@ KEEPER_NAMES = set(k for k, _ in KEEPERS)
 
 REASONS = {
     "firmware": [
-        "The previous value was too tight for sensors that warm up slowly.",
         "Measured on the bench rig with the battery at 3.3 V.",
         "A station in the field reset twice a day because of this.",
-        "This keeps the radio's duty cycle inside the legal limit.",
-        "The old code overflowed after about 49 days of uptime.",
+        "Checked on a station that had been running for a week.",
+        "Tested on revision B of the sensor board.",
     ],
     "gateway": [
         "A busy gateway saw this about once an hour.",
-        "The change is covered by a test with a frame captured from a real station.",
-        "Frames are checked before they are stored, so bad readings never reach the database.",
-        "Existing databases are migrated on start.",
+        "Covered by a test with a frame captured from a real station.",
+        "Checked against a database copied from a live gateway.",
     ],
     "dashboard": [
         "Checked in the three browsers we support.",
-        "The chart redraws once per animation frame instead of once per reading.",
-        "Long station names no longer push the cards out of the grid.",
+        "Looked at on a phone and on the wall display.",
+        "Compared with the screenshots in the design notes.",
     ],
     "docs": [
         "Written after the installation day with the first three users.",
@@ -1092,7 +1090,7 @@ class Builder(object):
         if len(changes) < 3:
             return self.tiny_commit(b, who)
         b.state.update(changes)
-        msg = "Support %s readings end to end\n\nThe station sends it, the gateway decodes and stores it, and the dashboard\nshows it. The sensor is optional: stations without it report nothing." % NOUN_PHRASE[noun]
+        msg = "Support %s readings end to end\n\nThe station sends it, the gateway decodes and stores it, and the dashboard shows it. The sensor is optional: stations without it report nothing." % NOUN_PHRASE[noun]
         self.commit(b, who, msg, changes)
         b.made += 1
 
@@ -1122,7 +1120,7 @@ class Builder(object):
             for i in range(380):
                 rows.append("    { %d, %d, %d }," % (-400 + i * 3, 1000 + (i * 37) % 211, (i * 91) % 977))
             text = "#include \"tables.h\"\n\nconst struct cal_row BME280_CAL[] = {\n" + "\n".join(rows) + "\n};\n"
-            msg = "Add calibration table for BME280 revision B\n\nGenerated from the bench measurements of March; the script is in\ndocs/calibration.md."
+            msg = "Add calibration table for BME280 revision B\n\nGenerated from the bench measurements of March; the script is in docs/calibration.md."
         else:
             path = "gateway/tests/fixtures/readings.csv" if "gateway" in self.areas else "dashboard/src/fixtures.js"
             rows = ["station,ts,kind,value"]
@@ -1169,7 +1167,7 @@ class Builder(object):
     def emit_commit_root(self, b, state):
         epoch = int(calendar.timegm(START.timetuple()))
         msg = "Initial import of the station firmware and gateway" if "firmware" in self.areas else "Initial import"
-        self.commit(b, 0, msg + "\n\nThe code that ran on the first three prototype stations, cleaned up for\nthe public repository.", dict(state), epoch=epoch)
+        self.commit(b, 0, msg + "\n\nThe code that ran on the first three prototype stations, cleaned up for the public repository.", dict(state), epoch=epoch)
 
     def spawn(self, parent, name, area, kind, owner, planned):
         files = [p for p, spec in FILES.items() if spec[4] == area and p in parent.state]
@@ -1374,7 +1372,7 @@ class Builder(object):
         text = self.join(blocks)
         b.state[path] = text
         msg = ("Chart the pressure trend beside the forecast\n\nThe forecast card compares its prediction with the trend the station "
-               "measured over\nthe last six hours, so both lines need the same time axis.")
+               "measured over the last six hours, so both lines need the same time axis.")
         self.commit(b, self.author_of("dashboard", None), msg, {path: text})
         b.made += 1
 
@@ -1385,7 +1383,7 @@ class Builder(object):
         self.long_path = new
         self.rename_done = True
         who = self.author_of("firmware", None)
-        msg = "Rename sampler.c to sampling.c\n\nThe file now holds the whole sampling loop, not only the timer, so\nthe old name was misleading."
+        msg = "Rename sampler.c to sampling.c\n\nThe file now holds the whole sampling loop, not only the timer, so the old name was misleading."
         self.commit(main, who, msg, {}, renames=[(old, new)])
         main.made += 1
 

@@ -61,7 +61,7 @@ class Redaction(unittest.TestCase):
     def test_the_rectangle_is_known_for_known_metrics(self):
         # 2x display, window 1280 by 800 points, the folder name starts at 330 points
         rect = shotlib.status_path_rect((2560, 1600), 2.0, 330.0)
-        self.assertEqual(rect, (12, 1550, 662, 1600))
+        self.assertEqual(rect, (12, 1550, 660, 1600))
 
     def test_the_rectangle_stays_inside_the_picture_and_covers_the_bottom_edge(self):
         left, top, right, bottom = shotlib.status_path_rect((2560, 1600), 2.0, 5000.0)
@@ -69,7 +69,7 @@ class Redaction(unittest.TestCase):
         self.assertTrue(0 <= left < right and 0 <= top < bottom)
 
     def test_one_x_displays_work_too(self):
-        self.assertEqual(shotlib.status_path_rect((1280, 800), 1.0, 330.0), (6, 775, 331, 800))
+        self.assertEqual(shotlib.status_path_rect((1280, 800), 1.0, 330.0), (6, 775, 330, 800))
 
     def test_an_empty_box_is_refused(self):
         with self.assertRaises(shotlib.RedactionError):
@@ -121,7 +121,7 @@ class Redaction(unittest.TestCase):
         for wrong in (seen + 2.5, seen - 2.5):
             with self.assertRaises(shotlib.RedactionError):
                 shotlib.check_measurement(image, 2.0, wrong)
-        self.assertEqual(shotlib.REDACTION_MARGIN_PT, 1.0)
+        self.assertEqual(shotlib.REDACTION_MARGIN_PT, 0.0)
 
     def test_a_still_keeps_its_alpha_channel(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -254,6 +254,13 @@ class Capture(unittest.TestCase):
 
 
 class Plans(unittest.TestCase):
+    def test_the_panel_drag_takes_hold_inside_the_divider_handle(self):
+        # the handle is 6 points wide and lies inside the left panel: a press on the panel's right edge misses it
+        steps = capture.panel_steps({"left_w": 240.0})
+        down = [cmd[0] for cmd, _, _ in steps if cmd[0].startswith("mouse down")][0]
+        x = float(down.split()[2])
+        self.assertTrue(240.0 - 6.0 < x < 240.0, down)
+
     def test_twenty_stills_and_three_animations(self):
         kinds = [s.kind for s in capture.shots()]
         self.assertEqual(kinds.count("still"), 20)
@@ -355,7 +362,7 @@ class Plans(unittest.TestCase):
             self.assertEqual(hero["settings_text"].count("tab = "), 0)
             self.assertEqual(hero["argv"][-1], "/demo/aurora-station")
             self.assertEqual(hero["argv"][2], "1280x800")
-            self.assertEqual(capture.launch_plan(by_name["overview"], "/bin/rig", "/demo/x", ["/a", "/b"], work)["argv"][2], "1440x900")
+            self.assertEqual(capture.launch_plan(by_name["overview"], "/bin/rig", "/demo/x", ["/a", "/b"], work)["argv"][2], "1300x880")
 
     @needs_pillow
     def test_the_dry_run_launches_and_captures_nothing(self):
@@ -644,9 +651,12 @@ class Picks(unittest.TestCase):
             self.assertTrue(10 <= added + removed <= 30, (added, removed))
             self.assertTrue(added >= 3 and removed >= 2, (added, removed))
             body = [l[1:] for l in capture.git(repo, "show", "--format=", "-U0", sha).split("\n")
-                    if l[:1] in "+-" and l[:3] not in ("+++", "---")]
+                    if l and l[0] in "+-" and l[:3] not in ("+++", "---")]
             code = [l for l in body if l.strip() and not capture.CONSTANT_LINE.match(l)]
             self.assertTrue(len(code) >= 6, body)
+            signed = [l for l in capture.git(repo, "show", "--format=", "-U0", sha).split("\n")
+                      if l and l[0] in "+-" and l[:3] not in ("+++", "---")]
+            self.assertLessEqual(capture.reindented_share(signed), 0.5)
             self.assertEqual(capture.resolve_picks(repo)["diffc"], sha)
 
     def test_a_constants_only_commit_is_not_a_candidate(self):

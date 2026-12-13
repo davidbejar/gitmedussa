@@ -22,10 +22,12 @@ the start of the status-bar path covered by a black box. The final files go to
    one window, no shadow, no sound. It never captures the screen, the desktop, the menu bar or any other window.
 3. **The redaction.** The program measures where the repository's folder name starts in the status bar
    (`measure`, using GPUI's own text layout); `shotlib.status_path_rect` turns that into the box (the
-   whole height of the 26-point bar, from 6 points left of the text to one point past the end of the part
-   of the path before the folder name, rounded outwards, anchored to the bottom-left of the picture; the test
-   pins the rectangle). One point covers the separator that ends the hidden part with a little to spare and leaves the first letter
-   of the folder name alone (2 points clipped it, half a point left a sliver risk). Before the box is drawn, the measured end of the
+   whole height of the 26-point bar, from 6 points left of the text to the end of the part
+   of the path before the folder name, rounded up to a whole pixel, anchored to the bottom-left of the picture; the test
+   pins the rectangle). The margin is 0 points: the measured end of the hidden part is exact, and a calibration
+   on the real window showed that a margin of one point clipped about 1.5 points of the first letter of the
+   folder name (that letter starts right after the separator), while rounding up to a whole pixel leaves the separator
+   covered and the letter whole. Before the box is drawn, the measured end of the
    status text is compared with the text found in the picture; a difference of more than 2 points refuses the
    picture. The function that draws the box checks that it is solid and the run prints the rectangle. If the
    measurement is missing, the whole path is covered, folder name included. A reviewer must still look at every
@@ -66,7 +68,7 @@ own in-window events do not move the real pointer.
    picture it polls the `state` command until the window is in the state the picture needs (the diff is open,
    the blame is `Done`, the menu is open, ...). A picture that never gets there fails alone; the others go on.
 5. **The files.** Stills: lossless true-colour PNG at 2x (a 1280 by 800 point window is 2560 by 1600 pixels;
-   the hero is 1440 by 900 points), alpha kept (the corners are transparent), written with Pillow's
+   the hero is 1300 by 880 points), alpha kept (the corners are transparent), written with Pillow's
    `optimize=True`. A 256-colour palette was measured on the four earlier screenshots of the project
    (`docs/design/screenshots`): it makes them about four times smaller (150 to 190 KB instead of 540 to
    750 KB) but changes up to 12% of the pixels by up to 52 of 255 in a channel, which is visible on the text
@@ -77,7 +79,7 @@ own in-window events do not move the real pointer.
    `blame-gutter`) are far smaller. Dropping the alpha channel would save about 8% and lose the rounded
    corners, so it is not done. The 18 full-size stills come to about 11 MB.
    Animations: frames captured in lock step (below), shrunk to 1280 pixels wide,
-   identical neighbours merged, then written as animated WebP and as GIF, each shrunk until it is under
+   identical neighbours merged, then written as animated WebP and (except for a guide-only animation, which is never in the README) as GIF, each shrunk until it is under
    1.5 MB.
 
 ### Animations are stepped, not recorded
@@ -143,8 +145,8 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 
 | Name | Window | State and how it is reached | Used in |
 | --- | --- | --- | --- |
-| `overview` | 1440 x 900 | Three tabs (`aurora-station`, `aurora-dashboard`, `aurora-gateway`: a settings file with three `tab =` lines), left panel open, the graph with many coloured lanes, labels and avatars, the Uncommitted changes row at the top, nothing selected. No command. | README hero; user guide, the main window |
-| `overview-callouts` | 1440 x 900 | The same window with numbered circles drawn after the redaction (`shotlib.annotate`, tested): 1 the tabs, 2 the toolbar and the search box, 3 the left panel (branches, tags), 4 the graph, 5 the details panel, 6 the status bar. The six positions in `OVERVIEW_CALLOUTS` are a guess; correct them after the first capture with `--callout N=X,Y`. A callout that would touch the redaction box or leave the picture is refused. | User guide, the main window |
+| `overview` | 1300 x 880 | Three tabs (`aurora-station`, `aurora-dashboard`, `aurora-gateway`: a settings file with three `tab =` lines), left panel open, the graph with many coloured lanes, labels and avatars, the Uncommitted changes row at the top, nothing selected. No command. | README hero; user guide, the main window |
+| `overview-callouts` | 1300 x 880 | The same window with numbered circles drawn after the redaction (`shotlib.annotate`, tested): 1 the tabs, 2 the toolbar and the search box, 3 the left panel (branches, tags), 4 the graph, 5 the details panel (collapsed to its strip on the right while nothing is selected), 6 the status bar. The six positions in `OVERVIEW_CALLOUTS` were read off the first capture; correct them with `--callout N=X,Y` if the window changes. A callout that would touch the redaction box or leave the picture is refused. | User guide, the main window |
 | `graph-lanes` | 1280 x 800 | `scroll-row 0`, `left off`, `right off`: both panels collapsed, the top of the history, so the lanes, merges, and the branch and tag labels have the whole width. | README close-up; user guide, the graph |
 | `details` | 1280 x 800 | `commit {multi}`; setting `details.layout = tree`. Commit details with many files in a tree, line counts. | README features; user guide, commit details |
 | `diff-split` | 1280 x 800 | `commit {diffc}`, `file 0`; settings `diff.mode = split`, `diff.word = on`. Split diff with changed words marked, the graph squeezed beside it. | README features; user guide, the diff |
@@ -203,3 +205,19 @@ do not cover the window with other windows (a fully covered window is not drawn)
 while a window is up: every launch takes the keyboard focus, so a key pressed then would go to it. Using
 the pointer elsewhere on another display is harmless; the rig sends its events inside the window and does
 not move the pointer.
+
+## Values fixed by the first real run
+
+These were read off the first captures on the maintainer's Mac (1512 x 982 points, one display) and are
+now the defaults in `capture.py`; none needs an option.
+
+| Value | Setting |
+|---|---|
+| Hero window | 1300 x 880 points (a centred 1440 wide window covered the pointer's resting place; the rig never moves the pointer, so a window that clears it was used). `--hero-size W,H` changes it. |
+| `context-menu` | right click at window point (60, 577) from the right panel's left edge (`RIGHT_CLICK_OFFSET`), the first file row; the pointer then waits 300 points higher (`MENU_ITEM_OFFSET`) so that no file row shows its hover text over the menu. `--menu-at X,Y` overrides. |
+| `blame-gutter` crop | (546, 250, 1000, 470) points of the window image (`BLAME_GUTTER_CROP`) |
+| `tab-bar` crop | (0, 0, 560, 76) points (`TAB_BAR_CROP`) |
+| `overview-callouts` | (1, 600, 55), (2, 905, 103), (3, 150, 250), (4, 396, 238), (5, 1285, 340), (6, 962, 899) |
+| Panel drag | takes hold 3 points inside the left panel's right edge: the handle is 6 points wide and lies inside the panel |
+| `diff-*` | the left panel is hidden (`left off`) for more width; the commit is chosen without mostly re-indented hunks (`reindented_share` at most one half) |
+| `scroll` | guide only: WebP only, no GIF |

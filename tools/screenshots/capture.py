@@ -38,8 +38,11 @@ LONG_FILE = "firmware/src/sampling.c"
 # Where the right-click goes, in points: from the left edge of the right panel and from the top of
 # the window content. A guess to be corrected by looking at the first picture (`--menu-at X,Y`
 # gives the point in window points instead).
-RIGHT_CLICK_OFFSET = (80.0, 330.0)
-HERO_SIZE = (1440, 900)
+RIGHT_CLICK_OFFSET = (60.0, 577.0)
+MENU_ITEM_OFFSET = (0.0, -300.0)  # from the click point to a quiet spot (the commit message) where the pointer waits, off every file row
+# 1300 x 880 and not 1440 x 900: on the maintainer's Mac (1512 x 982 points) a centred 1440 wide window
+# covers the pointer's resting place, and the rig never moves the pointer. 1300 keeps the left edge clear.
+HERO_SIZE = (1300, 880)
 STANDARD_SIZE = (1280, 800)
 ANIMATION_SIZE = (1280, 800)
 PLAYBACK_FPS = 15
@@ -61,6 +64,16 @@ def git(repo, *args):
 HUNK_LINES = (10, 30)  # the changed lines (added plus removed) of the diff that is shown
 HUNK_MIN_ADDED, HUNK_MIN_REMOVED = 3, 2
 CONSTANT_LINE = re.compile(r"\s*(#define\b|const\s+\w+\s*=|\w+\s*=\s*-?\d+\b)")
+
+
+def reindented_share(signed_lines):
+    """The share of removed lines that come back as an added line with only the indentation changed.
+    A hunk of mostly re-indented code shows blocks of empty "changes" in the word marks."""
+    added = {l[1:].strip() for l in signed_lines if l[0] == "+"}
+    removed = [l[1:].strip() for l in signed_lines if l[0] == "-" and l[1:].strip()]
+    if not removed:
+        return 0.0
+    return sum(1 for r in removed if r in added) / float(len(removed))
 
 
 def find_hunk_commit(repo, limit=400):
@@ -88,10 +101,10 @@ def find_hunk_commit(repo, limit=400):
     close()
     best, best_score = None, -1
     for sha, added, removed in candidates:
-        body = [l[1:] for l in git(repo, "show", "--format=", "-U0", sha).split("\n")
-                if l[:1] in "+-" and l[:3] not in ("+++", "---")]
-        code = [l for l in body if l.strip() and not CONSTANT_LINE.match(l)]
-        if len(code) >= 6 and min(added, removed) > best_score:
+        signed = [l for l in git(repo, "show", "--format=", "-U0", sha).split("\n")
+                  if l and l[0] in "+-" and l[:3] not in ("+++", "---")]
+        code = [l[1:] for l in signed if l[1:].strip() and not CONSTANT_LINE.match(l[1:])]
+        if len(code) >= 6 and reindented_share(signed) <= 0.5 and min(added, removed) > best_score:
             best, best_score = sha, min(added, removed)
     return best
 
@@ -184,33 +197,36 @@ def open_diff_steps(context):
 
 def panel_steps(context):
     """Drags the left divider in and out, then collapses and opens both panels."""
-    left = context.get("left_w", 260.0)
+    # the divider's hit area is 6 points wide and lies inside the left panel (crates/gitmedussa/src/shell/divider),
+    # so the drag takes hold 3 points left of the panel's right edge, not on the edge itself
+    left = context.get("left_w", 260.0) - 3.0
     y = 420
     steps = [(["layout"], 0.3, 700), (["mouse move %f %d" % (left, y)], 0.1, 100), (["mouse down %f %d" % (left, y)], 0.1, 100)]
-    path = [left - 4 * i for i in range(1, 26)] + [left - 100 + 8 * i for i in range(1, 31)] + [left + 140 - 7 * i for i in range(1, 21)]
+    path = [left - 16 * i for i in range(1, 7)] + [left - 96 + 24 * i for i in range(1, 10)] + [left + 120 - 20 * i for i in range(1, 7)]
     for x in path:
-        steps.append((["mouse move %f %d held" % (x, y)], 0.06, 66))
+        steps.append((["mouse move %f %d held" % (x, y)], 0.06, 100))
     steps.append((["mouse up %f %d" % (path[-1], y)], 0.2, 700))
     steps += [(["left off"], 0.5, 1000), (["left on"], 0.5, 900), (["right off"], 0.5, 1000), (["right on"], 0.5, 900)]
     return steps
 
 
 # What the numbers mean (shots.md): 1 the tabs, 2 the toolbar and search box, 3 the left panel (refs),
-# 4 the graph, 5 the details panel, 6 the status bar. Points in the 1440 x 900 window; a guess from
-# the earlier screenshots, corrected with `--callout N=X,Y` after looking at the first capture.
-OVERVIEW_CALLOUTS = [(1, 120.0, 52.0), (2, 1200.0, 92.0), (3, 120.0, 330.0), (4, 700.0, 330.0),
-                     (5, 1330.0, 330.0), (6, 1100.0, 887.0)]
+# 4 the graph, 5 the details panel, 6 the status bar. Points in the window image (1300 x 912, title bar
+# included), read off the first capture of `overview`; corrected with `--callout N=X,Y` if the window changes.
+OVERVIEW_CALLOUTS = [(1, 600.0, 55.0), (2, 905.0, 103.0), (3, 150.0, 250.0), (4, 396.0, 238.0),
+                     (5, 1285.0, 340.0), (6, 962.0, 899.0)]
 SCROLL_CAPTION = ("A scripted scroll through the {count}-commit demo repository, captured one frame at a time and "
                   "played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.")
 # A query that no repository name can match: none of "aurora-station", "aurora-dashboard" and
-# "aurora-gateway" has an m, so the finder's repository rows cannot match it. The code does not
+# "aurora-gateway" has an m, so the finder's repository rows cannot match it; it finds the dark-mode
+# branches. The code does not
 # rely on that: it saves the picture only if `state` reports no repository row (finder_repos=0).
 FINDER_QUERY = "mode"
 # Where the blame gutter (author, age, commit, colour bar, line numbers) is in the file-history
 # window, in points: a measured guess from the earlier screenshots. Check the first picture;
 # `--crop blame-gutter=L,T,R,B` corrects it without editing the code.
 TAB_BAR_CROP = (0.0, 0.0, 560.0, 76.0)
-BLAME_GUTTER_CROP = (540.0, 178.0, 1010.0, 440.0)
+BLAME_GUTTER_CROP = (546.0, 250.0, 1000.0, 470.0)
 
 
 def shots():
@@ -229,19 +245,19 @@ def shots():
              setup=["commit {multi}"], settings={"details.layout": "tree"}, settle=1.5,
              expect={"details": "true", "files": lambda v: int(v) >= 5}),
         Shot("diff-split", "still", STANDARD_SIZE, "README features; user guide: the diff",
-             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8,
+             setup=["left off", "commit {diffc}", "file 0"], settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8,
              expect={"diff": "true"}),
         Shot("diff-unified", "still", STANDARD_SIZE, "user guide: the diff, unified layout",
-             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "unified", "diff.word": "on"}, settle=1.8,
+             setup=["left off", "commit {diffc}", "file 0"], settings={"diff.mode": "unified", "diff.word": "on"}, settle=1.8,
              expect={"diff": "true"}),
         Shot("diff-inline", "still", STANDARD_SIZE, "user guide: the diff, inline layout",
-             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "inline", "diff.word": "on"}, settle=1.8,
+             setup=["left off", "commit {diffc}", "file 0"], settings={"diff.mode": "inline", "diff.word": "on"}, settle=1.8,
              expect={"diff": "true"}),
         Shot("uncommitted", "still", STANDARD_SIZE, "user guide: uncommitted changes",
              setup=["scroll-row 0", "wip"], settle=1.5),
         Shot("stash-row", "still", STANDARD_SIZE, "user guide: stashes in the graph",
-             setup=["commit {stash_parent}"], settle=1.5,
-             note="the stash head sits beside the commit the stash was made on; check it is in view"),
+             setup=["scroll-row 0", "row 1"], settle=1.5,
+             note="the first stash row selected (row 0 is the uncommitted row): its details and files on the right"),
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",
              setup=["search wind"], settle=2.5),
         Shot("finder", "still", STANDARD_SIZE, "user guide: the finder",
@@ -258,7 +274,7 @@ def shots():
              note="a crop of the history-blame window (redaction first, crop after); the rectangle is a guess: check it"),
         Shot("context-menu", "still", STANDARD_SIZE, "user guide: the right-click menu on a file",
              setup=["commit {multi}", "wait 2", "mouse move {menu_x} {menu_y}", "mouse down {menu_x} {menu_y} right",
-                    "mouse up {menu_x} {menu_y} right"], settle=1.0, expect={"menu": "true"},
+                    "mouse up {menu_x} {menu_y} right", "mouse move {item_x} {item_y}"], settle=1.0, expect={"menu": "true"},
              note="the pointer position of the file row is a guess (RIGHT_CLICK_OFFSET): look at the first picture and pass --menu-at X,Y"),
         Shot("panels-collapsed", "still", STANDARD_SIZE, "user guide: the panels",
              setup=["commit {merge}", "left off", "right off"], settle=1.0),
@@ -544,6 +560,10 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         else:
             context["menu_x"] = window_w - context["right_w"] + RIGHT_CLICK_OFFSET[0]
             context["menu_y"] = RIGHT_CLICK_OFFSET[1]
+        # the pointer moves to a quiet spot above the file list, so the hover text of a file row
+        # (its full path) does not sit on top of the menu
+        context["item_x"] = context["menu_x"] + MENU_ITEM_OFFSET[0]
+        context["item_y"] = context["menu_y"] + MENU_ITEM_OFFSET[1]
         for command in shot.setup:
             if command.startswith("wait "):
                 time.sleep(float(command.split()[1]))
@@ -576,10 +596,11 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         target = os.path.join(out_dir, shot.name + ".webp")
         size, width, quality = shotlib.fit_animation(frames, holds, target, MAX_ANIMATION_BYTES, "webp")
         result = {"file": target, "bytes": size, "frames": len(frames), "width": width, "quality": quality}
-        gif = os.path.join(out_dir, shot.name + ".gif")
-        gif_size, gif_width, _ = shotlib.fit_animation(frames, holds, gif, MAX_ANIMATION_BYTES, "gif", widths=(960, 800, 720, 640, 560))
-        result["gif"] = gif
-        result["gif_bytes"] = gif_size
+        if not shot.guide_only:  # the GIF is the README's fallback; a guide-only animation has no README use
+            gif = os.path.join(out_dir, shot.name + ".gif")
+            gif_size, gif_width, _ = shotlib.fit_animation(frames, holds, gif, MAX_ANIMATION_BYTES, "gif", widths=(960, 800, 720, 640, 560))
+            result["gif"] = gif
+            result["gif_bytes"] = gif_size
         if shot.caption:
             count = parse_kv(rig.send("state")).get("commits", "?")
             caption = shot.caption.format(count=count)
@@ -675,6 +696,12 @@ def apply_overrides(chosen, args):
         if not match:
             raise ValueError("--crop %s: no such picture with a crop among the chosen ones" % name)
         match[0].crop = tuple(parse_point_list(rect, 4))
+    hero = getattr(args, "hero_size", None)
+    if hero:
+        size = tuple(parse_point_list(hero, 2))
+        for shot in chosen:
+            if shot.size == HERO_SIZE:
+                shot.size = size
     marks = {}
     for item in args.callout or []:
         number, _, point = item.partition("=")
@@ -745,6 +772,7 @@ def main(argv):
         p.add_argument("--only", nargs="*")
         p.add_argument("--menu-at", help="X,Y in window points for the right-click of the context-menu picture")
         p.add_argument("--crop", action="append", metavar="NAME=L,T,R,B", help="corrects the crop rectangle (points) of a cropped picture")
+        p.add_argument("--hero-size", metavar="W,H", help="the window size (points) of the 1440 x 900 hero pictures, for a screen where the pointer is in the way")
         p.add_argument("--callout", action="append", metavar="N=X,Y", help="corrects the position (points) of callout N")
     args = parser.parse_args(argv)
     if args.command in ("plan", "dry-run"):

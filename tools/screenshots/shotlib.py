@@ -21,10 +21,11 @@ STATUS_BAR_HEIGHT_PT = 26.0
 STATUS_TEXT_LEFT_PT = 12.0
 # How far past the end of the part of the path before the folder name the box reaches, in points.
 # The application measures where the folder name starts (the text system, the same one that draws
-# it), so one point is enough to cover the last character before it (the separator) and a little
-# more, and it does not reach the first letter of the folder name. The box starts 6 points left of the text and is
-# rounded outwards: if anything is unsure the box is too big, never too small.
-REDACTION_MARGIN_PT = 1.0
+# it), and the first calibration capture showed that this is exact: with a margin of 1 point the
+# box cut about 1.5 points off the first letter of the folder name. The box therefore ends at the
+# measured start, rounded UP to a whole pixel (so it never ends short of it); the separator before
+# the folder name lies wholly inside the part before it. The box starts 6 points left of the text.
+REDACTION_MARGIN_PT = 0.0
 BOX_COLOUR = (0, 0, 0)
 
 
