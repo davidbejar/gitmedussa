@@ -37,8 +37,7 @@ The code is in [`crates/gitmedussa-core/src/load/`](https://github.com/davidbeja
 [`crates/gitmedussa/src/graph/session.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/session.rs)
 (the `Session` that owns a load and its results).
 
-<!-- decision: When the long-lived `git` process is built (Decided table) -->
-Reading the history with one streamed run per load, and keeping long-lived processes for single objects only, is a recorded decision; see the [decision records](../decisions/index.md). [How Git is run](git-process.md#long-lived-and-one-shot-processes) explains the difference from the records' wording.
+Reading the history with one streamed run per load, and keeping long-lived processes for single objects only, is a recorded decision: [ADR-0042](../decisions/adr/0042-build-the-long-lived-git-process-in-iteration-2.md). [How Git is run](git-process.md#long-lived-and-one-shot-processes) explains the difference from the records' wording.
 
 ## Starting a load before the window exists
 
@@ -220,8 +219,7 @@ diagram shows the order on the loader's side, which is fixed, and the usual case
 side. The crate guide's rerun gives `Finished` at 597 to 601 ms after `start_load` for the whole
 100,000-commit history; the official benchmark does not time the whole load.
 
-<!-- decision: Milestone 1 never writes into a repository (Decided table) -->
-Without a commit-graph file, Git must walk the history before it can print in date order, so the first batch takes about eight times longer. The crate guide measured 529 to 531 ms for the first 64 rows without the file, against 62 to 67 ms with it, on an M1 Pro under heavy load and with an earlier order of runs. gitMedussa never writes the file itself. For a repository of 10,000 commits or more without one, it shows a hint with the command `git commit-graph write --reachable`. See the [decision records](../decisions/index.md).
+Without a commit-graph file, Git must walk the history before it can print in date order, so the first batch takes about eight times longer. The crate guide measured 529 to 531 ms for the first 64 rows without the file, against 62 to 67 ms with it, on an M1 Pro under heavy load and with an earlier order of runs. gitMedussa never writes the file itself. For a repository of 10,000 commits or more without one, it shows a hint with the command `git commit-graph write --reachable`. The rule is [ADR-0041](../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md).
 
 ## Stashes in the history
 

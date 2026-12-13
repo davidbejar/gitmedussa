@@ -118,8 +118,7 @@ that fails that way is tried again up to 3 times, 20 ms apart.
   naming the backup. A file that cannot be opened at all is left exactly where it is, and nothing is
   saved in that session.
 
-<!-- decision: Decisions of 2026-12-10 (interview for iteration 4): gates, tabs, saving, matcher -->
-The place, the kind of file and its contents are the maintainer's decisions of 2026-12-10; the details of the format are a working choice made when the store was built. See the [decision records](../decisions/index.md).
+The place, the kind of file and its contents are the maintainer's decisions of 2026-12-10; the details of the format are a working choice made when the store was built. See [ADR-0102](../decisions/adr/0102-save-the-session-in-one-small-text-file.md) (accepted, with parts that are working choices) and, for the damaged file, [ADR-0110](../decisions/adr/0110-keep-an-unreadable-settings-file-as-a-backup.md).
 
 Divider and column sizes are part of these settings; how the window uses them is on
 [Interface layer](ui-gpui.md#dividers-and-sizes).
