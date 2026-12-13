@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Amended by an [architecture decision of 2026-12-10](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind) |
+| Status | Amended by an [architecture decision of 2026-12-10](../adr/0097-count-ahead-and-behind-in-batches.md) |
 | Date | 2026-12-06 |
 | Decided by | The maintainer |
 | Area | Panels |

@@ -375,7 +375,7 @@ const FILE_LOG_CONFIG: &[&str] = &["-c", "core.precomposeUnicode=false"];
 /// repository that sets it to a small number loses a rename among several others).
 const FILE_LOG_FOLLOW_CONFIG: &[&str] = &["-c", "diff.renameLimit=1000"];
 /// The options of every blame, in order (working choices of iteration 5, see
-/// `docs/architecture/decisions.md`).
+/// `docs/architecture/notes/blame-core.md`).
 ///
 /// - `-c blame.showRoot=false`: a root commit keeps Git's `boundary` mark whatever the config
 ///   says.

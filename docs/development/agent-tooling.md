@@ -26,7 +26,7 @@ subagent, and makes it checkable.
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
 
 Not added on purpose: Rust workflow commands in `CLAUDE.md` (they belong in subagent briefs and CI;
-architecture decision of 2026-12-03 in `docs/architecture/decisions.md`).
+decision of 2026-12-03, [ADR-0032](../decisions/adr/0032-give-agents-rust-analyzer-and-gpui-skills.md)).
 
 ## The two skills
 
@@ -76,8 +76,8 @@ The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (git `rev` for 
 `gpui_platform`), since 2026-12-10. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
 taken from the iteration 0 brief and equals the probe's pin; package a's trial report recommends
 options for the library question and the maintainer's decision of 2026-12-04 (build our own parts
-on Zed's GPUI, keep this pin) is recorded in `docs/architecture/decisions.md`, with the move of
-2026-12-10 (past the macOS display-sleep fix). **If the product ends up on any other GPUI snapshot,
+on Zed's GPUI, keep this pin) is recorded in [ADR-0039](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) and [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), with the move of
+2026-12-10 (past the macOS display-sleep fix) in [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md). **If the product ends up on any other GPUI snapshot,
 redo everything below before UI work starts.** When the pin changes:
 
 1. Make sure the new commit is in cargo's git cache (any build of it does that), then update the

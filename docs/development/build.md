@@ -7,7 +7,7 @@ How to build, run and check gitMedussa from source, for someone who wants to cha
 | You need | Why | Where it is decided |
 |---|---|---|
 | The Rust toolchain **1.100.1** (stable) with `rustfmt` and `clippy` | The version CI builds and tests with. The repository has no `rust-toolchain` file on purpose: the pin lives in the `RUST_TOOLCHAIN` variable of `.github/workflows/ci.yml` (and `package.yml`), because such a file would also apply to the frozen crates under `spikes/`. | `.github/workflows/ci.yml` |
-| Git 2.31.0 or newer on the machine | gitMedussa does not bring Git: it runs the `git` it finds, and refuses a version below 2.31.0. The tests also run real `git`. | [Architecture decisions](../architecture/decisions.md) |
+| Git 2.31.0 or newer on the machine | gitMedussa does not bring Git: it runs the `git` it finds, and refuses a version below 2.31.0. The tests also run real `git`. | [Architecture decisions](../decisions/adr/0089-require-git-2-31-0.md) |
 | Python 3 | Only for the tooling tests (`tools/`) and the benchmark scripts. The application itself does not need it. | `tools/` |
 
 A newer or older toolchain may build the project, but CI does not check it. `tools/ci-local.sh` prints the toolchain it used and warns when it differs from the pin.
