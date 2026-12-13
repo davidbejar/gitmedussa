@@ -19,7 +19,7 @@ the maintainer's word. The mockup is [History.dc.html](https://github.com/davidb
 
 **Decisions of the interview of 2026-12-11.** Recorded in the
 [design decisions](../../decisions/design/index.md) and the
-[architecture decisions](../../architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame).
+[architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame).
 In short:
 
 - Ways in: a "History" button in the diff header, an icon on changed-file rows, and a right-click
@@ -260,8 +260,8 @@ try by eye:
   replaces it. A name that is not UTF-8 turns "Copy file path" off; names are copied unquoted;
   Ctrl-click on a Mac opens the menu (read in the framework's source, not tried).
 
-*3. Choices in the core* ([architecture decisions, package 2](../../architecture/decisions.md#iteration-5-package-2-the-file-history-runs),
-[package 3](../../architecture/decisions.md#blame-in-the-core-iteration-5-package-3)):
+*3. Choices in the core* ([architecture decisions, package 2](../../architecture/notes/file-history-runs.md),
+[package 3](../../architecture/notes/blame-core.md)):
 
 - **History:** a merge is a row only when it changed the file against its first parent; renames are
   followed forwards for later commits at one extra `git` run per move (cap 32; renames on side
@@ -272,12 +272,12 @@ try by eye:
   merge the work-tree blame credits the merged branch; `--no-ignore-revs-file` is always passed. A file new on the merged branch is reported as not in
   HEAD; a file converted by a filter or a working-tree encoding is refused.
 - **Not verified on git 2.31.0,** the oldest Git the product supports ([minimum Git
-  version](../../architecture/decisions.md#decided-minimum-git-version-2310)): everything of the history
+  version](../../decisions/adr/0089-require-git-2-31-0.md)): everything of the history
   and the blame was run on git 2.54 only. The documents say which options are read from the Git
   source at v2.31.0 and which only assumed.
 
 *4. The leftovers* ([settings file](../../development/settings-file.md#a-file-that-cannot-be-used),
-[title bar](../../architecture/decisions.md#iteration-5-the-native-title-bar-on-windows)):
+[title bar](../../decisions/adr/0111-force-the-native-windows-title-bar-dark.md)):
 
 - **Settings backup:** at most five backups are kept; a second running instance saves nothing.
 - **Finder:** `~\` on Windows. **Caret:** a 3 px inset in an empty box.
@@ -315,7 +315,7 @@ decisions documents, so not checked again by the close-out except where noted):
   package's author and is not done or recorded elsewhere.
 - The synthetic blame is easier than a real file measured earlier on another repository (13,462
   lines, 2,815 commits, 3.1 s plain, 13.7 s with copy detection; see the
-  [architecture decisions](../../architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame)).
+  [architecture decisions](../../decisions/adr/0109-stream-blame-with-git-blame-incremental.md)).
   The synthetic file is 4,985 lines and its blame took 1.2 s. The ratio is not quoted here because
   the documents do not hold the comparison.
 

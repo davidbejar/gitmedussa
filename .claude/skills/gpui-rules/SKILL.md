@@ -48,7 +48,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **T6. Do not use Zed's `ui`/`editor` crates, and do not add `gpui-component`.**
   Reason: Zed's crates need Zed's theme and settings globals (`probe:NOTES.md#What was used`).
   The maintainer decided on 2026-12-04 that UI parts are built by us on plain `gpui`
-  (`repo:docs/architecture/decisions.md#UI parts are built by us on Zed's GPUI`); these rules cover
+  (`repo:docs/decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md`); these rules cover
   plain `gpui` only. Reading Zed's `ui` crate to learn how a part works (L10, L11) is fine.
 
 ## 2. Start-up and windows

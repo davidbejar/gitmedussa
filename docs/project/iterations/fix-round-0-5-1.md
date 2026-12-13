@@ -54,7 +54,7 @@ checked from code and headless tests, and the checklist at the end of this outco
 at.
 
 **What was built.** The merges, in order. The "as built" notes are in the
-[design decisions](../../decisions/design/index.md) and the [architecture decisions](../../architecture/decisions.md).
+[design decisions](../../decisions/design/index.md) and the [architecture decisions](../../architecture/notes/index.md).
 
 | Package | What it was | Merge |
 |---|---|---|
