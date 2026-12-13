@@ -143,9 +143,24 @@ nav:
           - method/reviews.md
       - Project:
           - project/roadmap.md
-          - project/iterations/index.md
+          - project/iteration-process.md
+          - project/open-points.md
+          - Iterations:
+              - project/iterations/index.md
+              - project/iterations/iteration-0.md
+              - project/iterations/iteration-1.md
+              - project/iterations/iteration-2.md
+              - project/iterations/fix-round-iteration-2.md
+              - project/iterations/iteration-3.md
+              - project/iterations/fix-round-iteration-3.md
+              - project/iterations/iteration-4.md
+              - project/iterations/fix-round-0-4-1.md
+              - project/iterations/iteration-5.md
+              - project/iterations/fix-round-0-5-1.md
+              - project/iterations/code-review-and-documentation.md
+          - project/roadmap-source-map.md
   - Records (being reorganised):
-      - Roadmap (current): roadmap.md
+      - Old roadmap address: roadmap.md
       - Architecture decisions: architecture/decisions.md
       - Watcher comparison: architecture/watcher-comparison.md
       - Design decisions: design/decisions.md

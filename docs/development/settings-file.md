@@ -1,5 +1,7 @@
 # The settings file
 
+The format of the file where gitMedussa keeps what it remembers between launches, for anyone who wants to read, repair or extend it. The [user guide](../guide/settings.md) says what a user sees; this page is the technical description.
+
 What gitMedussa remembers between launches: the open tabs and which one is active, up to 10 recent
 repositories, the view choices (diff mode, word diff, ignore whitespace, whole file, Path or Tree,
 column widths, panel widths, the collapsed details panel) and the folds of the left panel. The
