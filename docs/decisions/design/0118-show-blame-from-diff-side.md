@@ -22,11 +22,11 @@ Show blame: "Show blame" works from the Diff side of the file history. One click
 
 ## Consequences
 
-The control is never dead.
+The box works on both sides of the screen.
 
 ## As built
 
-On the Diff side it is drawn unchecked, whatever the state of blame, and a click shows the File side with blame on (the text is read, then blame starts as usual; the two switches stay off). On the File side it toggles blame as before. The box and the label are one hit area, as in the diff view's options ([file view and blame note](../../design/notes/file-view-and-blame.md)). See [file history and blame](../../guide/file-history-and-blame.md).
+On the Diff side it is drawn unchecked, whatever the state of blame, and a click shows the File side with blame on (the text is read, then blame starts as usual; the two switches stay off). On the File side it toggles blame as before. The box and the label are one hit area, as in the diff view's options ([file view and blame note](../../design/notes/file-view-and-blame.md), [`history/file_view/controls.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/file_view/controls.rs)). See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

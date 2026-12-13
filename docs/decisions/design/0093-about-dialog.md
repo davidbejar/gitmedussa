@@ -10,7 +10,7 @@
 
 ## Context
 
-On 2026-12-11 the product got versions: iteration 4 is 0.4.0, its fix round 0.4.1. A user needs to see which version and which build they run. Decided by the maintainer on 2026-12-11.
+On 2026-12-11 the product got versions: iteration 4 is 0.4.0, its fix round 0.4.1. Decided by the maintainer on 2026-12-11.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ About dialog: The application shows its version in an About dialog: a card insid
 
 ## Consequences
 
-The card is not a separate window. The details of its build are in [DES-0098: The About card paints the logo as paths, is 320 px wide and blocks the keys behind it](0098-about-dialog-working-choices.md).
+The card is not a separate window. The details of its build are in [DES-0098](0098-about-dialog-working-choices.md).
 
 ## As built
 

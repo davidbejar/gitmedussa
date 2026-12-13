@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided which edges are draggable ([DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)); how a divider looks was not asked. Package 4 recorded: Dividers can be found. The 6 point strip stays invisible at rest. Under the pointer a line of 2 points shows in the middle of it, in the accent colour at 60 %; while the divider is dragged the line is the accent, solid, wherever the pointer is. This is the orchestrator's rule for every divider; the graph's own edges use the same two colours (`hover_line()`, `held_line()`, `LINE_WIDTH`).
+The maintainer decided which edges are draggable ([DES-0119](0119-draggable-dividers.md)); how a divider looks was not asked. Package 4 recorded: Dividers can be found. The 6 point strip stays invisible at rest. Under the pointer a line of 2 points shows in the middle of it, in the accent colour at 60 %; while the divider is dragged the line is the accent, solid, wherever the pointer is. This is the orchestrator's rule for every divider; the graph's own edges use the same two colours (`hover_line()`, `held_line()`, `LINE_WIDTH`).
 
 ## The question
 

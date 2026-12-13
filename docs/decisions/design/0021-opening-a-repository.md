@@ -22,7 +22,7 @@ Opening a repository: With the system folder picker, from a welcome screen, or b
 
 ## Consequences
 
-The welcome screen is the first thing a new user sees. Ways to open another repository from a running window came in iteration 2 ([DES-0030: Another repository is opened from File > Open Repository, Cmd+O / Ctrl+O or the "+" beside the tab](0030-opening-another-repository.md)).
+The welcome screen is the first thing a new user sees. Ways to open another repository from a running window came in iteration 2 ([DES-0030](0030-opening-another-repository.md)).
 
 ## As built
 

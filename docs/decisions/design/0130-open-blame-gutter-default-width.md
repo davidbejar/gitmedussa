@@ -10,7 +10,7 @@
 
 ## Context
 
-The blame gutter is 216 points wide by default, its width until 0.5.0, and can be dragged between 140 and 400 since 0.5.1 ([DES-0120: Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes](0120-divider-limits.md)). In an entry the author name gives way first; the age is hidden below 207 pixels. The reviewer of a README screenshot after iteration 5 noticed author names cut in the gutter ("Ines Marqu...").
+The blame gutter is 216 points wide by default, its width until 0.5.0, and can be dragged between 140 and 400 since 0.5.1 ([DES-0120](0120-divider-limits.md)). In an entry the author name gives way first; the age is hidden below 207 pixels. The reviewer of a README screenshot after iteration 5 noticed author names cut in the gutter ("Ines Marqu...").
 
 ## The question
 

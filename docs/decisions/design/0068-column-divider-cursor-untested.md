@@ -26,7 +26,7 @@ Whether the cursor changes over a divider is checked by eye, not by a test.
 
 ## As built
 
-The shared divider of fix round 0.5.1 shows the column resize cursor, and keeps it while dragging ([shared divider note](../../design/notes/shared-divider.md)).
+The shared divider of fix round 0.5.1 shows the column resize cursor, and keeps it while dragging ([shared divider note](../../design/notes/shared-divider.md), [`shell/divider/handle.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/divider/handle.rs)).
 
 ## Related
 

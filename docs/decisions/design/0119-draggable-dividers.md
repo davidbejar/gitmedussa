@@ -10,7 +10,7 @@
 
 ## Context
 
-The mockup left panel widths to be "tuned in the real application" ([DES-0017: The mockups of the menus, diff, history and blame, merge tool, rebase and finder are approved as designed](0017-screen-mockups-approved.md)). After trying iteration 5 the maintainer wanted to resize more of the window. The orchestrator told him at the start of the round that only the left panel's edge was draggable; that was wrong: 0.5.0 already had a draggable right edge and draggable graph column edges, hard to find (roadmap, fix round 0.5.1 outcome).
+The mockup left panel widths to be "tuned in the real application" ([DES-0017](0017-screen-mockups-approved.md)). After trying iteration 5 the maintainer wanted to resize more of the window. The orchestrator told him at the start of the round that only the left panel's edge was draggable; that was wrong: 0.5.0 already had a draggable right edge and draggable graph column edges, hard to find (roadmap, fix round 0.5.1 outcome).
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Dividers: The edge of the right details panel is draggable, as the left panel's 
 
 ## Consequences
 
-All the edges share one divider with the same look and rules ([DES-0120: Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes](0120-divider-limits.md), [DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md)).
+All the edges share one divider with the same look and rules ([DES-0120](0120-divider-limits.md), [DES-0121](0121-sizes-saved-one-set.md)).
 
 ## As built
 
-The edges are the left panel's, the right panel's, the history list's, the blame gutter's, and the graph's column edges: five in the wide layout (labels|graph, graph|message, message|author, author|date, date|sha) and three in the compact one. At rest a divider is invisible; under the pointer a 2 point line in the accent colour at 60 % shows in the middle of its 6 point strip; while dragged the line is the accent at full opacity. That look is a working choice of the orchestrator ([DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md)). The notes: [shared divider](../../design/notes/shared-divider.md), [graph column edges](../../design/notes/graph-column-edges.md), [side panels](../../design/notes/side-panels.md), [history dividers](../../design/notes/history-dividers.md). The code is in [`shell/divider/`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/divider/handle.rs) and [`graph/view/edges.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/view/edges.rs). See [panels and layout](../../guide/panels-and-layout.md).
+The edges are the left panel's, the right panel's, the history list's, the blame gutter's, and the graph's column edges: five in the wide layout (labels|graph, graph|message, message|author, author|date, date|sha) and three in the compact one. At rest a divider is invisible; under the pointer a 2 point line in the accent colour at 60 % shows in the middle of its 6 point strip; while dragged the line is the accent at full opacity. That look is a working choice of the orchestrator ([DES-0133](0133-open-divider-look.md)). The notes: [shared divider](../../design/notes/shared-divider.md), [graph column edges](../../design/notes/graph-column-edges.md), [side panels](../../design/notes/side-panels.md), [history dividers](../../design/notes/history-dividers.md). The code is in [`shell/divider/`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/divider/handle.rs) and [`graph/view/edges.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/view/edges.rs). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Not seen on a screen
 

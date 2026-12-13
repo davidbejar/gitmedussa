@@ -10,7 +10,7 @@
 
 ## Context
 
-A binary file or an image has no lines to compare. The user still wants to know that it changed and how. Early GitKraken had an image-diff overlay ([research](../../research/early-gitkraken-features-and-design.md)).
+A binary file or an image has no lines to compare. Early GitKraken had an image-diff overlay ([research](../../research/early-gitkraken-features-and-design.md)).
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Binary files and images: A message with the old and new size and the Git hash of
 
 ## Consequences
 
-Nothing large is read or hashed unless the user asks. The words of this and the other diff states were written by the package's author ([DES-0042: The words of the diff's special states were written by the package's author](0042-diff-state-wording.md)).
+Nothing large is read or hashed unless the user asks. The words of this and the other diff states were written by the package's author ([DES-0042](0042-diff-state-wording.md)).
 
 ## As built
 
-See [commit details and the diff](../../guide/commit-details-and-diff.md). On the uncommitted row of a file history the MD5 button answers "not available", as in the graph's diff of uncommitted files ([roadmap, iteration 5 open points](../../roadmap.md#open-points-for-the-maintainer)).
+Binary detection and the MD5 stream are in the core ([`diff/binary.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/binary.rs), [`diff/md5.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/md5.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md). On the uncommitted row of a file history the MD5 button answers "not available", as in the graph's diff of uncommitted files ([roadmap, iteration 5 open points](../../roadmap.md#open-points-for-the-maintainer)).
 
 ## Related
 

@@ -111,9 +111,9 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0087](0087-saved-between-launches.md) | Open tabs, recent repositories and view choices are saved between launches | 2026-12-10 | Amended by DES-0121 | Tabs |
 | [DES-0088](0088-view-choices-saved-once.md) | View choices and column widths are saved once for the app, not per repository | 2026-12-10 | Working choice, not confirmed | Tabs |
 | [DES-0089](0089-no-right-panel-slide.md) | The right panel opens and closes in one frame, with no slide animation | 2026-12-10 | Accepted | Panels |
-| [DES-0090](0090-finder-sources-package-13.md) | How the finder lists and opens repositories, refs, files and commands | 2026-12-11 | Working choice, not confirmed | Search and finder |
-| [DES-0091](0091-tabs-working-choices.md) | How tabs are added, closed, sized, scrolled and matched to repositories | 2026-12-11 | Working choice, not confirmed | Tabs |
-| [DES-0092](0092-saving-restoring-working-choices.md) | What is saved, when it is written, and how a settings file is restored | 2026-12-11 | Working choice, not confirmed | Tabs |
+| [DES-0090](0090-finder-sources-package-13.md) | The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind | 2026-12-11 | Working choice, not confirmed | Search and finder |
+| [DES-0091](0091-tabs-working-choices.md) | New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls | 2026-12-11 | Working choice, not confirmed | Tabs |
+| [DES-0092](0092-saving-restoring-working-choices.md) | Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced | 2026-12-11 | Working choice, not confirmed | Tabs |
 | [DES-0093](0093-about-dialog.md) | The version is shown in an About card with the logo, the name, the version line and a link | 2026-12-11 | Accepted | Features |
 | [DES-0094](0094-reaching-about.md) | About is reached from the Mac's application menu and from a finder command on both systems | 2026-12-11 | Accepted | Interaction |
 | [DES-0095](0095-search-arrows.md) | Two arrow buttons in the search box go to the previous and next match | 2026-12-11 | Accepted | Search and finder |
@@ -276,7 +276,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md) (Accepted)
 - [DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md) (Accepted)
 - [DES-0084: The finder's files are those of the selection, and greyed-out commands rank lower](0084-finder-working-choices.md) (Working choice, not confirmed)
-- [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md) (Working choice, not confirmed)
+- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md) (Working choice, not confirmed)
 - [DES-0095: Two arrow buttons in the search box go to the previous and next match](0095-search-arrows.md) (Accepted)
 - [DES-0110: The finder shortens the home folder to "~" in repository paths](0110-finder-home-tilde.md) (Accepted)
 - [DES-0127: Focusing the toolbar's search box while a file history is open closes the history](0127-search-closes-history.md) (Accepted)
@@ -286,8 +286,8 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0086: A background tab stays loaded, and opening an open folder switches to its tab](0086-tabs-background-loaded.md) (Accepted)
 - [DES-0087: Open tabs, recent repositories and view choices are saved between launches](0087-saved-between-launches.md) (Amended by DES-0121)
 - [DES-0088: View choices and column widths are saved once for the app, not per repository](0088-view-choices-saved-once.md) (Working choice, not confirmed)
-- [DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md) (Working choice, not confirmed)
-- [DES-0092: What is saved, when it is written, and how a settings file is restored](0092-saving-restoring-working-choices.md) (Working choice, not confirmed)
+- [DES-0091: New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls](0091-tabs-working-choices.md) (Working choice, not confirmed)
+- [DES-0092: Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced](0092-saving-restoring-working-choices.md) (Working choice, not confirmed)
 - [DES-0097: A loaded tab is saved with the repository's root folder, not the folder that was opened](0097-saved-root-folder.md) (Accepted)
 
 ### Wording
@@ -375,9 +375,9 @@ These are in use. They were made by the person or agent named in each record, an
 - [DES-0081: Search is a case-insensitive substring match, the hash matches by prefix, and results grow while loading](0081-search-working-choices.md) (2026-12-10)
 - [DES-0084: The finder's files are those of the selection, and greyed-out commands rank lower](0084-finder-working-choices.md) (2026-12-10)
 - [DES-0088: View choices and column widths are saved once for the app, not per repository](0088-view-choices-saved-once.md) (2026-12-10)
-- [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md) (2026-12-11)
-- [DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md) (2026-12-11)
-- [DES-0092: What is saved, when it is written, and how a settings file is restored](0092-saving-restoring-working-choices.md) (2026-12-11)
+- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md) (2026-12-11)
+- [DES-0091: New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls](0091-tabs-working-choices.md) (2026-12-11)
+- [DES-0092: Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced](0092-saving-restoring-working-choices.md) (2026-12-11)
 - [DES-0098: The About card paints the logo as paths, is 320 px wide and blocks the keys behind it](0098-about-dialog-working-choices.md) (2026-12-11)
 
 ## As-built notes

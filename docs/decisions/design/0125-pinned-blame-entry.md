@@ -22,11 +22,11 @@ Open points taken: (b) In the blame gutter, the block's author, age and hash sta
 
 ## Consequences
 
-Every line on screen has a visible attribution.
+The run that covers the top line shows its entry even when its first line is scrolled off.
 
 ## As built
 
-The next run pushes the pinned entry up as it comes within one line of the top, like a sticky header. The pinned entry has the normal entry's tooltip and click, a 1 px line under it in the border colour, and blocks the mouse behind it except the wheel. See the [pinned entry note](../../design/notes/pinned-blame-entry-and-uncommitted-row.md) and [`history/file_view/pin.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/file_view/pin.rs).
+The next run pushes the pinned entry up as it comes within one line of the top, like a sticky header. The pinned entry has the normal entry's tooltip and click, a 1 px line under it in the border colour, and blocks the mouse behind it except the wheel. See the [pinned entry note](../../design/notes/pinned-blame-entry-and-uncommitted-row.md), [`history/file_view/pin.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/file_view/pin.rs) and [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Not seen on a screen
 

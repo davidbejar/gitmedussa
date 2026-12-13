@@ -94,13 +94,13 @@ This page maps every heading and every dated entry of the former file `docs/desi
 | 153 | Finder contents | 2026-12-10 | [DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md) |
 | 154 | Commands | 2026-12-10 | [DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md) |
 | 155 | Finder working choices (not asked, not decisions) | 2026-12-10 | [DES-0084: The finder's files are those of the selection, and greyed-out commands rank lower](0084-finder-working-choices.md) |
-| 156 | Finder source working choices, package 13 (not asked, not decisions) | 2026-12-11 | [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md) |
+| 156 | Finder source working choices, package 13 (not asked, not decisions) | 2026-12-11 | [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md) |
 | 157 | Keys | 2026-12-10 | [DES-0085: Cmd/Ctrl+P opens the finder, Cmd/Ctrl+Shift+P its commands, Cmd/Ctrl+F the search, Cmd/Ctrl+1..9 and Ctrl+Tab switch tabs](0085-keys-finder-search-tabs.md) |
 | 158 | Tabs | 2026-12-10 | [DES-0086: A background tab stays loaded, and opening an open folder switches to its tab](0086-tabs-background-loaded.md) |
 | 159 | Saved between launches | 2026-12-10 | [DES-0087: Open tabs, recent repositories and view choices are saved between launches](0087-saved-between-launches.md) |
 | 160 | Saving working choice (not asked, not a decision) | 2026-12-10 | [DES-0088: View choices and column widths are saved once for the app, not per repository](0088-view-choices-saved-once.md) |
-| 161 | Tabs working choices (not asked, not decisions) | 2026-12-11 | [DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md) |
-| 162 | Saving and restoring working choices (not asked, not decisions) | 2026-12-11 | [DES-0092: What is saved, when it is written, and how a settings file is restored](0092-saving-restoring-working-choices.md) |
+| 161 | Tabs working choices (not asked, not decisions) | 2026-12-11 | [DES-0091: New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls](0091-tabs-working-choices.md) |
+| 162 | Saving and restoring working choices (not asked, not decisions) | 2026-12-11 | [DES-0092: Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced](0092-saving-restoring-working-choices.md) |
 | 163 | Right panel slide animation | 2026-12-10 | [DES-0089: The right panel opens and closes in one frame, with no slide animation](0089-no-right-panel-slide.md) |
 | 165 | Heading: Fix round after iteration 4 (0.4.1): About, search arrows, saved root | | The rows below |
 | 171 | About dialog | 2026-12-11 | [DES-0093: The version is shown in an About card with the logo, the name, the version line and a link](0093-about-dialog.md) |

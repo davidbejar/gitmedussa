@@ -10,7 +10,7 @@
 
 ## Context
 
-The commit search highlights rows of the graph ([DES-0079: Searching commits highlights matches and dims the rest; the graph is not filtered](0079-search-highlights-not-filters.md)). The history screen takes the graph's place. The iteration 5 build left an open question.
+The commit search highlights rows of the graph ([DES-0079](0079-search-highlights-not-filters.md)). The history screen takes the graph's place. The iteration 5 build left an open question.
 
 ## Options considered
 
@@ -24,11 +24,11 @@ In the words of the package 8a note: Focusing the toolbar's search box while a f
 
 ## Consequences
 
-A search always shows its result.
+The search's result is visible in the graph.
 
 ## As built
 
-The box closes the history from the search shortcut and command and from a click in the box. The finder (Cmd+P / Ctrl+P) opens over the history and leaves it open; its "Search commits" command sends the same action as the shortcut, so it closes the history too (not tried by hand). See the [note on the search box over the history](../../design/notes/blame-from-changed-file-and-search-box.md).
+The box closes the history from the search shortcut and command and from a click in the box. The finder (Cmd+P / Ctrl+P) opens over the history and leaves it open; its "Search commits" command sends the same action as the shortcut, so it closes the history too (not tried by hand). See the [note on the search box over the history](../../design/notes/blame-from-changed-file-and-search-box.md), [`main_window/history_search.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window/history_search.rs) and [search and the finder](../../guide/search-and-finder.md).
 
 ## Not seen on a screen
 

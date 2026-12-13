@@ -12,9 +12,11 @@
 
 The project began with research into the early, free versions of GitKraken, from the open beta of January 2016 to version 3.3.2 of December 2017 ([research](../../research/early-gitkraken-features-and-design.md)). The research found that nearly every signature feature shipped within about 90 days of the open beta, and that later releases in that era added refinements rather than new concepts. The feature vision is the whole intended surface; the roadmap splits it into iterations.
 
+The research names three boundaries for the era: the fully free period (January to July 2016), the free core with a paid add-on (to December 2017), and an outer limit at version 4.0 (August 2018).
+
 ## Options considered
 
-The research names three boundaries for the era: the fully free period (January to July 2016), the free core with a paid add-on (to December 2017), and an outer limit at version 4.0 (August 2018). The record does not say why the chosen boundary was preferred.
+The record names no alternatives, and does not say whether the research's three boundaries were weighed as options.
 
 ## Decision
 
@@ -22,7 +24,7 @@ Base scope: The 2016 core of early GitKraken plus its 2016 to 2017 refinements. 
 
 ## Consequences
 
-The mockups were drawn for this surface ([DES-0017: The mockups of the menus, diff, history and blame, merge tool, rebase and finder are approved as designed](0017-screen-mockups-approved.md)). A few features of later years are added on purpose ([DES-0007: Repository tabs, split and inline diffs, word-level diff and interactive rebase are added from later eras](0007-later-era-extras.md)) and a few of the era are left out ([DES-0008: Git Flow, submodules, Git LFS, Git hooks and profiles are not in the vision](0008-not-in-the-vision.md)).
+The mockups were drawn for this surface ([DES-0017](0017-screen-mockups-approved.md)). A few features of later years are added on purpose ([DES-0007](0007-later-era-extras.md)) and a few of the era are left out ([DES-0008](0008-not-in-the-vision.md)).
 
 ## As built
 

@@ -26,7 +26,7 @@ The header stays in view while the user scrolls a long file list.
 
 ## As built
 
-In use in 0.5.1. See [commit details and the diff](../../guide/commit-details-and-diff.md).
+In use in 0.5.1 ([`shell/commit_details/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/commit_details/view.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

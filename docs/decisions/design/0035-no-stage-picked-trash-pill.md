@@ -10,7 +10,7 @@
 
 ## Context
 
-The write controls of the diff are drawn disabled in milestone 1 ([DES-0023: Stage, Discard, hunk and line controls on a commit's diff are drawn disabled](0023-write-controls-drawn-disabled.md)). The mockup has more of them than were drawn.
+The write controls of the diff are drawn disabled in milestone 1 ([DES-0023](0023-write-controls-drawn-disabled.md)). The mockup has more of them than were drawn.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Disabled controls: PROPOSAL: no "Stage picked", no trash icon and no pill on the
 
 ## Consequences
 
-Fewer dead controls on screen. They come back when staging is built.
+These controls are absent rather than disabled.
 
 ## As built
 
-In use in 0.5.1.
+In use in 0.5.1, in the diff view ([`diff/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/view.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

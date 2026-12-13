@@ -26,7 +26,7 @@ The diff looks and behaves the same everywhere: modes, word diff, ignore whitesp
 
 ## As built
 
-The screen stacks two headers on the right side: a strip that names the commit, and the diff view's own file header ([file history screen note](../../design/notes/file-history-screen.md)). See [file history and blame](../../guide/file-history-and-blame.md).
+The diff side is [`history/diff_pane.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/diff_pane.rs). The screen stacks two headers on the right side: a strip that names the commit, and the diff view's own file header ([file history screen note](../../design/notes/file-history-screen.md)). See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

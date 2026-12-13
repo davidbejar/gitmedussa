@@ -10,7 +10,7 @@
 
 ## Context
 
-The design round needed a form in which the maintainer could see and judge each screen before any product code existed, and before the technology was chosen.
+In the project's process the design round came before the architecture and framework decisions. The record does not give further reasoning.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Design review format: Interactive HTML mockup, iterated until approved. It is a 
 
 ## Consequences
 
-The approved screens are kept as mockup sources in the repository and are the reference for every build brief. The technology was chosen afterwards, separately (a Rust core with the GPUI toolkit). Later design questions were also settled on mock-up sheets, for example the snake head ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)) and the stash head ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)).
+The approved screens are kept as mockup sources in the repository and are the reference for every build brief. The technology was chosen afterwards, separately (a Rust core with the GPUI toolkit). Later design questions were also settled on mock-up sheets, for example the snake head ([DES-0071](0071-wip-snake-head-and-tail.md)) and the stash head ([DES-0112](0112-stash-rows-lesser-snake-head.md)).
 
 ## As built
 

@@ -22,11 +22,11 @@ Hunk header and hatch: PROPOSAL: no function name after `@@`; the hunk header al
 
 ## Consequences
 
-The header is shorter and always regular in form.
+The hunk header and the hatch differ from the mockup in these four points.
 
 ## As built
 
-In use in 0.5.1.
+In use in 0.5.1. The hatch and the rows are drawn in [`diff/body.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/body.rs). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

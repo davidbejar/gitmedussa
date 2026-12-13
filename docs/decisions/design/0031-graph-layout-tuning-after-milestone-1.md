@@ -22,11 +22,11 @@ Graph layout tuning: Messages cut short and lanes wider than needed come after m
 
 ## Consequences
 
-Both effects remain in milestone 1. The user can widen the message by dragging the column edges ([DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)).
+Both effects remain in milestone 1. The user can widen the message by dragging the column edges ([DES-0119](0119-draggable-dividers.md)).
 
 ## As built
 
-Not built. Lane compaction and a wider message column are open points after milestone 1. See [limits](../../guide/limits.md).
+Not built. Lane compaction and a wider message column are open points after milestone 1. The lane layout is [`layout/lanes.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/layout/lanes.rs). See [limits](../../guide/limits.md).
 
 ## Related
 

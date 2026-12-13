@@ -1,4 +1,4 @@
-# DES-0092: What is saved, when it is written, and how a settings file is restored
+# DES-0092: Settings are written 0.4 s after a change, off the main thread, and an unreadable file is kept, not replaced
 
 | Field | Value |
 |---|---|
@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided what is saved between launches ([DES-0087: Open tabs, recent repositories and view choices are saved between launches](0087-saved-between-launches.md)). The build had to decide the details: which keys, when the file is written, what happens with a file from a newer version or a damaged one.
+The maintainer decided what is saved between launches ([DES-0087](0087-saved-between-launches.md)). The build had to decide the details: which keys, when the file is written, what happens with a file from a newer version or a damaged one.
 
 ## Options considered
 
@@ -38,7 +38,7 @@ Writing is batched and done off the main thread. A crash right after changing a 
 
 ## As built
 
-Fix round 0.5.1 changed one point: the graph's column widths now have a change event, so the sentence that the column widths "have no change event" no longer holds for them; it still holds for the folds ([graph column edges note](../../design/notes/graph-column-edges.md)). The divider sizes and the left panel's collapsed state are saved since 0.5.1 ([DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md)). The code is in [`session/`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/session/saver.rs) and the core's [`settings/`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/settings/store.rs). Every key is described in [the settings file](../../development/settings-file.md); see also [settings](../../guide/settings.md).
+Fix round 0.5.1 changed one point: the graph's column widths now have a change event, so the sentence that the column widths "have no change event" no longer holds for them; it still holds for the folds ([graph column edges note](../../design/notes/graph-column-edges.md)). The divider sizes and the left panel's collapsed state are saved since 0.5.1 ([DES-0121](0121-sizes-saved-one-set.md)). The code is in [`session/`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/session/saver.rs) and the core's [`settings/`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/settings/store.rs). Every key is described in [the settings file](../../development/settings-file.md); see also [settings](../../guide/settings.md).
 
 ## Related
 

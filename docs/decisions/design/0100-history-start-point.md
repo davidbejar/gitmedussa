@@ -22,11 +22,11 @@ Where a file's history starts: Asked where the history starts, the maintainer an
 
 ## Consequences
 
-The later commits are offered by a line at the top ([DES-0101: A "Show N later commits" line adds the file's later commits on the checked-out branch](0101-show-later-commits.md)).
+The later commits are offered by a line at the top ([DES-0101](0101-show-later-commits.md)).
 
 ## As built
 
-Following renames goes on through copies too, and a merge is a row when the file differs from its first parent ([file history screen note](../../design/notes/file-history-screen.md)). Every row is kept in memory, about 158 bytes for a realistic row, 15.8 MB for 100,000 rows counting the rows' chunks only. See [file history and blame](../../guide/file-history-and-blame.md).
+Following renames goes on through copies too, and a merge is a row when the file differs from its first parent ([file history screen note](../../design/notes/file-history-screen.md)). The rows are read by [`history/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/source.rs). Every row is kept in memory, about 158 bytes for a realistic row, 15.8 MB for 100,000 rows counting the rows' chunks only. See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

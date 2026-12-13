@@ -10,7 +10,7 @@
 
 ## Context
 
-The one period screenshot of an early GitKraken commit menu, a right-click on a branch label, shows "Edit commit message" among the commit actions, between "Reset master to this commit" and "Revert commit" ([research](../../research/early-gitkraken-features-and-design.md)). Editing a message rewrites history, so whether to keep it was a question.
+The one period screenshot of an early GitKraken commit menu, a right-click on a branch label, shows "Edit commit message" among the commit actions, between "Reset master to this commit" and "Revert commit" ([research](../../research/early-gitkraken-features-and-design.md)). The record's only reason is "as in the original".
 
 ## Options considered
 

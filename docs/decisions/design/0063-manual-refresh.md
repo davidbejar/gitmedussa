@@ -10,7 +10,7 @@
 
 ## Context
 
-Iteration 3 added automatic refresh: gitMedussa watches the repository and updates when it changes. A watch can fail (some folders cannot be watched), so the user needs a way to refresh by hand.
+Iteration 3 added automatic refresh: gitMedussa watches the repository and updates when it changes. Some folders cannot be watched ([DES-0064](0064-status-bar-notes.md)).
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The toolbar button has no place in the mockup; its placement and glyph were acce
 
 ## As built
 
-The finder also has a "Refresh" command ([DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md)). See [keyboard shortcuts](../../guide/shortcuts.md).
+The keys and the menu item are set up in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs); the button is in [`shell/toolbar.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/toolbar.rs). The finder also has a "Refresh" command ([DES-0083](0083-finder-commands.md)). See [keyboard shortcuts](../../guide/shortcuts.md).
 
 ## Related
 

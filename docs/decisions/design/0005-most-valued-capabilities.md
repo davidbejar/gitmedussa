@@ -10,7 +10,7 @@
 
 ## Context
 
-Early GitKraken had many features. The maintainer named the ones that matter most, so that the roadmap could order the work and a trade-off could be settled in their favour.
+Early GitKraken had many features. The maintainer named the ones that matter most. The record does not say how the list is to be used.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The roadmap builds the graph first (iteration 1), then the diff (iteration 2), t
 
 ## As built
 
-Version 0.5.1 has the multi-branch graph, the diff views, file history and blame. It has a right-click menu only on file rows ([DES-0099: A file's history is opened from the diff header, a row icon or a three-item right-click menu](0099-history-ways-in.md)); there is no right-click menu on commits or branches and no drag and drop yet. See the [limits](../../guide/limits.md).
+Version 0.5.1 has the multi-branch graph, the diff views, file history and blame. It has a right-click menu only on file rows ([DES-0099](0099-history-ways-in.md)); there is no right-click menu on commits or branches and no drag and drop yet. See the [limits](../../guide/limits.md).
 
 ## Related
 

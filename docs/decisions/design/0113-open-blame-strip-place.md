@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided that the two blame switches sit "in the header beside \"Show blame\"" ([DES-0106: Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start](0106-blame-switches.md)). The package's author put "Detect moved lines", "Detect copied lines", the progress sign and "Stop" in a strip of 34 px above the lines, shown while blame is on, because the switches do not fit beside the Diff / File switch in the centre column: in the test window they overlapped it. The iteration 5 outcome, written on 2026-12-12, lists this among the open points.
+The maintainer decided that the two blame switches sit "in the header beside \"Show blame\"" ([DES-0106](0106-blame-switches.md)). The package's author put "Detect moved lines", "Detect copied lines", the progress sign and "Stop" in a strip of 34 px above the lines, shown while blame is on, because the switches do not fit beside the Diff / File switch in the centre column: in the test window they overlapped it. The iteration 5 outcome, written on 2026-12-12, lists this among the open points.
 
 ## The question
 
@@ -18,7 +18,7 @@ Open point for the maintainer (not decided): The strip's place (above the lines,
 
 ## Options considered: what each answer would change
 
-- Keep the strip above the lines: the header stays uncluttered, and the switches are seen only while blame is on.
+- Keep the strip above the lines: the switches, the progress sign and "Stop" stay in a 34 px strip shown only while blame is on.
 - Put the switches in the header, as decided: the record says they overlapped the Diff / File switch in the test window, so the header would need another layout.
 
 ## Decision

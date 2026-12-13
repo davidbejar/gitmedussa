@@ -10,7 +10,7 @@
 
 ## Context
 
-Each section of the left panel needs an order a user can predict.
+Each section of the left panel lists its items in an order. The record does not give the reasoning for the order chosen.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The checked-out branch is found by its tick, not by being moved to the top.
 
 ## As built
 
-See [panels and layout](../../guide/panels-and-layout.md).
+The order is set in the core ([`panel/collate.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/collate.rs), [`panel/version.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/version.rs)). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Related
 

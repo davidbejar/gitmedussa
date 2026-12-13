@@ -10,7 +10,7 @@
 
 ## Context
 
-The rule of 2026-12-10 ends a manual choice for the right panel at the next selection change ([DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md)). Fix round 0.5.1 decided that collapsed states are saved ([DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md)). Package 4 kept the rule and saves nothing for the right panel: at a restart nothing is selected, so the panel is collapsed whatever was saved.
+The rule of 2026-12-10 ends a manual choice for the right panel at the next selection change ([DES-0076](0076-right-panel-collapsible.md)). Fix round 0.5.1 decided that collapsed states are saved ([DES-0121](0121-sizes-saved-one-set.md)). Package 4 kept the rule and saves nothing for the right panel: at a restart nothing is selected, so the panel is collapsed whatever was saved.
 
 The package 4 note words it: **Open question for the maintainer** (not decided): should a details panel the user closed by hand stay closed (and one opened by hand stay open) across selection changes, and across restarts? Today's rule (2026-12-10) ends the manual choice at the next selection change, so nothing is saved for the right panel.
 

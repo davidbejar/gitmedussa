@@ -10,7 +10,7 @@
 
 ## Context
 
-The node of the work-in-progress row in iteration 1 was dashed and could pass for a loading spinner (see [DES-0055: The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD](0055-wip-row-only-with-changes.md)). The research notes that the artwork of a dotted hollow circle for work in progress comes from later-era documents ([research](../../research/early-gitkraken-features-and-design.md)).
+The node of the work-in-progress row in iteration 1 was dashed and could pass for a loading spinner (see [DES-0055](0055-wip-row-only-with-changes.md)). The research notes that the artwork of a dotted hollow circle for work in progress comes from later-era documents ([research](../../research/early-gitkraken-features-and-design.md)).
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The ring was built in iteration 3.
 
 ## As built
 
-Replaced on 2026-12-10 by a snake head ([DES-0070: The uncommitted-changes row is marked by the logo's snake head (first version)](0070-wip-snake-head-first.md)), itself reworked the same day ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)). The approved mockups still show the old circle.
+Replaced on 2026-12-10 by a snake head ([DES-0070](0070-wip-snake-head-first.md)), itself reworked the same day ([DES-0071](0071-wip-snake-head-and-tail.md)). The approved mockups still show the old circle.
 
 ## Related
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-gitMedussa is dark only ([DES-0011: gitMedussa has a dark theme only](0011-dark-theme-only.md)). On Windows the title bar was white above a dark window.
+gitMedussa is dark only ([DES-0011](0011-dark-theme-only.md)). On Windows the system draws the window's title bar.
 
 ## Options considered
 

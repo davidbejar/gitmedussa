@@ -22,11 +22,11 @@ The record names no alternatives.
 
 ## Consequences
 
-The history answers "what have I changed" as well as "what changed before".
+The history covers the file on disk as well as its commits.
 
 ## As built
 
-How the row is built, when it appears, how a staged rename is shown and its known limits are in the [history uncommitted row note](../../design/notes/history-uncommitted-row.md). In fix round 0.5.1 it became a real row with a "WIP" marker and a detail line ([DES-0126: The history's "Uncommitted changes" row looks like a real row, with a marker and a detail line](0126-uncommitted-row-real-row.md)), and "File blame" from an uncommitted file opens on it ([DES-0124: "File blame" on an uncommitted file opens the history on the "Uncommitted changes" row, File side, blame on](0124-blame-from-uncommitted-opens-uncommitted-row.md)). The code is in [`history/uncommitted.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/uncommitted.rs). See [file history and blame](../../guide/file-history-and-blame.md).
+How the row is built, when it appears, how a staged rename is shown and its known limits are in the [history uncommitted row note](../../design/notes/history-uncommitted-row.md). In fix round 0.5.1 it became a real row with a "WIP" marker and a detail line ([DES-0126](0126-uncommitted-row-real-row.md)), and "File blame" from an uncommitted file opens on it ([DES-0124](0124-blame-from-uncommitted-opens-uncommitted-row.md)). The code is in [`history/uncommitted.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/uncommitted.rs). See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

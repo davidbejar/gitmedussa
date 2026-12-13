@@ -22,11 +22,11 @@ Finder contents: One box offers: open and recent repositories; branches, tags an
 
 ## Consequences
 
-The finder does not list every tracked file, and does not open a file's history; iteration 5 kept it so ([DES-0099: A file's history is opened from the diff header, a row icon or a three-item right-click menu](0099-history-ways-in.md)).
+The finder does not list every tracked file, and does not open a file's history; iteration 5 kept it so ([DES-0099](0099-history-ways-in.md)).
 
 ## As built
 
-The groups are BRANCHES, COMMANDS, FILES and REPOSITORIES. The details of each source are in [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md). See [search and the finder](../../guide/search-and-finder.md).
+The groups are BRANCHES, COMMANDS, FILES and REPOSITORIES ([`finder/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/view.rs)). The details of each source are in [DES-0090](0090-finder-sources-package-13.md). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

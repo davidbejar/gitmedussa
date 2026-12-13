@@ -22,11 +22,11 @@ Short count: In a narrow window the count reads "2/2" in place of "2 of 2", and 
 
 ## Consequences
 
-The count fits beside the new arrows ([DES-0095: Two arrow buttons in the search box go to the previous and next match](0095-search-arrows.md)).
+The record gives no further reason.
 
 ## As built
 
-See [search and the finder](../../guide/search-and-finder.md).
+The count is drawn by [`shell/search_box.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/search_box.rs). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

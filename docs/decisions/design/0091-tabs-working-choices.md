@@ -1,4 +1,4 @@
-# DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories
+# DES-0091: New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls
 
 | Field | Value |
 |---|---|
@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided that background tabs stay loaded and that an open folder switches to its tab ([DES-0086: A background tab stays loaded, and opening an open folder switches to its tab](0086-tabs-background-loaded.md)), and set the tab keys ([DES-0085: Cmd/Ctrl+P opens the finder, Cmd/Ctrl+Shift+P its commands, Cmd/Ctrl+F the search, Cmd/Ctrl+1..9 and Ctrl+Tab switch tabs](0085-keys-finder-search-tabs.md)). The build had to settle many details of how tabs behave.
+The maintainer decided that background tabs stay loaded and that an open folder switches to its tab ([DES-0086](0086-tabs-background-loaded.md)), and set the tab keys ([DES-0085](0085-keys-finder-search-tabs.md)). The build had to settle many details of how tabs behave.
 
 ## Options considered
 
@@ -44,7 +44,7 @@ The tab strip never wraps onto a second line. The right panel's state is not car
 
 ## As built
 
-In use in 0.5.1. Once a tab has loaded, it is saved with the repository's root folder ([DES-0097: A loaded tab is saved with the repository's root folder, not the folder that was opened](0097-saved-root-folder.md)). The code is in [`shell/tab_bar.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/tab_bar.rs) and [`main_window/tabs.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window/tabs.rs). See [tabs](../../guide/tabs.md).
+In use in 0.5.1. Once a tab has loaded, it is saved with the repository's root folder ([DES-0097](0097-saved-root-folder.md)). The code is in [`shell/tab_bar.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/tab_bar.rs) and [`main_window/tabs.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window/tabs.rs). See [tabs](../../guide/tabs.md).
 
 ## Related
 

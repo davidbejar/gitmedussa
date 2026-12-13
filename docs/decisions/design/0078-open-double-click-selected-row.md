@@ -10,7 +10,7 @@
 
 ## Context
 
-A click on the selected row clears the selection, and the right panel collapses ([DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md)).
+A click on the selected row clears the selection, and the right panel collapses ([DES-0076](0076-right-panel-collapsible.md)).
 
 ## The question
 
@@ -18,7 +18,7 @@ The build's working choice (6): "only the first press of a click clears the sele
 
 ## Options considered: what each answer would change
 
-The record names no alternatives. As built, a double click on the selected row makes the panel collapse and open again and asks for the commit's details once more. A different rule would avoid that flicker and the repeated request; the record does not propose one.
+The record names no alternative rule. As built, a double click on the selected row makes the panel collapse and open again and asks for the commit's details once more.
 
 ## Decision
 

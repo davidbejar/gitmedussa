@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer asked for draggable edges in the graph in a window that did not seem to have them. They existed since 0.5.0, but the default window is the compact layout, which has no header ([DES-0012: A graph row shows labels, graph, message and relative date; author, date and SHA columns can be switched on](0012-graph-row-early-style.md)). Package 6 recorded: **Not changed, and open for the maintainer.** The compact layout, which is the default window, has no header, so the edges there are findable only by the hover line. Whether the compact layout should get a header or a visible resting mark is a design decision that is not made.
+The maintainer asked for draggable edges in the graph in a window that did not seem to have them. They existed since 0.5.0, but the default window is the compact layout, which has no header ([DES-0012](0012-graph-row-early-style.md)). Package 6 recorded: **Not changed, and open for the maintainer.** The compact layout, which is the default window, has no header, so the edges there are findable only by the hover line. Whether the compact layout should get a header or a visible resting mark is a design decision that is not made.
 
 ## The question
 
@@ -18,7 +18,7 @@ As the roadmap words it (item 5): *The compact graph layout has no column header
 
 ## Options considered: what each answer would change
 
-The roadmap names the two answers, a header or a visible resting mark, and states that today there is neither; it does not say what each would change. A visible resting mark is the same question as the divider look for every edge ([DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md)).
+The roadmap names the two answers, a header or a visible resting mark, and states that today there is neither; it does not say what each would change. A visible resting mark is the same question as the divider look for every edge ([DES-0133](0133-open-divider-look.md)).
 
 ## Decision
 

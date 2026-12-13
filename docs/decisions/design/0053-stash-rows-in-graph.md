@@ -22,11 +22,11 @@ Stash rows: Each stash is its own row in the graph, attached to the commit it wa
 
 ## Consequences
 
-A stash is seen where it belongs in the history. How older stashes could be listed safely was a point to verify (see [DES-0061: A file that needs a filter program is listed, and its diff says the diff is not available](0061-files-that-need-a-filter.md)).
+A stash is seen where it belongs in the history. How older stashes could be listed safely was a point to verify (see [DES-0061](0061-files-that-need-a-filter.md)).
 
 ## As built
 
-Two changes followed. A "STASH" badge was added in front of the message ([DES-0075: Stash rows carry a "STASH" badge in front of their message](0075-stash-badge.md)), and in fix round 0.5.1 the dashed square in the full graph became a lesser snake head ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)); the one-column graph beside a diff keeps a small dashed square. A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its helper commits visible, a known limit. See [the commit graph](../../guide/graph.md) and [limits](../../guide/limits.md).
+Two changes followed. A "STASH" badge was added in front of the message ([DES-0075](0075-stash-badge.md)), and in fix round 0.5.1 the dashed square in the full graph became a lesser snake head ([DES-0112](0112-stash-rows-lesser-snake-head.md)); the one-column graph beside a diff keeps a small dashed square. Stashes are read in the core ([`load/stashes.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/load/stashes.rs)). A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its helper commits visible, a known limit. See [the commit graph](../../guide/graph.md) and [limits](../../guide/limits.md).
 
 ## Related
 

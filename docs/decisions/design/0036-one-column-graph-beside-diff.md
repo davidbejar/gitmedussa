@@ -22,7 +22,7 @@ One-column graph beside the diff: Not built. Recommended as a package of its own
 
 ## Consequences
 
-While a diff is open the user still sees the history and can select another commit; the diff follows the selection (accepted 2026-12-08, roadmap). The markers of the full graph are repeated there in small form: the snake head of the uncommitted row ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)), and a small dashed square for stashes ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)).
+While a diff is open the user still sees the history and can select another commit; the diff follows the selection (accepted 2026-12-08, roadmap). The markers of the full graph are repeated there in small form: the snake head of the uncommitted row ([DES-0071](0071-wip-snake-head-and-tail.md)), and a small dashed square for stashes ([DES-0112](0112-stash-rows-lesser-snake-head.md)).
 
 ## As built
 

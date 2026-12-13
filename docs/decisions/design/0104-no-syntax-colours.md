@@ -10,7 +10,7 @@
 
 ## Context
 
-The history mockup may suggest coloured code. Syntax colouring costs memory and work for every file shown.
+The history mockup draws syntax colours: the as-built table of the File view lists them as a difference ([file view and blame note](../../design/notes/file-view-and-blame.md)). The roadmap keeps syntax colouring for a later milestone, to be checked against the memory budget.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The File view's text is one colour. The diff view has none either.
 
 ## As built
 
-Syntax colouring is an open point of the roadmap for a later milestone, to be measured against the memory budget first. See [limits](../../guide/limits.md).
+No colouring is applied ([`history/file_view/body.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/file_view/body.rs)). Syntax colouring is an open point of the roadmap for a later milestone, to be measured against the memory budget first. See [limits](../../guide/limits.md).
 
 ## Related
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-When the user selects the work-in-progress row, the right panel shows what is uncommitted. Early GitKraken's staging panel had "Unstaged Files (n)" above "Staged Files (n)" ([research](../../research/early-gitkraken-features-and-design.md)). A large repository can have many thousands of untracked or changed files.
+When the user selects the work-in-progress row, the right panel shows what is uncommitted. Early GitKraken's staging panel had "Unstaged Files (n)" above "Staged Files (n)" ([research](../../research/early-gitkraken-features-and-design.md)).
 
 ## Options considered
 
@@ -22,11 +22,11 @@ The three lists: The right panel has three lists, Staged, Unstaged and Untracked
 
 ## Consequences
 
-A huge number of changes cannot slow the panel. A file past the first 1,000 entries has no row in the file history's uncommitted row either ([history uncommitted row note](../../design/notes/history-uncommitted-row.md)).
+A file past the first 1,000 entries has no row in the file history's uncommitted row either ([history uncommitted row note](../../design/notes/history-uncommitted-row.md)).
 
 ## As built
 
-See [commit details and the diff](../../guide/commit-details-and-diff.md).
+The lists are [`shell/uncommitted/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/uncommitted/view.rs). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided that blame results "are shown as they arrive" ([DES-0106: Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start](0106-blame-switches.md)). When the user turns on "Detect moved lines" or "Detect copied lines", a new blame run starts. The package's author built: "A change of a switch clears the gutter and shows the new run's results as they arrive. The text does not move and the gutter keeps its width. Only one blame model is held at a time."
+The maintainer decided that blame results "are shown as they arrive" ([DES-0106](0106-blame-switches.md)). When the user turns on "Detect moved lines" or "Detect copied lines", a new blame run starts. The package's author built: "A change of a switch clears the gutter and shows the new run's results as they arrive. The text does not move and the gutter keeps its width. Only one blame model is held at a time."
 
 ## The question
 

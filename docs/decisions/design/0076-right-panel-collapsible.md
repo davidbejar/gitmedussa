@@ -10,7 +10,7 @@
 
 ## Context
 
-The right panel shows the selected commit's details. With nothing selected it was empty but still took its width. The maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is selected? In the case I saw that would allow the extra width to be visible and perhaps even more text of the commit messages."
+The right panel shows the selected commit's details. The maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is selected? In the case I saw that would allow the extra width to be visible and perhaps even more text of the commit messages."
 
 ## Options considered
 
@@ -24,11 +24,11 @@ So the panel is open while a commit, a stash or the uncommitted-changes row is s
 
 ## Consequences
 
-The commit message gets the width when nothing is selected. A choice made by hand lasts only until the selection changes, so nothing about the right panel's collapse is saved ([DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md)). The panel changes in one frame ([DES-0089: The right panel opens and closes in one frame, with no slide animation](0089-no-right-panel-slide.md)).
+The commit message gets the width when nothing is selected. A choice made by hand lasts only until the selection changes, so nothing about the right panel's collapse is saved ([DES-0128](0128-open-manual-details-choice-persists.md)). The panel changes in one frame ([DES-0089](0089-no-right-panel-slide.md)).
 
 ## As built
 
-The sixteen working choices of the build (strip width, stacked letters, the header arrow, the layout rule, the edge cases of Escape and clicks) are in the [right panel note](../../design/notes/right-panel-collapse.md); two of them are open questions ([DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md), [DES-0078: Open: a double click on the selected row clears and selects it again](0078-open-double-click-selected-row.md)). In fix round 0.5.1 the arrow was replaced by a side-bar glyph, the left panel became collapsible the same way, and Cmd+Alt+B / Ctrl+Alt+B toggles the right panel ([DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md), [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md)). The code is in [`shell/collapse.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/collapse.rs) and [`shell/panel_strip.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/panel_strip.rs). See [panels and layout](../../guide/panels-and-layout.md).
+The sixteen working choices of the build (strip width, stacked letters, the header arrow, the layout rule, the edge cases of Escape and clicks) are in the [right panel note](../../design/notes/right-panel-collapse.md); two of them are open questions ([DES-0077](0077-open-layout-when-right-panel-collapses.md), [DES-0078](0078-open-double-click-selected-row.md)). In fix round 0.5.1 the arrow was replaced by a side-bar glyph, the left panel became collapsible the same way, and Cmd+Alt+B / Ctrl+Alt+B toggles the right panel ([DES-0122](0122-collapsible-side-panels.md), [DES-0123](0123-panel-shortcuts.md)). The code is in [`shell/collapse.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/collapse.rs) and [`shell/panel_strip.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/panel_strip.rs). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Not seen on a screen
 

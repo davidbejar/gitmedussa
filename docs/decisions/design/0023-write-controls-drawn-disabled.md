@@ -22,11 +22,11 @@ Write controls on a commit's diff: Stage, Discard, hunk and line controls are dr
 
 ## Consequences
 
-The diff looks like the mockup, and the user can see where staging will be. Some of the mockup's controls were left out rather than drawn disabled ([DES-0035: The disabled diff controls leave out "Stage picked", the trash icon and the hunk header pill](0035-no-stage-picked-trash-pill.md)).
+The diff keeps the mockup's write controls, disabled. Some of the mockup's controls were left out rather than drawn disabled ([DES-0035](0035-no-stage-picked-trash-pill.md)).
 
 ## As built
 
-See [commit details and the diff](../../guide/commit-details-and-diff.md).
+The diff view is [`diff/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/view.rs). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

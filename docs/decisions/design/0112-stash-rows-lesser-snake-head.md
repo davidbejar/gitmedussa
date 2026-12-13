@@ -10,7 +10,7 @@
 
 ## Context
 
-Since iteration 3 a stash row was marked by a dashed square, as the mockup draws it ([DES-0053: Each stash is its own row in the graph, attached to the commit it was made on](0053-stash-rows-in-graph.md)), and since the fix round after iteration 3 by a "STASH" badge ([DES-0075: Stash rows carry a "STASH" badge in front of their message](0075-stash-badge.md)). The uncommitted-changes row had become a filled snake head on a banded tail ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)). In fix round 0.5.1 the maintainer chose a form for stashes from a mock-up sheet of variants.
+Since iteration 3 a stash row was marked by a dashed square, as the mockup draws it ([DES-0053](0053-stash-rows-in-graph.md)), and since the fix round after iteration 3 by a "STASH" badge ([DES-0075](0075-stash-badge.md)). The uncommitted-changes row had become a filled snake head on a banded tail ([DES-0071](0071-wip-snake-head-and-tail.md)). In fix round 0.5.1 the maintainer chose a form for stashes from a mock-up sheet of variants.
 
 ## Options considered
 
@@ -24,7 +24,7 @@ In the longer words of the iteration 3 table: Maintainer's decision, 2026-12-12,
 
 ## Consequences
 
-Stashes and uncommitted work are both snakes of the logo, told apart by filled against outlined, dashed tail against solid line, and the "STASH" badge. The one-column graph beside a diff keeps its small dashed square for stashes, an open point ([DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md)).
+Stashes and uncommitted work are both snakes of the logo, told apart by filled against outlined, dashed tail against solid line, and the "STASH" badge. The one-column graph beside a diff keeps its small dashed square for stashes, an open point ([DES-0129](0129-open-narrow-graph-d2.md)).
 
 ## As built
 

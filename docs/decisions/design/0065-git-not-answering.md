@@ -10,7 +10,7 @@
 
 ## Context
 
-A Git command can hang: a slow network drive, a lock, a huge repository. Stopping it silently could lose work the user wanted; waiting forever leaves the user with no answer.
+A Git command can stop producing output. The record does not give further reasoning for the rule.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The user decides. A long load that keeps producing rows is never interrupted.
 
 ## As built
 
-The notice has "Keep waiting" and "Stop" ([`shell/git_prompt.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/git_prompt.rs)). The rule for a large history was settled in the interview of 2026-12-08: it is not cut off while rows keep arriving; only 30 seconds without any output asks the question. An automatic refresh's command is stopped after 45 seconds without output and retried once after 3 minutes (architecture decisions). Git's silence note is cleared on every tab switch ([DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md)).
+The notice has "Keep waiting" and "Stop" ([`shell/git_prompt.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/git_prompt.rs)). The rule for a large history was settled in the interview of 2026-12-08: it is not cut off while rows keep arriving; only 30 seconds without any output asks the question. An automatic refresh's command is stopped after 45 seconds without output and retried once after 3 minutes (architecture decisions). Git's silence note is cleared on every tab switch ([DES-0091](0091-tabs-working-choices.md)).
 
 ## Related
 

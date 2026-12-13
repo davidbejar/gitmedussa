@@ -10,7 +10,7 @@
 
 ## Context
 
-A commit has a subject line, a message body, an author and a hash. Searching more fields finds more, but costs memory and time over 100,000 commits.
+A commit has a subject line, a message body, an author and a hash. The record does not give the reasoning for the fields chosen.
 
 ## Options considered
 

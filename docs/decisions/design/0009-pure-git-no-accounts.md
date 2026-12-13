@@ -10,7 +10,7 @@
 
 ## Context
 
-Early GitKraken made an account mandatory from version 1.5 (July 2016), and integrated with hosting services (GitHub, Bitbucket, later GitLab) for pull requests. The research records that users later cited the mandatory account against it ([research](../../research/early-gitkraken-features-and-design.md)).
+Early GitKraken made an account mandatory from version 1.5 (July 2016), and integrated with hosting services (GitHub, Bitbucket, later GitLab) for pull requests. ([research](../../research/early-gitkraken-features-and-design.md)). The record does not give the maintainer's reasoning.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ gitMedussa never asks for a password, a token or a login of its own. Whatever th
 
 ## As built
 
-Version 0.5.1 only reads repositories. Its code has no network code, and every Git run it starts is told not to use the network. The one link out is the GitHub address in the About card, opened in the browser on a click ([DES-0093: The version is shown in an About card with the logo, the name, the version line and a link](0093-about-dialog.md)). How the application handles your data is in [data handling](../../security/data-handling.md).
+Version 0.5.1 only reads repositories. Its code has no network code, and every Git run it starts is told not to use the network. The one link out is the GitHub address in the About card, opened in the browser on a click ([DES-0093](0093-about-dialog.md)). How the application handles your data is in [data handling](../../security/data-handling.md).
 
 ## Related
 

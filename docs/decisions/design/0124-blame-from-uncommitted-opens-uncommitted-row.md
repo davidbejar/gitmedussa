@@ -24,11 +24,11 @@ In the words of the package 8a note: "File blame" on a file of the uncommitted c
 
 ## Consequences
 
-The blame the user asked for is the one of the file they are editing.
+The blame shown is that of the file on disk, with its "Not committed yet" lines.
 
 ## As built
 
-"File history" from an uncommitted file is not changed: HEAD's commit stays selected on the Diff side. The first selection is held back until the panel's status answers whether the file differs, so no read or blame of HEAD's commit starts first. The working choices are in the [note on "File blame" from a changed file](../../design/notes/blame-from-changed-file-and-search-box.md). See [file history and blame](../../guide/file-history-and-blame.md).
+"File history" from an uncommitted file is not changed: HEAD's commit stays selected on the Diff side. The first selection is held back until the panel's status answers whether the file differs, so no read or blame of HEAD's commit starts first. The working choices are in the [note on "File blame" from a changed file](../../design/notes/blame-from-changed-file-and-search-box.md); the code is in [`main_window/history_uncommitted.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window/history_uncommitted.rs). See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Not seen on a screen
 

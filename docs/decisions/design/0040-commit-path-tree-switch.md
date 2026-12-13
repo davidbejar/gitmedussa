@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided that the file list has Path and Tree views with a switch ([DES-0024: The file list has both Path and Tree views, with a switch](0024-path-and-tree-file-list.md)). The mockup draws the switch only on the staging panel, so its form on the commit panel had to be chosen.
+The maintainer decided that the file list has Path and Tree views with a switch ([DES-0024](0024-path-and-tree-file-list.md)). The mockup draws the switch only on the staging panel, so its form on the commit panel had to be chosen.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The tree is one level deep: each folder is a row with its full path, and its fil
 
 ## As built
 
-In use in 0.5.1, also for stashes and the uncommitted lists.
+In use in 0.5.1, also for stashes and the uncommitted lists ([`file_list.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/file_list.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

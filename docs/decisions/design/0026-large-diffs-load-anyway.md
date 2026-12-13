@@ -10,7 +10,7 @@
 
 ## Context
 
-Lag on large files and large commits was a documented complaint about early GitKraken ([research](../../research/early-gitkraken-features-and-design.md)). A diff of hundreds of thousands of lines takes time and memory that the user may not want to spend by accident.
+The research into early GitKraken records lag on large files and large commits ([research](../../research/early-gitkraken-features-and-design.md)). The decision record itself does not give the reasoning.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Very large diffs: Not loaded until the user chooses "Load anyway".
 
 ## Consequences
 
-Opening a huge file costs nothing until the user confirms. The same limit and notice later serve the File view of the file history ([DES-0108: The File view uses the diff view's size limit, and blame starts after the text is shown and can be stopped](0108-history-large-files.md)).
+A very large diff is not read until the user confirms. The same limit and notice later serve the File view of the file history ([DES-0108](0108-history-large-files.md)).
 
 ## As built
 

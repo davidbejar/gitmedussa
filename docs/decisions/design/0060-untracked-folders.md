@@ -10,7 +10,7 @@
 
 ## Context
 
-Git reports a new folder that holds only untracked files as one entry. Listing every file inside it up front could mean thousands of rows (a build folder, for example).
+Git reports a new folder that holds only untracked files as one entry.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Untracked folders: An untracked folder is one row. It opens and closes with a ch
 
 ## Consequences
 
-The contents of an untracked folder are read only when asked for.
+The files of an untracked folder are listed only when it is opened.
 
 ## As built
 
-An untracked folder counts as one in the row's counts, and the 1,000 limit also applies inside it ([DES-0062: Conflicted files go in Unstaged, counts stay exact, and the three lists get the Path/Tree switch](0062-uncommitted-lists-details.md)).
+An untracked folder counts as one in the row's counts, and the 1,000 limit also applies inside it ([DES-0062](0062-uncommitted-lists-details.md)). Its files are read in the core ([`work_tree/folder.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/work_tree/folder.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

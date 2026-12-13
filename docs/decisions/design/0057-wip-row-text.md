@@ -10,7 +10,7 @@
 
 ## Context
 
-The work-in-progress row sits at the top of the graph when there are uncommitted changes ([DES-0055: The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD](0055-wip-row-only-with-changes.md)). It has no author, date or hash of its own.
+The work-in-progress row sits at the top of the graph when there are uncommitted changes ([DES-0055](0055-wip-row-only-with-changes.md)). It has no author, date or hash of its own.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Work-in-progress row text: "Uncommitted changes" followed by counts per kind (st
 
 ## Consequences
 
-The row says at a glance what kind of work is waiting.
+The counts tell the kinds of change apart.
 
 ## As built
 
-The row also carries a "WIP" badge in front of its text. See [the commit graph](../../guide/graph.md).
+The row also carries a "WIP" badge in front of its text ([`graph/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/view.rs)). See [the commit graph](../../guide/graph.md).
 
 ## Related
 

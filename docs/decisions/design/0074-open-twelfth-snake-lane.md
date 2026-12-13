@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer chose "Grow, up to 360 points (Recommended)", whose text says "to at most 360 points, twelve lanes" ([DES-0073: The graph column grows up to 360 points to show the snake's lane](0073-graph-grows-to-360-for-snake.md)). As built, 360 points show eleven lanes fully.
+The maintainer chose "Grow, up to 360 points (Recommended)", whose text says "to at most 360 points, twelve lanes" ([DES-0073](0073-graph-grows-to-360-for-snake.md)). As built, 360 points show eleven lanes fully.
 
 ## The question
 

@@ -24,11 +24,11 @@ Working choice, not the maintainer's: the badge is built by the same function as
 
 ## Consequences
 
-A stash and uncommitted work are told apart by the badge as well as by the marker. In fix round 0.5.1 the stash's marker changed too ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)).
+A stash and uncommitted work are told apart by the badge as well as by the marker. In fix round 0.5.1 the stash's marker changed too ([DES-0112](0112-stash-rows-lesser-snake-head.md)).
 
 ## As built
 
-See [the commit graph](../../guide/graph.md).
+The badge is drawn in [`graph/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/view.rs). See [the commit graph](../../guide/graph.md).
 
 ## Related
 

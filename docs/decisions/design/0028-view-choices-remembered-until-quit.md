@@ -26,7 +26,7 @@ A choice made on one commit holds for the next commit, until the program quits.
 
 ## As built
 
-Replaced in iteration 4: the view choices are saved between launches ([DES-0087: Open tabs, recent repositories and view choices are saved between launches](0087-saved-between-launches.md), [DES-0092: What is saved, when it is written, and how a settings file is restored](0092-saving-restoring-working-choices.md)).
+Replaced in iteration 4: the view choices are saved between launches ([DES-0087](0087-saved-between-launches.md), [DES-0092](0092-saving-restoring-working-choices.md)); they are held in [`diff/choices.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/choices.rs). See [settings](../../guide/settings.md).
 
 ## Related
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-In early GitKraken each commit node was a circle holding the author's picture inside a ring in the lane colour ([research](../../research/early-gitkraken-features-and-design.md)). Fetching pictures means asking a web service about each author, which costs time and sends the authors' email addresses away.
+In early GitKraken each commit node was a circle holding the author's picture inside a ring in the lane colour ([research](../../research/early-gitkraken-features-and-design.md)). The record does not give the reasoning.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Avatars: An initial or two in a coloured circle, for now. Fetching pictures is d
 
 ## Consequences
 
-No picture is fetched and no address leaves the machine. Whether pictures come later is still to be decided; if they do, they are off unless the user turns them on.
+No picture is fetched. Whether pictures come later is still to be decided; if they do, they are off unless the user turns them on.
 
 ## As built
 
-A commit with no name but an email takes its initials from the email; with neither, the circle shows "?". See [the commit graph](../../guide/graph.md).
+A commit with no name but an email takes its initials from the email; with neither, the circle shows "?" ([`graph/text.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/text.rs)). See [the commit graph](../../guide/graph.md).
 
 ## Related
 

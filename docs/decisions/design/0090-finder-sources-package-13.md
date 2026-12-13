@@ -1,4 +1,4 @@
-# DES-0090: How the finder lists and opens repositories, refs, files and commands
+# DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind
 
 | Field | Value |
 |---|---|
@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided what the finder offers ([DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md), [DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md)). Package 13 of iteration 4 built the finder's sources and commands, and had to decide many details: what choosing each item does, which files are listed, how paths look, what each item is called.
+The maintainer decided what the finder offers ([DES-0082](0082-finder-contents.md), [DES-0083](0083-finder-commands.md)). Package 13 of iteration 4 built the finder's sources and commands, and had to decide many details: what choosing each item does, which files are listed, how paths look, what each item is called.
 
 ## Options considered
 
@@ -40,7 +40,7 @@ The finder and the panels share one call for each action, so a branch chosen in 
 
 ## As built
 
-In use in 0.5.1. Iteration 5 made the home-folder shortening a decision ([DES-0110: The finder shortens the home folder to "~" in repository paths](0110-finder-home-tilde.md)). Since 0.5.1 the details command and the new branches command both show their key, and the branches command works with no tab open ([side panels note](../../design/notes/side-panels.md)). The code is in [`finder/sources.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/sources.rs) and [`finder/commands.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/commands.rs). See [search and the finder](../../guide/search-and-finder.md).
+In use in 0.5.1. Iteration 5 made the home-folder shortening a decision ([DES-0110](0110-finder-home-tilde.md)). Since 0.5.1 the details command and the new branches command both show their key, and the branches command works with no tab open ([side panels note](../../design/notes/side-panels.md)). The code is in [`finder/sources.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/sources.rs) and [`finder/commands.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/commands.rs). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

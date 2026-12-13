@@ -10,7 +10,7 @@
 
 ## Context
 
-A local branch that tracks a remote branch can be ahead of it (commits not pushed) or behind it (commits not pulled). Counting this for hundreds of branches on a large history takes time, and the panel must not wait for it.
+A local branch that tracks a remote branch can be ahead of it (commits not pushed) or behind it (commits not pulled). Counting takes time for hundreds of branches on a large history; the record sets a budget of 500 ms for 500 branches.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The panel appears first; the counts fill in.
 
 ## As built
 
-Replaced on 2026-12-10 by the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the next refresh": the counts are made in batches (the checked-out branch first, then the rows in view, then the rest), with up to four Git processes at once, and cached by the two commit ids; past a 3 s safety net only the checked-out branch is counted, and the next refresh tries again. The full record is in the architecture decisions and the [roadmap](../../roadmap.md#iteration-3-left-panel-uncommitted-changes-automatic-refresh). Since 0.5.1 the counts start only after a frame that draws the panel, so they wait while the panel is collapsed ([side panels note](../../design/notes/side-panels.md)).
+Replaced on 2026-12-10 by the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the next refresh": the counts are made in batches (the checked-out branch first, then the rows in view, then the rest), with up to four Git processes at once, and cached by the two commit ids; past a 3 s safety net only the checked-out branch is counted, and the next refresh tries again. The counting is in the core ([`panel/tracking.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/tracking.rs)). The full record is in the architecture decisions and the [roadmap](../../roadmap.md#iteration-3-left-panel-uncommitted-changes-automatic-refresh). Since 0.5.1 the counts start only after a frame that draws the panel, so they wait while the panel is collapsed ([side panels note](../../design/notes/side-panels.md)).
 
 ## Related
 

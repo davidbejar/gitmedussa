@@ -26,7 +26,7 @@ gitMedussa never writes into a repository in milestone 1, even to speed itself u
 
 ## As built
 
-The hint appears when the repository has no commit-graph file and at least 10,000 commits have loaded. See [limits](../../guide/limits.md).
+The hint appears when the repository has no commit-graph file and at least 10,000 commits have loaded; its text is in [`shell/messages.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/messages.rs). See [limits](../../guide/limits.md).
 
 ## Related
 

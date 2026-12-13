@@ -10,7 +10,7 @@
 
 ## Context
 
-The graph has a compact layout (no header; labels, graph, message, one date column) and a wide layout (a header and six columns), chosen by the width of the centre ([DES-0012: A graph row shows labels, graph, message and relative date; author, date and SHA columns can be switched on](0012-graph-row-early-style.md)). When the right panel collapses ([DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md)) the centre gets wider.
+The graph has a compact layout (no header; labels, graph, message, one date column) and a wide layout (a header and six columns), chosen by the width of the centre ([DES-0012](0012-graph-row-early-style.md)). When the right panel collapses ([DES-0076](0076-right-panel-collapsible.md)) the centre gets wider.
 
 ## The question
 
@@ -19,9 +19,9 @@ The build's working choice (4): "the layout of the commit list (wide or compact)
 ## Options considered: what each answer would change
 
 - Keep the choice: collapsing never switches the layout, no header comes or goes and the rows stay under the pointer; at the default window the wide layout does not appear while the panel is collapsed.
-- Switch to the wide layout when the panel collapses, as the build brief expected: the header and the author, date and SHA columns appear, and the rows move when the panel opens or closes.
+- Switch to the wide layout when the panel collapses, as the build brief expected: the wide layout and its column header would appear at the default window while the panel is collapsed, and would come and go as the panel opens and closes.
 
-The same question returned for the left panel in fix round 0.5.1 ([DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)).
+The same question returned for the left panel in fix round 0.5.1 ([DES-0134](0134-open-layout-with-left-panel-collapsed.md)).
 
 ## Decision
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-Stash rows of the full graph carry the D2 head since fix round 0.5.1 ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)). Its working choice (3): "the one-column graph beside a diff keeps its small dashed square for stashes (its marker is a smaller, separate drawing)".
+Stash rows of the full graph carry the D2 head since fix round 0.5.1 ([DES-0112](0112-stash-rows-lesser-snake-head.md)). Its working choice (3): "the one-column graph beside a diff keeps its small dashed square for stashes (its marker is a smaller, separate drawing)".
 
 ## The question
 

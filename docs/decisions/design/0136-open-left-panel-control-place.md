@@ -10,7 +10,7 @@
 
 ## Context
 
-The control that collapses a panel is the side-bar glyph in the panel's header ([DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)). Package 4 placed the left panel's "at the right end of the filter box's row, which gave up 36 points of its width for it".
+The control that collapses a panel is the side-bar glyph in the panel's header ([DES-0122](0122-collapsible-side-panels.md)). Package 4 placed the left panel's "at the right end of the filter box's row, which gave up 36 points of its width for it".
 
 ## The question
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-Since iteration 4, Enter and Shift+Enter move through the matches of a commit search ([DES-0079: Searching commits highlights matches and dims the rest; the graph is not filtered](0079-search-highlights-not-filters.md)). Nothing on screen showed that, and a mouse user had no way to move.
+Since iteration 4, Enter and Shift+Enter move through the matches of a commit search ([DES-0079](0079-search-highlights-not-filters.md)). The record does not give further reasoning.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The search can be stepped through with the mouse, and the accent shows what Ente
 
 ## As built
 
-See [search and the finder](../../guide/search-and-finder.md).
+The box is [`shell/search_box.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/search_box.rs). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

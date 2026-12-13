@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided what the finder lists ([DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md), [DES-0083: The finder's commands are what the app can do, plus the mockup's write commands greyed out](0083-finder-commands.md)). Which files and in what order were not asked.
+The maintainer decided what the finder lists ([DES-0082](0082-finder-contents.md), [DES-0083](0083-finder-commands.md)). Which files and in what order were not asked.
 
 ## Options considered
 
@@ -26,10 +26,10 @@ With nothing selected the finder lists no files.
 
 ## As built
 
-Refined when built: see [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md).
+Refined when built: see [DES-0090](0090-finder-sources-package-13.md). The files come from [`finder/sources.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/sources.rs). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 
-- [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md)
+- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md)
 
 Source: the former design decisions file, section "Iteration 4: search, finder, command palette, tabs", row "Finder working choices (not asked, not decisions)". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

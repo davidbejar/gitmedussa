@@ -10,7 +10,7 @@
 
 ## Context
 
-Blame on a long file with a long history is slow in Git itself. The text and the blame should not hold each other up, and a run the user no longer needs should not go on.
+Blame on a long file with a long history is slow in Git itself (roadmap, iteration 5 risks). The record does not give further reasoning.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The text appears first, then the blame fills in.
 
 ## As built
 
-Closing the screen, selecting another row, showing the Diff side, turning blame off and the Stop button each kill the `git` run. A line of more than 4,096 bytes shows its first 4,096 and a marker. See the [file view and blame note](../../design/notes/file-view-and-blame.md) and [file history and blame](../../guide/file-history-and-blame.md).
+Closing the screen, selecting another row, showing the Diff side, turning blame off and the Stop button each kill the `git` run (blame runs in the core, [`blame/run.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/blame/run.rs)). A line of more than 4,096 bytes shows its first 4,096 and a marker. See the [file view and blame note](../../design/notes/file-view-and-blame.md) and [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

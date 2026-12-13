@@ -10,7 +10,7 @@
 
 ## Context
 
-The approved diff mockup sets code in JetBrains Mono, a font that is not installed on Mac or Windows systems by default.
+The approved diff mockup sets code in JetBrains Mono.
 
 ## Options considered
 
@@ -25,11 +25,11 @@ Diff fonts: PROPOSAL: Menlo (macOS) and Consolas (Windows), not JetBrains Mono.
 
 ## Consequences
 
-No font is bundled. The File view of the file history uses the same monospace fonts ([file view note](../../design/notes/file-view-and-blame.md)).
+The File view of the file history uses the same monospace fonts ([file view note](../../design/notes/file-view-and-blame.md)).
 
 ## As built
 
-In use in 0.5.1. The roadmap still lists it as a proposal for the maintainer.
+In use in 0.5.1 ([`theme.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/theme.rs)). The roadmap still lists it as a proposal for the maintainer. See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

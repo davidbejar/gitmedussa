@@ -10,7 +10,7 @@
 
 ## Context
 
-Since iteration 3 the uncommitted-changes row was marked by a hollow ring and joined to `HEAD` by a dashed line ([DES-0056: The work-in-progress node is a hollow ring in the lane colour](0056-wip-node-hollow-ring.md)). On 2026-12-09 the maintainer said: "The dotted hollow circle that we use to indicate WIP not committed, we could use instead snake heads with the tongue out like in the logo of gitMedussa. It would align with the logo and I think would be a nice design touch." On 2026-12-10 he moved the idea into the fix round after iteration 3 (roadmap, iteration 3 outcome).
+Since iteration 3 the uncommitted-changes row was marked by a hollow ring and joined to `HEAD` by a dashed line ([DES-0056](0056-wip-node-hollow-ring.md)). On 2026-12-09 the maintainer said: "The dotted hollow circle that we use to indicate WIP not committed, we could use instead snake heads with the tongue out like in the logo of gitMedussa. It would align with the logo and I think would be a nice design touch." On 2026-12-10 he moved the idea into the fix round after iteration 3 (roadmap, iteration 3 outcome).
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The first version did not survive the maintainer's look on screen and led to the
 
 ## As built
 
-Replaced by [DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md).
+Replaced by [DES-0071](0071-wip-snake-head-and-tail.md).
 
 ## Related
 

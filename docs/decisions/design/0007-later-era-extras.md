@@ -10,7 +10,7 @@
 
 ## Context
 
-The base scope is the GitKraken of 2016 and 2017 ([DES-0006: The feature scope is the 2016 core of early GitKraken plus its 2016 to 2017 refinements](0006-base-scope-early-gitkraken.md)). The research places some well-known features later: the Hunk, Inline and Split diff views and word diff came with version 4.0 (August 2018), interactive rebase with version 5.0 (March 2019) and repository tabs with version 6.0 (June 2019). In the early era there were no repository tabs and exactly one diff presentation, a unified hunk view ([research](../../research/early-gitkraken-features-and-design.md)).
+The base scope is the GitKraken of 2016 and 2017 ([DES-0006](0006-base-scope-early-gitkraken.md)). The research places some well-known features later: the Hunk, Inline and Split diff views and word diff came with version 4.0 (August 2018), interactive rebase with version 5.0 (March 2019) and repository tabs with version 6.0 (June 2019). In the early era there were no repository tabs and exactly one diff presentation, a unified hunk view ([research](../../research/early-gitkraken-features-and-design.md)).
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The diff mockup draws four modes, and the main window mockup draws a tab strip. 
 
 ## As built
 
-Repository tabs came in iteration 4 ([DES-0086: A background tab stays loaded, and opening an open folder switches to its tab](0086-tabs-background-loaded.md)). The diff view has unified, split and inline layouts and word-level marks, since iteration 2. Interactive rebase changes the repository and is not built in milestone 1. See [tabs](../../guide/tabs.md) and [commit details and the diff](../../guide/commit-details-and-diff.md).
+Repository tabs came in iteration 4 ([DES-0086](0086-tabs-background-loaded.md)). The diff view has unified, split and inline layouts and word-level marks, since iteration 2. Interactive rebase changes the repository and is not built in milestone 1. See [tabs](../../guide/tabs.md) and [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

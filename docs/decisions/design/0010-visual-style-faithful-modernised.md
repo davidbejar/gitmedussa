@@ -22,7 +22,7 @@ Visual style: Faithful in spirit to early GitKraken, modernised: same layout, gr
 
 ## Consequences
 
-The layout and the graph's look follow the original; every colour, font and icon is gitMedussa's own ([DES-0013: gitMedussa uses only its own brand assets, never GitKraken's](0013-own-brand-assets.md)). The main window mockup fixed the palette and typeface ([DES-0015: The main window mockup is approved as the look and feel](0015-main-window-mockup-approved.md)).
+The layout and the graph's look follow the original; every colour, font and icon is gitMedussa's own ([DES-0013](0013-own-brand-assets.md)). The main window mockup fixed the palette and typeface ([DES-0015](0015-main-window-mockup-approved.md)).
 
 ## As built
 

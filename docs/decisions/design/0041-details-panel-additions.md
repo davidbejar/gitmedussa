@@ -22,11 +22,11 @@ Added to the details panel: PROPOSAL: a Committer row when it differs from the a
 
 ## Consequences
 
-The panel says more than the mockup where Git has more to say.
+The panel shows more than the mockup draws.
 
 ## As built
 
-Two parts changed later. Stashes are loaded since iteration 3 and have their own details ([DES-0054: Selecting a stash shows its message, date, branch and one list of everything it holds](0054-stash-details.md)). The copy button now shows "✓ Copied" for 1.5 seconds ([`shell/copy_button.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/copy_button.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
+Two parts changed later. Stashes are loaded since iteration 3 and have their own details ([DES-0054](0054-stash-details.md)). The copy button now shows "✓ Copied" for 1.5 seconds ([`shell/copy_button.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/copy_button.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

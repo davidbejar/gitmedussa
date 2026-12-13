@@ -26,7 +26,7 @@ A changed word in a comment or a message string is marked alone.
 
 ## As built
 
-In use in 0.5.1. Lines are paired by similarity, and very long lines and blocks get no word marks; the limits are in the architecture decisions.
+In use in 0.5.1. Lines are paired by similarity, and very long lines and blocks get no word marks; the limits are in the architecture decisions. The marks are computed in the core ([`diff/words.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/words.rs), [`diff/tokens.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/tokens.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

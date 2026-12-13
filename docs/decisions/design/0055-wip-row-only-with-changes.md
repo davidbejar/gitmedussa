@@ -22,11 +22,11 @@ Work-in-progress row: Drawn only when the repository has uncommitted changes; on
 
 ## Consequences
 
-The row means something: there is work not committed yet. Its text and node are set by [DES-0057: The work-in-progress row reads "Uncommitted changes" with counts per kind](0057-wip-row-text.md) and [DES-0056: The work-in-progress node is a hollow ring in the lane colour](0056-wip-node-hollow-ring.md).
+A clean repository has no such row. Its text and node are set by [DES-0057](0057-wip-row-text.md) and [DES-0056](0056-wip-node-hollow-ring.md).
 
 ## As built
 
-Since 2026-12-10 the dashed line is drawn as the banded, tapering tail of a snake whose head marks the row ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)). See [the commit graph](../../guide/graph.md).
+The row is built in [`graph/uncommitted.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/uncommitted.rs). Since 2026-12-10 the dashed line is drawn as the banded, tapering tail of a snake whose head marks the row ([DES-0071](0071-wip-snake-head-and-tail.md)). See [the commit graph](../../guide/graph.md).
 
 ![The uncommitted changes row in the graph](../../design/screenshots/uncommitted-changes.png)
 

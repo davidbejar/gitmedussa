@@ -10,7 +10,7 @@
 
 ## Context
 
-The first snake head ([DES-0070: The uncommitted-changes row is marked by the logo's snake head (first version)](0070-wip-snake-head-first.md)) did not look like the logo on screen. The maintainer judged it: "I think it doesn't look too much alike" to the logo. Two sheets of variants followed, mock-up sheets made for the decision and not kept in the repository.
+The first snake head ([DES-0070](0070-wip-snake-head-first.md)) did not look like the logo on screen. The maintainer judged it: "I think it doesn't look too much alike" to the logo. Two sheets of variants followed, mock-up sheets made for the decision and not kept in the repository.
 
 ## Options considered
 
@@ -24,7 +24,7 @@ Built: the head of panel J, a shield with rounded shoulders and a nearly flat bo
 
 ## Consequences
 
-The uncommitted work reads as a snake of the logo, rising from the commit it hangs from. The tail's path and the graph's width were settled the same day ([DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](0072-snake-tail-follows-head-lane.md), [DES-0073: The graph column grows up to 360 points to show the snake's lane](0073-graph-grows-to-360-for-snake.md)). In fix round 0.5.1 stash rows got a lesser form of the same head ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)). The approved mockup still shows the old circle and is not changed.
+The marker and the link to the commit form one drawing in the lane colour. The tail's path and the graph's width were settled the same day ([DES-0072](0072-snake-tail-follows-head-lane.md), [DES-0073](0073-graph-grows-to-360-for-snake.md)). In fix round 0.5.1 stash rows got a lesser form of the same head ([DES-0112](0112-stash-rows-lesser-snake-head.md)). The approved mockup still shows the old circle and is not changed.
 
 ## As built
 

@@ -22,11 +22,11 @@ Detached HEAD: A row "HEAD (detached at &lt;short hash&gt;)" with the tick, at t
 
 ## Consequences
 
-The user always sees what is checked out. The finder lists it as "Detached HEAD" ([DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md)).
+The user always sees what is checked out. The finder lists it as "Detached HEAD" ([DES-0090](0090-finder-sources-package-13.md)).
 
 ## As built
 
-See [panels and layout](../../guide/panels-and-layout.md).
+The row is made in the core ([`panel/model.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/model.rs)). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Related
 

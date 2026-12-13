@@ -10,7 +10,7 @@
 
 ## Context
 
-In early GitKraken a double-click on a branch checked it out ([research](../../research/early-gitkraken-features-and-design.md)). Milestone 1 does not check out, so the click had to mean something that only reads.
+In early GitKraken a double-click on a branch checked it out ([research](../../research/early-gitkraken-features-and-design.md)). Milestone 1 does not check out. The record does not give further reasoning.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Click: One click on an item scrolls the graph to its commit, selects it and show
 
 ## Consequences
 
-The left panel is a way to navigate the graph. The finder uses the same call for branches, tags and stashes ([DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md)).
+The left panel is a way to navigate the graph. The finder uses the same call for branches, tags and stashes ([DES-0090](0090-finder-sources-package-13.md)).
 
 ## As built
 
-See [panels and layout](../../guide/panels-and-layout.md).
+In [`shell/left_panel/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/left_panel/view.rs). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Related
 

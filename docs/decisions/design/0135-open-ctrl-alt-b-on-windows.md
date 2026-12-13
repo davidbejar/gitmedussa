@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided Ctrl+Alt+B toggles the right panel on Windows ([DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md)). Package 4 recorded: "On Windows Ctrl+Alt+B is bound outside text boxes only (`!TextInput`), because Ctrl+Alt is how AltGr arrives and AltGr+B types a character on some keyboards (Czech and Slovak); not tried on those keyboards."
+The maintainer decided Ctrl+Alt+B toggles the right panel on Windows ([DES-0123](0123-panel-shortcuts.md)). Package 4 recorded: "On Windows Ctrl+Alt+B is bound outside text boxes only (`!TextInput`), because Ctrl+Alt is how AltGr arrives and AltGr+B types a character on some keyboards (Czech and Slovak); not tried on those keyboards."
 
 ## The question
 

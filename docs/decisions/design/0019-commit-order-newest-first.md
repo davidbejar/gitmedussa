@@ -10,7 +10,7 @@
 
 ## Context
 
-A commit graph across many branches can be ordered in more than one way: by date, or so that each branch's commits stay together. The order decides where a commit appears in the list and how the lanes run. Decided in the interview before iteration 1.
+The graph lists every commit of every branch in one column of rows, so it needs one order. Decided in the interview before iteration 1. The record's only reason is "like GitKraken".
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Commit order: By date, newest first, like GitKraken.
 
 ## Consequences
 
-The newest work is at the top, under the uncommitted-changes row when there is one ([DES-0055: The work-in-progress row is drawn only when there are uncommitted changes, joined to HEAD](0055-wip-row-only-with-changes.md)).
+The newest commits are at the top, under the uncommitted-changes row when there is one ([DES-0055](0055-wip-row-only-with-changes.md)).
 
 ## As built
 
-The history is read with Git's date order (`--date-order`) over local branches, remote-tracking branches, tags and `HEAD`, and stashes appear as their own rows. See [the commit graph](../../guide/graph.md).
+The history is read with Git's date order (`--date-order`) over local branches, remote-tracking branches, tags and `HEAD`, and stashes appear as their own rows ([`graph.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/graph.rs)). See [the commit graph](../../guide/graph.md).
 
 ## Related
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-The three lists of uncommitted changes ([DES-0059: The right panel lists uncommitted changes as Staged, Unstaged and Untracked, at most 1,000 files each](0059-three-lists.md)) left some details open: where a conflicted file goes, what the counts mean when a list is cut, and whether the lists get the commit panel's Path/Tree switch.
+The three lists of uncommitted changes ([DES-0059](0059-three-lists.md)) left some details open: where a conflicted file goes, what the counts mean when a list is cut, and whether the lists get the commit panel's Path/Tree switch.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The graph row's counts can be larger than what the lists show.
 
 ## As built
 
-In use in 0.5.1. The Path or Tree choice of the uncommitted lists is saved between launches ([DES-0092: What is saved, when it is written, and how a settings file is restored](0092-saving-restoring-working-choices.md)).
+In use in 0.5.1 ([`shell/uncommitted/mod.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/uncommitted/mod.rs)). The Path or Tree choice of the uncommitted lists is saved between launches ([DES-0092](0092-saving-restoring-working-choices.md)).
 
 ## Related
 

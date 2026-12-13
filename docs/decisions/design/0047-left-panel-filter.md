@@ -26,7 +26,7 @@ A match inside a folder is never hidden by a fold. The counts do not change whil
 
 ## As built
 
-See [search and the finder](../../guide/search-and-finder.md). Since fix round 0.5.1 the filter's row also holds the control that collapses the panel ([DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)).
+The filter is [`panel/filter.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/filter.rs). See [search and the finder](../../guide/search-and-finder.md). Since fix round 0.5.1 the filter's row also holds the control that collapses the panel ([DES-0122](0122-collapsible-side-panels.md)).
 
 ## Related
 

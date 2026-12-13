@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided what the About card holds and how it is reached ([DES-0093: The version is shown in an About card with the logo, the name, the version line and a link](0093-about-dialog.md), [DES-0094: About is reached from the Mac's application menu and from a finder command on both systems](0094-reaching-about.md)). Taken by the author of package 2 of the 0.4.1 round; the maintainer has not decided them.
+The maintainer decided what the About card holds and how it is reached ([DES-0093](0093-about-dialog.md), [DES-0094](0094-reaching-about.md)). Taken by the author of package 2 of the 0.4.1 round; the maintainer has not decided them.
 
 ## Options considered
 

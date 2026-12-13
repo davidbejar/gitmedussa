@@ -10,7 +10,7 @@
 
 ## Context
 
-A repository's configuration can name a program, a clean filter, that Git runs on a file before comparing it; Git LFS works this way. Running a program named by a repository the user just opened is a risk, so gitMedussa does not run it.
+A repository's configuration can name a program, a clean filter, that Git runs on a file before comparing it; Git LFS works this way. gitMedussa's Git runs are built so that such programs do not run (architecture decisions; [threat model](../../security/threat-model.md)).
 
 ## Options considered
 
@@ -24,11 +24,11 @@ Two points were left to check, in the row "To verify": TO VERIFY, settled by the
 
 ## Consequences
 
-The user sees that the file changed, and why there is no diff.
+The file is listed, and the diff area says why there is no diff.
 
 ## As built
 
-Both points to verify were settled by package 2 of iteration 3: `git status` does run filters for some files, and the safe runs prevent it; older stashes are listed with a safe `log -g` (roadmap, open points). A file whose only change a clean filter hides has no row in the file history ([history uncommitted row note](../../design/notes/history-uncommitted-row.md)). How the application guards against repository programs is in the [threat model](../../security/threat-model.md).
+Both points to verify were settled by package 2 of iteration 3: `git status` does run filters for some files, and the safe runs prevent it; older stashes are listed with a safe `log -g` (roadmap, open points). The check is in the core ([`work_tree/attrs.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/work_tree/attrs.rs)). A file whose only change a clean filter hides has no row in the file history ([history uncommitted row note](../../design/notes/history-uncommitted-row.md)). How the application guards against repository programs is in the [threat model](../../security/threat-model.md).
 
 ## Related
 

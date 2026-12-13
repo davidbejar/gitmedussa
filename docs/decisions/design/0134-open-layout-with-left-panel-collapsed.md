@@ -10,7 +10,7 @@
 
 ## Context
 
-Package 4 recorded: The graph's layout (the wide or the compact form) follows the centre both panels would leave when open, as it did for the right panel, so collapsing the left panel gives the message column more room and switches no layout. The same rule for the right panel has been open since 2026-12-10 ([DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)).
+Package 4 recorded: The graph's layout (the wide or the compact form) follows the centre both panels would leave when open, as it did for the right panel, so collapsing the left panel gives the message column more room and switches no layout. The same rule for the right panel has been open since 2026-12-10 ([DES-0077](0077-open-layout-when-right-panel-collapses.md)).
 
 ## The question
 
@@ -18,7 +18,7 @@ As the roadmap words it (item 7): *With the left panel collapsed the graph stays
 
 ## Options considered: what each answer would change
 
-From the roadmap: "That would switch layout when a panel is collapsed." Keeping the rule means no header comes or goes and the rows stay under the pointer when a panel is collapsed.
+From the roadmap: "That would switch layout when a panel is collapsed."
 
 ## Decision
 

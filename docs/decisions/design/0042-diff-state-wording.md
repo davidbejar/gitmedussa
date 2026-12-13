@@ -26,7 +26,7 @@ The wording can be changed in one file.
 
 ## As built
 
-The strings are in [`diff/messages.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/messages.rs).
+The strings are in [`diff/messages.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/messages.rs). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

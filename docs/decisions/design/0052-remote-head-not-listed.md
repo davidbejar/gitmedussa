@@ -26,7 +26,7 @@ The Remote section lists only real remote branches.
 
 ## As built
 
-`origin/HEAD` is not shown in the left panel nor as a label in the graph.
+`origin/HEAD` is not shown in the left panel nor as a label in the graph ([`load/refs.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/load/refs.rs)). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Related
 

@@ -22,11 +22,11 @@ Commit details extras: Click a parent to jump to it; copy the hash; lines added 
 
 ## Consequences
 
-The file list is used with the mouse. A copy button was built once and used here and on the commit-graph hint ([DES-0029: The commit-graph hint has a copy button only; gitMedussa does not run the command](0029-commit-graph-hint-copy-only.md)).
+The file list is used with the mouse. A copy button was built once and used here and on the commit-graph hint ([DES-0029](0029-commit-graph-hint-copy-only.md)).
 
 ## As built
 
-The copy button shows "✓ Copied" for 1.5 seconds ([`shell/copy_button.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/copy_button.rs)); the working choice of iteration 2 had been no feedback ([DES-0041: The details panel adds a Committer row, the UTC offset, line counts and notes for special changes](0041-details-panel-additions.md)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
+The panel is [`shell/commit_details/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/commit_details/view.rs). The copy button shows "✓ Copied" for 1.5 seconds ([`shell/copy_button.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/copy_button.rs)); the working choice of iteration 2 had been no feedback ([DES-0041](0041-details-panel-additions.md)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

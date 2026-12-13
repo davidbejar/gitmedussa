@@ -10,7 +10,7 @@
 
 ## Context
 
-gitMedussa is inspired by early GitKraken and follows its layout and mood ([DES-0010: The visual style is faithful in spirit to early GitKraken, modernised](0010-visual-style-faithful-modernised.md)). Copying its brand would mislead users and take another company's work.
+gitMedussa is inspired by early GitKraken and follows its layout and mood ([DES-0010](0010-visual-style-faithful-modernised.md)). The record does not give further reasoning.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Brand assets: gitMedussa's own. GitKraken's name, logo, mascot, icons and images
 
 ## Consequences
 
-The logo, the icons and the glyphs are drawn for gitMedussa. The same care holds later: the side-bar glyph of fix round 0.5.1 is "our own drawing", "not a copy of another product's artwork" ([DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)).
+The logo, the icons and the glyphs are drawn for gitMedussa. The same care holds later: the side-bar glyph of fix round 0.5.1 is "our own drawing", "not a copy of another product's artwork" ([DES-0122](0122-collapsible-side-panels.md)).
 
 ## As built
 

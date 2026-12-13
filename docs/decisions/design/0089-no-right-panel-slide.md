@@ -10,7 +10,7 @@
 
 ## Context
 
-When the collapsible right panel was decided, the maintainer chose to have it change instantly, with the remark "We may put slide in iteration 4 if I observe it being too ugly" ([DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md)). The question came back in the interview for iteration 4.
+When the collapsible right panel was decided, the maintainer chose to have it change instantly, with the remark "We may put slide in iteration 4 if I observe it being too ugly" ([DES-0076](0076-right-panel-collapsible.md)). The question came back in the interview for iteration 4.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Right panel slide animation: Not built. "Number 2 is not needed, to me it looks 
 
 ## Consequences
 
-No animation runs when the panel opens or closes. The left panel's collapse of 0.5.1 is instant too.
+No animation runs when the panel opens or closes.
 
 ## As built
 
-See [panels and layout](../../guide/panels-and-layout.md).
+The panel is [`shell/right_panel.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/right_panel.rs). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Related
 

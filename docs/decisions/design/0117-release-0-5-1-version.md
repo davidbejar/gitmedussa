@@ -22,11 +22,11 @@ Version: This round is 0.5.1, in the workspace `Cargo.toml` only. It is released
 
 ## Consequences
 
-The version is shown in the About card as "Version 0.5.1" with the short commit ([DES-0093: The version is shown in an About card with the logo, the name, the version line and a link](0093-about-dialog.md)).
+The version is shown in the About card as "Version 0.5.1" with the short commit ([DES-0093](0093-about-dialog.md)).
 
 ## As built
 
-How releases are made is in [release](../../development/release.md).
+The version is the workspace version in [`Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.toml) and is read by [`version.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/version.rs). How releases are made is in [release](../../development/release.md).
 
 ## Related
 

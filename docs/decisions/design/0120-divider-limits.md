@@ -10,7 +10,7 @@
 
 ## Context
 
-Draggable edges ([DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)) need bounds, a way back to the default, and a rule for a window too small for the sizes the user chose.
+Draggable edges ([DES-0119](0119-draggable-dividers.md)) need bounds, a way back to the default, and a rule for a window too small for the sizes the user chose.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ Making the window small for a moment does not lose the user's sizes.
 
 ## As built
 
-The numbers, in points: left panel default 240, minimum 180, maximum 480; right panel 380, 280, 640; the centre keeps at least 360. History list 304, 220, 560; blame gutter 216, 140, 400. Graph labels default 184; author 132; date 104 (wide) and 108 (compact); SHA 68; the lanes column is chosen from the history. When the row is too short the right panel gives way first, then the left panel. On a graph edge a double-click resets the columns that edge moves ([DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md)). The details are in the [shared divider](../../design/notes/shared-divider.md), [graph column edges](../../design/notes/graph-column-edges.md) and [history dividers](../../design/notes/history-dividers.md) notes.
+The numbers, in points: left panel default 240, minimum 180, maximum 480; right panel 380, 280, 640; the centre keeps at least 360. History list 304, 220, 560; blame gutter 216, 140, 400. Graph labels default 184; author 132; date 104 (wide) and 108 (compact); SHA 68; the lanes column is chosen from the history. When the row is too short the right panel gives way first, then the left panel. On a graph edge a double-click resets the columns that edge moves ([DES-0131](0131-open-edge-double-click-resets-both.md)). The numbers are in [`shell/panels.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/panels.rs). The details are in the [shared divider](../../design/notes/shared-divider.md), [graph column edges](../../design/notes/graph-column-edges.md) and [history dividers](../../design/notes/history-dividers.md) notes.
 
 ## Related
 

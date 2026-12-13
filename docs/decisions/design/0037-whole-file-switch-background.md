@@ -27,7 +27,7 @@ The roadmap lists this as open for the maintainer.
 
 ## As built
 
-In use in 0.5.1. The "whole file" choice is saved with the other diff choices.
+In use in 0.5.1. The "whole file" choice is saved with the other diff choices ([`diff/rows.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/rows.rs), [`diff/choices.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/choices.rs)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

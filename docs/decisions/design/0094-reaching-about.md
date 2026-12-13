@@ -10,7 +10,7 @@
 
 ## Context
 
-On the Mac, About traditionally sits in the application menu. Windows has no menu bar in the pinned toolkit ([DES-0044: On Windows, Ctrl+O and the tab "+" open a repository, because there is no native menu bar](0044-opening-on-windows-no-menu-bar.md)).
+On the Mac, About traditionally sits in the application menu. Windows has no menu bar in the pinned toolkit ([DES-0044](0044-opening-on-windows-no-menu-bar.md)).
 
 ## Options considered
 
@@ -28,7 +28,7 @@ On Windows the only way to the About card is the finder.
 
 ## As built
 
-No key is bound to About ([DES-0098: The About card paints the logo as paths, is 320 px wide and blocks the keys behind it](0098-about-dialog-working-choices.md)). See [search and the finder](../../guide/search-and-finder.md).
+No key is bound to About ([DES-0098](0098-about-dialog-working-choices.md)). The menu is set up in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs) and the command in [`finder/commands.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/commands.rs). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

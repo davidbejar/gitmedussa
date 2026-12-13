@@ -26,7 +26,7 @@ The placeholder stays readable while the box has the keyboard.
 
 ## As built
 
-The caret is drawn by [`shell/text_input/caret.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/text_input/caret.rs).
+The caret is drawn by [`shell/text_input/caret.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/text_input/caret.rs). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

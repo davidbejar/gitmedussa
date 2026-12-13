@@ -26,7 +26,7 @@ A new repository opens on its local branches.
 
 ## As built
 
-The first-open rule stands. Since iteration 4 the folds are saved per repository between launches ([DES-0087: Open tabs, recent repositories and view choices are saved between launches](0087-saved-between-launches.md), [DES-0092: What is saved, when it is written, and how a settings file is restored](0092-saving-restoring-working-choices.md)). See [panels and layout](../../guide/panels-and-layout.md).
+The first-open rule stands ([`panel/fold.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/panel/fold.rs)). Since iteration 4 the folds are saved per repository between launches ([DES-0087](0087-saved-between-launches.md), [DES-0092](0092-saving-restoring-working-choices.md)). See [panels and layout](../../guide/panels-and-layout.md).
 
 ## Related
 

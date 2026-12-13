@@ -22,11 +22,11 @@ Stash details: Selecting a stash shows its message, date and branch, and one fil
 
 ## Consequences
 
-The user sees one list, not Git's internal split.
+The panel shows one list, not Git's internal split.
 
 ## As built
 
-The list is capped at 1,000 files (accepted on 2026-12-08, roadmap). A stash file's right-click menu has only "Copy file path", because a stash file has no history of its own ([file menu note](../../design/notes/file-context-menu.md)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
+The panel is [`shell/stash_details/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/stash_details/view.rs). The list is capped at 1,000 files (accepted on 2026-12-08, roadmap). A stash file's right-click menu has only "Copy file path", because a stash file has no history of its own ([file menu note](../../design/notes/file-context-menu.md)). See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

@@ -26,7 +26,7 @@ Escape works right after a click on a file, without a click on the diff first.
 
 ## As built
 
-In use in 0.5.1. See [keyboard shortcuts](../../guide/shortcuts.md).
+In use in 0.5.1 ([`diff/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/view.rs)). See [keyboard shortcuts](../../guide/shortcuts.md).
 
 ## Related
 

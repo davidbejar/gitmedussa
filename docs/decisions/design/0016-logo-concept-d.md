@@ -30,11 +30,11 @@ Logo: Approved: concept D. A green Medusa face (curved inverted triangle, almond
 
 ## Consequences
 
-The snake head of the logo became a motif of the product: it marks the uncommitted-changes row of the graph ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)) and, in a lesser outline form, the stash rows ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)). The marks are drawn for a dark background, in line with [DES-0011: gitMedussa has a dark theme only](0011-dark-theme-only.md).
+The snake head of the logo became a motif of the product: it marks the uncommitted-changes row of the graph ([DES-0071](0071-wip-snake-head-and-tail.md)) and, in a lesser outline form, the stash rows ([DES-0112](0112-stash-rows-lesser-snake-head.md)). The marks are drawn for a dark background, in line with [DES-0011](0011-dark-theme-only.md).
 
 ## As built
 
-The approved mockup is [`Logo-D.dc.html`](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/Logo-D.dc.html). The files are the full mark and two simplified marks for 64 and 32 pixels ([logo files](../../design/logo/README.md)). The About card paints the full mark from a table of paths ([DES-0098: The About card paints the logo as paths, is 320 px wide and blocks the keys behind it](0098-about-dialog-working-choices.md), [`logo.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/logo.rs)). The tile of the app icon is still an open point of the roadmap.
+The approved mockup is [`Logo-D.dc.html`](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/Logo-D.dc.html). The files are the full mark and two simplified marks for 64 and 32 pixels ([logo files](../../design/logo/README.md)). The About card paints the full mark from a table of paths ([DES-0098](0098-about-dialog-working-choices.md), [`logo.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/logo.rs)). The tile of the app icon is still an open point of the roadmap.
 
 ## Related
 

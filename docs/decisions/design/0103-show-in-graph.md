@@ -10,7 +10,7 @@
 
 ## Context
 
-The history screen takes the place of the graph. A user who finds an interesting commit there wants to see it in the whole history.
+The history screen takes the place of the graph.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ Closing the history never loses the user's place in the graph.
 
 ## As built
 
-On the uncommitted row's strip, "Show in graph" selects the graph's uncommitted-changes row ([history uncommitted row note](../../design/notes/history-uncommitted-row.md)). See [file history and blame](../../guide/file-history-and-blame.md).
+The strip is [`history/strip.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/strip.rs). On the uncommitted row's strip, "Show in graph" selects the graph's uncommitted-changes row ([history uncommitted row note](../../design/notes/history-uncommitted-row.md)). See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

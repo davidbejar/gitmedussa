@@ -22,11 +22,11 @@ Hash column: The cell never wraps, and its default width is set from the real fo
 
 ## Consequences
 
-The default follows the font, not a guessed number.
+The default width depends on the font in use.
 
 ## As built
 
-Built in iteration 3 (package 6). The SHA column's default is 68 points, and a double-click on its edge puts it back ([graph column edges note](../../design/notes/graph-column-edges.md)).
+Built in iteration 3 (package 6), in [`graph/columns.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/columns.rs). The SHA column's default is 68 points, and a double-click on its edge puts it back ([graph column edges note](../../design/notes/graph-column-edges.md)).
 
 ## Related
 

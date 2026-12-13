@@ -26,7 +26,7 @@ No invented text appears in the author column.
 
 ## As built
 
-The avatar circle of such a commit shows "?" ([DES-0020: Avatars are an initial or two in a coloured circle](0020-avatars-initials-in-circle.md)).
+The avatar circle of such a commit shows "?" ([DES-0020](0020-avatars-initials-in-circle.md)); the row's text is made in [`graph/rowtext.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/rowtext.rs). See [the commit graph](../../guide/graph.md).
 
 ## Related
 

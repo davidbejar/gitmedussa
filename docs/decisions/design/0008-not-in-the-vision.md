@@ -26,7 +26,7 @@ No screen is designed for these features. A repository that uses them still open
 
 ## As built
 
-A submodule or a file under an LFS filter appears as a changed file, with a note in place of its diff (see [DES-0061: A file that needs a filter program is listed, and its diff says the diff is not available](0061-files-that-need-a-filter.md) and [DES-0041: The details panel adds a Committer row, the UTC offset, line counts and notes for special changes](0041-details-panel-additions.md)). Nothing manages submodules, LFS, hooks or profiles.
+A submodule or a file under an LFS filter appears as a changed file, with a note in place of its diff (see [DES-0061](0061-files-that-need-a-filter.md) and [DES-0041](0041-details-panel-additions.md)). Nothing manages submodules, LFS, hooks or profiles.
 
 ## Related
 

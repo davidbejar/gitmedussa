@@ -10,7 +10,7 @@
 
 ## Context
 
-The main window is where the user spends most of the time: repository tabs at the top, a toolbar, the left panel with branches, the commit graph in the centre and the right panel with commit details. Its mockup also set the palette and the typeface for every other screen.
+The main window holds repository tabs at the top, a toolbar, the left panel with branches, the commit graph in the centre and the right panel with commit details. Its mockup also set the palette and the typeface for every other screen.
 
 ## Options considered
 
@@ -22,7 +22,7 @@ Main window: The main window mockup (tabs, toolbar, left panel, commit graph, ri
 
 ## Consequences
 
-Iteration 1 drew every part of this mockup, with the parts that did not work yet shown disabled ([DES-0022: The iteration 1 window draws every part of the Main mockup, with unfinished parts disabled](0022-iteration-1-window-draws-whole-mockup.md)). Later changes to the drawn design are recorded as decisions: the snake head in place of the work-in-progress circle ([DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)), the collapsible panels ([DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md), [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)). The mockup file itself is not changed when the product moves on.
+Iteration 1 drew every part of this mockup, with the parts that did not work yet shown disabled ([DES-0022](0022-iteration-1-window-draws-whole-mockup.md)). Later changes to the drawn design are recorded as decisions: the snake head in place of the work-in-progress circle ([DES-0071](0071-wip-snake-head-and-tail.md)), the collapsible panels ([DES-0076](0076-right-panel-collapsible.md), [DES-0122](0122-collapsible-side-panels.md)). The mockup file itself is not changed when the product moves on.
 
 ## As built
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-With both panels collapsible ([DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)), each needs a key. Early GitKraken toggled its left panel with Cmd+\ ([research](../../research/early-gitkraken-features-and-design.md)).
+With both panels collapsible ([DES-0122](0122-collapsible-side-panels.md)), each needs a key. Early GitKraken toggled its left panel with Cmd+\ ([research](../../research/early-gitkraken-features-and-design.md)).
 
 ## Options considered
 
@@ -26,7 +26,7 @@ A test asks the key map of the host and finds exactly one binding for each key. 
 
 ## As built
 
-The finder lists "Hide branches panel" or "Show branches panel" and "Hide details panel" or "Show details panel"; the View menu on macOS has "Toggle Branches Panel" and "Toggle Details Panel". On Windows Ctrl+Alt+B is bound outside text boxes only, because Ctrl+Alt is how AltGr arrives ([DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md)). See the [side panels note](../../design/notes/side-panels.md) and [keyboard shortcuts](../../guide/shortcuts.md).
+The finder lists "Hide branches panel" or "Show branches panel" and "Hide details panel" or "Show details panel"; the View menu on macOS has "Toggle Branches Panel" and "Toggle Details Panel". On Windows Ctrl+Alt+B is bound outside text boxes only, because Ctrl+Alt is how AltGr arrives ([DES-0135](0135-open-ctrl-alt-b-on-windows.md)). The bindings are in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs). See the [side panels note](../../design/notes/side-panels.md) and [keyboard shortcuts](../../guide/shortcuts.md).
 
 ## Not seen on a screen
 

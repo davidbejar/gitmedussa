@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided that a double-click puts a divider back to its default ([DES-0120: Each divider has a minimum and a maximum, a double-click resets it, and a narrow window shrinks panels without overwriting saved sizes](0120-divider-limits.md)). A graph column edge sits between two columns. Package 6 recorded its reading: "Reading, not a decision: \"that column\" was read as \"the columns the edge moves\", so that the SHA column can be put back too. The alternative is the column to the left of the edge only."
+The maintainer decided that a double-click puts a divider back to its default ([DES-0120](0120-divider-limits.md)). A graph column edge sits between two columns. Package 6 recorded its reading: "Reading, not a decision: \"that column\" was read as \"the columns the edge moves\", so that the SHA column can be put back too. The alternative is the column to the left of the edge only."
 
 ## The question
 

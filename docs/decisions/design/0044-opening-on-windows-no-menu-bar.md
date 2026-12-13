@@ -10,7 +10,7 @@
 
 ## Context
 
-The maintainer decided that another repository is opened from File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab, or "Close repository" ([DES-0030: Another repository is opened from File > Open Repository, Cmd+O / Ctrl+O or the "+" beside the tab](0030-opening-another-repository.md)). The version of the GPUI toolkit the product pins draws no menu bar on Windows.
+The maintainer decided that another repository is opened from File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab, or "Close repository" ([DES-0030](0030-opening-another-repository.md)). The version of the GPUI toolkit the product pins draws no menu bar on Windows.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Opening on Windows: PROPOSAL: no native menu bar in the pinned GPUI; Ctrl+O and 
 
 ## Consequences
 
-On Windows every menu item needs another way in. The same gap later led to an "About gitMedussa" finder command ([DES-0094: About is reached from the Mac's application menu and from a finder command on both systems](0094-reaching-about.md)).
+On Windows the shortcuts, the tab "+", the toolbar and the finder do the work of the menus. The same gap later led to an "About gitMedussa" finder command ([DES-0094](0094-reaching-about.md)).
 
 ## As built
 
-Windows still has no menu bar in 0.5.1: shortcuts, the tab "+", the toolbar and the finder do that work. See [keyboard shortcuts](../../guide/shortcuts.md).
+Windows still has no menu bar in 0.5.1; the menus are set up for macOS in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs). See [keyboard shortcuts](../../guide/shortcuts.md).
 
 ## Related
 

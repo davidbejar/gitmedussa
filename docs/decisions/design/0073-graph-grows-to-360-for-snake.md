@@ -10,7 +10,7 @@
 
 ## Context
 
-The graph column's automatic width was capped at 240 points, seven lanes. In a wide history the lane of `HEAD`, where the snake must be drawn ([DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](0072-snake-tail-follows-head-lane.md)), could lie beyond it.
+The graph column's automatic width was capped at 240 points, seven lanes. In a wide history the lane of `HEAD`, where the snake must be drawn ([DES-0072](0072-snake-tail-follows-head-lane.md)), could lie beyond it.
 
 ## Options considered
 
@@ -22,11 +22,13 @@ Width decision (2026-12-10): "Grow, up to 360 points (Recommended)" (option text
 
 ## Consequences
 
-The graph takes up to 120 points more in a wide history, taken from other columns. A snake lane beyond the limit is still drawn on the last visible lane. A width the user dragged still wins.
+The graph can take up to 120 points more in a wide history, taken from other columns. A snake lane beyond the limit is still drawn on the last visible lane. A width the user dragged still wins.
 
 ## As built
 
-As built: the automatic graph width is the larger of the history's own width (cap 240) and the width that shows the snake's lane, at most 360; 360 points show eleven lanes fully (columns 0 to 10), so a snake lane at column 11 or further right uses the fallback, and twelve lanes would need 372 points (open for the maintainer, [DES-0074: Open: should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md)). In the wide layout the message column gives way first, down to its 160 points; in the compact layout the labels column first, down to 40 points. The full rule, with its figures, is in the [snake head and tail note](../../design/notes/snake-head-and-tail.md).
+As built: the automatic graph width is the larger of the history's own width (cap 240) and the width that shows the snake's lane, at most 360; 360 points show eleven lanes fully (columns 0 to 10), so a snake lane at column 11 or further right uses the fallback, and twelve lanes would need 372 points (open for the maintainer, [DES-0074](0074-open-twelfth-snake-lane.md)). In the wide layout the message column gives way first, down to its 160 points; in the compact layout the labels column first, down to 40 points. The full rule, with its figures, is in the [snake head and tail note](../../design/notes/snake-head-and-tail.md).
+
+The width is set in [`graph/columns.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/columns.rs). See [the commit graph](../../guide/graph.md).
 
 ## Related
 

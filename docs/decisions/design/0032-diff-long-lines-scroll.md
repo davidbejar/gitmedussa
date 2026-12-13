@@ -25,11 +25,11 @@ Long lines in the diff: PROPOSAL: horizontal scrolling, where the mockup wraps l
 
 ## Consequences
 
-A long line keeps its shape and the view scrolls sideways. The File view of the file history also scrolls both ways ([DES-0106: Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start](0106-blame-switches.md)).
+A long line keeps its shape and the view scrolls sideways. The File view of the file history also scrolls both ways ([DES-0106](0106-blame-switches.md)).
 
 ## As built
 
-In use in 0.5.1. The roadmap still lists it as a proposal for the maintainer. See [commit details and the diff](../../guide/commit-details-and-diff.md).
+In use in 0.5.1 ([`diff/scroll.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/scroll.rs)). The roadmap still lists it as a proposal for the maintainer. See [commit details and the diff](../../guide/commit-details-and-diff.md).
 
 ## Related
 

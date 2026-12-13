@@ -26,7 +26,7 @@ Every opening starts from a known state.
 
 ## As built
 
-In fix round 0.5.1, "File blame" from an uncommitted file opens with the "Uncommitted changes" row selected ([DES-0124: "File blame" on an uncommitted file opens the history on the "Uncommitted changes" row, File side, blame on](0124-blame-from-uncommitted-opens-uncommitted-row.md)). See the [file menu note](../../design/notes/file-context-menu.md) and [file history and blame](../../guide/file-history-and-blame.md).
+The opening state is set in [`main_window/file_menu_slot.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window/file_menu_slot.rs). In fix round 0.5.1, "File blame" from an uncommitted file opens with the "Uncommitted changes" row selected ([DES-0124](0124-blame-from-uncommitted-opens-uncommitted-row.md)). See the [file menu note](../../design/notes/file-context-menu.md) and [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Related
 

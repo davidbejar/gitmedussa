@@ -10,7 +10,7 @@
 
 ## Context
 
-When a folder cannot be watched, the automatic refresh silently stops working unless the user is told. When a lost watch comes back, gitMedussa runs one catch-up refresh.
+Some folders cannot be watched, and a watch can be lost. When a lost watch comes back, gitMedussa runs one catch-up refresh.
 
 ## Options considered
 
@@ -22,11 +22,11 @@ Status bar notes: A folder that cannot be watched: a lasting note, "Automatic re
 
 ## Consequences
 
-The user always knows whether what is on screen can be stale.
+The note names the fallback, the manual Refresh.
 
 ## As built
 
-Network volumes are refused by the watcher, a known limit. See [limits](../../guide/limits.md).
+The note is [`shell/status_note.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/status_note.rs). Network volumes are refused by the watcher, a known limit. See [limits](../../guide/limits.md).
 
 ## Related
 

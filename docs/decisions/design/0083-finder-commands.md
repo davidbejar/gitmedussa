@@ -22,7 +22,7 @@ Commands: What the app can do: open repository, close tab, switch tab, refresh, 
 
 ## Consequences
 
-The user can see what is coming. The names of the commands were chosen when they were built ([DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md)).
+Write commands are visible and cannot run. The names of the commands were chosen when they were built ([DES-0090](0090-finder-sources-package-13.md)).
 
 ## As built
 
@@ -31,7 +31,7 @@ In 0.5.1 eighteen commands run (among them "About gitMedussa" since 0.4.1 and "S
 ## Related
 
 - [DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md)
-- [DES-0090: How the finder lists and opens repositories, refs, files and commands](0090-finder-sources-package-13.md)
+- [DES-0090: The finder reuses the panels' actions, lists at most 5,000 files of the selection and names each item's kind](0090-finder-sources-package-13.md)
 - [DES-0094: About is reached from the Mac's application menu and from a finder command on both systems](0094-reaching-about.md)
 
 Source: the former design decisions file, section "Iteration 4: search, finder, command palette, tabs", row "Commands". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

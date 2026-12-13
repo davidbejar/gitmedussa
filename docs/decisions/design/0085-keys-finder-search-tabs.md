@@ -22,16 +22,16 @@ Keys: Cmd on the Mac, Ctrl on Windows. Cmd/Ctrl+P opens the finder with everythi
 
 ## Consequences
 
-The keys match the ones a GitKraken user knows.
+Tabs 1 to 9 each have a key.
 
 ## As built
 
-Ctrl+Tab and Ctrl+Shift+Tab are the same on both systems ([DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md)). The full list of keys in 0.5.1 is in [keyboard shortcuts](../../guide/shortcuts.md).
+The keys are bound in [`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs) and [`finder/view.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/view.rs). Ctrl+Tab and Ctrl+Shift+Tab are the same on both systems ([DES-0091](0091-tabs-working-choices.md)). The full list of keys in 0.5.1 is in [keyboard shortcuts](../../guide/shortcuts.md).
 
 ## Related
 
 - [DES-0082: One finder box offers repositories, branches, tags, stashes, changed files and commands](0082-finder-contents.md)
-- [DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md)
+- [DES-0091: New tabs go last, closing shows the right neighbour, and tabs shrink to 100 px before the strip scrolls](0091-tabs-working-choices.md)
 - [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md)
 
 Source: the former design decisions file, section "Iteration 4: search, finder, command palette, tabs", row "Keys". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

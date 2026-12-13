@@ -22,11 +22,11 @@ Opening another repository: File > Open Repository, Cmd+O / Ctrl+O, the "+" besi
 
 ## Consequences
 
-Until iteration 4 there was one repository at a time. On Windows there is no native menu bar in the pinned toolkit, so the keys and the tab "+" do the work ([DES-0044: On Windows, Ctrl+O and the tab "+" open a repository, because there is no native menu bar](0044-opening-on-windows-no-menu-bar.md)).
+Until iteration 4 there was one repository at a time. On Windows there is no native menu bar in the pinned toolkit, so the keys and the tab "+" do the work ([DES-0044](0044-opening-on-windows-no-menu-bar.md)).
 
 ## As built
 
-Since tabs came in iteration 4, the macOS File menu has "Open Repository…" and "Close Tab" ([DES-0086: A background tab stays loaded, and opening an open folder switches to its tab](0086-tabs-background-loaded.md), [DES-0091: How tabs are added, closed, sized, scrolled and matched to repositories](0091-tabs-working-choices.md)). See [tabs](../../guide/tabs.md).
+Since tabs came in iteration 4, the macOS File menu has "Open Repository…" and "Close Tab" ([`main_window.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/main_window.rs)) ([DES-0086](0086-tabs-background-loaded.md), [DES-0091](0091-tabs-working-choices.md)). See [tabs](../../guide/tabs.md).
 
 ## Related
 

@@ -10,7 +10,7 @@
 
 ## Context
 
-The history starts at the commit the user came from ([DES-0100: A file's history starts at the commit the user came from and goes back in time, following renames](0100-history-start-point.md)). The file may have changed after it, on the way to the checked-out commit.
+The history starts at the commit the user came from ([DES-0100](0100-history-start-point.md)). The file may have changed after it, on the way to the checked-out commit.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ The user starts where they were and can see what came after.
 
 ## As built
 
-No line appears when `HEAD` is the start, when `HEAD` names no commit, or when the later run fails; it is not offered before the earlier run has delivered a row or ended ([file history screen note](../../design/notes/file-history-screen.md)). See [file history and blame](../../guide/file-history-and-blame.md).
+The runs are in [`history/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/history/source.rs). No line appears when `HEAD` is the start, when `HEAD` names no commit, or when the later run fails; it is not offered before the earlier run has delivered a row or ended ([file history screen note](../../design/notes/file-history-screen.md)). See [file history and blame](../../guide/file-history-and-blame.md).
 
 ## Not seen on a screen
 
