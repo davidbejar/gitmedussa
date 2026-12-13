@@ -1,0 +1,32 @@
+# DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?
+
+| Field | Value |
+|---|---|
+| Status | Open |
+| Date | 2026-12-13 |
+| Decided by | Nobody yet; the maintainer decides |
+| Area | Graph |
+| Applies from | Not decided |
+
+## Context
+
+Stash rows of the full graph carry the D2 head since fix round 0.5.1 ([DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)). Its working choice (3): "the one-column graph beside a diff keeps its small dashed square for stashes (its marker is a smaller, separate drawing)".
+
+## The question
+
+As the roadmap words it (item 2): *Should the one-column graph shown while a diff is open (`graph/view/narrow.rs`) get the D2 stash head too?* It keeps the old dashed stash marker.
+
+## Options considered: what each answer would change
+
+From the roadmap: "Yes: its marker is a smaller, separate drawing and would need its own D2 form. No: the two graphs differ for stashes."
+
+## Decision
+
+Not decided. Nobody but the maintainer decides this.
+
+## Related
+
+- [DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md)
+- [DES-0036: A one-column graph sits beside an open diff](0036-one-column-graph-beside-diff.md)
+
+Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Stash rows, a lesser snake head (fix round 0.5.1)", working choice (3); and item 2 of the roadmap's open points of fix round 0.5.1. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
