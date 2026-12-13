@@ -44,7 +44,7 @@ the [gate history](gates.md#the-history-of-the-gate-runs).
 <!-- results-tables:start -->
 ## Index of the results folders
 
-All 13 results folders under `docs/benchmarks/`, oldest first. The Run column links to the run's `summary.md` on GitHub; the last column links to its `summary.json`. Iteration 3 has three more folders besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. Only the runs marked "gates, 100,000-commit data set" (and iteration 0) are gate runs; they are the rows of the gate tables below.
+All 13 results folders under `docs/benchmarks/`, oldest first. The Run column links to the run's `summary.md` on GitHub; the last column links to its `summary.json`. Iteration 3 has three more folders besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. Only the runs marked "gates, 100,000-commit data set" (and iteration 0) are gate runs; they are the rows of the gate tables below. A run marked "no" under Official is not an official run: the two recorded-only runs of 0.3.0 are of that kind.
 
 | Run (summary) | Date (UTC) | Commit | What it is | Official | Load average at start (1 min) | Verdict | Raw data |
 |---|---|---|---|---|---|---|---|
@@ -64,7 +64,7 @@ All 13 results folders under `docs/benchmarks/`, oldest first. The Run column li
 
 ## Gate 1: first rows drawn, warm start
 
-Launcher's clock to the end of the first frame that shows commit rows, on the 100,000-commit data set. The gate passes only if every one of the 10 warm launches is under the limit, so the worst launch is the number that decides; the median is shown beside it. The limit was 300 ms until 2026-12-10 and 350 ms after; each row shows the limit of its own summary. Iteration 0 had no repository to open and is not in this table.
+Launcher's clock to the end of the first frame that shows commit rows, on the 100,000-commit data set. The gate passes only if every one of the 10 warm launches of the latest run is under the limit, so the worst launch is the number that decides; the median is shown beside it. The limit was 300 ms in the runs from 2026-12-04 to 2026-12-09, and is 350 ms in the runs from 2026-12-10. Each row shows the limit of its own summary. Iteration 0 had no repository to open and is not in this table.
 
 | Run | Date | Limit then | Median (ms) | Worst of 10 (ms) | Gate |
 |---|---|---|---|---|---|
@@ -82,17 +82,17 @@ Launcher's clock to the end of the first frame that shows commit rows, on the 10
 xychart-beta
     title "First rows drawn, warm start (ms)"
     x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1"]
-    y-axis "ms" 186 --> 372
+    y-axis "ms" 0 --> 372
     line [213.0, 223.4, 229.4, 207.7, 236.5, 210.6, 250.2, 250.9, 217.5]
     line [238.4, 228.7, 265.6, 219.5, 243.9, 224.6, 279.1, 262.7, 242.3]
     line [300.0, 300.0, 300.0, 300.0, 300.0, 350.0, 350.0, 350.0, 350.0]
 ```
 
-Lines in the chart, in order: median, worst of 10, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
+Lines in the chart, in order: median, worst of 10, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. 
 
 ## Gate 2: idle memory with the repository open
 
-Physical footprint from `/usr/bin/footprint`, read 25 s after launch, three launches; the worst launch decides. The limit was 100 MB until 2026-12-10 and 120 MB after. The last column of the first table says which window buffer level the runs were on (see [Lessons](lessons.md)); earlier summaries did not record it.
+Physical footprint from `/usr/bin/footprint`, read 25 s after launch, 3 launches in the latest run; the worst launch decides. The limit was 100 MB in the runs from 2026-12-04 to 2026-12-09, and is 120 MB in the runs from 2026-12-10. The window buffer column says which level of window buffer the runs were on (see [Lessons](lessons.md)); earlier summaries did not record it.
 
 | Run | Date | Limit then | Median (MB) | Worst of 3 (MB) | Window buffer level | Gate |
 |---|---|---|---|---|---|---|
@@ -110,13 +110,13 @@ Physical footprint from `/usr/bin/footprint`, read 25 s after launch, three laun
 xychart-beta
     title "Idle memory with the repository open (MB)"
     x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1"]
-    y-axis "MB" 67 --> 127
+    y-axis "MB" 0 --> 127
     line [74.4, 75.8, 76.9, 77.1, 80.2, 78.5, 94.5, 80.8, 78.4]
     line [74.9, 76.0, 93.5, 93.8, 80.5, 79.2, 94.8, 81.4, 79.2]
     line [100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0, 120.0]
 ```
 
-Lines in the chart, in order: median, worst of 3, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
+Lines in the chart, in order: median, worst of 3, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The 0.4.1 median and the two iteration 2 fix round worst launches sit about 16.6 MB higher because the window held a third drawing buffer. Before 0.5.0 the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement. 
 
 ## Gate 3: memory growth during five minutes of scrolling
 
@@ -143,7 +143,7 @@ xychart-beta
     line [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
 ```
 
-Lines in the chart, in order: growth, limit (10 %). Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
+Lines in the chart, in order: growth, limit (10 %). Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The vertical axis of this chart does not start at zero.
 
 ## Empty window
 
@@ -162,7 +162,7 @@ Not a gate. The window with no repository: time to the first frame and idle foot
 | [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | 225.0 (175.6 to 266.0) | 63.8 (62.9 to 63.8) |
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 200.4 (177.8 to 211.9) | 61.3 (61.3 to 61.7) |
 
-The empty-window figures are medians of 10 launches (idle: 3). Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
+The empty-window figures are medians of the launches of each run. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
 
 ## Frame times while scrolling
 
@@ -190,7 +190,7 @@ xychart-beta
     line [18.5, 15.8, 8.8, 11.5, 13.3, 10.8, 15.5, 16.6, 10.8]
 ```
 
-Lines in the chart, in order: median, p95, p99. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
+Lines in the chart, in order: median, p95, p99. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The vertical axis of this chart does not start at zero.
 
 ## Diff
 

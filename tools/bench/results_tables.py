@@ -45,7 +45,10 @@ NAMES = {
     "iteration-5": ("0.5.0 (iteration 5)", "0.5.0"),
     "iteration-5-fixes": ("0.5.1 (iteration 5 fix round)", "0.5.1"),
 }
-MANY_ATTEMPTS = ("iteration-2-fixes",)
+
+
+class UnknownLabel(Exception):
+    """A results folder has a label that NAMES does not know."""
 
 
 class PageError(Exception):
@@ -68,6 +71,8 @@ def get(data, *keys):
 def kind_of(summary):
     if summary.get("recorded_only"):
         return "recorded-only"
+    if not summary.get("official"):
+        return "unofficial"
     name = get(summary, "dataset", "name")
     if name is None:
         return "empty-window"
@@ -105,6 +110,11 @@ def load_runs(root):
                 "summary": summary,
                 "launches": launches,
             })
+    for r in runs:
+        if r["label"] not in NAMES:
+            raise UnknownLabel("the results folder %s has the label %r, which NAMES in tools/bench/results_tables.py "
+                               "does not know: add its name and its short chart label there" % (r["id"], r["label"]))
+        r["folders_in_label"] = len([o for o in runs if o["label"] == r["label"]])
     runs.sort(key=lambda r: r["start_utc"])
     return runs
 
@@ -118,15 +128,15 @@ def json_url(run):
 
 
 def row_label(run):
-    name = NAMES.get(run["label"], (run["label"], run["label"]))[0]
-    if run["label"] in MANY_ATTEMPTS:
+    name = NAMES[run["label"]][0]
+    if run.get("folders_in_label", 1) > 1:
         name += ", attempt %d" % run["attempt"]
     return name
 
 
 def short_label(run):
-    name = NAMES.get(run["label"], (run["label"], run["label"]))[1]
-    if run["label"] in MANY_ATTEMPTS:
+    name = NAMES[run["label"]][1]
+    if run.get("folders_in_label", 1) > 1:
         name += " a%d" % run["attempt"]
     return name
 
@@ -253,7 +263,8 @@ def index_table(runs):
     for r in runs:
         s = r["summary"]
         kind = {"gated": "gates, 100,000-commit data set", "empty-window": "empty window (no repository yet)",
-                "refs": "refs data set, recorded not gated", "recorded-only": "recorded measurements only"}[r["kind"]]
+                "refs": "refs data set, recorded not gated", "recorded-only": "recorded measurements only",
+                "unofficial": "not an official run (left out of the tables below)"}[r["kind"]]
         if r["kind"] == "recorded-only" and r["dataset"] == "synthetic-100k-refs":
             kind = "recorded measurements only, refs data set"
         rows.append([run_cell(r), date_of(r), "`%s`" % s["conditions"]["git_commit"][:7], kind,
@@ -495,10 +506,13 @@ def nice_bounds(values):
     return int(math.floor(lo - pad)), int(math.ceil(hi + pad))
 
 
-def chart(title, ylabel, categories, series):
-    """A Mermaid line chart: one `line` for each list of numbers, in the order given."""
+def chart(title, ylabel, categories, series, zero=False):
+    """A Mermaid line chart: one `line` for each list of numbers, in the order given. With `zero` the
+    vertical axis starts at 0."""
     flat = [v for s in series for v in s]
     lo, hi = nice_bounds(flat)
+    if zero:
+        lo = 0
     for s in series:
         assert len(s) == len(categories), "a series has %d points for %d categories" % (len(s), len(categories))
     lines = ["```mermaid", "xychart-beta", '    title "%s"' % title,
@@ -510,23 +524,37 @@ def chart(title, ylabel, categories, series):
     return "\n".join(lines) + "\n"
 
 
+def axis_note(block):
+    """The sentence a chart's caption needs when its vertical axis does not start at zero, else ''."""
+    match = re.search(r'y-axis "[^"]*" (-?\d+)', block)
+    if match and int(match.group(1)) != 0:
+        return "The vertical axis of this chart does not start at zero."
+    return ""
+
+
+def with_limit(rows, limit_series, gate_id):
+    """The limit of each run's own summary as one more series, or nothing when any run has none."""
+    limits = [limit_of(r, gate_id) for r in rows]
+    if any(l is None for l in limits):
+        return limit_series
+    return limit_series + [[float(l) for l in limits]]
+
+
 def charts(runs):
     out = {}
     g = gated(runs)
     rows = [r for r in g if first_rows_stat(r)]
     cats = [short_label(r) for r in rows]
-    out["first_rows"] = chart("First rows drawn, warm start (ms)", "ms", cats, [
-        [median_of(first_rows_stat(r)) for r in rows], [first_rows_stat(r)["max"] for r in rows],
-        [float(limit_of(r, "first_rows")) for r in rows]])
+    out["first_rows"] = chart("First rows drawn, warm start (ms)", "ms", cats, with_limit(rows, [
+        [median_of(first_rows_stat(r)) for r in rows], [first_rows_stat(r)["max"] for r in rows]], "first_rows"), zero=True)
     rows = [r for r in g if idle_stat(r)]
     cats = [short_label(r) for r in rows]
-    out["idle"] = chart("Idle memory with the repository open (MB)", "MB", cats, [
-        [median_of(idle_stat(r), 1e6) for r in rows], [idle_stat(r)["max"] / 1e6 for r in rows],
-        [float(limit_of(r, "idle_memory")) for r in rows]])
+    out["idle"] = chart("Idle memory with the repository open (MB)", "MB", cats, with_limit(rows, [
+        [median_of(idle_stat(r), 1e6) for r in rows], [idle_stat(r)["max"] / 1e6 for r in rows]], "idle_memory"), zero=True)
     rows = [r for r in g if growth_of(r)]
     cats = [short_label(r) for r in rows]
-    out["growth"] = chart("Memory growth during five minutes of scrolling (%)", "%", cats, [
-        [growth_of(r)[2] for r in rows], [float(limit_of(r, "memory_growth")) for r in rows]])
+    out["growth"] = chart("Memory growth during five minutes of scrolling (%)", "%", cats, with_limit(rows, [
+        [growth_of(r)[2] for r in rows]], "memory_growth"))
     rows = [r for r in g if frame_stat(r)]
     cats = [short_label(r) for r in rows]
     out["frames"] = chart("Frame time while scrolling (ms)", "ms", cats, [
@@ -583,8 +611,37 @@ def self_check(runs):
 # The page
 # ---------------------------------------------------------------------------------------------------
 
+def limit_history(runs, gate_id, unit):
+    """One sentence on how the limit of a gate changed over the gate runs, read from each run's own summary."""
+    steps = []
+    for r in gated(runs):
+        limit = limit_of(r, gate_id)
+        if limit is None:
+            continue
+        if not steps or steps[-1][0] != limit:
+            steps.append([limit, date_of(r), date_of(r)])
+        else:
+            steps[-1][2] = date_of(r)
+    if len(steps) < 2:
+        return "The limit is %d %s in every gate run." % (steps[0][0], unit) if steps else ""
+    parts = ["%d %s in the runs from %s to %s" % (v, unit, first, last) for v, first, last in steps[:-1]]
+    return "The limit was %s, and is %d %s in the runs from %s." % (", then ".join(parts), steps[-1][0], unit, steps[-1][1])
+
+
+def launch_count(runs, stat):
+    """The number of launches behind the latest gate run's figure."""
+    for r in reversed(gated(runs)):
+        st = stat(r)
+        if st and st.get("n"):
+            return st["n"]
+    return None
+
+
 def render_page(runs):
     c = charts(runs)
+    n_first = launch_count(runs, first_rows_stat)
+    n_idle = launch_count(runs, idle_stat)
+    growth_limit = next((limit_of(r, "memory_growth") for r in reversed(gated(runs)) if limit_of(r, "memory_growth")), None)
     parts = []
 
     def section(heading, intro, *blocks):
@@ -596,37 +653,41 @@ def render_page(runs):
             "run's `summary.md` on GitHub; the last column links to its `summary.json`. Iteration 3 has three more folders "
             "besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. "
             "Only the runs marked \"gates, 100,000-commit data set\" (and iteration 0) are gate runs; they are the rows of the "
-            "gate tables below." % len(runs),
+            "gate tables below. A run marked \"no\" under Official is not an official run: the two recorded-only runs of "
+            "0.3.0 are of that kind." % len(runs),
             index_table(runs))
     section("Gate 1: first rows drawn, warm start",
             "Launcher's clock to the end of the first frame that shows commit rows, on the 100,000-commit data set. The gate "
-            "passes only if every one of the 10 warm launches is under the limit, so the worst launch is the number that "
-            "decides; the median is shown beside it. The limit was 300 ms until 2026-12-10 and 350 ms after; each row shows "
-            "the limit of its own summary. Iteration 0 had no repository to open and is not in this table.",
+            "passes only if every one of the %s warm launches of the latest run is under the limit, so the worst launch is the "
+            "number that decides; the median is shown beside it. %s Each row shows the limit of its own summary. Iteration 0 "
+            "had no repository to open and is not in this table." % (n_first, limit_history(runs, "first_rows", "ms")),
             first_rows_table(runs), c["first_rows"],
-            "Lines in the chart, in order: median, worst of 10, limit at the time. " + ONE_RUN)
+            "Lines in the chart, in order: median, worst of %s, limit at the time. %s %s" % (n_first, ONE_RUN, axis_note(c["first_rows"])))
     section("Gate 2: idle memory with the repository open",
-            "Physical footprint from `/usr/bin/footprint`, read 25 s after launch, three launches; the worst launch decides. "
-            "The limit was 100 MB until 2026-12-10 and 120 MB after. The last column of the first table says which window "
-            "buffer level the runs were on (see [Lessons](lessons.md)); earlier summaries did not record it.",
+            "Physical footprint from `/usr/bin/footprint`, read 25 s after launch, %s launches in the latest run; the worst "
+            "launch decides. %s The window buffer column says which level of window buffer the runs were on (see "
+            "[Lessons](lessons.md)); earlier summaries did not record it." % (n_idle, limit_history(runs, "idle_memory", "MB")),
             idle_table(runs), c["idle"],
-            "Lines in the chart, in order: median, worst of 3, limit at the time. " + ONE_RUN)
+            "Lines in the chart, in order: median, worst of %s, limit at the time. %s The 0.4.1 median and the two iteration 2 "
+            "fix round worst launches sit about 16.6 MB higher because the window held a third drawing buffer. Before 0.5.0 "
+            "the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement. %s"
+            % (n_idle, ONE_RUN, axis_note(c["idle"])))
     section("Gate 3: memory growth during five minutes of scrolling",
             "Footprint at 15 s and at 285 s of one 300 s scroll; growth is the difference as a share of the first. The "
             "samples are read from the valid scroll launch in each run's `launches.jsonl` (a discarded launch is never "
             "used). With only two samples, one swing of the footprint can decide the figure.",
             growth_table(runs), c["growth"],
-            "Lines in the chart, in order: growth, limit (10 %). " + ONE_RUN)
+            "Lines in the chart, in order: growth, limit (%s %%). %s %s" % (growth_limit, ONE_RUN, axis_note(c["growth"])))
     section("Empty window",
             "Not a gate. The window with no repository: time to the first frame and idle footprint. Iteration 0 is the only "
             "run where this was all there was to measure.",
-            startup_table(runs), "The empty-window figures are medians of 10 launches (idle: 3). " + ONE_RUN)
+            startup_table(runs), "The empty-window figures are medians of the launches of each run. " + ONE_RUN)
     section("Frame times while scrolling",
             "Recorded and never gated. Every frame interval of the 300 s scroll, pooled; percentiles are nearest rank, so each "
             "is a real frame. The display is 120 Hz, so one frame is 8.33 ms and 16.67 ms is two. A share of frames \"over "
             "8.33 ms\" is not shown here: a perfect 120 Hz interval prints as 8.333 and counts as over the mark.",
             frames_table(runs), c["frames"],
-            "Lines in the chart, in order: median, p95, p99. " + ONE_RUN)
+            "Lines in the chart, in order: median, p95, p99. %s %s" % (ONE_RUN, axis_note(c["frames"])))
     section("Diff", "Recorded and never gated. Data set `synthetic-100k-diff`; five repetitions after one discarded. Medians. "
             "Runs from before the diff existed show a dash.",
             diff_table(runs),
