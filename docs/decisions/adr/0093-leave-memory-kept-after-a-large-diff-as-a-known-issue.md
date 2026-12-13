@@ -1,0 +1,57 @@
+# ADR-0093: Leave the memory kept after a large diff as a known issue on macOS
+
+| | |
+|---|---|
+| Status | Accepted |
+| Date | 2026-12-09 |
+| Decided by | The maintainer |
+| Area | Performance |
+| Applies from | Iteration 3 |
+
+This record leaves the memory that macOS keeps after a large diff is closed as a known issue: nothing is built for it.
+
+## Context
+
+After a large diff closes, the program frees its buffers but the macOS allocator keeps the pages. Iteration 2 had measured it (row "Memory after a large diff (macOS)" of the iteration 2 table):
+
+> The heap is freed (live heap 5.1, 43.6 and 5.1 MB over five cycles, with a counting allocator in tests) but the process footprint stays above its starting level. A review with the real worker on a 200,000-line file: 27.1 MB before any diff, then about 15, 22 and 26.5 MB above that after cycles, then flat. The official benchmark (a different run, 100,000-commit repository open): 95.4 MB before, 97.5, 122.2, 115.4, 122.8 and 114.0 MB closed. Both show the macOS allocator keeping freed buffers. Presizing buffers is an open question. This is in iteration 3 (decided 2026-12-06).
+
+Item 2 of 2026-12-08 asked for an investigation ([ADR-0081](0081-investigate-memory-kept-by-refresh-and-large-diffs.md)).
+
+Answered by the maintainer in the question dialog, after the fixes packages and the memory
+investigation. What stands under "decided" is the maintainer's answer. Anything else is labelled.
+
+## Options considered
+
+From the memory investigation: an arena, or mapping buffers of 64 KiB and more, would return the memory at once. Option 2, chosen, was to leave it as a known issue.
+
+## Decision
+
+**Memory kept after a large diff is closed.** The maintainer's answer, verbatim: "2 and document
+that behavior in windows is unknown but maybe try to make an educated guess and document the
+assumed behavior." Option 2 was: leave it as a known issue (no arena, no mmap). Decided:
+
+- Known issue on macOS, nothing built. The allocator keeps about 48 MB after a diff of 200,000
+  lines is closed (measured by the memory investigation). Only an arena, or mapping buffers of
+  64 KiB and more, would return it at once. Neither is built.
+- Windows: not measured.
+
+Working choice, not part of the decision: the assumed behaviour on Windows, written as the
+maintainer asked. It is an assumption. The Windows heap is expected to return blocks above roughly
+0.5 to 1 MB to the system when they are freed, so the large buffers of a big diff should be
+returned and the effect should be smaller than on macOS. To verify on a real Windows machine.
+
+## Consequences
+
+- About 48 MB can stay with the process on macOS after a 200,000-line diff, until the allocator reuses it.
+- Windows behaviour is an assumption to verify on a real Windows machine.
+
+## As built
+
+Nothing is built. See [Memory](../../architecture/memory.md).
+
+## Related
+
+- Supersedes the diff part of [ADR-0081](0081-investigate-memory-kept-by-refresh-and-large-diffs.md).
+
+Moved from the old decisions file: Decisions of 2026-12-09 (close-out), memory kept after a large diff. The [source map](source-map.md) lists where every part of that file went.

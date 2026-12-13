@@ -1,0 +1,41 @@
+# ADR-0055: Use Myers instead of histogram above 100,000 lines
+
+| | |
+|---|---|
+| Status | Open: proposal in use, awaiting the maintainer |
+| Date | 2026-12-05 |
+| Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
+| Area | Performance |
+| Applies from | Iteration 2 |
+
+This record switches the line diff from the histogram algorithm to Myers above 100,000 lines. Built in iteration 2, awaiting the maintainer's confirmation.
+
+## Context
+
+Histogram diff gives readable results on code but its time grows badly on very large inputs.
+
+## Options considered
+
+- **Myers above 100,000 lines** (taken).
+- **Histogram everywhere**, the alternative in the iteration 2 table.
+
+## Decision
+
+From the iteration 2 table, row "Algorithm above 100,000 lines":
+
+> Myers instead of histogram (`HISTOGRAM_MAX_LINES`). 1,000,000 lines a side with evenly spaced changes went from 22.5 s to 91 ms.
+
+## Consequences
+
+- Very large diffs may pair lines differently from smaller ones.
+- Myers has its own slow case on one input (repeated lines), which the "Load anyway" ceiling bounds ([ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md)).
+
+## As built
+
+`HISTOGRAM_MAX_LINES` in [`crates/gitmedussa-core/src/diff/file.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/diff/file.rs); see [The diff engine](../../architecture/diff.md).
+
+## Related
+
+- [ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md).
+
+Moved from the old decisions file: PROPOSAL table, row "Algorithm above 100,000 lines". The [source map](source-map.md) lists where every part of that file went.

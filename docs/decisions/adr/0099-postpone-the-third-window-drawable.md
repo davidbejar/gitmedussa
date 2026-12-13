@@ -1,0 +1,79 @@
+# ADR-0099: Measure the third window drawable later, and ask upstream first
+
+| | |
+|---|---|
+| Status | Open: postponed until the review iterations are planned |
+| Date | 2026-12-10 |
+| Decided by | The maintainer |
+| Area | Performance |
+| Applies from | Postponed |
+
+This record leaves the third window drawable of GPUI on macOS uninvestigated in the product for now: the evidence went to the GPUI project, and the measurement was postponed twice. The question is open.
+
+## Context
+
+The idle memory of a macOS window sits at one of two levels, about 78 and about 95 MB. The gap is one extra window drawable (an IOSurface) of 16,646,144 bytes, which GPUI holds after any scrolling; what decides whether a run reaches it is not established. With an idle gate at 100 MB at the time ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)), the high level made the gate noisy. The evidence is in [the research note](../../research/gpui-third-drawable.md). The maintainer raised the question upstream on 2026-12-10 (zed-industries/zed discussion 68093).
+
+## Options considered
+
+From the research note, "Options and costs":
+
+1. Leave it. Cost: 16.6 MB, one fifth of the idle footprint, and a noisy memory gate.
+2. Maximum two drawables always. Saves 16.6 MB in every state; risk of more waiting for a drawable under heavy frames; needs a GPUI change or a local fork.
+3. Trim when idle. Saves the memory when idle; adds complexity and a possible stutter after idle. Not measured.
+4. Make our own gate deterministic and report the problem upstream. Costs nothing upstream, saves no memory.
+5. Shrink the layer to 1 x 1 while idle (the technique of `zed-industries/zed#67482`). Not measured.
+
+When postponing, the maintainer named three options to reconsider: "1: measure only; 2: measure, then patch our GPUI pin if clean; 3: drop it".
+
+## Decision
+
+The answers in order. On 2026-12-09 (from [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)): first "Investigate now" (package I), then, because the investigation could not finish, "Move it out of iteration 3"; then "Iteration 4."
+
+On 2026-12-10, "Decisions of 2026-12-10 (fix round after iteration 3): the third window drawable":
+
+The two idle memory levels of a macOS window (about 78 and about 95 MB) differ by one window
+drawable of 16,646,144 bytes; the evidence is in
+[the research note](../../research/gpui-third-drawable.md). The maintainer decided, in the question
+dialog:
+
+- **1.** The buffers: "1 and 4, in the sense that we go with 1 but we also report to upstream and see if
+  we get an answer before iteration 4 tackles this." Iteration 4 measures two drawing buffers
+  properly; the evidence is prepared so that the maintainer can raise it with the GPUI project.
+- **2.** The idle memory gate: "Decide with the buffer question in iteration 4".
+
+Nothing is built for either. Both were owed to iteration 4; on 2026-12-10 the maintainer moved the
+buffer question to iteration 5 and lifted the gate (see the decisions of iteration 4 below).
+
+On 2026-12-10, at the interview for iteration 4:
+
+- Package I, the third window drawing buffer, moves from iteration 4 to iteration 5: "Postpone it
+  to iteration 5, hopefully by then there's something in the discussion, otherwise we reconsider
+  between options 1, 2 and 3, or others" (1: measure only; 2: measure, then patch our GPUI pin if
+  clean; 3: drop it). The upstream discussion (zed-industries/zed discussion 68093) had no reply on
+  2026-12-10. The idle gate no longer waits for it.
+
+On 2026-12-11, at the interview for iteration 5:
+
+**Third window buffer.** Postponed again; it is not in this iteration. The chosen option was
+"Postpone again, not in iteration 5": leave it out and look at the discussion again when the review
+iterations are planned (the clause is from the option's text). The benchmark reports the
+window-buffer (IOSurface) memory beside the footprint. The upstream discussion
+(zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
+[research note](../../research/gpui-third-drawable.md).
+
+## Consequences
+
+- The idle gate no longer waits for it: it was lifted to 120 MB ([ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md)).
+- From iteration 5 the benchmark reports the window-buffer (IOSurface) memory beside the footprint.
+- An A/B of 2026-12-11 found the idle footprint bimodal on both the iteration 4 and the fix round builds (about 74 MB or about 90 to 94 MB), with the whole difference in IOSurface ([research note](../../research/gpui-third-drawable.md)).
+
+## As built
+
+Nothing is built. See [Memory](../../architecture/memory.md) and [the benchmark document](../../benchmarks/README.md), "The window buffers (recorded, not gated)".
+
+## Related
+
+- [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md), [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md).
+
+Moved from the old decisions file: Decisions of 2026-12-10: the third window drawable; related answers of 2026-12-09 and 2026-12-11. The [source map](source-map.md) lists where every part of that file went.

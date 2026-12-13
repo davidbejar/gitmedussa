@@ -1,0 +1,38 @@
+# ADR-0033: Record benchmark results in the repository
+
+| | |
+|---|---|
+| Status | Accepted |
+| Date | 2026-12-03 |
+| Decided by | The maintainer |
+| Area | Performance |
+| Applies from | Iteration 0 |
+
+This record keeps every benchmark result in the repository, one folder per iteration attempt.
+
+## Context
+
+The gates are checked once per iteration on the maintainer's Mac ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)). For the figures to be compared across iterations and checked by anyone, the raw data and summaries must be kept with the code.
+
+## Options considered
+
+The record names no alternatives. The location was a proposal of the roadmap, settled in iteration 0 (package f).
+
+## Decision
+
+> Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../../benchmarks/README.md).
+
+## Consequences
+
+- Each attempt folder holds the summary, the run files and the launch log, and a privacy check runs before it is written.
+- Committed result files must not hold personal data; the check once stopped a run with exit code 12 ([ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)).
+
+## As built
+
+See [the benchmark document](../../benchmarks/README.md) and [Results](../../performance/results.md).
+
+## Related
+
+- [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md).
+
+Moved from the old decisions file: Decided table, row "Benchmark results". The [source map](source-map.md) lists where every part of that file went.

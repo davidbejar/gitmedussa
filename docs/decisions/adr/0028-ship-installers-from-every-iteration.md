@@ -1,0 +1,38 @@
+# ADR-0028: Ship installers for both systems from every iteration
+
+| | |
+|---|---|
+| Status | Accepted |
+| Date | 2026-12-03 |
+| Decided by | The maintainer |
+| Area | Release |
+| Applies from | Iteration 0 |
+
+This record makes every iteration end with installable builds for both systems, made by CI.
+
+## Context
+
+The maintainer judges each iteration by trying it. Waiting until the end of a milestone to package the application would hide packaging problems and leave nothing to try in between.
+
+## Options considered
+
+The record names no alternatives.
+
+## Decision
+
+> Every iteration ends with a runnable application on both systems, built by CI: a `.dmg` for macOS and a Windows installer for x64 and for ARM64, unsigned.
+
+## Consequences
+
+- Packaging was built in iteration 0 (package d), including the choice of installer tool ([ADR-0037](0037-build-windows-installers-with-inno-setup.md)).
+- Each release from 0.4.1 publishes the three installers ([ADR-0107](0107-release-by-pushing-a-version-tag.md)).
+
+## As built
+
+The packaging workflow is [`.github/workflows/package.yml`](https://github.com/davidbejar/gitmedussa/blob/main/.github/workflows/package.yml); see [Packaging: dmg and Windows installers](../../development/packaging.md).
+
+## Related
+
+- [ADR-0016](0016-support-apple-silicon-macs-and-windows-x64-and-arm64.md), [ADR-0017](0017-publish-unsigned-builds.md), [ADR-0037](0037-build-windows-installers-with-inno-setup.md).
+
+Moved from the old decisions file: Decided table, row "Installers from the start". The [source map](source-map.md) lists where every part of that file went.

@@ -70,8 +70,8 @@ use crate::error::{Error, Result};
 use crate::version::GitVersion;
 
 /// The oldest Git gitMedussa works with. A PROPOSAL awaiting the maintainer's confirmation; the
-/// evidence is in `docs/architecture/decisions.md`. The hard floor is `git rev-parse
-/// --path-format=absolute` (Git 2.31.0), which [`Git::open`] needs.
+/// evidence is in `docs/decisions/adr/0089-require-git-2-31-0.md`. The hard floor is
+/// `git rev-parse --path-format=absolute` (Git 2.31.0), which [`Git::open`] needs.
 pub const MINIMUM_GIT_VERSION: GitVersion = GitVersion::new(2, 31, 0);
 
 /// The installed `git`, checked: its absolute path and its version. Cheap to clone and `Send`, so
