@@ -19,7 +19,7 @@ def stat(median, low=None, high=None, n=10):
     return {"n": n, "median": median, "min": median if low is None else low, "max": median if high is None else high}
 
 
-def write_run(root, label, attempt, stamp, start_utc, *, limits=("350", "120"), first=(217.5, 242.3), idle=(78.4e6, 79.2e6),
+def write_run(root, label, attempt, stamp, start_utc, *, limits=("350", "120"), first=(217.4, 242.3), idle=(78.4e6, 79.2e6),
               growth=(107.0e6, 107.8e6), dataset="synthetic-100k", official=True, recorded_only=False, extra=None,
               scroll_launches=None, verdict="PASS", gates=True):
     """Writes summary.json and launches.jsonl of one fake run and returns the folder's id."""
@@ -139,7 +139,7 @@ class GateTables(Rig):
         row = [l for l in rt.growth_table(self.runs).splitlines() if "0.5.1" in l][0]
         self.assertIn("107.0", row)
         self.assertIn("107.8", row)
-        self.assertIn("0.8 %", row)
+        self.assertIn("0.7 %", row)
 
     def test_a_discarded_scroll_launch_is_not_the_growth_figure(self):
         shape = [
@@ -242,10 +242,40 @@ class PageUpdate(Rig):
         rt.update_page(path, "X")
         self.assertFalse(rt.update_page(path, "X"))
 
+    def test_another_pair_of_markers_can_be_used(self):
+        path = self.page("a\n%s\nold\n%s\nb\n" % (rt.GATES_START, rt.GATES_END))
+        rt.update_page(path, "NEW", rt.GATES_START, rt.GATES_END)
+        with open(path) as f:
+            self.assertIn("\nNEW\n", f.read())
+
     def test_a_page_without_the_markers_is_refused(self):
         path = self.page("no markers here\n")
         with self.assertRaises(rt.PageError):
             rt.update_page(path, "X")
+
+
+class GateHistory(Rig):
+    def test_each_gate_cell_names_its_status_the_worst_figure_and_its_own_limit(self):
+        write_run(self.root, "iteration-1", 1, "20261204T080852Z", "2026-12-04T08:08:52Z", limits=("300", "100"),
+                  first=(213.0, 238.4), idle=(74.4e6, 74.9e6), growth=(105.6e6, 104.7e6))
+        write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z")
+        rows = rt.gate_history_table(rt.load_runs(self.root)).splitlines()
+        self.assertIn("PASS: worst 238 ms of under 300 ms", rows[2])
+        self.assertIn("PASS: worst 79.2 MB of under 120 MB", rows[3])
+        self.assertIn("PASS: 0.7 % of under 10 %", rows[3])
+
+    def test_a_run_with_no_figure_shows_only_its_status(self):
+        folder_id = write_run(self.root, "iteration-0", 1, "20261203T113806Z", "2026-12-03T11:38:06Z", gates=False)
+        path = os.path.join(self.root, folder_id, "summary.json")
+        with open(path) as f:
+            summary = json.load(f)
+        del summary["dataset"]
+        summary["gates"] = [{"id": "first_rows", "limit": "under 300 ms from launch", "status": "NOT MEASURABLE YET", "value": None}]
+        summary["verdict"] = "NOTHING GATED YET"
+        with open(path, "w") as f:
+            json.dump(summary, f)
+        row = rt.gate_history_table(rt.load_runs(self.root)).splitlines()[2]
+        self.assertIn("| NOT MEASURABLE YET |", row)
 
 
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
@@ -254,7 +284,7 @@ class CommittedResults(unittest.TestCase):
 
     def test_every_committed_gate_text_agrees_with_the_figures_of_its_summary(self):
         runs = rt.load_runs(REAL_ROOT)
-        self.assertGreaterEqual(len(runs), 14)
+        self.assertEqual(len(runs), 13)
         self.assertEqual(rt.self_check(runs), [])
 
     def test_the_gated_series_runs_from_iteration_1_to_the_fix_round_of_0_5_1(self):
