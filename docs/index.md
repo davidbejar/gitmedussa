@@ -2,7 +2,8 @@
 
 gitMedussa is a free, open-source desktop Git client for macOS and Windows that draws a
 repository's whole history, every branch at once, as one commit graph. Today it reads repositories
-and never changes them, and it is built and measured to stay fast on histories of 100,000 commits.
+and never changes them, and it is designed for histories of 100,000 commits and measured on a test
+repository of that size.
 
 <!-- picture: overview | The main window at 1440 x 900 points, built from 0.5.1, on the invented demo repository: three repository tabs; the branches panel open with Local folders and a tick on the checked-out branch; the graph in the wide layout with crossing coloured lanes, branch and tag labels and initials avatars; the Uncommitted changes row with its snake head at the top; nothing selected, so the details panel is the thin Details strip; the start of the status-bar path redacted | alt: The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head | caption: An invented demo repository, with two more open as tabs. The dimmed buttons in the toolbar, such as Pull, Push, Branch and Stash, belong to features that are not built yet. -->
 
