@@ -20,7 +20,7 @@ its worst figure is at or over the limit.
 When the limits were lifted the maintainer wrote: "Probably for 100k repo, we should lift a bit
 the gates, I am quite happy with the speed and memory footprint of the app so far." The records
 give no further reason for any particular number, and this page does not invent one. The
-roadmap states what the gates are for: speed outranks everything else in this project, so each
+[roadmap](../project/iteration-process.md#speed-gates-and-the-benchmark) states what the gates are for: speed outranks everything else in this project, so each
 iteration is measured against fixed gates.
 
 Some details that decide what a figure means:
@@ -126,8 +126,8 @@ What the history shows, and does not:
       were not explained then; they were later read as the high window-buffer level, which the
       summaries of that time did not record, so that reading is an inference.
 - **The lift of the limits.** The maintainer lifted the first-rows limit to 350 ms and the idle limit
-  to 120 MB on 2026-12-10, the same day as the 0.3.1 measurement below. The roadmap
-  records that the 16 ms first-rows cost that measurement found (worst launches near the 300 ms limit)
+  to 120 MB on 2026-12-10, the same day as the 0.3.1 measurement below. The
+  [iteration 3 fix round report](../project/iterations/fix-round-iteration-3.md) records that the 16 ms first-rows cost that measurement found (worst launches near the 300 ms limit)
   was accepted on 2026-12-10 and that the gate is 350 ms. The maintainer's words for the lift are that
   the limits should be lifted a bit for a 100,000-commit repository and that he is happy with the speed
   and memory so far; they do not mention the measurement. The records do not say that one caused the
@@ -138,8 +138,8 @@ What the history shows, and does not:
   median 246.9 ms over 30 launches with a worst of 294.7 ms against a limit then of 300 ms; idle
   memory median 78.4 MB over 9 launches, range 77.9 to 97.7 MB against 100 MB; growth +0.17 %.
   The raw files were kept outside the repository, so this run has no summary here and is not an
-  official attempt. It is recorded in the [roadmap](../roadmap.md) (section "Iteration 3 fix
-  round outcome"). A comparison of the GPUI pin before and after the move, also by driver, is
+  official attempt. It is recorded in the [iteration 3 fix round
+  report](../project/iterations/fix-round-iteration-3.md). A comparison of the GPUI pin before and after the move, also by driver, is
   there too; it is not an official attempt either.
 - **Pass or fail says nothing about speed between releases.** A gate is a floor, not a trend. The
   differences between neighbouring runs on [Results](results.md) are single runs on a Mac that was
