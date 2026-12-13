@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Open: proposal in use, part of the threat model ([ADR-0080](0080-threat-model-for-reading-a-repository.md)) |
+| Status | Working choice, not confirmed (a proposal in use, part of the threat model, [ADR-0080](0080-threat-model-for-reading-a-repository.md)) |
 | Date | 2026-12-07 |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Security |

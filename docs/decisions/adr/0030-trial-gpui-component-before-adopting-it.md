@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; carried out, outcome in [ADR-0039](0039-build-the-ui-parts-ourselves-on-gpui.md) |
+| Status | Accepted (carried out; the outcome is [ADR-0039](0039-build-the-ui-parts-ourselves-on-gpui.md)) |
 | Date | 2026-12-03 |
 | Decided by | The maintainer |
 | Area | Technology |

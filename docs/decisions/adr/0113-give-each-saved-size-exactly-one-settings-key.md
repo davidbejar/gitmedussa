@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Open: working choice in use, awaiting the maintainer |
+| Status | Working choice, not confirmed (in use) |
 | Date | 2026-12-13 |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Architecture |

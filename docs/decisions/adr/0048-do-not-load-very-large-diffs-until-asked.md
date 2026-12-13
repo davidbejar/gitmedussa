@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; the limits are [ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md) |
+| Status | Accepted (the limits are [ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md)) |
 | Date | 2026-12-04 |
 | Decided by | The maintainer |
 | Area | Performance |

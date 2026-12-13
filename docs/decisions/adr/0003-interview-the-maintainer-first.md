@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0074](0074-interview-through-the-question-dialog.md) |
+| Status | Amended by [ADR-0074](0074-interview-through-the-question-dialog.md) |
 | Date | 2026-11-30 |
 | Decided by | The maintainer |
 | Area | Process |

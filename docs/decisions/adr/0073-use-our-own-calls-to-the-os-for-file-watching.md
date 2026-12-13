@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (confirmed 2026-12-09); Windows not measured |
+| Status | Accepted (confirmed 2026-12-09; Windows not measured) |
 | Date | 2026-12-06 |
 | Decided by | The maintainer |
 | Area | Technology |

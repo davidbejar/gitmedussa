@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md) |
+| Status | Amended by [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md) |
 | Date | 2026-12-03 |
 | Decided by | The maintainer |
 | Area | Performance |

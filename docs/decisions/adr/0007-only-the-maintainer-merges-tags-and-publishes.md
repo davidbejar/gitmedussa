@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0025](0025-run-each-iteration-on-its-own-branch.md) and [ADR-0107](0107-release-by-pushing-a-version-tag.md) |
+| Status | Amended by [ADR-0025](0025-run-each-iteration-on-its-own-branch.md) and [ADR-0107](0107-release-by-pushing-a-version-tag.md) |
 | Date | 2026-11-30 |
 | Decided by | The maintainer |
 | Area | Release |

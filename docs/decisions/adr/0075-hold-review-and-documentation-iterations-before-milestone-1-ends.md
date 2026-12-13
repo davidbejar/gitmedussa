@@ -41,4 +41,4 @@ Not yet held. Their number and content are decided in an interview after iterati
 
 - [ADR-0024](0024-build-milestone-1-as-a-read-only-viewer.md), [ADR-0080](0080-threat-model-for-reading-a-repository.md).
 
-Source: Roadmap, "After iteration 5: code review and documentation". This decision was not in the old decisions file; it is taken from the roadmap. That section is now the page [After iteration 5](../../project/iterations/code-review-and-documentation.md).
+Source: Roadmap, "After iteration 5: code review and documentation". This was not in the old decisions file; it is taken from the roadmap. That section is now the page [After iteration 5](../../project/iterations/code-review-and-documentation.md).

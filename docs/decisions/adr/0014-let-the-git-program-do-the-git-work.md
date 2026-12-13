@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0023](0023-read-through-long-lived-git-processes.md) |
+| Status | Amended by [ADR-0023](0023-read-through-long-lived-git-processes.md) |
 | Date | 2026-11-30 |
 | Decided by | The maintainer |
 | Area | Technology |

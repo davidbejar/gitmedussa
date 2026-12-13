@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; its decision rule was set aside by [ADR-0022](0022-use-gpui-for-the-interface.md) |
+| Status | Accepted (its decision rule was set aside by [ADR-0022](0022-use-gpui-for-the-interface.md)) |
 | Date | 2026-11-30 |
 | Decided by | The maintainer |
 | Area | Technology |

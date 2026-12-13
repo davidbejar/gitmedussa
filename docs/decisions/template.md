@@ -9,7 +9,7 @@ Copy the block below into a new file `docs/decisions/adr/NNNN-short-kebab-title.
 
 | | |
 |---|---|
-| Status | Accepted / Open / Superseded by ADR-NNNN / Amended by ADR-NNNN |
+| Status | Accepted / Amended by ADR-NNNN / Superseded by ADR-NNNN / Working choice, not confirmed / Open |
 | Date | YYYY-MM-DD |
 | Decided by | The maintainer (or: working choice of the orchestrator, not yet confirmed) |
 | Area | Architecture / Technology / Performance / Testing / Release / Security / Process / Documentation |
@@ -48,5 +48,5 @@ Records this one replaces, amends or depends on, and the roadmap iteration.
 ## Rules for the content
 
 - Write only what the sources show: the maintainer's answers, the roadmap, the research documents, `CLAUDE.md`, the commit history and the code. Where the reasoning was not recorded, say so in one sentence.
-- Only the maintainer decides. A working choice of the orchestrator or of a package author is recorded with the status Open and "Decided by: working choice ..., not yet confirmed", never as Accepted.
+- Only the maintainer decides. A working choice of the orchestrator or of a package author is recorded with the status "Working choice, not confirmed" and "Decided by: working choice ..., not yet confirmed", never as Accepted. A question nobody has answered is Open.
 - A record is not edited to change its decision. A new decision gets a new record, and the old record's status becomes "Superseded by ADR-NNNN" or "Amended by ADR-NNNN".

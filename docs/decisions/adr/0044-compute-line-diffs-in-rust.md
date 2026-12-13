@@ -36,6 +36,6 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## Related
 
-- Built with another library: see [ADR-0053](0053-use-gix-imara-diff.md) (Open); [ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md).
+- Built with another library: see [ADR-0053](0053-use-gix-imara-diff.md) (a working choice, not confirmed); [ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md).
 
 Moved from the old decisions file: Decided table, row "Diff engine". The [source map](source-map.md) lists where every part of that file went.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0042](0042-build-the-long-lived-git-process-in-iteration-2.md) |
+| Status | Amended by [ADR-0042](0042-build-the-long-lived-git-process-in-iteration-2.md) |
 | Date | 2026-12-03 |
 | Decided by | The maintainer |
 | Area | Architecture |

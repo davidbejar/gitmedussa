@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Open: proposal in use, awaiting the maintainer |
+| Status | Working choice, not confirmed (a proposal in use) |
 | Date | 2026-12-05 |
 | Decided by | Working choice of the orchestrator or a package author, not yet confirmed by the maintainer |
 | Area | Performance |

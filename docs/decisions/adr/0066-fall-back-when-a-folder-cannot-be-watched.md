@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0082](0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md) (item 6) |
+| Status | Amended by [ADR-0082](0082-keep-iteration-3s-refresh-behaviour-with-two-fixes.md) (item 6) |
 | Date | 2026-12-06 |
 | Decided by | The maintainer |
 | Area | Architecture |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0021](0021-allow-untested-interface-code-in-probes-only.md) and [ADR-0043](0043-allow-untested-code-the-test-platform-cannot-observe.md) |
+| Status | Amended by [ADR-0021](0021-allow-untested-interface-code-in-probes-only.md) and [ADR-0043](0043-allow-untested-code-the-test-platform-cannot-observe.md) |
 | Date | 2026-11-30 |
 | Decided by | The maintainer |
 | Area | Testing |

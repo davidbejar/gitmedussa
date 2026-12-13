@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; item 11 amended by [ADR-0092](0092-find-stashes-in-reftable-repositories.md) |
+| Status | Amended by [ADR-0092](0092-find-stashes-in-reftable-repositories.md) (item 11) |
 | Date | 2026-12-08 |
 | Decided by | The maintainer |
 | Area | Architecture |

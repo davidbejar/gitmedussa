@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md) |
+| Status | Amended by [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md) |
 | Date | 2026-11-30 |
 | Decided by | The maintainer |
 | Area | Performance |

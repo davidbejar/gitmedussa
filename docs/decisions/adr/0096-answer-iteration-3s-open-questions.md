@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; item 2 amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
+| Status | Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (item 2) |
 | Date | 2026-12-09 |
 | Decided by | The maintainer |
 | Area | Process |

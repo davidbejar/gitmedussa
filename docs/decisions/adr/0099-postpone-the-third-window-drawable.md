@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Open: postponed until the review iterations are planned |
+| Status | Open (postponed until the review iterations are planned) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Performance |

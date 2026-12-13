@@ -204,6 +204,8 @@ nav:
               - decisions/adr/0099-postpone-the-third-window-drawable.md
               - decisions/adr/0100-lift-the-gates-to-350-ms-and-120-mb.md
               - decisions/adr/0112-record-file-history-and-blame-figures-without-gating.md
+              - decisions/adr/0123-keep-or-free-the-icon-cache.md
+              - decisions/adr/0124-stacked-letters-of-the-collapsed-strips.md
           - Testing:
               - decisions/adr/0009-develop-test-first.md
               - decisions/adr/0021-allow-untested-interface-code-in-probes-only.md
