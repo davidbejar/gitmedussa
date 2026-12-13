@@ -20,7 +20,7 @@ From these follow a few rules that recur on every page:
 - **Work proportional to the screen, not to the repository.** The history is held compactly; everything derived from it (lanes, text, diff rows, blame lines) is computed for the rows in view.
 - **Nothing slow on the main thread.** Git runs and heavy computation happen on worker threads; results come back as messages; the main thread only applies them and draws.
 - **Stale work is cancelled, not waited for.** Every background job can be superseded by a newer request.
-- **Everything is bounded.** Caches, read buffers, parsers, channels and process counts all have a stated limit.
+- **Bounds where growth would hurt.** Caches, read buffers, the fields of the history and blame parsers, and the number of concurrent Git runs have stated limits. Some channels are unbounded on purpose, and some short Git outputs are read whole; [Threads and tasks](threads-and-tasks.md) and [How Git is run](git-process.md) say which.
 - **The code is test-first**, including the interface, with a recorded exception for what GPUI's test platform cannot observe.
 
 ## The big picture

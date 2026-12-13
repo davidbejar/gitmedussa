@@ -49,7 +49,7 @@ The design rule is that memory follows **what is on screen**, not the size of th
 
 **Only visible rows are built.** The graph fills a reusable `RowWindow` for the rows in view and caches the text of at most 512 rows (`CACHE_ROWS` in `graph/rowtext.rs`). The Diff view and the File view lay out and shape only the rows in view; the Diff view's four caches keep at most twice what the last frame used, plus 64.
 
-**Bounded caches everywhere.**
+**Bounded caches.** Every cache the product keeps has a limit:
 
 | Cache | Bound |
 |---|---|
@@ -61,7 +61,7 @@ The design rule is that memory follows **what is on screen**, not the size of th
 
 There is no cache of file contents or diffs: a diff's texts are held only while it is shown.
 
-**Bounded streams.** Git's output is read in blocks (256 KiB for the history, 64 KiB for the file log and blame), stderr is kept to 16 KiB, every parser caps its fields, and a refresh's comparison load holds only one batch of 512 commits at a time. The watcher has no event queue at all. See [Threads and tasks](threads-and-tasks.md) for where each bound sits.
+**Bounded streams.** Git's output is read in blocks (256 KiB for the history, 64 KiB for the file log and blame), stderr is kept to 16 KiB, the history, file log and blame parsers cap their fields, and a refresh's comparison load holds only one batch of 512 commits at a time. The watcher has no event queue at all. See [Threads and tasks](threads-and-tasks.md) for where each bound sits, and [How Git is run](git-process.md) for the short outputs that are read whole with no limit.
 
 **Processes only while needed.** The object readers' `cat-file` processes start on first use; the file reader's pair is closed as soon as the diff closes; the file history screen's processes end with the screen.
 

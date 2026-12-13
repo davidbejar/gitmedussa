@@ -53,13 +53,11 @@ The text form is the tests' own notation, one string per row: `|` is a line pass
 
 **A branch and its merge** (`a_branch_and_its_merge`). Commit 5 merges feature commit 3 into main commit 4; both branches forked from 1. Input, newest first, as `id[parents]`: `5[4,3]`, `3[2]`, `4[1]`, `2[1]`, `1[]`.
 
-| Row | Text | What happens |
-|---|---|---|
-| 5 | `M v0 v1` | A tip, so lane 0 (rule 2). The first parent goes straight down lane 0; the merge line to 3 opens lane 1, the nearest free lane (rule 4) |
-| 3 | `\|* ^1 v1` | 3 sits where its line waits, lane 1 (rule 1); its parent line continues down lane 1 |
-| 4 | `*\| ^0 v0` | 4 sits in lane 0, where main's line waits; lane 1 passes through |
-| 2 | `\|* ^1 v1` | as for 3 |
-| 1 | `* ^0 ^1` | both lines wait for 1. The one in lane 0 came from a first parent, so the node is in lane 0 and lane 1 bends in (rule 1) |
+- Row `5`, text `M v0 v1`: a tip, so lane 0 (rule 2). The first parent goes straight down lane 0; the merge line to 3 opens lane 1, the nearest free lane (rule 4).
+- Row `3`, text `|* ^1 v1`: 3 sits where its line waits, lane 1 (rule 1); its parent line continues down lane 1.
+- Row `4`, text `*| ^0 v0`: 4 sits in lane 0, where main's line waits; lane 1 passes through.
+- Row `2`, text `|* ^1 v1`: as for 3.
+- Row `1`, text `* ^0 ^1`: both lines wait for 1. The one in lane 0 came from a first parent, so the node is in lane 0 and lane 1 bends in (rule 1).
 
 **A freed lane is reused** (`a_lane_freed_by_an_ended_branch_is_reused`). Input `30[10]`, `31[10]`, `10[9]`, `32[9]`, `9[]` gives `* v0`, `|* v1`, `* ^0 ^1 v0`, `|* v1`, `* ^0 ^1`. Tip 31 takes lane 1; its line ends at 10, which frees lane 1. Tip 32 then takes lane 1 again (rule 2), instead of opening a lane 2. A layout that never reuses lanes would be three lanes wide here and, on the 100,000-commit test history, thousands of lanes wide.
 

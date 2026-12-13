@@ -100,7 +100,7 @@ Only a handful of crates are named by the product's own manifests. Everything el
 
 | Crate | Used by | Why |
 |---|---|---|
-| `gpui`, `gpui_platform` | application | Zed's GPU-drawn interface library, chosen by measurement against Slint (see [Interface layer](ui-gpui.md)). `gpui_platform` is built with the `font-kit` feature everywhere and `runtime_shaders` on macOS |
+| `gpui`, `gpui_platform` | application | Zed's GPU-drawn interface library, chosen by the maintainer after a probe comparison with Slint in which neither toolkit passed every mark (see [Interface layer](ui-gpui.md)). `gpui_platform` is built with the `font-kit` feature everywhere and `runtime_shaders` on macOS |
 | `futures` 0.3 | application | The unbounded and bounded channels that carry results from worker threads to the main thread, and `poll_fn` for the drain tasks |
 | `gix-imara-diff` 0.3.4 | core | The line diff (histogram, Myers above 100,000 lines). gitoxide's maintained copy of `imara-diff`, chosen because `imara-diff` 0.2.0 takes quadratic time on repeated lines |
 | `md-5` 0.10.6 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5" |

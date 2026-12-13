@@ -52,7 +52,7 @@ Only the active tab loads at start. Other restored tabs are created but not star
     ```
 
     with `GIT_FLUSH=0`, so Git writes in large blocks instead of flushing after each commit. `--date-order` puts parents below their children, which the lane layout relies on. `--all` is not used, since it would add `refs/stash` and `refs/notes`. `HEAD` is listed so a detached head shows; an unborn `HEAD` (an empty repository) makes Git refuse it, and the run is repeated once without it. Stash commits are extra starting points written to stdin (`--ignore-missing --stdin`), never on the command line, so any number of stashes works.
-4. **List the refs in parallel.** A scoped thread, `gitmedussa-refs`, runs `for-each-ref` (and `rev-parse --verify --quiet HEAD` only for a detached head) while the log streams. The result is sent as `RefsKnown`, whenever it is ready. The crate guide measured this parallel run as costing nothing measurable against running without refs.
+4. **List the refs in parallel.** A scoped thread, `gitmedussa-refs`, runs `for-each-ref` (and `rev-parse --verify --quiet HEAD^{commit}` only for a detached head) while the log streams. The result is sent as `RefsKnown`, whenever it is ready. The crate guide measured this parallel run as costing nothing measurable against running without refs.
 5. **Parse and send batches.** Described below.
 6. **Finish.** `Finished { total, stashes_unresolved }` goes out after every batch and after the refs. A failure sends `Failed(error)`; the rows already sent stay valid. A load that is stopped sends nothing more.
 

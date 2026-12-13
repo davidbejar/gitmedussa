@@ -99,7 +99,7 @@ The table lists each typed run with its arguments after the global options and t
 | `Open` | `rev-parse --path-format=absolute ...` (above) | `Git::open`, once per load | one-shot |
 | `History` | `log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags [--ignore-missing --stdin] [HEAD] --`, with `GIT_FLUSH=0`; stash ids on stdin | the loader thread, once per load and per history refresh | streamed |
 | `Refs` | `for-each-ref --format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD) refs/heads refs/remotes refs/tags` | the refs thread beside each load; refresh catch-ups | one-shot |
-| `Head` | `rev-parse --verify --quiet HEAD` | only for a detached `HEAD`; blame on disk | one-shot |
+| `Head` | `rev-parse --verify --quiet HEAD^{commit}` | only for a detached `HEAD`; blame on disk | one-shot |
 | `Stashes` | `log --no-ext-diff --no-textconv --submodule=short -g -z --ignore-missing --format=%H%x00%P%x00%ct%x00%gd%x00%gs refs/stash --` | stash details; the loader in a reftable repository | one-shot |
 | `RefFormat` | `rev-parse --show-ref-format` | the loader, only when the common dir holds `reftable` | one-shot |
 | `Remotes` | `remote` | the left panel | one-shot |
