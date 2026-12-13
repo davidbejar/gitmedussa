@@ -26,7 +26,7 @@ jobs:
       - name: Install the pinned documentation tools
         run: |
           python3 -m venv .venv-docs
-          .venv-docs/bin/pip install -r docs/requirements.txt
+          .venv-docs/bin/pip install -r docs/requirements.lock.txt
       - name: Build the site (any warning fails)
         env:
           NO_MKDOCS_2_WARNING: "1"

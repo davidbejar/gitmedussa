@@ -30,12 +30,16 @@ jobs:
       - name: Install the pinned documentation tools
         run: |
           python3 -m venv .venv-docs
-          .venv-docs/bin/pip install -r docs/requirements.txt
+          .venv-docs/bin/pip install -r docs/requirements.lock.txt
       - name: Build the site (any warning fails)
         env:
           NO_MKDOCS_2_WARNING: "1"
         run: .venv-docs/bin/mkdocs build --strict
+      - name: The built site asks no other host for anything
+        run: python3 tools/check-site-hosts.py site
       - name: Check the links outside the site
         run: python3 tools/check-doc-links.py
-      - name: Test the link check
-        run: python3 -m unittest discover -s tools -p 'test_check_doc_links.py'
+      - name: Test the link and host checks
+        run: |
+          python3 -m unittest discover -s tools -p 'test_check_doc_links.py'
+          python3 -m unittest discover -s tools -p 'test_check_site_hosts.py'
