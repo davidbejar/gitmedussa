@@ -105,6 +105,22 @@ class Check(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("d.html", problems[0])
 
+    def test_with_a_base_path_a_root_relative_link_is_read_from_under_it(self):
+        self.page("404.html", '<a href="/gitmedussa/guide/">g</a><a href="/gitmedussa/.">home</a>'
+                  '<a href="/gitmedussa/gone/">x</a><a href="/elsewhere/">y</a>')
+        self.page("guide/index.html", "")
+        self.page("index.html", "")
+        problems = csl.check(self.root, base="/gitmedussa/")
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(any("gone/" in p for p in problems))
+        self.assertTrue(any("elsewhere/" in p for p in problems))
+
+    def test_main_takes_the_base_path_as_an_option(self):
+        self.page("404.html", '<a href="/gitmedussa/">home</a>')
+        self.page("index.html", "")
+        self.assertEqual(csl.main(["x", "--base", "/gitmedussa/", self.root]), 0)
+        self.assertEqual(csl.main(["x", self.root]), 1)
+
     def test_a_missing_site_folder_is_reported_by_main(self):
         self.assertEqual(csl.main(["x", os.path.join(self.root, "nope")]), 2)
 
