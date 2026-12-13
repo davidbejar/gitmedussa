@@ -1,5 +1,7 @@
 # Parallel work in git worktrees
 
+How several coding agents work on this repository at the same time without getting in each other's way. It is for anyone who runs or reads that kind of work; [how the project is built](../method/overview.md) says why it works this way. A **git worktree** is an extra folder with its own checkout of the same repository, on its own branch. A **subagent** is an AI agent that the main agent starts to do one job, in its own worktree.
+
 Several coding subagents can work at the same time on this one machine, each in its own git
 worktree. This page is the convention. A subagent brief points here.
 
@@ -109,8 +111,8 @@ worktree on a clean start.
 
 The shared target has a correctness problem. Cargo treats the crate of the same package in two
 worktrees as one unit, because the unit identity does not include the worktree path. Its freshness
-check compares file times, not contents. I gave the two worktrees different source and built them
-in turn: the second and later builds compiled nothing and reported a finished build, so a
+check compares file times, not contents. In the test, the two worktrees were given different
+source and built in turn: the second and later builds compiled nothing and reported a finished build, so a
 worktree can be handed a binary built from another worktree's source. A build that looks fine but
 runs the wrong code is the worst outcome for parallel work, so a shared target is not used.
 
