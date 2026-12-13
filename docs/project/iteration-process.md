@@ -43,7 +43,7 @@ the model and reasoning effort that suits its chunk.
     made only on the maintainer's explicit word for that version (for example when the maintainer
     says to release 0.4.1): a subagent pushes the tag `v<version>`, and a CI workflow checks it and
     publishes the GitHub release with the three installers. The decision is in the
-    [architecture decisions](../architecture/decisions.md).
+    [architecture decisions](../decisions/adr/0107-release-by-pushing-a-version-tag.md).
 
 ### The end-of-iteration report
 
@@ -60,7 +60,7 @@ The pull request description carries:
 ## Speed gates and the benchmark
 
 Speed outranks everything else in this project, so each iteration is measured against fixed gates.
-They are the probe pass marks of [2026-11-30](../architecture/decisions.md) that the maintainer kept.
+They are the probe pass marks of [2026-11-30](../decisions/adr/0029-gate-each-iteration-on-three-speed-figures.md) that the maintainer kept.
 The data is the synthetic 100,000-commit repository, on the maintainer's Mac.
 
 | Gate | Limit |

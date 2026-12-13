@@ -10,7 +10,7 @@ These records explain why gitMedussa looks and behaves as it does: its features,
     - *Open*: a question only the maintainer can answer. The record states the question and what each answer would change.
     - *Superseded by DES-NNNN*: replaced by a later decision.
     - *Amended by DES-NNNN*: still in force, with a later decision changing part of it.
-    - *Amended by an architecture decision of 2026-12-10*: still in force, with part of it changed by a decision kept in the [architecture decisions](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind). One record has this status: the ahead and behind counts.
+    - *Amended by an architecture decision of 2026-12-10*: still in force, with part of it changed by a decision kept in the [architecture decisions](../adr/0097-count-ahead-and-behind-in-batches.md). One record has this status: the ahead and behind counts.
 - **Id and file name.** A record's id and file name are permanent. They are never renumbered or reused. A decision that changes gets a new record, and the old record's status changes.
 - **Decided by.** The maintainer, or the person or agent whose working choice it is, as the original record says.
 - **Decision.** The words of the original record, kept exactly, so that sizes, colours, wording and keys are the ones that were decided. Quoted text is the maintainer's own wording or the text of the option he chose.
@@ -74,7 +74,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0048](0048-left-panel-order.md) | The left panel lists names alphabetically with folders first, tags highest first and stashes newest first | 2026-12-06 | Accepted | Panels |
 | [DES-0049](0049-left-panel-folding.md) | On first open only Local is unfolded, and folds are kept until the program quits | 2026-12-06 | Amended by DES-0087 | Panels |
 | [DES-0050](0050-detached-head-row.md) | A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local | 2026-12-06 | Accepted | Panels |
-| [DES-0051](0051-ahead-behind-counts.md) | Ahead and behind counts are computed in the background for every tracking branch | 2026-12-06 | Amended by an [architecture decision of 2026-12-10](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind) | Panels |
+| [DES-0051](0051-ahead-behind-counts.md) | Ahead and behind counts are computed in the background for every tracking branch | 2026-12-06 | Amended by an [architecture decision of 2026-12-10](../adr/0097-count-ahead-and-behind-in-batches.md) | Panels |
 | [DES-0052](0052-remote-head-not-listed.md) | The remote's own HEAD pointer (origin/HEAD) is not listed | 2026-12-06 | Working choice, not confirmed | Panels |
 | [DES-0053](0053-stash-rows-in-graph.md) | Each stash is its own row in the graph, attached to the commit it was made on | 2026-12-06 | Amended by DES-0075 and DES-0112 | Graph |
 | [DES-0054](0054-stash-details.md) | Selecting a stash shows its message, date, branch and one list of everything it holds | 2026-12-06 | Accepted | Panels |
@@ -221,7 +221,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0048: The left panel lists names alphabetically with folders first, tags highest first and stashes newest first](0048-left-panel-order.md) (Accepted)
 - [DES-0049: On first open only Local is unfolded, and folds are kept until the program quits](0049-left-panel-folding.md) (Amended by DES-0087)
 - [DES-0050: A detached HEAD is a row "HEAD (detached at &lt;short hash&gt;)" at the top of Local](0050-detached-head-row.md) (Accepted)
-- [DES-0051: Ahead and behind counts are computed in the background for every tracking branch](0051-ahead-behind-counts.md) (Amended by an [architecture decision of 2026-12-10](../../architecture/decisions.md#decisions-of-2026-12-10-fix-round-after-iteration-3-ahead-and-behind))
+- [DES-0051: Ahead and behind counts are computed in the background for every tracking branch](0051-ahead-behind-counts.md) (Amended by an [architecture decision of 2026-12-10](../adr/0097-count-ahead-and-behind-in-batches.md))
 - [DES-0052: The remote's own HEAD pointer (origin/HEAD) is not listed](0052-remote-head-not-listed.md) (Working choice, not confirmed)
 - [DES-0054: Selecting a stash shows its message, date, branch and one list of everything it holds](0054-stash-details.md) (Accepted)
 - [DES-0059: The right panel lists uncommitted changes as Staged, Unstaged and Untracked, at most 1,000 files each](0059-three-lists.md) (Accepted)

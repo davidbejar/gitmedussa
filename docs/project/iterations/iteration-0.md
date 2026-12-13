@@ -52,7 +52,7 @@ Dated 2026-12-03. All six packages are reviewed and merged into `iteration/0-fou
   window, `gpui-component` is outside all three proposed limits: about +177 ms start-up, +11 to
   17 MB idle memory and +12.7 MB stripped binary. The skeleton was built without the library, on
   Zed's GPUI. Whether to adopt the library is still open for the maintainer. (Settled on 2026-12-04:
-  not adopted, see the [architecture decisions](../../architecture/decisions.md).)
+  not adopted, see the [architecture decisions](../../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md).)
 - **b. Parallel work.** [parallel-work.md](../../development/parallel-work.md): one git worktree per
   actor, separate build folders, at most two builds at once.
 - **c. Skeleton.** The Cargo workspace and its crates (see [crates/README.md](https://github.com/davidbejar/gitmedussa/blob/main/crates/README.md)),

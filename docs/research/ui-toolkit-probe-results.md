@@ -3,7 +3,7 @@
 Two throwaway probes of the same commit-graph screen, one in GPUI and one in Slint, were built and
 measured on a Mac (Apple M1 Pro, 120 Hz display, 100,000-commit test repository). The protocol, the
 definitions and the pass marks are in [spikes/measure/README.md](https://github.com/davidbejar/gitmedussa/blob/main/spikes/measure/README.md).
-The decision is recorded in [docs/architecture/decisions.md](../architecture/decisions.md).
+The decision is recorded in [ADR-0022: Use GPUI for the interface](../decisions/adr/0022-use-gpui-for-the-interface.md).
 
 ## Outcome
 

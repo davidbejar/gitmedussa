@@ -7,7 +7,7 @@ This page holds the table of open points and proposals of the original roadmap, 
 ## How the plan speaks
 
 Written on 2026-12-03 from an interview with the maintainer. It follows the
-[architecture decisions](../architecture/decisions.md) and the approved
+[architecture decisions](../decisions/index.md) and the approved
 [design](../decisions/design/index.md), and it says in what order the product is built and how each stretch
 of work runs.
 
@@ -32,10 +32,10 @@ Settled before iteration 1 (the interview of 2026-12-04):
 
 | Point | Settled as | Where |
 |---|---|---|
-| Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](../architecture/decisions.md) |
-| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`; moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84` (fix round after iteration 3) | [architecture decisions](../architecture/decisions.md) |
-| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](../architecture/decisions.md) |
-| When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](../architecture/decisions.md) |
+| Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) |
+| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`; moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84` (fix round after iteration 3) | [architecture decisions](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
+| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md) |
+| When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](../decisions/adr/0042-build-the-long-lived-git-process-in-iteration-2.md) |
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md) |
 | Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](../decisions/design/index.md) |
 
@@ -43,10 +43,10 @@ Settled in the interview of 2026-12-08:
 
 | Point | Settled as | Where |
 |---|---|---|
-| Minimum Git version | Stays 2.31.0, confirmed (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](../architecture/decisions.md) |
-| Git engine environment rule | Git inherits the environment except every `GIT_*` variable and the pager and editor variables, which are removed; gitMedussa then sets its own fixed ones | [architecture decisions](../architecture/decisions.md) |
-| Git time-out for the user's command | Loading a large history is not cut off while rows keep arriving; only 30 seconds without any output asks the question | [architecture decisions](../architecture/decisions.md) |
-| Git time-out for an automatic refresh | Stopped after 45 seconds without output; retried once after a pause of 3 minutes; then nothing until the next change on disk or a manual Refresh | [architecture decisions](../architecture/decisions.md) |
+| Minimum Git version | Stays 2.31.0, confirmed (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](../decisions/adr/0089-require-git-2-31-0.md) |
+| Git engine environment rule | Git inherits the environment except every `GIT_*` variable and the pager and editor variables, which are removed; gitMedussa then sets its own fixed ones | [architecture decisions](../decisions/adr/0088-strip-git-variables-from-gits-environment.md) |
+| Git time-out for the user's command | Loading a large history is not cut off while rows keep arriving; only 30 seconds without any output asks the question | [architecture decisions](../decisions/adr/0068-ask-the-user-after-30-seconds-of-git-silence.md) |
+| Git time-out for an automatic refresh | Stopped after 45 seconds without output; retried once after a pause of 3 minutes; then nothing until the next change on disk or a manual Refresh | [architecture decisions](../decisions/adr/0069-stop-a-silent-refresh-after-45-seconds.md) |
 
 Still open, for the maintainer:
 
@@ -56,7 +56,7 @@ Still open, for the maintainer:
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` (minimum macOS is decided: 27.0, 2026-12-05) | The maintainer confirms |
 | PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
-| PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](../architecture/decisions.md)) | The maintainer confirms |
+| PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](../decisions/adr/source-map.md#proposal-in-use-graph-layout-and-benchmark-window-rules)) | The maintainer confirms |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | Command palette in iteration 4: commands the app can do, plus the mockup's write commands greyed out | DECIDED 2026-12-10 ("Same, plus writes greyed out"); see Iteration 4 |
@@ -66,7 +66,7 @@ Raised by the maintainer after trying iteration 1 (2026-12-04):
 | Point | State | Where |
 |---|---|---|
 | Copy button on the commit-graph hint | In iteration 2 (decided 2026-12-04) | Iteration 2 above |
-| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](../architecture/decisions.md) |
+| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](../decisions/adr/0041-never-write-into-a-repository-in-milestone-1.md) |
 | The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | DECIDED 2026-12-04: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). | Iteration 2 above |
 | A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs come in iteration 4. | Iterations 2 and 4 above |
 | The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | DECIDED 2026-12-06: iteration 3. The row is drawn only when the repository has uncommitted changes, is joined to `HEAD` by a dashed line, and its node is a hollow ring (a solid outlined circle with an empty centre in the lane colour). BUILT in iteration 3 (packages 7 and 7b). | Iteration 3 outcome |
@@ -80,20 +80,20 @@ Raised by the maintainer after trying the iteration 2 fix round (2026-12-06):
 |---|---|---|
 | In the hash column, at the default width the seventh character wraps onto a second line | In iteration 3 (decided 2026-12-06): the cell never wraps and the default width fits seven characters. BUILT (package 6) | Iteration 3 outcome |
 | The work-in-progress row always shows | Settled and BUILT in iteration 3: it shows only when there are uncommitted changes | Iteration 3 outcome |
-| TO VERIFY: whether `git status` itself runs a repository's filters for some files | SETTLED by package 2: yes, for some files; the safe runs prevent it | Iteration 3 outcome; [architecture decisions](../architecture/decisions.md) |
-| TO VERIFY: how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today | SETTLED by package 2 (a safe `log -g`); reftable repositories and the record rule by package F | Iteration 3 outcome; [architecture decisions](../architecture/decisions.md) |
+| TO VERIFY: whether `git status` itself runs a repository's filters for some files | SETTLED by package 2: yes, for some files; the safe runs prevent it | Iteration 3 outcome; [architecture decisions](../decisions/adr/0076-switch-off-every-filter-driver-for-working-file-reads.md) |
+| TO VERIFY: how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today | SETTLED by package 2 (a safe `log -g`); reftable repositories and the record rule by package F | Iteration 3 outcome; [architecture decisions](../decisions/adr/0077-read-stashes-with-a-typed-log-run.md) |
 
 Raised during iteration 2 (2026-12-05), carried forward. None needs a decision before iteration 3,
 except the proposals, which the maintainer confirms or changes.
 
 | Point | State | Where |
 |---|---|---|
-| PROPOSAL, in use: the diff library, limits, Myers switch and forced-load refusal, two `diff-tree` runs, the 100 ms stall rule, and the other assumptions listed in the iteration 2 outcome | The maintainer confirms | Iteration 2 outcome; [architecture decisions](../architecture/decisions.md) |
+| PROPOSAL, in use: the diff library, limits, Myers switch and forced-load refusal, two `diff-tree` runs, the 100 ms stall rule, and the other assumptions listed in the iteration 2 outcome | The maintainer confirms | Iteration 2 outcome; [architecture decisions](../decisions/adr/source-map.md#proposal-in-use-iteration-2-diff-and-details-choices) |
 | PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [DES-0032](../decisions/design/0032-diff-long-lines-scroll.md), [DES-0033](../decisions/design/0033-diff-fonts-menlo-consolas.md) |
 | The one-column graph beside the diff is not built | BUILT in iteration 3 (package 9); the diff follows the selection (accepted 2026-12-08) | Iteration 3 outcome |
 | The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
-| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | DECIDED 2026-12-09: a known issue, nothing built; about 48 MB kept on macOS after a 200,000-line diff; Windows not measured, assumed smaller | [architecture decisions](../architecture/decisions.md) |
-| A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | BUILT in iteration 3 (package 12) | Iteration 3 outcome; [architecture decisions](../architecture/decisions.md) |
+| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | DECIDED 2026-12-09: a known issue, nothing built; about 48 MB kept on macOS after a 200,000-line diff; Windows not measured, assumed smaller | [architecture decisions](../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) |
+| A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | BUILT in iteration 3 (package 12) | Iteration 3 outcome; [architecture decisions](../decisions/adr/0068-ask-the-user-after-30-seconds-of-git-silence.md) |
 | `DRAIN_LIMIT` (1 MiB) is an estimate | Open | `git/object_reader.rs` |
 | The tests that check an old `git` process is gone run on Unix only | Open | Tests of the core |
 | Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | BUILT in iteration 3 (packages 2 and 2b) | Iteration 3 outcome |

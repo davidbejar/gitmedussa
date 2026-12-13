@@ -44,7 +44,7 @@ maintainer unless it is marked PROPOSAL.
   view, then the rest, with up to four Git processes at once, and are cached by the two commit
   ids, so a refresh counts again only what moved. A 3 s safety net covers the whole count; past
   it only the checked-out branch is counted on, and the next refresh tries again. The full
-  record is in the [architecture decisions](../../architecture/decisions.md).
+  record is in the [architecture decisions](../../decisions/adr/0097-count-ahead-and-behind-in-batches.md).
 - PROPOSAL: the remote's own `HEAD` pointer (`origin/HEAD`) is not listed.
 
 **Stashes.**
@@ -180,7 +180,7 @@ and the watcher adds to it.
 **Fixes packages (decided 2026-12-08, explained, go given 2026-12-08, built).** After packages 8,
 10b, 10c and 15, the maintainer decided that iteration 3 gains fixes packages before its
 close-out. They come from the decisions of 2026-12-08 in the
-[architecture decisions](../../architecture/decisions.md), items 1, 2, 6, 8, 11, 13, 16, 17, 18, 20 and
+[architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-08-iteration-3), items 1, 2, 6, 8, 11, 13, 16, 17, 18, 20 and
 26, and from the second interview round of the same day. The table in the outcome below says which
 package built which item. In short: package G (test debts), D (refresh rules), E (the error page),
 B (the watcher class for ignore-rule files), H (smaller batches for a refresh's comparison load),
@@ -313,7 +313,7 @@ and
 
 **Decisions of the maintainer on 2026-12-09, after the first part of this outcome.** Each is
 recorded with the words given. The same list is in the
-[architecture decisions](../../architecture/decisions.md).
+[architecture decisions](../../decisions/adr/0094-close-iteration-3-and-plan-a-fix-round.md).
 
 - The timing of the benchmark and of 14b: "We do this later tonight", then "go, run the benchmarks
   now".
@@ -403,13 +403,13 @@ What the packages built, in short:
   refresh from a change on disk to the updated view, with real-file tests on the three platforms.
 - **A Git command that does not answer (12).** The question to the user and the automatic stop.
 - **Memory after a large diff (13).** A measurement tool; the decision on what to do is in the
-  [decisions of 2026-12-09](../../architecture/decisions.md).
+  [decisions of 2026-12-09](../../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md).
 - **Second data set (14a).** A repository with branches, tags and stashes.
 
 **The fixes packages, and which built which item.** After packages 8, 10b, 10c and 15, the
 maintainer decided on 2026-12-08 that iteration 3 gains fixes packages before its close-out. They
 were explained and the maintainer gave the go on 2026-12-08. They are built. The item numbers are
-those of the decisions of 2026-12-08 in the [architecture decisions](../../architecture/decisions.md).
+those of the decisions of 2026-12-08 in the [architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-08-iteration-3).
 
 | Item | Built by |
 |---|---|
@@ -431,7 +431,7 @@ those of the decisions of 2026-12-08 in the [architecture decisions](../../archi
 Item 1 also named the one-time memory step; package H cut the comparison load's batches after the
 first from 4,096 to 512 commits. Its figures are in the decisions file.
 
-**Decisions of 2026-12-09.** Recorded in the [architecture decisions](../../architecture/decisions.md):
+**Decisions of 2026-12-09.** Recorded in the [architecture decisions](../../decisions/adr/source-map.md#decisions-of-2026-12-09-iteration-3-close-out):
 the memory after a large diff stays a known issue (Windows not measured; an assumed behaviour is
 written there as an assumption); "Reduce at source, no zone"; the third drawing buffer is "moved
 out of iteration 3"; "Keep Retry"; "Prepare now, bench later"; 14b "Later today, with the
@@ -611,7 +611,7 @@ inside entries that were, and are listed below). Two were left open (the threat 
 killing the real `git.exe`). Rows 13 and 16 are new questions. That is 20 rows: 18 from the old
 list and 2 new. The maintainer answered them in the question dialog the same night. Each answer is
 quoted. What an answer means is the main agent's reading. The same answers, in the same words, are
-in the [architecture decisions](../../architecture/decisions.md).
+in the [architecture decisions](../../decisions/adr/0096-answer-iteration-3s-open-questions.md).
 
 | # | Question | The maintainer's answer | What it means |
 |---|---|---|---|
