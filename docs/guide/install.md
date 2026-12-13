@@ -46,7 +46,7 @@ If gitMedussa says that Git was not found or is too old, see
       bar. That includes the file history and blame, the resizable panels and their shortcuts.
     - Earlier versions were tried by hand on Windows: on 2026-12-04 an early build installed and
       started on Windows ARM64, and its welcome screen, its folder picker and its "Git was not
-      found" message worked; on 2026-12-10 a development build opened a repository of 1,334
+      found" message worked; on 2026-12-10 gitMedussa opened a repository of 1,334
       commits; on 2026-12-11 the search and the tab names of 0.4.1 worked; on 2026-12-12 the dark
       title bar of 0.5.0 was seen.
     - The speed and memory figures were measured on a Mac only.

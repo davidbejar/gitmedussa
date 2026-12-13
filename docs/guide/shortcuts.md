@@ -3,7 +3,8 @@
 This page lists every key binding of gitMedussa 0.5.1, for macOS and Windows side by side. A key
 that is not listed here does nothing.
 
-On macOS, gitMedussa's finder and the tooltips show keys as symbols: ⌘ is Cmd, ⌥ is Option, ⇧ is
+On macOS, gitMedussa's finder (the box over the window that **Cmd+P** opens; not the macOS Finder)
+and the tooltips show keys as symbols: ⌘ is Cmd, ⌥ is Option, ⇧ is
 Shift and ⌃ is Ctrl. On Windows they show the names, such as `Ctrl+Alt+B`.
 
 ## Anywhere in the window
@@ -69,7 +70,7 @@ In the list of commits:
 | Select the first or the last entry | **Home**, **End** |
 | Close the file history | **Escape** |
 
-In the File view:
+In the File view and in the Diff view (when it has the keyboard):
 
 | What it does | macOS and Windows |
 |---|---|

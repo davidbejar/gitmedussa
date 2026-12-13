@@ -13,7 +13,7 @@ then, these choices are remembered as you make them:
 |---|---|
 | The open tabs and which one is shown | The tab bar ([Repository tabs](tabs.md)) |
 | The ten most recent repositories | Opening or showing a repository |
-| The diff layout (**Unified**, **Split**, **Inline**) | The diff's option bar, or the command palette (gitMedussa's finder showing commands only, **Cmd+Shift+P** or **Ctrl+Shift+P**) |
+| The diff layout (**Unified**, **Split**, **Inline**) | The diff's option bar, or the command palette: gitMedussa's finder (the box over the window for branches, files, repositories and commands) showing commands only, opened with **Cmd+Shift+P** (macOS) or **Ctrl+Shift+P** (Windows) |
 | **Word diff** and **Ignore whitespace** | The diff's option bar, or the command palette |
 | **Hunks** or **Whole file** | The diff's option bar |
 | **Path** or **Tree**, separately for a commit's files, the uncommitted changes and a stash's files | The switch above each list |

@@ -11,7 +11,9 @@ be version 1.0.0; milestones 2 to 4 add the actions that write. The
 ## Changing a repository
 
 None of these exists yet. The toolbar's greyed-out buttons and the greyed-out commands of the
-command palette (gitMedussa's finder showing commands only) show where they will be.
+command palette show where they will be. The command palette is gitMedussa's finder (the box over
+the window that jumps to a branch, a file, a repository or a command; not the macOS Finder) showing
+commands only.
 
 | Not there yet | Planned for |
 |---|---|

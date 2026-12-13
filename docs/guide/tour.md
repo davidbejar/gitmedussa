@@ -104,10 +104,10 @@ switch branches or fetch in another program, the window updates by itself: the u
 changes, the branches and the graph follow without a reload. The selected commit stays selected;
 if it no longer exists, the checked-out commit is selected instead.
 
-- **On macOS** it updates while any part of the window is visible. A minimised or fully covered
-  window catches up when you show it again.
-- **On Windows** it updates only while gitMedussa is the active window, and once when you come
-  back to it.
+- **On macOS** it updates while any part of the window is visible. A fully covered window
+  catches up once when it comes back.
+- **On Windows** it updates only while gitMedussa is the active window. A minimised, hidden or
+  inactive window catches up once when you come back to it.
 - **Refresh by hand** with the toolbar's **Refresh**, **View > Refresh** on macOS, **Cmd+R**
   (macOS), or **Ctrl+R** or **F5** (Windows).
 

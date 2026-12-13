@@ -17,7 +17,7 @@ Click anywhere on a strip to open its panel again.
 | Keyboard, Windows | **Ctrl+B** | **Ctrl+Alt+B** (outside text boxes, see [Keyboard shortcuts](shortcuts.md)) |
 | Button | The side-bar button at the right of the **Filter** row | The side-bar button at the right of the panel's header |
 | Menu (macOS) | **View > Toggle Branches Panel** | **View > Toggle Details Panel** |
-| Command (in gitMedussa's finder) | **Hide branches panel** / **Show branches panel** | **Hide details panel** / **Show details panel** |
+| Command in gitMedussa's finder (the box over the window that **Cmd+P** or **Ctrl+P** opens) | **Hide branches panel** / **Show branches panel** | **Hide details panel** / **Show details panel** |
 
 The buttons' tooltips name the key, for example **Hide branches (⌘B)** on macOS or
 **Hide details (Ctrl+Alt+B)** on Windows.

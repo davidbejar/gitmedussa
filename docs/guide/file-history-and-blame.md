@@ -12,9 +12,11 @@ graph until you close it.
 
 History and blame open only from a list of changed files in the details panel. To blame a file
 that the selected commit did not change, first select a commit that changed it. There is no list
-of all the files of a commit, and the finder does not open histories.
+of all the files of a commit, and gitMedussa's finder (the box over the window that jumps to a branch, a file, a repository or a command; not the macOS Finder) does not open histories.
 
-<!-- picture: history-blame-anim | animation: right-click a file row, choose File blame, the file history screen opens in the File view and the gutter fills in block by block, then Detect moved lines is switched on | alt: Animation of opening a file's blame and watching the gutter fill in | caption: The blame appears block by block as Git works it out. | fallback if the animation is not made: the still history-blame, the file history screen of a long file with the list of commits on the left, the File view on the right with blame complete, and both Detect switches visible -->
+<!-- picture: history-blame-anim | animation: right-click a file row, choose File blame, the file history screen opens in the File view and the gutter fills in block by block, then Detect moved lines is switched on | alt: Animation of opening a file's blame and watching the gutter fill in | caption: The blame appears block by block as Git works it out. -->
+
+<!-- picture: history-blame | still, used only if the history-blame-anim animation is not made: the file history screen of a long file, the list of commits on the left, the File view on the right with blame complete, a long block scrolled so that its entry is pinned at the top of the gutter, and both Detect switches visible | alt: The file history screen with the list of commits on the left and the file with its blame gutter on the right | caption: The file history: every commit that changed the file, and who wrote each line. -->
 
 ## Open a file's history
 
@@ -126,7 +128,7 @@ they came from.
 - **Escape** (when the list or the File view has the keyboard) or the **✕** in the header returns
   to the graph exactly as you left it.
 - **Show in graph** closes the file history and selects the commit in the graph.
-- Putting the caret in the **Search commits** box (**Cmd+F** on macOS, **Ctrl+F** on Windows, or
+- Putting the caret in the **Search commits** box (**Cmd+F** (macOS) or **Ctrl+F** (Windows), or
   a click) also closes it.
 
 ## Limits

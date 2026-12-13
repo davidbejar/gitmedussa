@@ -65,8 +65,8 @@ folder has changes). The details panel shows how many changes there are in all, 
 Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
 planned for milestone 2, the stage of the project's plan that adds writing ([What is not there yet](limits.md)).
 The file lists have no keyboard movement: use the mouse, or the **FILES** group of gitMedussa's
-finder (the box over the window that **Cmd+P** or **Ctrl+P** opens, see
-[Search and the finder](search-and-finder.md#jump-with-the-finder)).
+finder (the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens; not the
+macOS Finder; see [Search and the finder](search-and-finder.md#jump-with-the-finder)).
 
 ## See what a stash holds
 
@@ -81,8 +81,8 @@ Click a file to see its diff against the commit the stash was made on.
 
 <!-- picture: open-commit-diff | animation: click a commit in the graph, the details panel opens with its files, click a file, the diff opens and the graph shrinks to one column | alt: Animation of selecting a commit and opening the diff of one of its files | caption: One click shows what a commit changed; another shows the lines. -->
 
-Click a file in the details panel, or find it in the finder's **FILES** group (**Cmd+P** on macOS,
-**Ctrl+P** on Windows) and press **Enter**. The diff takes the centre of the window, and the graph
+Click a file in the details panel, or find it in the finder's **FILES** group (**Cmd+P** or
+**Ctrl+P**) and press **Enter**. The diff takes the centre of the window, and the graph
 shrinks to a one-column graph beside it.
 
 A diff shows one file at a time. To see another file of the same commit, click it in the details
