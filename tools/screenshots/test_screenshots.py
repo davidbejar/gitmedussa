@@ -261,9 +261,9 @@ class Plans(unittest.TestCase):
         x = float(down.split()[2])
         self.assertTrue(240.0 - 6.0 < x < 240.0, down)
 
-    def test_twenty_stills_and_three_animations(self):
+    def test_nineteen_stills_and_three_animations(self):
         kinds = [s.kind for s in capture.shots()]
-        self.assertEqual(kinds.count("still"), 20)
+        self.assertEqual(kinds.count("still"), 19)
         self.assertEqual(kinds.count("animation"), 3)
         names = [s.name for s in capture.shots()]
         self.assertEqual(len(names), len(set(names)))
@@ -277,6 +277,49 @@ class Plans(unittest.TestCase):
         names = set(s.name for s in capture.shots())
         for spare in capture.spare_shots():
             self.assertNotIn(spare.name, names)
+
+    def test_about_is_a_spare_shot_taken_only_when_named(self):
+        self.assertNotIn("about", [s.name for s in capture.shots()])
+        self.assertIn("about", [s.name for s in capture.spare_shots()])
+        self.assertNotIn("about", [s.name for s in capture.chosen_shots(None)])
+
+    def test_about_is_refused_in_the_published_pictures_folder(self):
+        for out in ("docs/assets/screens", "/some/where/docs/assets/screens/", "docs/assets/screens/../screens"):
+            stderr = io.StringIO()
+            with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("launched")), \
+                    contextlib.redirect_stderr(stderr):
+                code = capture.main(["run", "--repo", "r", "--out", out, "--binary", sys.executable, "--only", "about"])
+            self.assertEqual(code, 2, out)
+            self.assertIn("about.png", stderr.getvalue())
+            self.assertIn("docs/assets/screens", stderr.getvalue())
+
+    def test_about_refusal_resolves_symlinks_relative_paths_and_case(self):
+        about = [s for s in capture.spare_shots() if s.name == "about"]
+        with tempfile.TemporaryDirectory() as tmp:
+            screens = os.path.join(tmp, "docs", "assets", "screens")
+            sibling = os.path.join(tmp, "docs", "assets", "other")
+            os.makedirs(screens)
+            os.makedirs(sibling)
+            link = os.path.join(tmp, "shortcut")
+            os.symlink(screens, link)
+            self.assertIsNotNone(capture.about_refusal(about, link))
+            self.assertIsNotNone(capture.about_refusal(about, os.path.join(tmp, "docs", "assets", "Screens")))
+            self.assertIsNone(capture.about_refusal(about, sibling))
+            before = os.getcwd()
+            try:
+                os.chdir(screens)
+                self.assertIsNotNone(capture.about_refusal(about, "."))
+                os.chdir(sibling)
+                self.assertIsNotNone(capture.about_refusal(about, "../screens"))
+                self.assertIsNone(capture.about_refusal(about, "."))
+            finally:
+                os.chdir(before)
+
+    def test_about_is_allowed_in_another_folder(self):
+        about = [s for s in capture.spare_shots() if s.name == "about"]
+        self.assertIsNone(capture.about_refusal(about, "/tmp/elsewhere"))
+        self.assertIsNotNone(capture.about_refusal(about, "docs/assets/screens"))
+        self.assertIsNone(capture.about_refusal(capture.shots(), "docs/assets/screens"))
 
     def test_the_scroll_animation_is_guide_only_with_the_required_caption(self):
         scroll = [s for s in capture.shots() if s.name == "scroll"][0]

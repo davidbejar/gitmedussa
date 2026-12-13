@@ -32,7 +32,10 @@ is missing today is in [What is not there yet](limits.md).
 
 ## The window at a glance
 
-<!-- picture: overview | the main window with two or three tabs, the branches panel open with branch folders and a tick, the graph with crossing lanes, labels and avatars, the Uncommitted changes row with the snake head at the top, nothing selected so the details panel is the Details strip; numbered callouts 1 to 6 as in the table below | alt: The gitMedussa window with its tab bar, toolbar, branches panel, commit graph, collapsed details panel and status bar, numbered 1 to 6 | caption: The main window: (1) tabs, (2) toolbar and search, (3) branches panel, (4) commit graph, (5) details panel, here collapsed into its strip, (6) status bar. -->
+<figure markdown="span">
+  ![The gitMedussa window with its tab bar, toolbar, branches panel, commit graph, collapsed details panel and status bar, numbered 1 to 6](../assets/screens/overview-callouts.png)
+  <figcaption>The main window: (1) tabs, (2) toolbar and search, (3) branches panel, (4) commit graph, (5) details panel, here collapsed into its strip, (6) status bar.</figcaption>
+</figure>
 
 | # | Part | What it is for |
 |---|---|---|
@@ -40,14 +43,17 @@ is missing today is in [What is not there yet](limits.md).
 | 2 | **Toolbar** | The repository and branch you are on, the **Refresh** button and the **Search commits** box. |
 | 3 | **Branches panel** (left) | Your local branches, remote branches, stashes and tags. A click jumps to the commit. |
 | 4 | **Commit graph** (centre) | The whole history, one row per commit, with coloured lines for the branches. See [The commit graph](graph.md). |
-| 5 | **Details panel** (right) | What the selected commit, stash or set of uncommitted changes contains. Click a file there to see its diff. See [Commit details and diffs](commit-details-and-diff.md). |
+| 5 | **Details panel** (right) | What the selected commit, stash or set of uncommitted changes contains. Until you select a commit it is folded to a narrow strip, as in the picture. Click a file there to see its diff. See [Commit details and diffs](commit-details-and-diff.md). |
 | 6 | **Status bar** | The repository's folder, the branch, how many commits are loaded, and short notes. |
 
 The interface is dark; there is no light theme.
 
 ## Open a repository
 
-<!-- picture: welcome | the window with no tab open: the welcome screen with its line Open a folder that contains a Git repository and the Open repository button | alt: The gitMedussa welcome screen with an Open repository button | caption: With no repository open, the window offers to open one. -->
+<figure markdown="span">
+  ![The gitMedussa welcome screen with an Open repository button](../assets/screens/welcome.png)
+  <figcaption>With no repository open, the window offers to open one.</figcaption>
+</figure>
 
 A repository opens in a tab of its own. Any of these opens one:
 
@@ -135,7 +141,10 @@ From left to right:
 
 ## The branches panel
 
-<!-- picture: left-panel | the branches panel open with LOCAL expanded: a feature folder, the tick on the checked-out branch, ahead and behind counts on a branch, and the REMOTE, STASHES and TAGS sections with their counts | alt: The branches panel with local branches in folders, a tick on the current branch, and the remote, stash and tag sections | caption: The branches panel: local branches in folders, then remotes, stashes and tags. -->
+<figure markdown="span">
+  ![The branches panel filtered by "feat": local branches in folders with a tick on the current branch, then remote branches and the stashes](../assets/screens/left-panel.png)
+  <figcaption>The branches panel: local branches in folders, then remotes, stashes and tags (here narrowed by the filter box to names containing "feat").</figcaption>
+</figure>
 
 The branches panel lists the repository's names in four sections, **LOCAL**, **REMOTE**,
 **STASHES** and **TAGS**, each with its count.

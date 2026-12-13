@@ -28,7 +28,10 @@ applies every waiting message in one update and notifies once, so a burst of bat
 of the list and one draw. Neither source touches GPUI, so tests replace them with a stub that sends
 chosen messages.
 
-<!-- picture: history-blame | The file history screen for a file with many commits, a commit selected, the File view shown with the blame gutter filled | alt: The file history screen with the history list on the left and the File view with its blame gutter on the right | caption: A file's history; the File view shows the file at the selected commit, with who last changed each line -->
+<figure markdown="span">
+  ![The file history screen with the history list on the left and the File view with its blame gutter on the right](../assets/screens/history-blame.png)
+  <figcaption>A file's history; the File view shows the file at the selected commit, with who last changed each line</figcaption>
+</figure>
 
 ## The history list: two `git log` runs
 

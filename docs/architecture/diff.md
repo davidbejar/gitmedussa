@@ -24,7 +24,10 @@ Both choices are recorded decisions; see the [decision records](../decisions/ind
 | Split and inline layouts of a large file | [`diff/body.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/diff/body.rs) | background executor above 40,000 lines or 2,000 hunks |
 | Rows in view, word marks, painting | `DiffView`, [`diff/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa/src/diff) | main thread, rows in view only |
 
-<!-- picture: diff-split | A commit selected, a changed file open in the Diff view in split layout with word diff on, the one-column graph at the left | alt: The Diff view in split layout beside the one-column graph, with changed words highlighted | caption: A file's diff in split layout, with word marks; the graph shrinks to one column beside it -->
+<figure markdown="span">
+  ![The Diff view in split layout beside the one-column graph, with changed words highlighted](../assets/screens/diff-split.png)
+  <figcaption>A file's diff in split layout, with word marks; the graph shrinks to one column beside it</figcaption>
+</figure>
 
 ## From a click to painted rows
 
