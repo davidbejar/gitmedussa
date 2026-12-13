@@ -2,7 +2,7 @@
 
 These are the source files of the gitMedussa design mockup: one `.dc.html` file per screen and
 `canvas.json`, the layout index. They are the record of the design agreed in the design round
-(see [../decisions.md](../decisions.md)).
+(see the [design decision records](../../decisions/design/index.md)).
 
 They are written for a design canvas tool and depend on its runtime, so they do not render when
 opened directly from this repository or in a browser. The live, interactive canvas is a private

@@ -2,7 +2,7 @@
 
 Written on 2026-12-03 from an interview with the maintainer. It follows the
 [architecture decisions](architecture/decisions.md) and the approved
-[design](design/decisions.md), and it says in what order the product is built and how each stretch
+[design](decisions/design/index.md), and it says in what order the product is built and how each stretch
 of work runs.
 
 Two words are used with care. A **PROPOSAL** is something this document suggests and the maintainer
@@ -507,7 +507,7 @@ Added during the iteration, not in the plan the maintainer was given, each revie
   and the brief for package 8 asked for horizontal scrolling where the mockup wraps lines.
 
 **Assumptions taken.** Each is a proposal the maintainer confirms or changes. The decisions
-documents ([architecture](architecture/decisions.md), [design](design/decisions.md)) carry the
+documents ([architecture](architecture/decisions.md), [design](decisions/design/index.md)) carry the
 same list.
 
 - Diff library: `gix-imara-diff` 0.3.4, gitoxide's maintained copy of `imara-diff`, because
@@ -1477,7 +1477,7 @@ short forked tongue in the lane colour and the logo's eyes, and the link to the 
 snake's tail, banded and tapering, in the lane colour, from the head down to the commit's circle, in
 the full graph and in the one-column graph. The shape, the numbers and the working choices of the
 build (taper length, short and bent tails, band shape) are in "Work-in-progress node, snake head and
-tail (rework)" in `docs/design/decisions.md`. The approved mockup still shows the old circle. Not
+tail (rework)" in [DES-0071](decisions/design/0071-wip-snake-head-and-tail.md) and its [as-built note](design/notes/snake-head-and-tail.md). The approved mockup still shows the old circle. Not
 judged without eyes: how it looks on macOS and on Windows, at the scalings of each, and whether it
 reads as a snake at a glance; that is the maintainer's look in the running app.
 
@@ -1493,7 +1493,7 @@ snake's lane, to at most 360 points (eleven lanes fully visible; twelve would ne
 the maintainer); beyond that, or when the user dragged the column narrower, the tail is drawn on
 the last visible lane, a documented limit. A dragged width still wins, and the message column
 keeps its minimum; the room comes from the message column first in the wide layout and from the
-labels first in the compact one (details in `docs/design/decisions.md`).
+labels first in the compact one (details in [DES-0073](decisions/design/0073-graph-grows-to-360-for-snake.md)).
 
 **A collapsible right panel (2026-12-10), built in the fix round after iteration 3.** The
 maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is
@@ -1522,7 +1522,7 @@ width it had. The strip says "Show details" when the pointer rests on it. Collap
 panel's content is built or laid out; opening it again reads nothing that is already loaded. The
 working choices of the build (strip width, stacked letters, the header arrow, the layout rule, the
 edge cases of Escape and clicks) are listed in "Right panel, collapsible" in
-`docs/design/decisions.md`; they are not decisions of the maintainer. Not judged without eyes: how
+[DES-0076](decisions/design/0076-right-panel-collapsible.md) and its [as-built note](design/notes/right-panel-collapse.md); they are not decisions of the maintainer. Not judged without eyes: how
 the strip, the stacked label and the arrow look on macOS and on Windows.
 
 ### Iteration 3 fix round outcome
@@ -1842,7 +1842,7 @@ again at the next launch.
 
 **Decisions of the interview of 2026-12-10.** The maintainer answered in the question dialog and
 gave the go for the iteration as explained ("ok, undertood. Go."). The full record is in the
-[architecture decisions](architecture/decisions.md) and the [design decisions](design/decisions.md).
+[architecture decisions](architecture/decisions.md) and the [design decisions](decisions/design/index.md).
 
 - Gates: first rows 350 ms and idle memory 120 MB from this iteration on ("Lift to 350 ms", "Lift to
   120 MB now"); growth stays under 10%. The collapsed start's first-rows cost (about 16 ms) is
@@ -2017,7 +2017,7 @@ cut from main at `e7dfba7` (the merge of pull request #25, version 0.4.0). Work 
 0.4.1 follows only on the maintainer's word (see "How an iteration runs", step 11).
 
 **Decisions of 2026-12-11.** The full record is in the
-[architecture decisions](architecture/decisions.md) and the [design decisions](design/decisions.md).
+[architecture decisions](architecture/decisions.md) and the [design decisions](decisions/design/index.md).
 
 - Versions: iteration 4 is 0.4.0, this round is 0.4.1, milestone 1 will be 1.0.0. The version lives
   in the workspace version of `Cargo.toml`; the installers' file names follow it.
@@ -2180,7 +2180,7 @@ its own worktree. The version is 0.5.0, in the workspace `Cargo.toml` only; a re
 the maintainer's word. The mockup is [History.dc.html](https://github.com/davidbejar/gitmedussa/blob/main/docs/design/mockup/History.dc.html).
 
 **Decisions of the interview of 2026-12-11.** Recorded in the
-[design decisions](design/decisions.md#iteration-5-file-history-and-blame) and the
+[design decisions](decisions/design/index.md) and the
 [architecture decisions](architecture/decisions.md#decisions-of-2026-12-11-interview-for-iteration-5-file-history-and-blame).
 In short:
 
@@ -2377,9 +2377,9 @@ try by eye:
 - On Windows: the dark title bar (any white flash at start; the colours), `~\` in the finder,
   Ctrl-click and right-click.
 
-*2. Choices about what the screens do* ([design decisions, package 5](design/decisions.md#the-file-history-screen-as-built-iteration-5-package-5),
-[package 6](design/decisions.md#the-file-view-and-the-blame-as-built-iteration-5-package-6),
-[package 4](design/decisions.md#the-uncommitted-changes-row-as-built-iteration-5-package-4)):
+*2. Choices about what the screens do* ([design decisions, package 5](design/notes/file-history-screen.md),
+[package 6](design/notes/file-view-and-blame.md),
+[package 4](design/notes/history-uncommitted-row.md)):
 
 - **Typing in the toolbar's search box while the history is open** filters the graph underneath,
   which is hidden, so nothing shows the result. Should focusing the search close the history? Open.
@@ -2414,7 +2414,7 @@ try by eye:
 - **The MD5 button on the uncommitted row** answers "not available", as in the graph's diff of
   uncommitted files. The row's diff is read again in the background while the File side is shown
   (an accepted small cost).
-- **The menu** ([package 8](design/decisions.md#the-right-click-menu-on-a-file-as-built-iteration-5-package-8)):
+- **The menu** ([package 8](design/notes/file-context-menu.md)):
   there is a one-frame window in which a refresh can make the menu open for the row now at that
   position; a staged copy asks the history of its source; conflicts "added by us", "both added" and
   "deleted by them" have the items on and the other three have them off; there is no keyboard way to
@@ -2507,7 +2507,7 @@ tried it: dividers that can be dragged, collapsible side panels, the snake head 
 open points of iteration 5.
 
 **Decisions of 2026-12-12.** The maintainer decided these in a question dialog. The full record is
-in the [design decisions](design/decisions.md).
+in the [design decisions](decisions/design/index.md).
 
 - Version: this round is 0.5.1. The version lives in the workspace `Cargo.toml` only. Nothing is
   released until the maintainer says so.
@@ -2551,7 +2551,7 @@ checked from code and headless tests, and the checklist at the end of this outco
 at.
 
 **What was built.** The merges, in order. The "as built" notes are in the
-[design decisions](design/decisions.md) and the [architecture decisions](architecture/decisions.md).
+[design decisions](decisions/design/index.md) and the [architecture decisions](architecture/decisions.md).
 
 | Package | What it was | Merge |
 |---|---|---|
@@ -2731,7 +2731,7 @@ the look was not seen or not observable, and that is what is listed. Geometry th
 painting (sizes, positions, colours, which quad is painted) was tested.
 
 - The stash head's painting (outline, crown, dashed jaw, tongue, eyes): "Painting is not observable
-  on the test platform" ([design decisions](design/decisions.md), the stash rows row).
+  on the test platform" ([DES-0112](decisions/design/0112-stash-rows-lesser-snake-head.md) and its [as-built note](design/notes/stash-head-d2.md)).
 - The divider line (hover and held) of the shared divider and the side panels' strips: not seen by
   eye (package 4 note; its look is tested headless only).
 - The graph's column edges' line (package 6 note: "Not observable on the test platform (the
@@ -2855,7 +2855,7 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](architecture/decisions.md) |
 | When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](https://github.com/davidbejar/gitmedussa/blob/main/CLAUDE.md) |
-| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |
+| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](decisions/design/index.md) |
 
 Settled in the interview of 2026-12-08:
 
@@ -2907,7 +2907,7 @@ except the proposals, which the maintainer confirms or changes.
 | Point | State | Where |
 |---|---|---|
 | PROPOSAL, in use: the diff library, limits, Myers switch and forced-load refusal, two `diff-tree` runs, the 100 ms stall rule, and the other assumptions listed in the iteration 2 outcome | The maintainer confirms | Iteration 2 outcome; [architecture decisions](architecture/decisions.md) |
-| PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [design decisions](design/decisions.md) |
+| PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [DES-0032](decisions/design/0032-diff-long-lines-scroll.md), [DES-0033](decisions/design/0033-diff-fonts-menlo-consolas.md) |
 | The one-column graph beside the diff is not built | BUILT in iteration 3 (package 9); the diff follows the selection (accepted 2026-12-08) | Iteration 3 outcome |
 | The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
 | After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | DECIDED 2026-12-09: a known issue, nothing built; about 48 MB kept on macOS after a 200,000-line diff; Windows not measured, assumed smaller | [architecture decisions](architecture/decisions.md) |
