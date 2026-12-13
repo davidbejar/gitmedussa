@@ -121,6 +121,15 @@ class Check(unittest.TestCase):
         self.assertEqual(csl.main(["x", "--base", "/gitmedussa/", self.root]), 0)
         self.assertEqual(csl.main(["x", self.root]), 1)
 
+    def test_the_name_must_match_in_case_on_every_system(self):
+        self.page("index.html", '<a href="About.html">a</a><a href="Guide/">g</a><a href="guide/">ok</a>')
+        self.page("about.html", "")
+        self.page("guide/index.html", "")
+        problems = csl.check(self.root)
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(any("About.html" in p for p in problems))
+        self.assertTrue(any("Guide/" in p for p in problems))
+
     def test_a_missing_site_folder_is_reported_by_main(self):
         self.assertEqual(csl.main(["x", os.path.join(self.root, "nope")]), 2)
 

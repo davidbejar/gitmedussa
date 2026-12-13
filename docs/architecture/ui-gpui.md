@@ -45,7 +45,7 @@ The pin moved there on 2026-12-10 for an upstream fix: a macOS window stopped dr
 external display slept and woke. The same GPUI change made `App::open_window` return a `Task`, so
 the product's `open_main_window*` functions return one too.
 
-The pin is [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), moved by [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
+The pin is [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), moved by [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (accepted, with parts that are working choices). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
 
 The project keeps its own rule book for this exact GPUI, with each rule citing the pinned source, in
 [`.claude/skills/gpui-rules/SKILL.md`](https://github.com/davidbejar/gitmedussa/blob/main/.claude/skills/gpui-rules/SKILL.md).

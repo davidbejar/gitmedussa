@@ -16,7 +16,8 @@ page's own folder. A leading `/` is read from the site's root, or, with `--base 
 under that path (the folder of the published address): the theme's 404 page links that way, and a
 link that does not start with the base is then not in the site. A path that names a folder, with or
 without the closing slash, needs an `index.html` in it. It does not check that a fragment exists in
-the target page: `mkdocs build --strict` does that for links between pages.
+the target page: `mkdocs build --strict` does that for links between pages. A name must match in
+case, on every system.
 
 Usage: python3 tools/check-site-links.py [--base /path/] [site folder]
 """
@@ -92,12 +93,19 @@ def resolve(page_rel, value, base=""):
 
 
 def exists(site, rel):
+    """Whether the site holds the file, or a folder with an index.html. Every name along the path
+    must match in case: the published site is served from a case-sensitive file system, and a
+    macOS or Windows folder would otherwise let `About.html` find `about.html`."""
     if rel == "..":
         return False
-    full = os.path.join(site, *rel.split("/")) if rel else site
-    if os.path.isdir(full):
-        return os.path.isfile(os.path.join(full, "index.html"))
-    return os.path.isfile(full)
+    here = site
+    for part in [p for p in rel.split("/") if p]:
+        if not os.path.isdir(here) or part not in os.listdir(here):
+            return False
+        here = os.path.join(here, part)
+    if os.path.isdir(here):
+        return "index.html" in os.listdir(here) and os.path.isfile(os.path.join(here, "index.html"))
+    return os.path.isfile(here)
 
 
 def check(site, base=""):

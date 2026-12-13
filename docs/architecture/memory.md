@@ -138,7 +138,7 @@ was opened and closed, and 140.9 to 144.9 MB over the next four cycles. The heap
 this macOS the allocator does not give freed, grown buffers back to the system. Only an arena, or
 mapping buffers of 64 KiB and more directly, would return it at once; neither is built.
 
-The maintainer accepted this as a known issue on 2026-12-09. Windows was not measured; the expectation that the Windows heap returns large blocks sooner is an assumption written down at the maintainer's request, not a measurement. See [ADR-0093](../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md).
+The maintainer accepted this as a known issue on 2026-12-09. Windows was not measured; the expectation that the Windows heap returns large blocks sooner is an assumption written down at the maintainer's request, not a measurement. See [ADR-0093](../decisions/adr/0093-leave-memory-kept-after-a-large-diff-as-a-known-issue.md) (accepted, with parts that are working choices).
 
 ## Limits and open questions
 

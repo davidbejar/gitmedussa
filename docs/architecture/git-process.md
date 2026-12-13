@@ -11,7 +11,7 @@ processes live long, what is never run, what the engine does not guarantee, and 
 stopped. The full tables (every invocation, every option and variable, every constant) are in the
 [reference](reference.md#git-runs).
 
-Using the installed Git rather than a library or a bundled copy is a recorded decision: [ADR-0014](../decisions/adr/0014-let-the-git-program-do-the-git-work.md) (the `git` program does the Git work) and [ADR-0015](../decisions/adr/0015-use-the-git-installed-on-the-machine.md) (the installed Git, none bundled).
+Using the installed Git rather than a library or a bundled copy is a recorded decision: [ADR-0014](../decisions/adr/0014-let-the-git-program-do-the-git-work.md) (the `git` program does the Git work; its read path was later amended by [ADR-0023](../decisions/adr/0023-read-through-long-lived-git-processes.md)) and [ADR-0015](../decisions/adr/0015-use-the-git-installed-on-the-machine.md) (the installed Git, none bundled).
 
 ## Typed runs
 

@@ -39,6 +39,8 @@ One conditional request remains. Material's script loads `https://unpkg.com/resi
 
 `tools/check-site-links.py` reads the same built pages and fails when an internal link or resource (`a`, `link`, `img`, `script` and the like) points to a file that is not in the built site. It exists because MkDocs reports a link to a page the site leaves out (the raw benchmark folders are one) only as an INFO line, so `mkdocs build --strict` and `tools/check-doc-links.py` both pass while the published link is dead. The check skips external links, `mailto:` and other schemes, and anchors alone; it drops the query and the fragment, decodes percent-encoding, and counts a folder as present only if it holds an `index.html`. CI runs it with `--base /gitmedussa/`, because the theme's 404 page links from the root of the published address. To run it by hand: `python3 tools/check-site-links.py --base /gitmedussa/ site`.
 
+Limits: a name must match in case, on every system, because the published site is case-sensitive. The check does not handle a `data:` address inside a `srcset` (it splits at the comma, so the tail can be reported wrongly; no page has one), and it does not read a CSS `url(...)`.
+
 ## How CI checks it
 
 The workflow `.github/workflows/docs.yml` runs on pull requests to `main` and on pushes to `iteration/**`, `it[0-9]*/**`, `docs/**` and `docs-push/**` branches. It runs:
