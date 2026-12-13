@@ -1,5 +1,16 @@
 # Benchmarks
 
+**Reading this for the first time?** The Performance part of the documentation explains the
+benchmark in plain language: the promise and the 0.5.1 figures in the [overview](../performance/overview.md),
+the three limits and every gate run in [Gates](../performance/gates.md), how a run works in
+[Method](../performance/method.md), the generated repository in [The test repository](../performance/dataset.md),
+every figure of every committed run as tables and charts in [Results](../performance/results.md), and what the
+measurements taught in [Lessons](../performance/lessons.md). This document stays the detailed
+reference (every definition, every result field, how to add a scenario) and holds the results index
+that `tools/bench/analyze.py` updates after each run.
+
+After a new official run, run `python3 tools/bench/results_tables.py` and commit the pages.
+
 Speed outranks everything else in this project, so every iteration is measured against fixed gates.
 At the end of an iteration the main agent runs one script on the maintainer's Mac and the figures
 are committed here. There are no timing checks in CI.
