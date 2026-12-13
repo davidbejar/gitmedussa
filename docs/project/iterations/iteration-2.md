@@ -190,7 +190,7 @@ Added during the iteration, not in the plan the maintainer was given, each revie
   and the brief for package 8 asked for horizontal scrolling where the mockup wraps lines.
 
 **Assumptions taken.** Each is a proposal the maintainer confirms or changes. The decisions
-documents ([architecture](../../architecture/decisions.md), [design](../../design/decisions.md)) carry the
+documents ([architecture](../../architecture/decisions.md), [design](../../decisions/design/index.md)) carry the
 same list.
 
 - Diff library: `gix-imara-diff` 0.3.4, gitoxide's maintained copy of `imara-diff`, because
