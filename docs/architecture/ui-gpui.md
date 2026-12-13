@@ -112,7 +112,7 @@ Keyboard commands are GPUI **actions**, declared with `actions!` and bound with 
 | `Overlay`, `ContextMenu` | overlays and the right-click menu | Escape, moving and choosing |
 | `TextInput` | every text box | editing, selection, clipboard |
 
-The platform modifier is `cmd` on macOS and `ctrl` on Windows. The details panel key, `ctrl-alt-b`, is bound on Windows only when no text box is focused, because Ctrl+Alt is AltGr on some keyboards. The full list of keys is in the [user guide](../guide/index.md).
+The platform modifier is `cmd` on macOS and `ctrl` on Windows. The details panel key, `ctrl-alt-b`, is bound on Windows only when no text box is focused, because Ctrl+Alt is AltGr on some keyboards. The full list of keys is in the [keyboard shortcuts](../guide/shortcuts.md) page of the user guide.
 
 ## Testing the interface
 
