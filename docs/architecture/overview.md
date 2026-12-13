@@ -4,7 +4,7 @@ This section explains how gitMedussa is built, for an engineer who has not seen 
 
 gitMedussa 0.5.1 is a desktop Git client for macOS on Apple Silicon and Windows on x64 and ARM64. It shows a repository's history as a commit graph, with commit details, diffs, file history and blame. In 0.5.1 it is **read-only**: it never changes a repository.
 
-<!-- picture: overview | The main window with the 100,000-commit repository open: left panel, the graph with branch labels and many lanes, commit details panel on the right | alt: gitMedussa's main window showing a commit graph with many branches, the left panel of branches and the commit details panel | caption: The main window on a large repository: the graph, the branches panel and a commit's details -->
+<!-- picture: overview | The main window with a repository of many branches open: left panel, the graph with branch labels and many lanes, commit details panel on the right | alt: gitMedussa's main window showing a commit graph with many branches, the left panel of branches and the commit details panel | caption: The main window: the graph, the branches panel and a commit's details -->
 
 ## Principles
 
