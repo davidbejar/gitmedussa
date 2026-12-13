@@ -61,12 +61,15 @@ def resolve_picks(repo):
     """The commit ids the shots refer to, found in the repository. Missing ones are left out."""
     picks = {}
     picks["head"] = git(repo, "rev-parse", "HEAD").strip()
-    merges = git(repo, "rev-list", "--merges", "--date-order", "-n", "1", "--branches").split()
-    if merges:
-        picks["merge"] = merges[0]
+    # the newest merge that changes at least two files compared with its first parent
+    for merge in git(repo, "rev-list", "--merges", "--date-order", "-n", "80", "--branches").split():
+        if git(repo, "diff", "--numstat", merge + "^1", merge).count("\n") >= 2:
+            picks["merge"] = merge
+            break
+    picks.setdefault("merge", picks["head"])
     # the commit of the first-parent history of main with the most changed files
     best, best_count, current, count = None, 0, None, 0
-    for line in git(repo, "log", "main", "--first-parent", "-n", "200", "--name-only", "--format=@%H").split("\n"):
+    for line in git(repo, "log", "main", "--first-parent", "-m", "-n", "200", "--name-only", "--format=@%H").split("\n"):
         if line.startswith("@"):
             if current and count > best_count:
                 best, best_count = current, count
@@ -82,7 +85,7 @@ def resolve_picks(repo):
     found = None
     for line in git(repo, "log", "--all", "--no-merges", "-n", "400", "--numstat", "--format=@%H").split("\n"):
         if line.startswith("@"):
-            if current and len(files) == 1 and files[0][2].endswith(".c") and 10 <= files[0][0] + files[0][1] <= 40:
+            if current and len(files) == 1 and files[0][2].endswith(".c") and files[0][0] >= 3 and files[0][1] >= 3 and files[0][0] + files[0][1] <= 40:
                 found = found or current
             current, files = line[1:], []
         elif line.strip():
@@ -102,7 +105,7 @@ def resolve_picks(repo):
 
 class Shot(object):
     def __init__(self, name, kind, size, uses, setup=(), settings=None, tabs=0, settle=0.8,
-                 steps=None, extra_redactions=(), note=""):
+                 steps=None, extra_redactions=(), note="", expect=None):
         self.name = name
         self.kind = kind  # "still" or "animation"
         self.size = size
@@ -114,6 +117,7 @@ class Shot(object):
         self.steps = steps  # animations: function(context) -> [(commands, settle seconds, hold ms)]
         self.extra_redactions = list(extra_redactions)  # (left, top, right, bottom) in points
         self.note = note
+        self.expect = expect or {}  # what `state` must say before the picture is taken
 
 
 def scroll_steps(context):
@@ -160,11 +164,14 @@ def shots():
         Shot("overview", "still", HERO_SIZE, "README hero; user guide: the main window",
              tabs=2, settle=1.5, note="three tabs, nothing selected, the uncommitted row at the top of the graph"),
         Shot("details", "still", STANDARD_SIZE, "README features; user guide: commit details",
-             setup=["commit {multi}"], settings={"details.layout": "tree"}, settle=1.5),
+             setup=["commit {multi}"], settings={"details.layout": "tree"}, settle=1.5,
+             expect={"details": "true", "files": lambda v: int(v) >= 5}),
         Shot("diff-split", "still", STANDARD_SIZE, "README features; user guide: the diff",
-             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8),
+             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8,
+             expect={"diff": "true"}),
         Shot("diff-unified", "still", STANDARD_SIZE, "user guide: the diff, unified layout",
-             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "unified", "diff.word": "on"}, settle=1.8),
+             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "unified", "diff.word": "on"}, settle=1.8,
+             expect={"diff": "true"}),
         Shot("uncommitted", "still", STANDARD_SIZE, "user guide: uncommitted changes",
              setup=["scroll-row 0", "wip"], settle=1.5),
         Shot("stash-row", "still", STANDARD_SIZE, "user guide: stashes in the graph",
@@ -173,17 +180,18 @@ def shots():
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",
              setup=["search wind"], settle=2.5),
         Shot("finder", "still", STANDARD_SIZE, "user guide: the finder",
-             setup=["commit {merge}", "finder", "type sampl"], settle=1.0,
+             setup=["commit {merge}", "finder", "type sampl"], settle=1.0, expect={"finder": "true"},
              note="the finder shows the path of open tabs and recents: check the first picture and add rectangles to extra_redactions"),
         Shot("history-blame", "still", STANDARD_SIZE, "README features; user guide: file history and blame",
-             setup=["history {head} " + LONG_FILE + " blame"], settle=4.0),
+             setup=["history {head} " + LONG_FILE + " blame"], settle=1.0,
+             expect={"history": "true", "blame": "Done"}),
         Shot("context-menu", "still", STANDARD_SIZE, "user guide: the right-click menu on a file",
              setup=["commit {multi}", "wait 2", "mouse move {menu_x} {menu_y}", "mouse down {menu_x} {menu_y} right",
-                    "mouse up {menu_x} {menu_y} right"], settle=1.0,
+                    "mouse up {menu_x} {menu_y} right"], settle=1.0, expect={"menu": "true"},
              note="the pointer position of the file row is a guess (RIGHT_CLICK_OFFSET): look at the first picture and pass --menu-at X,Y"),
         Shot("panels-collapsed", "still", STANDARD_SIZE, "user guide: the panels",
              setup=["commit {merge}", "left off", "right off"], settle=1.0),
-        Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8),
+        Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8, expect={"about": "true"}),
         Shot("scroll", "animation", ANIMATION_SIZE, "README; user guide: the graph", steps=scroll_steps,
              setup=["commit {merge}"]),
         Shot("open-commit-diff", "animation", ANIMATION_SIZE, "README; user guide: commit details and diff",
@@ -197,9 +205,9 @@ def spare_shots():
     """Extra stills of section 10 of the fact base, made only when asked for with --only."""
     return [
         Shot("command-palette", "still", STANDARD_SIZE, "user guide: the command palette",
-             setup=["commands"], settle=1.0, note="the greyed-out write commands show what is not built yet"),
+             setup=["commands"], settle=1.0, expect={"finder": "true"}, note="the greyed-out write commands show what is not built yet"),
         Shot("history-diff", "still", STANDARD_SIZE, "user guide: file history, diff side",
-             setup=["history {head} " + LONG_FILE], settle=3.0),
+             setup=["history {head} " + LONG_FILE], settle=1.5, expect={"history": "true"}),
         Shot("left-panel", "still", STANDARD_SIZE, "user guide: the left panel",
              setup=["commit {merge}", "mouse move {filter_x} {filter_y}", "mouse down {filter_x} {filter_y}",
                     "mouse up {filter_x} {filter_y}", "type feat"], settle=1.0,
@@ -301,6 +309,37 @@ class Rig(object):
                     self.process.kill()
         finally:
             self.selector.close()
+            for pipe in (self.process.stdin, self.process.stdout):
+                try:
+                    pipe.close()
+                except Exception:
+                    pass
+
+
+def send_retrying(rig, command, seconds=15.0):
+    """Sends a command; an ERR answer is tried again for a few seconds (the commit list or the
+    changed-file list may not have arrived yet). Raises the last error."""
+    end = time.time() + seconds
+    while True:
+        try:
+            return rig.send(command)
+        except RuntimeError as error:
+            if "was answered with `ERR" not in str(error) or time.time() > end:
+                raise
+            time.sleep(0.3)
+
+
+def wait_for_state(rig, expect, seconds=30.0):
+    """Waits until `state` says what the picture needs (for example the diff is open, the blame
+    is done). `expect` maps a key to the wanted text or to a function of the text."""
+    end = time.time() + seconds
+    seen = {}
+    while time.time() < end:
+        seen = parse_kv(rig.send("state"))
+        if all((want(seen.get(key, "")) if callable(want) else seen.get(key) == want) for key, want in expect.items()):
+            return seen
+        time.sleep(0.25)
+    raise RuntimeError("the window did not reach the state %r: last state %r" % (sorted(expect), seen))
 
 
 def fill(command, picks, context):
@@ -348,16 +387,26 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None)
             if command.startswith("wait "):
                 time.sleep(float(command.split()[1]))
                 continue
-            rig.send(fill(command, picks, context))
+            send_retrying(rig, fill(command, picks, context))
+        if shot.expect:
+            wait_for_state(rig, shot.expect)
         measured = parse_kv(rig.send("measure"))
         prefix_end = float(measured["status_prefix_end"])
         raw_path = os.path.join(work, shot.name + "-raw.png")
         os.makedirs(out_dir, exist_ok=True)
 
+        text_end = float(measured["status_text_end"])
+
         def grab():
             image = shotlib.capture_window(window_id, raw_path)
+            try:
+                os.remove(raw_path)  # the raw capture shows the whole path: it does not stay on disk
+            except OSError:
+                pass
             scale = shotlib.scale_of(image.width, window_w)
-            image = image.convert("RGB")
+            if shot.kind == "animation":
+                image = image.convert("RGB")
+            shotlib.check_measurement(image, scale, text_end)
             shotlib.redact_status_path(image, scale, prefix_end)
             shotlib.redact_rects(image, shot.extra_redactions, scale)
             return image
@@ -371,7 +420,7 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None)
         frames, holds = [], []
         for commands, settle, hold in shot.steps(context):
             for command in commands:
-                rig.send(fill(command, picks, context))
+                send_retrying(rig, fill(command, picks, context))
             time.sleep(settle)
             image = grab()
             frames.append(shotlib.resized(image, CAPTURE_WIDTH_FOR_ANIMATION))
@@ -448,6 +497,9 @@ def command_check_permission(args):
 
 
 def command_run(args):
+    if not args.repo or not args.out:
+        print("capture.py: run needs --repo and --out", file=sys.stderr)
+        return 2
     if not args.binary or not os.path.exists(args.binary):
         print("capture.py: --binary must be the built screenshot-scenes example", file=sys.stderr)
         return 2
@@ -466,11 +518,21 @@ def command_run(args):
     picks = resolve_picks(repo)
     menu_at = tuple(float(v) for v in args.menu_at.split(",")) if args.menu_at else None
     results = {}
+    failed = []
     chosen = [s for s in shots() + spare_shots() if s.name in args.only] if args.only else shots()
     for shot in chosen:
         print("capturing %s ..." % shot.name, flush=True)
-        results[shot.name] = run_shot(shot, args.binary, repo, companions, picks, work, args.out, menu_at)
+        try:
+            results[shot.name] = run_shot(shot, args.binary, repo, companions, picks, work, args.out, menu_at)
+        except Exception as error:  # one bad picture does not stop the others
+            failed.append(shot.name)
+            print("  FAILED %s: %s" % (shot.name, error), flush=True)
+            continue
         print("  %s" % json.dumps(results[shot.name], sort_keys=True), flush=True)
+    shutil.rmtree(work, ignore_errors=True)
+    if failed:
+        print("failed: %s" % ", ".join(failed))
+        return 1
     return 0
 
 

@@ -99,14 +99,16 @@ fn open(
     gpui::Entity<MainView>,
     &'static mut VisualTestContext,
 ) {
+    // Exactly the bindings the example makes (main.rs): what the finder and the text boxes need
+    // is bound by `bind_main_keys`, as in the application.
     cx.update(|cx| {
         gitmedussa::bind_graph_keys(cx);
-        gitmedussa::bind_main_keys(cx);
-        gitmedussa::bind_finder_keys(cx);
-        gitmedussa::bind_text_input_keys(cx);
+        gitmedussa::bind_diff_keys(cx);
         gitmedussa::bind_history_keys(cx);
         gitmedussa::bind_file_view_keys(cx);
-        gitmedussa::bind_diff_keys(cx);
+        gitmedussa::bind_filter_keys(cx);
+        gitmedussa::bind_main_keys(cx);
+        gitmedussa::install_app_menus(cx);
     });
     cx.executor().allow_parking();
     let window = common::open_now(cx, |cx| {
@@ -160,6 +162,10 @@ fn run(
 fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppContext) {
     let folder = repository("row");
     let (window, main, cx) = open(cx, &folder);
+    assert!(
+        run(cx, window, "file 0").is_err(),
+        "nothing is selected yet"
+    );
     assert!(run(cx, window, "row 0").is_ok());
     poll(cx, "the details", |cx| {
         main.read_with(cx, |m, _| m.details().is_some())
@@ -173,6 +179,9 @@ fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppC
         })
     });
     assert!(run(cx, window, "file 0").is_ok());
+    assert!(run(cx, window, "file 99")
+        .unwrap_err()
+        .contains("changed-file list"));
     poll(cx, "the diff", |cx| main.read_with(cx, |m, _| m.has_diff()));
     assert!(run(cx, window, "close-diff").is_ok());
     assert!(!main.read_with(cx, |m, _| m.has_diff()));
@@ -249,6 +258,12 @@ fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
     let (window, main, cx) = open(cx, &folder);
     let id = head(&folder);
     assert!(run(cx, window, &format!("history {id} src/lib.rs blame")).is_ok());
+    poll(cx, "the blame", |cx| {
+        let state = run(cx, window, "state").unwrap();
+        // The screen waits a settle time on the executor's clock, which a test moves by hand.
+        cx.executor().advance_clock(Duration::from_millis(400));
+        state.contains("blame=Done")
+    });
     assert!(main.read_with(cx, |m, _| m.has_history()));
     assert!(run(cx, window, "close-history").is_ok());
     assert!(!main.read_with(cx, |m, _| m.has_history()));
@@ -274,7 +289,17 @@ fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppCo
         .and_then(|number| number.parse().ok())
         .expect("a number");
     assert!(end > 12.0, "the prefix has a width: {measured}");
-    assert!(run(cx, window, "state").unwrap().contains("loaded=true"));
+    let state = run(cx, window, "state").unwrap();
+    for part in [
+        "loaded=true",
+        "diff=false",
+        "menu=false",
+        "finder=false",
+        "about=false",
+        "blame=none",
+    ] {
+        assert!(state.contains(part), "{state}");
+    }
     for line in [
         "mouse move 300 300",
         "mouse down 300 300",

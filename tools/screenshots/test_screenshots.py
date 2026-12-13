@@ -97,6 +97,26 @@ class Redaction(unittest.TestCase):
             for y in range(rect[1], rect[3]):
                 self.assertNotEqual(pixels[x, y], TEXT)
 
+    def test_a_measurement_that_disagrees_with_the_picture_is_refused(self):
+        image = synthetic_window(path_end_pt=700.0)
+        self.assertAlmostEqual(shotlib.check_measurement(image, 2.0, 700.0), 700.0, delta=2.0)
+        with self.assertRaises(shotlib.RedactionError):
+            shotlib.check_measurement(image, 2.0, 640.0)
+
+    def test_a_still_keeps_its_alpha_channel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.png")
+            image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+            shotlib.optimise_png(image, path)
+            with Image.open(path) as saved:
+                self.assertEqual(saved.mode, "RGBA")
+                self.assertEqual(saved.getpixel((0, 0))[3], 0)
+
+    def test_the_box_is_opaque_on_a_picture_with_alpha(self):
+        image = synthetic_window().convert("RGBA")
+        rect = shotlib.redact_status_path(image, 2.0, 330.0)
+        self.assertEqual(image.getpixel((rect[0], rect[1]))[3], 255)
+
     def test_a_status_bar_with_no_text_is_an_error(self):
         image = Image.new("RGB", (2560, 1600), BACKGROUND)
         with self.assertRaises(shotlib.RedactionError):

@@ -28,9 +28,9 @@
 //! | `mouse down\|up\|move X Y [right] [held]` | sends a pointer event at window point (X, Y); `held` on a move says the left button is down (a drag) |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
-//! | `state` | prints what is loaded and shown |
+//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `about`, `blame` (off, waiting, running, done) |
 
-use gitmedussa::{About, MainView, OpenFinder, OpenFinderCommands, ViewKind};
+use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, ViewKind};
 use gitmedussa_core::ObjectId;
 use gpui::AppContext as _;
 use gpui::{
@@ -260,6 +260,15 @@ pub fn apply(
             window
                 .update(cx, |main, _, cx| {
                     let details = main.details().ok_or("no details panel")?;
+                    let listed = details.read(cx).shown().map_or(0, |shown| match &shown.files {
+                        Files::Listed { listing, .. } => listing.files().len(),
+                        _ => 0,
+                    });
+                    if index >= listed {
+                        return Err(format!(
+                            "the changed-file list has {listed} files (not arrived, or no file {index})"
+                        ));
+                    }
                     details.update(cx, |details, cx| details.select_file_at(index, cx));
                     Ok(format!("file {index}"))
                 })
@@ -508,13 +517,30 @@ pub fn apply(
             .map_err(gone)?,
         Command::State => window
             .update(cx, |main, _, cx| {
+                let files = main
+                    .details()
+                    .and_then(|details| {
+                        details.read(cx).shown().map(|shown| match &shown.files {
+                            Files::Listed { listing, .. } => listing.files().len() as i64,
+                            _ => -1,
+                        })
+                    })
+                    .unwrap_or(-1);
+                let blame = main
+                    .history_file_view()
+                    .map_or("none".to_string(), |view| format!("{:?}", view.read(cx).blame_status()));
                 Ok(format!(
-                    "loaded={} commits={} diff={} history={} details={} left_open={} tabs={}",
+                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} about={} blame={} left_open={} tabs={}",
                     main.load_finished(),
                     main.commits_loaded(),
                     main.has_diff(),
                     main.has_history(),
                     main.details().is_some(),
+                    files,
+                    main.file_menu().is_some(),
+                    main.finder_view().is_some(),
+                    main.about_card().is_some(),
+                    blame.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("none"),
                     main.left_panel_open(cx),
                     main.tabs().len(),
                 ))

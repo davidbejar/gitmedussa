@@ -89,6 +89,17 @@ def ink_extent_of_status_text(image, scale, gap_pt=12.0, threshold=40):
     return last + 1
 
 
+def check_measurement(image, scale, status_text_end_pt, tolerance_pt=4.0):
+    """Compares the application's measured end of the status-bar path with the end of the text in
+    the captured picture. A mismatch means the measurement used another font or size than the
+    window drew with, and a box computed from it cannot be trusted: RedactionError."""
+    seen = ink_extent_of_status_text(image, scale) / scale
+    if abs(seen - status_text_end_pt) > tolerance_pt:
+        raise RedactionError("the path text ends at %.1f points in the picture but was measured at %.1f"
+                             % (seen, status_text_end_pt))
+    return seen
+
+
 def redact(image, rect, colour=BOX_COLOUR):
     """Fills `rect` with a solid box, in place. Returns the rectangle."""
     from PIL import ImageDraw  # imported here: see the module header
@@ -148,7 +159,8 @@ def optimise_png(image, path, palette=False):
     """Writes `image` as a PNG, lossless by default (`optimize=True`). With `palette=True` the
     colours are reduced to 256 (adaptive, no dithering), which is much smaller and fine for a
     flat user interface; the caller decides when a picture is too big. Returns the size in bytes."""
-    to_save = image.convert("RGB")
+    # A still keeps its alpha channel: the window's rounded corners are transparent.
+    to_save = image if image.mode in ("RGB", "RGBA") else image.convert("RGBA")
     if palette:
         to_save = to_save.quantize(colors=256, method=2, dither=0)
     to_save.save(path, format="PNG", optimize=True)

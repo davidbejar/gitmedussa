@@ -29,7 +29,11 @@ the start of the status-bar path covered by a black box. The final files go to
    look at every picture (CLAUDE.md). The finder lists open tabs and recent folders with their paths: for
    that picture, and for the welcome screen if it is ever shown, `extra_redactions` rectangles are set after
    looking at the first capture.
-4. **The files.** Stills: lossless PNG at 2x (a 1280 by 800 point window is 2560 by 1600 pixels; the hero
+4. **Waiting for the right state.** A command that cannot work yet answers `ERR` (for example `file 0`
+   before the changed-file list has arrived) and the tool tries it again for up to 15 s; before each
+   picture it polls the `state` command until the window is in the state the picture needs (the diff is open,
+   the blame is `Done`, the menu is open, ...). A picture that never gets there fails alone; the others go on.
+5. **The files.** Stills: lossless PNG at 2x (a 1280 by 800 point window is 2560 by 1600 pixels; the hero
    is 1440 by 900 points). Animations: frames captured in lock step (below), shrunk to 1280 pixels wide,
    identical neighbours merged, then written as animated WebP and as GIF, each shrunk until it is under
    1.5 MB.
@@ -52,11 +56,19 @@ in a browser) can use the animated WebP. Both are made.
 
 ## The binary and the build
 
+An honest note first. The example is built with the crate's dev-dependencies, so the `gpui` and
+`gitmedussa-core` it links carry their `test-support` features, which the released application never
+has. In the core that feature adds one function the example does not call. In GPUI it gates 135 pieces
+of code (test platform types, recording of debug bounds, and the like); the example still uses the real
+macOS platform. Nothing suggests the drawing differs, but it was NOT compared with the released binary.
+Say "built from the 0.5.1 source" and not "the released binary" if the question is asked.
+
 Everything comes from the example: the released `gitmedussa` binary cannot reach the details of a
 commit, a real diff, the finder, the search, a menu or the About card without a person using the mouse.
 The example is the same window code; it is a separate executable that no installer contains (it is built
 only with `--example`). Build it from the 0.5.1 tree so that the About card says 0.5.1 and the commit of
-the release:
+the release (`git diff 45fa4897 -- 'crates/*/src' Cargo.toml Cargo.lock` is empty on this branch: the
+application source is exactly that of the release commit `45fa4897`):
 
 ```sh
 GITMEDUSSA_COMMIT=45fa4897 cargo build --release -p gitmedussa --example screenshot-scenes   # through the build slot wrapper

@@ -601,11 +601,11 @@ class Builder(object):
     def join(self, blocks):
         return "\n\n".join(blocks) + "\n"
 
-    def op_add(self, path, text):
+    def op_add(self, path, text, wanted_noun=None):
         lang, templates, nouns, _, _, _ = FILES[path]
         for _ in range(8):
             tpl = self.r.pick(templates)
-            noun = self.r.pick(nouns)
+            noun = wanted_noun if wanted_noun in nouns else self.r.pick(nouns)
             name, lines = tpl(self.r, noun)
             key = name
             if key not in text:
@@ -636,6 +636,27 @@ class Builder(object):
             new = old + 1
         lines[i] = m.group(1) + str(new) + m.group(6)
         return "\n".join(lines), ("tweak", name, (old, new))
+
+    def op_retune(self, path, text):
+        """Changes every number of one block of constants: a diff of several lines with changed words."""
+        blocks = self.blocks(text)
+        cands = [i for i, b in enumerate(blocks) if b.startswith("#define") and len(b.split("\n")) >= 3 and "_BUFFER_SIZE" not in b]
+        if not cands:
+            return None
+        i = self.r.pick(cands)
+        lines = blocks[i].split("\n")
+        for k, line in enumerate(lines):
+            m = re.match(r"(#define\s+\w+\s+)(\d+)$", line)
+            if not m:
+                return None
+            old = int(m.group(2))
+            new = max(1, old * 3 // 2 + 1 + self.r.below(3)) if self.r.chance(0.5) else max(1, old // 2 + self.r.below(3))
+            if new == old:
+                new = old + 2
+            lines[k] = m.group(1) + str(new)
+        blocks[i] = "\n".join(lines)
+        name = re.match(r"#define\s+(\w+?)_(?:TIMEOUT|RETRIES|SETTLE)", lines[0])
+        return self.join(blocks), ("retune", (name.group(1) if name else "timings"), None)
 
     def op_logline(self, path, text):
         lang = FILES[path][0]
@@ -732,6 +753,10 @@ class Builder(object):
                 }[area]
                 tpl = r.pick(bank)
                 subject = tpl % ((fn, stem) if tpl.count("%s") == 2 else (fn if area != "docs" else nw,))
+        elif what == "retune":
+            subject = r.pick(["Retune the %s timings", "Retune %s after the field test", "Update the %s limits for the new hardware revision"]) % words(fn.lower())
+            if fix:
+                subject = "Fix %s timeouts on cold starts" % words(fn.lower())
         elif what == "log":
             subject = r.pick(["Log timing in %s", "Add debug output to %s", "Trace %s while we chase the field reports"]) % fn
         else:  # remove
@@ -784,8 +809,8 @@ class Builder(object):
                 # a cross-team fix: the long file has many hands
                 who = self.author_of(self.r.pick(self.areas), None)
             text = b.state[path]
-            op = self.r.weighted([("add", 5), ("tweak", 4), ("log", 1), ("remove", 1)])
-            fn = {"add": self.op_add, "tweak": self.op_tweak, "log": self.op_logline, "remove": self.op_remove}[op]
+            op = self.r.weighted([("add", 5), ("tweak", 4), ("log", 1), ("remove", 1), ("retune", 2)])
+            fn = {"add": self.op_add, "tweak": self.op_tweak, "log": self.op_logline, "remove": self.op_remove, "retune": self.op_retune}[op]
             res = fn(path, text)
             if res is None:
                 continue
@@ -810,6 +835,30 @@ class Builder(object):
             return
         # nothing worked: a tiny version note keeps the history moving
         self.tiny_commit(b, who)
+
+    def sweep_commit(self, b):
+        """One commit that adds the same sensor to many files of every area: a change of 6 to 12 files."""
+        noun = self.r.pick(["uv_index", "lux", "soil_moisture", "dew_point", "pm25", "lightning_dist", "cloud_base"])
+        who = self.author_of(self.areas[0], None)
+        changes = {}
+        for path in sorted(FILES):
+            if path == LONG_OLD or path == LONG_NEW:
+                path = LONG_NEW if LONG_NEW in b.state else LONG_OLD
+                if b.kind != "main":
+                    continue
+            if path not in b.state or FILES[path][4] not in self.areas or "tests" in path:
+                continue
+            if self.r.chance(0.55):
+                continue
+            res = self.op_add(path, b.state[path], noun)
+            if res and res[0] != b.state[path]:
+                changes[path] = res[0]
+        if len(changes) < 3:
+            return self.tiny_commit(b, who)
+        b.state.update(changes)
+        msg = "Support %s readings end to end\n\nThe station sends it, the gateway decodes and stores it, and the dashboard\nshows it. The sensor is optional: stations without it report nothing." % words(noun)
+        self.commit(b, who, msg, changes)
+        b.made += 1
 
     def tiny_commit(self, b, who):
         """A one-line change that always works: a new line in .gitignore, or the radio channel."""
@@ -976,6 +1025,7 @@ class Builder(object):
         done_tags = 0
         rename_at = int(self.total * 0.36)
         big_at = {int(self.total * f): i for i, f in enumerate((0.22, 0.51, 0.68, 0.83))}
+        sweep_at = set(int(self.total * f) for f in (0.31, 0.47, 0.60, 0.74, 0.88, 0.93))
         keepers_todo = list(KEEPERS)
         keeper_start = int(self.total * 0.66)
         used_names = set()
@@ -1001,6 +1051,9 @@ class Builder(object):
             # a big commit now and then
             if self.commits in big_at and not any(bb.name for bb in ()):
                 self.big_commit(main, big_at[self.commits] % 2)
+                continue
+            if self.commits in sweep_at:
+                self.sweep_commit(main)
                 continue
             roll = r.below(100)
             transient = [b for b in self.branches if b.live and b.kind == "feature"]

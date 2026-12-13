@@ -9,14 +9,14 @@ invented people with e-mail addresses on the reserved `.example` domain.
 
 | What | Count (profile `station`) |
 | --- | --- |
-| Commits (all refs) | about 596 |
+| Commits (all refs) | about 594, among them 6 that change 6 to 12 files at once and a few of 380 added lines |
 | Authors | 8, joining and leaving at different times, in four time zones |
 | Local branches | 19, several running in parallel with merges between them |
-| Remote-tracking branches | 19, from two remotes (`origin`, `upstream`), some ahead and some behind |
+| Remote-tracking branches | 24, from two remotes (`origin`, `upstream`), some ahead and some behind |
 | Tags | 14 (`v0.1.0` to `v2.4.0`, every other one annotated) |
 | Stashes | 3, made on three different branches |
 | Uncommitted change | 2 modified files (one staged) and 1 new file, on `feature/solar-forecast` |
-| One long file | `firmware/src/sampling.c`, renamed once from `sampler.c`, edited by 6 authors in about 90 commits |
+| One long file | `firmware/src/sampling.c`, renamed once from `sampler.c`, edited by 6 authors in about 70 commits |
 
 The history runs from 2021-03-08 to 2026-12-09. Nothing is dated after the day the tool was
 written. The remotes are only refs made locally: the URLs in the configuration point to the
