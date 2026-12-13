@@ -1,0 +1,273 @@
+"""Tests of results_tables.py: the script that turns the committed benchmark summaries into the tables
+and charts of docs/performance/results.md. Standard library only.
+Run: /usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'"""
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import results_tables as rt  # noqa: E402
+
+REAL_ROOT = os.path.normpath(os.path.join(HERE, "..", "..", "docs", "benchmarks"))
+
+
+def stat(median, low=None, high=None, n=10):
+    return {"n": n, "median": median, "min": median if low is None else low, "max": median if high is None else high}
+
+
+def write_run(root, label, attempt, stamp, start_utc, *, limits=("350", "120"), first=(217.5, 242.3), idle=(78.4e6, 79.2e6),
+              growth=(107.0e6, 107.8e6), dataset="synthetic-100k", official=True, recorded_only=False, extra=None,
+              scroll_launches=None, verdict="PASS", gates=True):
+    """Writes summary.json and launches.jsonl of one fake run and returns the folder's id."""
+    folder_id = "%s/attempt-%d-%s" % (label, attempt, stamp)
+    folder = os.path.join(root, folder_id)
+    os.makedirs(folder)
+    pct = (growth[1] - growth[0]) / growth[0] * 100.0
+    summary = {
+        "schema_version": 1, "id": folder_id, "label": label, "attempt": attempt, "start_utc": start_utc,
+        "quick": False, "forced": False, "official": official, "recorded_only": recorded_only, "problems": [],
+        "dataset": {"name": dataset, "commits": 100000, "head": "55829ba2fe8ab1660d5a83b4fd5bb29541ba82ba", "commit_graph": True},
+        "machine": {"model_identifier": "MacBookPro18,3", "chip": "Apple M1 Pro", "memory_bytes": 17179869184},
+        "conditions": {"git_commit": "078596762d1ed6b36f551ecabdce7ecaff9d442b", "tree_clean": True,
+                       "load_average_start": "{ 5.92 5.26 3.72 }", "load_average_end": "{ 2.82 3.66 3.80 }"},
+        "verdict": verdict,
+        "gates": [
+            {"id": "first_rows", "limit": "under %s ms from launch" % limits[0], "status": "PASS",
+             "value": "max %.0f ms, median %.0f ms, of 10 runs" % (first[1], first[0])},
+            {"id": "idle_memory", "limit": "under %s MB (%s,000,000 bytes)" % (limits[1], limits[1]), "status": "PASS",
+             "value": "max %.1f MB, median %.1f MB, of 3 runs" % (idle[1] / 1e6, idle[0] / 1e6)},
+            {"id": "memory_growth", "limit": "under 10%", "status": "PASS",
+             "value": "%.1f %% (%.1f MB to %.1f MB)" % (pct, growth[0] / 1e6, growth[1] / 1e6)},
+        ] if gates else [],
+        "figures": {
+            "startup": {"first_frame_ms": stat(200.4, 177.8, 211.9), "since_launch_ms": stat(206.8)},
+            "idle": {"footprint_bytes": stat(61.3e6, 61.2e6, 61.7e6, n=3)},
+            "first-rows@%s" % dataset: {"first_rows_since_launch_ms": stat(first[0], first[0] - 20, first[1])},
+            "idle@%s" % dataset: {"footprint_bytes": stat(idle[0], idle[0], idle[1], n=3)},
+            "scroll@%s" % dataset: {"frame_ms": {"n": 35849, "median": 8.333, "p95": 8.508, "p99": 10.788, "max": 47.392,
+                                                  "over_8_33": 19998, "over_8_33_pct": 55.78, "over_16_67": 52,
+                                                  "over_16_67_pct": 0.145}},
+        },
+        "comparison": None,
+    }
+    if extra:
+        summary.update(extra)
+    with open(os.path.join(folder, "summary.json"), "w") as f:
+        json.dump(summary, f)
+    lines = scroll_launches
+    if lines is None:
+        lines = [{"file": "runs/scroll-01.json", "scenario": "scroll", "index": 1, "warmup": False, "discarded": None,
+                  "mem": [{"t_s": 15, "label": "growth_start", "footprint_bytes": int(growth[0])},
+                          {"t_s": 285, "label": "growth_end", "footprint_bytes": int(growth[1])}]}]
+    with open(os.path.join(folder, "launches.jsonl"), "w") as f:
+        for line in lines:
+            f.write(json.dumps(line) + "\n")
+    return folder_id
+
+
+class Rig(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+
+class LoadingAndKinds(Rig):
+    def test_runs_are_sorted_by_their_start_not_by_their_folder_name(self):
+        write_run(self.root, "iteration-2-fixes", 1, "20261205T131906Z", "2026-12-05T13:19:06Z")
+        write_run(self.root, "iteration-2", 1, "20261205T034411Z", "2026-12-05T03:44:11Z")
+        runs = rt.load_runs(self.root)
+        self.assertEqual([r["label"] for r in runs], ["iteration-2", "iteration-2-fixes"])
+
+    def test_kinds_keep_gated_refs_and_recorded_only_runs_apart(self):
+        write_run(self.root, "iteration-3", 1, "20261209T131906Z", "2026-12-09T13:19:06Z")
+        write_run(self.root, "iteration-3-refs", 1, "20261209T141117Z", "2026-12-09T14:11:17Z",
+                  dataset="synthetic-100k-refs", verdict="RECORDED, NOT GATED")
+        write_run(self.root, "iteration-3-recorded", 1, "20261209T155315Z", "2026-12-09T15:53:15Z",
+                  official=False, recorded_only=True, gates=False)
+        kinds = dict((r["label"], r["kind"]) for r in rt.load_runs(self.root))
+        self.assertEqual(kinds, {"iteration-3": "gated", "iteration-3-refs": "refs", "iteration-3-recorded": "recorded-only"})
+
+    def test_a_run_without_a_dataset_is_an_empty_window_run(self):
+        folder_id = write_run(self.root, "iteration-0", 1, "20261203T113806Z", "2026-12-03T11:38:06Z", gates=False)
+        path = os.path.join(self.root, folder_id, "summary.json")
+        with open(path) as f:
+            summary = json.load(f)
+        del summary["dataset"]
+        with open(path, "w") as f:
+            json.dump(summary, f)
+        self.assertEqual(rt.load_runs(self.root)[0]["kind"], "empty-window")
+
+    def test_the_summary_link_is_an_absolute_github_address(self):
+        write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z")
+        run = rt.load_runs(self.root)[0]
+        self.assertEqual(
+            rt.summary_url(run),
+            "https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md")
+
+
+class GateTables(Rig):
+    def setUp(self):
+        super().setUp()
+        write_run(self.root, "iteration-1", 1, "20261204T080852Z", "2026-12-04T08:08:52Z", limits=("300", "100"),
+                  first=(213.0, 238.4), idle=(74.4e6, 74.9e6), growth=(105.6e6, 104.7e6))
+        write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z")
+        self.runs = rt.load_runs(self.root)
+
+    def test_each_row_shows_the_limit_of_its_own_summary(self):
+        table = rt.first_rows_table(self.runs)
+        old, new = [l for l in table.splitlines() if "iteration-1" in l or "0.5.1" in l]
+        self.assertIn("300 ms", old)
+        self.assertIn("350 ms", new)
+
+    def test_the_worst_run_is_shown_beside_the_median(self):
+        row = [l for l in rt.first_rows_table(self.runs).splitlines() if "0.5.1" in l][0]
+        self.assertIn("217", row)
+        self.assertIn("242", row)
+
+    def test_the_idle_table_marks_a_level_only_when_the_run_recorded_one(self):
+        rows = [l for l in rt.idle_table(self.runs).splitlines() if "0.5.1" in l or "Iteration 1" in l]
+        self.assertTrue(all("not recorded" in r for r in rows))
+
+    def test_growth_comes_from_the_valid_scroll_launch_of_the_launches_file(self):
+        row = [l for l in rt.growth_table(self.runs).splitlines() if "0.5.1" in l][0]
+        self.assertIn("107.0", row)
+        self.assertIn("107.8", row)
+        self.assertIn("0.8 %", row)
+
+    def test_a_discarded_scroll_launch_is_not_the_growth_figure(self):
+        shape = [
+            {"file": "runs/scroll-01-a1.json", "scenario": "scroll", "index": 1, "warmup": False, "discarded": "timeout",
+             "mem": [{"t_s": 15, "label": "growth_start", "footprint_bytes": 98400000},
+                     {"t_s": 285, "label": "growth_end", "footprint_bytes": 98100000}]},
+            {"file": "runs/scroll-01.json", "scenario": "scroll", "index": 1, "warmup": False, "discarded": None,
+             "mem": [{"t_s": 15, "label": "growth_start", "footprint_bytes": 101800000},
+                     {"t_s": 285, "label": "growth_end", "footprint_bytes": 106900000}]},
+        ]
+        write_run(self.root, "iteration-2-fixes", 1, "20261205T131906Z", "2026-12-05T13:19:06Z", growth=(101.8e6, 106.9e6),
+                  scroll_launches=shape)
+        runs = rt.load_runs(self.root)
+        row = [l for l in rt.growth_table(runs).splitlines() if "Iteration 2 fix round" in l][0]
+        self.assertIn("101.8", row)
+        self.assertIn("5.0 %", row)
+
+    def test_runs_that_are_not_gated_runs_have_no_row_in_a_gate_table(self):
+        write_run(self.root, "iteration-3-refs", 1, "20261209T141117Z", "2026-12-09T14:11:17Z", dataset="synthetic-100k-refs")
+        runs = rt.load_runs(self.root)
+        self.assertNotIn("refs", rt.first_rows_table(runs))
+
+
+class MissingSections(Rig):
+    def test_a_run_from_before_a_section_existed_shows_a_dash_never_zero(self):
+        write_run(self.root, "iteration-1", 1, "20261204T080852Z", "2026-12-04T08:08:52Z")
+        runs = rt.load_runs(self.root)
+        for table in (rt.diff_table(runs), rt.search_table(runs), rt.history_table(runs), rt.refresh_table(runs)):
+            row = [l for l in table.splitlines() if "Iteration 1" in l][0]
+            self.assertIn("-", row)
+            self.assertNotRegex(row, r"\b0\.0\b")
+
+    def test_the_window_buffer_table_has_rows_only_for_runs_that_recorded_them(self):
+        write_run(self.root, "iteration-4", 1, "20261210T212136Z", "2026-12-10T21:21:36Z")
+        write_run(self.root, "iteration-5", 1, "20261212T025544Z", "2026-12-12T02:55:44Z", extra={"window_buffers": {"runs": [
+            {"name": "idle-repo-01", "scenario": "idle-repo", "footprint_bytes": 78.4e6, "iosurface_bytes": 33292288,
+             "drawables": 2, "level": "low"},
+            {"name": "idle-repo-02", "scenario": "idle-repo", "footprint_bytes": 79.2e6, "iosurface_bytes": 33292288,
+             "drawables": 2, "level": "low"},
+        ]}})
+        table = rt.window_buffer_table(rt.load_runs(self.root))
+        self.assertIn("0.5.0", table)
+        self.assertNotIn("0.4.0", table)
+        self.assertIn("low", table)
+
+
+class SelfCheck(Rig):
+    def test_it_passes_when_the_figures_agree_with_the_gate_text(self):
+        write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z")
+        self.assertEqual(rt.self_check(rt.load_runs(self.root)), [])
+
+    def test_it_reports_a_figure_that_differs_from_the_gate_text(self):
+        folder_id = write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z")
+        path = os.path.join(self.root, folder_id, "summary.json")
+        with open(path) as f:
+            summary = json.load(f)
+        summary["figures"]["first-rows@synthetic-100k"]["first_rows_since_launch_ms"]["median"] = 230.0
+        with open(path, "w") as f:
+            json.dump(summary, f)
+        problems = rt.self_check(rt.load_runs(self.root))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("first rows", problems[0])
+
+
+class Charts(unittest.TestCase):
+    def test_a_chart_is_a_mermaid_xychart_with_quoted_categories_and_equal_lengths(self):
+        block = rt.chart("First rows", "ms", ["it1", "0.5.1"], [[213.0, 217.0], [238.0, 242.0]])
+        self.assertTrue(block.startswith("```mermaid\nxychart-beta\n"))
+        self.assertTrue(block.rstrip().endswith("```"))
+        self.assertIn('x-axis ["it1", "0.5.1"]', block)
+        self.assertEqual(len(re.findall(r"^\s+line \[", block, re.M)), 2)
+        for numbers in re.findall(r"line \[([^\]]*)\]", block):
+            self.assertEqual(len(numbers.split(",")), 2)
+
+    def test_the_axis_leaves_room_around_the_data_and_allows_negative_values(self):
+        block = rt.chart("Growth", "%", ["a", "b"], [[-4.1, 2.5]])
+        match = re.search(r'y-axis "%" (-?\d+(?:\.\d+)?) --> (-?\d+(?:\.\d+)?)', block)
+        self.assertIsNotNone(match)
+        self.assertLess(float(match.group(1)), -4.1)
+        self.assertGreater(float(match.group(2)), 2.5)
+
+
+class PageUpdate(Rig):
+    def page(self, body):
+        path = os.path.join(self.root, "page.md")
+        with open(path, "w") as f:
+            f.write(body)
+        return path
+
+    def test_only_the_text_between_the_markers_changes(self):
+        path = self.page("before\n%s\nold\n%s\nafter\n" % (rt.PAGE_START, rt.PAGE_END))
+        changed = rt.update_page(path, "NEW")
+        self.assertTrue(changed)
+        with open(path) as f:
+            text = f.read()
+        self.assertEqual(text, "before\n%s\nNEW\n%s\nafter\n" % (rt.PAGE_START, rt.PAGE_END))
+
+    def test_a_second_run_changes_nothing(self):
+        path = self.page("a\n%s\n%s\nb\n" % (rt.PAGE_START, rt.PAGE_END))
+        rt.update_page(path, "X")
+        self.assertFalse(rt.update_page(path, "X"))
+
+    def test_a_page_without_the_markers_is_refused(self):
+        path = self.page("no markers here\n")
+        with self.assertRaises(rt.PageError):
+            rt.update_page(path, "X")
+
+
+@unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
+class CommittedResults(unittest.TestCase):
+    """The tables are only worth having if they agree with the files they are made from."""
+
+    def test_every_committed_gate_text_agrees_with_the_figures_of_its_summary(self):
+        runs = rt.load_runs(REAL_ROOT)
+        self.assertGreaterEqual(len(runs), 14)
+        self.assertEqual(rt.self_check(runs), [])
+
+    def test_the_gated_series_runs_from_iteration_1_to_the_fix_round_of_0_5_1(self):
+        runs = [r for r in rt.load_runs(REAL_ROOT) if r["kind"] == "gated"]
+        self.assertEqual(runs[0]["label"], "iteration-1")
+        self.assertEqual(runs[-1]["label"], "iteration-5-fixes")
+        self.assertEqual(len(runs), 9)
+
+    def test_the_page_can_be_generated_in_full(self):
+        text = rt.render_page(rt.load_runs(REAL_ROOT))
+        for needle in ("0.5.1", "xychart-beta", "iteration-5-fixes/attempt-1-20261213T000406Z/summary.md"):
+            self.assertIn(needle, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
