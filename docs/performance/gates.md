@@ -126,9 +126,12 @@ What the history shows, and does not:
       were not explained then; they were later read as the high window-buffer level, which the
       summaries of that time did not record, so that reading is an inference.
 - **The lift of the limits.** The maintainer lifted the first-rows limit to 350 ms and the idle limit
-  to 120 MB on 2026-12-10, the same day as the 0.3.1 measurement below. The decision text mentions
-  the 16 ms that measurement found, so the measurement came first. The records do not say that one
-  caused the other. Every run from 0.4.0 on would also have passed the old 300 ms and 100 MB limits
+  to 120 MB on 2026-12-10, the same day as the 0.3.1 measurement below. The roadmap
+  records that the 16 ms first-rows cost that measurement found (worst launches near the 300 ms limit)
+  was accepted on 2026-12-10 and that the gate is 350 ms. The maintainer's words for the lift are that
+  the limits should be lifted a bit for a 100,000-commit repository and that he is happy with the speed
+  and memory so far; they do not mention the measurement. The records do not say that one caused the
+  other. Every run from 0.4.0 on would also have passed the old 300 ms and 100 MB limits
   (worst first-rows launch 279 ms in 0.4.1, worst idle launch 94.8 MB in 0.4.1).
 - **0.3.1 (the iteration 3 fix round) was measured outside the script.** The round measured the
   gates with a driver that copies the script's launch, on 2026-12-10, in three blocks: first rows
