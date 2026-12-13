@@ -6,7 +6,10 @@ its switches, and how large and binary files are handled.
 
 ## See what a commit changed
 
-<!-- picture: details | a commit with 5 to 15 changed files selected; the details panel open in the Tree view with the line counts on each file | alt: The details panel showing a commit's hash, parents, author, date, message and its changed files as a tree | caption: The details panel: who, when, why, and which files changed. -->
+<figure markdown="span">
+  ![The details panel showing a commit's hash, parents, author, date, message and its changed files as a tree](../assets/screens/details.png)
+  <figcaption>The details panel: who, when, why, and which files changed.</figcaption>
+</figure>
 
 Click a commit in the graph. The details panel opens on the right with:
 
@@ -79,7 +82,10 @@ Click a file to see its diff against the commit the stash was made on.
 
 ## Open a diff
 
-<!-- picture: open-commit-diff | animation: click a commit in the graph, the details panel opens with its files, click a file, the diff opens and the graph shrinks to one column | alt: Animation of selecting a commit and opening the diff of one of its files | caption: One click shows what a commit changed; another shows the lines. -->
+<figure markdown="span">
+  ![Animation of selecting a commit and opening the diff of one of its files](../assets/screens/open-commit-diff.webp)
+  <figcaption>One click shows what a commit changed; another shows the lines.</figcaption>
+</figure>
 
 Click a file in the details panel, or find it in the finder's **FILES** group (**Cmd+P** or
 **Ctrl+P**) and press **Enter**. The diff takes the centre of the window, and the graph
@@ -104,7 +110,10 @@ and **End** go to the start and the end.
 
 ## Choose how a diff looks
 
-<!-- picture: diff-split | a file with several edited lines open in the Split layout with Word diff on, the option bar visible | alt: A diff in the split layout, old lines on the left and new lines on the right, with the changed words marked | caption: The split layout with word diff: the changed words stand out inside the changed lines. -->
+<figure markdown="span">
+  ![A diff in the split layout, old lines on the left and new lines on the right, with the changed words marked](../assets/screens/diff-split.png)
+  <figcaption>The split layout with word diff: the changed words stand out inside the changed lines.</figcaption>
+</figure>
 
 The bar under the header has four controls. All four choices are remembered.
 
@@ -115,7 +124,10 @@ The bar under the header has four controls. All four choices are remembered.
 | **Ignore whitespace** | on or off | Compares lines without their spaces, tabs and line ends, as Git's `-w` option does. A file whose only changes are in whitespace then says so. |
 | Range | **Hunks**, **Whole file** | **Hunks** shows each change with three lines around it. **Whole file** shows the entire file with the changes in place. |
 
-<!-- picture: diff-inline | the same file as in the split picture, in the Inline layout: each changed line shown once, with the removed and added words marked inside it | alt: A diff in the inline layout, each changed line shown once with its removed and added words marked | caption: The inline layout: one line for each change, with the removed and added words marked inside it. -->
+<figure markdown="span">
+  ![A diff in the inline layout, each changed line shown once with its removed and added words marked](../assets/screens/diff-inline.png)
+  <figcaption>The inline layout: one line for each change, with the removed and added words marked inside it.</figcaption>
+</figure>
 
 Most of these choices are also in the command palette (gitMedussa's finder showing commands only,
 opened with **Cmd+Shift+P** or **Ctrl+Shift+P**): **Diff layout: unified**, **Diff layout: split**,
@@ -169,7 +181,10 @@ previewed.
 
 ## The right-click menu on a file
 
-<!-- picture: context-menu | the menu open over a changed-file row of the details panel, showing File history, File blame and Copy file path | alt: The right-click menu on a changed file, with File history, File blame and Copy file path | caption: Right-click a file for its history, its blame or its path. -->
+<figure markdown="span">
+  ![The right-click menu on a changed file, with File history, File blame and Copy file path](../assets/screens/context-menu.png)
+  <figcaption>Right-click a file for its history, its blame or its path.</figcaption>
+</figure>
 
 Right-click a file in any list of the details panel (a commit's files, the uncommitted lists, a
 stash's files) to open a small menu. It is the only right-click menu in gitMedussa 0.5.1.

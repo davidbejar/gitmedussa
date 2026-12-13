@@ -28,7 +28,10 @@ The layout and the graph's look follow the original; every colour, font and icon
 
 The colours are defined once in [`theme.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/theme.rs). The toolbar and panel icons are drawn in code ([`shell/left_panel/icons.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/left_panel/icons.rs)). See the [tour](../../guide/tour.md).
 
-<!-- picture: overview | the main window of 0.5.1 on a demo repository: left panel, commit graph with several lanes, details panel | alt: The main window of gitMedussa with the left panel, the commit graph and the details panel | caption: The main window in version 0.5.1. -->
+<figure markdown="span">
+  ![The main window of gitMedussa with the left panel, the commit graph and the details panel](../../assets/screens/overview.png)
+  <figcaption>The main window in version 0.5.1.</figcaption>
+</figure>
 
 ## Related
 

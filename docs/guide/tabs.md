@@ -24,7 +24,10 @@ inside an open repository counts as that repository, unless it is a repository o
 | Use the menu (macOS) | **View > Next Tab**, **View > Previous Tab** |
 | Use gitMedussa's finder (the box over the window for branches, files, repositories and commands) | **Cmd+P** (macOS) or **Ctrl+P** (Windows), then a repository listed as **Open tab ·** and its path |
 
-<!-- picture: tab-bar | the tab bar with three repository tabs, the pointer over one of them showing its full path in a tooltip, and the + after the last tab | alt: The tab bar with three repository tabs and a tooltip showing one tab's full path | caption: One tab for each repository; hover over a tab for its path. -->
+<figure markdown="span">
+  ![The tab bar with three repository tabs, the first one active, and a + after the last tab](../assets/screens/tab-bar.png)
+  <figcaption>One tab for each repository; hover over a tab for its path.</figcaption>
+</figure>
 
 The tab shows the repository's folder name; hover over it for the whole path. Two repositories with
 the same folder name are not told apart on the tab itself yet.

@@ -14,7 +14,10 @@ History and blame open only from a list of changed files in the details panel. T
 that the selected commit did not change, first select a commit that changed it. There is no list
 of all the files of a commit, and gitMedussa's finder (the box over the window that jumps to a branch, a file, a repository or a command; not the macOS Finder) does not open histories.
 
-<!-- picture: history-blame | the file history screen of a long file, the list of commits on the left, the File view on the right with blame complete, a long block scrolled so that its entry is pinned at the top of the gutter, and both Detect switches visible | alt: The file history screen with the list of commits on the left and the file with its blame gutter on the right | caption: The file history: every commit that changed the file, and who wrote each line. -->
+<figure markdown="span">
+  ![The file history screen with the list of commits on the left and the file with its blame gutter on the right](../assets/screens/history-blame.png)
+  <figcaption>The file history: every commit that changed the file, and who wrote each line.</figcaption>
+</figure>
 
 ## Open a file's history
 
@@ -63,8 +66,6 @@ together); its File view shows the file on disk. It follows your edits as you sa
 
 ## Switch between the Diff view and the File view
 
-<!-- picture: history-diff | the file history screen in the Diff view: the list of commits on the left with one entry selected, the strip with Show in graph, and that commit's diff of the file on the right | alt: The file history screen with the list of commits on the left and one commit's diff of the file on the right | caption: The Diff view: what each commit changed in this one file. -->
-
 A switch in the header chooses what the right side shows for the selected commit:
 
 - **Diff view**: what that commit changed in the file, in the same diff as in the rest of the
@@ -75,7 +76,10 @@ The File view scrolls with **Up**, **Down**, **Page Up**, **Page Down**, **Home*
 
 ## See who wrote a line
 
-<!-- picture: blame-gutter | a close-up of the File view with blame complete: the gutter with initials, names, ages and short hashes, the coloured bands at its edge, and the tooltip of one entry showing the commit's message, author and date | alt: The blame gutter beside the file, one entry per block of lines, with a tooltip showing a commit's message | caption: The blame gutter: who changed each block of lines, how long ago, and in which commit. -->
+<figure markdown="span">
+  ![The blame gutter beside the file, one entry per block of lines, with a tooltip showing a commit's message](../assets/screens/blame-gutter.png)
+  <figcaption>The blame gutter: who changed each block of lines, how long ago, and in which commit.</figcaption>
+</figure>
 
 1. Right-click the file in the details panel and choose **File blame**. Or open its history and
    tick **Show blame**; in the Diff view, ticking it switches to the File view.

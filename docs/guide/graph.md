@@ -6,7 +6,10 @@ ends with what to expect on a very large repository.
 
 ## What the rows are
 
-<!-- picture: graph-lanes | a close-up of about a dozen rows of the graph in the wide layout: several crossing lanes in different colours, a merge dot, author circles with initials, the checked-out branch chip, a remote branch chip, a tag chip and a +N chip | alt: Rows of the commit graph with coloured lanes, author initials, branch and tag labels and a merge commit | caption: Each row is a commit: its labels, its place in the lanes, its message, author, date and hash. -->
+<figure markdown="span">
+  ![Rows of the commit graph with coloured lanes, author initials, branch and tag labels and a merge commit](../assets/screens/graph-lanes-crop.png)
+  <figcaption>Each row is a commit: its labels, its place in the lanes, its message, author, date and hash.</figcaption>
+</figure>
 
 Each row is one commit. The graph shows every commit that can be reached from a local branch, a
 remote branch, a tag or the checked-out commit (`HEAD`), newest first by date. Each stash is a row
@@ -81,7 +84,10 @@ The toolbar and the status bar always name the branch you are on.
 
 ## The "Uncommitted changes" row and its snake head
 
-<!-- picture: uncommitted | the top of the graph with the Uncommitted changes row selected: the WIP badge, the counts, the filled snake head and its banded tail running down to the checked-out commit; the details panel shows the Staged, Unstaged and Untracked lists | alt: The Uncommitted changes row at the top of the graph, marked with a snake head, and its three lists in the details panel | caption: Work you have not committed yet sits on top of the commit it is based on. -->
+<figure markdown="span">
+  ![The Uncommitted changes row at the top of the graph, marked with a snake head, and its three lists in the details panel](../assets/screens/uncommitted.png)
+  <figcaption>Work you have not committed yet sits on top of the commit it is based on.</figcaption>
+</figure>
 
 When the working folder has changes that are not committed, the top row of the graph is
 **Uncommitted changes**:
@@ -101,7 +107,10 @@ row. Select it to see the staged, unstaged and untracked files
 
 ## Stash rows
 
-<!-- picture: stash-row | a stash row next to the commit it was made on: the outlined snake head on the lane, the STASH badge and the stash message, with the Uncommitted changes row visible above if possible | alt: A stash row in the graph with its outlined snake head and STASH badge | caption: A stash is a row of its own, joined to the commit it was made on. -->
+<figure markdown="span">
+  ![The newest stash, "On main", selected in the graph: its row with an outlined snake head and STASH badge, and its lane running down to the main branch, with the stash details on the right](../assets/screens/stash-row.png)
+  <figcaption>A stash is a row of its own, joined to the commit it was made on.</figcaption>
+</figure>
 
 Each stash is its own row, joined to the commit it was made on. The row starts with a **STASH**
 badge, then the stash's message. Its marker is a smaller snake head, drawn as an outline. The extra
@@ -131,7 +140,10 @@ diff gets the room. There, a stash keeps a small dashed square as its marker.
 
 ## On a very large history
 
-<!-- picture: scroll | animation: a scripted scroll down through a long stretch of the demo repository's history in the main window, then back up | alt: Animation of the commit graph scrolling through a long history | caption: A scripted scroll through the demo repository, captured one frame at a time and played back at 15 frames per second. It shows the layout while scrolling, not the application's speed. -->
+<figure markdown="span">
+  ![Animation of the commit graph scrolling through a long history](../assets/screens/scroll.webp)
+  <figcaption>A scripted scroll through the 588-commit demo repository, captured one frame at a time and played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.</figcaption>
+</figure>
 
 gitMedussa is designed and measured for repositories of about 100,000 commits and a few hundred
 branches.
