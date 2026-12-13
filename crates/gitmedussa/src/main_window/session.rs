@@ -138,8 +138,7 @@ impl MainView {
             diff: self.diff_choices.get(),
             panels: self.panel_choices(cx),
             columns: self.columns.get(),
-            left_width: self.left_width,
-            right_width: self.right_width,
+            layout: self.sizes.read(cx).to_settings(),
         };
         fill(
             &mut settings,
@@ -189,8 +188,8 @@ impl MainView {
         let live = view::from_settings(&remembered.view);
         self.diff_choices.set(live.diff);
         self.columns.set(live.columns);
-        self.left_width = live.left_width;
-        self.right_width = live.right_width;
+        self.sizes
+            .update(cx, |sizes, cx| sizes.load(live.layout, cx));
         self.choices = live.panels;
         {
             let mut folds = self.folds.borrow_mut();
@@ -241,8 +240,9 @@ impl MainView {
     }
 
     /// Something worth saving changed: one write follows after a pause, whatever else changes
-    /// meanwhile. Does nothing without a store, or with a store that never writes.
-    pub(super) fn request_save(&mut self, cx: &mut Context<Self>) {
+    /// meanwhile. Does nothing without a store, or with a store that never writes. `pub(crate)`
+    /// for the graph, which asks when its column widths are final.
+    pub(crate) fn request_save(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.as_mut() else {
             return;
         };

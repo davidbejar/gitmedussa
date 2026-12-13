@@ -48,7 +48,8 @@ impl Render for PanelView {
             .child(
                 div()
                     .flex_none()
-                    .px(px(10.))
+                    .pl(px(10.))
+                    .pr(px(super::FILTER_END))
                     .pt(px(10.))
                     .pb(px(8.))
                     .child(self.input()),

@@ -7,15 +7,16 @@
 //! commits.
 
 use super::columns::{
-    budget, budget_in, drag, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
+    budget, budget_in, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
 };
-use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
+use super::geometry::{lane_center, node_square, vertical_line, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::search::{GraphSearch, RowMark};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
+use super::stash_head;
 use super::summary::{CommitSummary, ParentLink};
 use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
@@ -26,8 +27,8 @@ use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
     actions, canvas, div, prelude::*, px, uniform_list, AnyElement, App, Context, DragMoveEvent,
-    EmptyView, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, MouseButton,
-    Render, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
+    EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, MouseButton, Render,
+    ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
@@ -35,6 +36,8 @@ use std::rc::Rc;
 use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod edges;
+use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
 mod narrow;
 mod refresh;
 mod searching;
@@ -127,9 +130,12 @@ pub enum Selection {
 /// A callback that runs once, with the app, after a frame.
 type Hook = Box<dyn FnOnce(&mut App)>;
 
-/// The payload of a drag of a divider between two columns.
-#[derive(Clone, Copy)]
-struct DividerDrag(Divider);
+/// Emitted when a change of the column widths is final: a drag of an edge between two columns
+/// ended, or a double-click put columns back. Never while a drag moves. The window saves on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColumnsSettled;
+
+impl EventEmitter<ColumnsSettled> for GraphView {}
 
 /// The commit graph view.
 pub struct GraphView {
@@ -145,6 +151,16 @@ pub struct GraphView {
     /// The column widths the user chose by dragging: the window's, shared by the graph views of
     /// all its repositories (see [`SharedColumns`]). Read once per frame, in `plan`.
     chosen: SharedColumns,
+    /// The edge between two columns a drag is on, from its first move until the pointer is
+    /// released.
+    held: Option<Divider>,
+    /// The edge the pointer was over when the last frame was painted (see [`edges`]).
+    hovered_edge: Rc<Cell<Option<Divider>>>,
+    /// The edge the last left press was on (see [`edges`]).
+    pressed_edge: Rc<Cell<Option<Divider>>>,
+    /// The widths as they were before the change in progress began (a drag, a reset); `None` when
+    /// nothing has changed since the last [`ColumnsSettled`].
+    columns_before: Option<Chosen>,
     /// How the centre's width is shared out, worked out at the start of every frame.
     budget: Budget,
     /// The width of the view as the last frame measured it; 0 until the first frame has.
@@ -224,6 +240,10 @@ impl GraphView {
             scrollbar: Rc::default(),
             texts: TextCache::default(),
             chosen: SharedColumns::default(),
+            held: None,
+            hovered_edge: Rc::default(),
+            pressed_edge: Rc::default(),
+            columns_before: None,
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
             layout_width: Cell::new(0.),
@@ -980,17 +1000,6 @@ impl GraphView {
         self.move_selection(-1, cx);
     }
 
-    /// Follows a drag of `divider`: it moves to `x` from the left edge of the view, within the
-    /// limits of the two columns next to it. Notifies only when a width changed.
-    fn drag_divider(&mut self, divider: Divider, x: f32, cx: &mut Context<Self>) {
-        let lanes = self.lanes();
-        let chosen = drag(&self.chosen.get(), &self.budget, lanes, divider, x);
-        if chosen != self.chosen.get() {
-            self.chosen.set(chosen);
-            cx.notify();
-        }
-    }
-
     /// The rows of the list for `range` (list indices). `scale` is the window's scale factor.
     fn rows(
         &mut self,
@@ -1178,6 +1187,7 @@ impl GraphView {
     fn render_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.plan(window);
         let plan = self.budget;
+        let held = self.held;
         let measured = Rc::clone(&self.measured_width);
         let len = self.list_len();
         if self.row_count() > 0 && !self.first_rows_hooks.is_empty() {
@@ -1245,6 +1255,14 @@ impl GraphView {
                 plan.divider_x(divider)
                     .map(|x| divider_strip(divider, plan.mode, x))
             }))
+            // The line of the edge under the pointer, and the release, for all the strips.
+            .child(edges_layer(
+                plan,
+                held,
+                Rc::clone(&self.hovered_edge),
+                Rc::clone(&self.pressed_edge),
+                cx.weak_entity(),
+            ))
     }
 }
 
@@ -1268,44 +1286,6 @@ fn header_cell(
         Some(width) => cell.flex_none().w(px(width)),
         None => cell.flex_1().min_w_0(),
     }
-}
-
-/// The width of the strip that grabs a divider: a few pixels each side of the line.
-const HANDLE_W: f32 = 6.;
-
-/// Every divider, left to right.
-const ALL_DIVIDERS: [Divider; 5] = [
-    Divider::LabelsGraph,
-    Divider::GraphMessage,
-    Divider::MessageRight,
-    Divider::AuthorDate,
-    Divider::DateSha,
-];
-
-/// The strip that grabs `divider`, which is `x` from the left edge of the view: as high as the
-/// view, so that it is the same line in the header and along every row. It takes the mouse from
-/// the rows under it (a press on the line starts a drag and selects nothing) but not the wheel.
-fn divider_strip(divider: Divider, mode: Mode, x: f32) -> impl IntoElement {
-    let name = match (divider, mode) {
-        (Divider::LabelsGraph, _) => "graph-divider-labels-graph",
-        (Divider::GraphMessage, _) => "graph-column-resize",
-        (Divider::MessageRight, Mode::Wide) => "graph-divider-message-author",
-        (Divider::MessageRight, Mode::Compact) => "graph-divider-message-meta",
-        (Divider::AuthorDate, _) => "graph-divider-author-date",
-        (Divider::DateSha, _) => "graph-divider-date-sha",
-    };
-    div()
-        .id(name)
-        .debug_selector(|| name.into())
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(px(x - HANDLE_W / 2.))
-        .w(px(HANDLE_W))
-        .cursor_col_resize()
-        .block_mouse_except_scroll()
-        .hover(|style| style.bg(theme::border()))
-        .on_drag(DividerDrag(divider), |_, _, _, cx| cx.new(|_| EmptyView))
 }
 
 fn header(plan: &Budget) -> impl IntoElement {
@@ -1518,7 +1498,7 @@ struct Node {
     merge: bool,
 }
 
-/// The side of the dashed square of a stash row.
+/// The width of the box of a stash row's snake head, for deciding whether it reaches the column.
 const STASH_MARK: f32 = 14.;
 
 /// What a commit row is made from.
@@ -1568,12 +1548,18 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .as_ref()
         .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
-    // A stash is a small dashed square in the lane colour (the mockup's `mark`, 14 px).
+    // A stash is a lesser snake head in the lane colour, built from the shape shared by all
+    // stash rows at this scale.
     let stash_mark = p
         .node
         .as_ref()
         .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
-        .map(|n| node_square(n.lane, STASH_MARK, p.scale));
+        .map(|n| {
+            let shape = stash_head::shape_for(p.scale);
+            let line = vertical_line(n.lane, 0., ROW_H, false, p.scale);
+            let place = stash_head::stash_box(line.x + line.w / 2., &shape, p.scale);
+            (shape, place)
+        });
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -1643,20 +1629,14 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         p.link_color,
                     ))
                 })
-                .when_some(stash_mark, |cell, square| {
-                    cell.child(
-                        div()
-                            .debug_selector(move || format!("graph-row-{row}-stash"))
-                            .absolute()
-                            .left(px(square.x))
-                            .top(px(square.y))
-                            .size(px(square.w))
-                            .rounded(px(4.))
-                            .border_2()
-                            .border_dashed()
-                            .border_color(lane_color)
-                            .bg(theme::centre()),
-                    )
+                .when_some(stash_mark, |cell, (shape, place)| {
+                    cell.child(stash_head::stash_marker(
+                        shape,
+                        place,
+                        lane_color.into(),
+                        move || format!("graph-row-{row}-stash"),
+                        move || format!("graph-row-{row}-stash-head"),
+                    ))
                 })
                 .when_some(avatar, |cell, square| {
                     cell.child(

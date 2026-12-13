@@ -1,0 +1,247 @@
+//! What one redraw of the graph costs in allocations, in the wide and in the compact layout.
+//!
+//! GPUI allocates while it builds and draws a frame (the element tree), so a frame cannot be
+//! asserted to be free. What is fixed here is a bound on the whole redraw of a full window, so
+//! that nothing added to the graph's `render` (the column strips, say) adds work per frame
+//! without a test failing. The allocations are counted on the test's own thread (a thread-local,
+//! const-initialised counter, as in `diff_alloc.rs`).
+
+mod common;
+
+use common::*;
+use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
+use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
+use gpui::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+thread_local! {
+    static COUNT: Cell<u64> = const { Cell::new(0) };
+}
+
+struct Counting;
+
+fn bump() {
+    COUNT.with(|count| count.set(count.get() + 1));
+}
+
+// SAFETY: every call is passed straight to the system allocator; only a counter is touched.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        bump();
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        bump();
+        unsafe { System.alloc_zeroed(layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        bump();
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn allocations(f: impl FnOnce()) -> u64 {
+    let before = COUNT.with(Cell::get);
+    f();
+    COUNT.with(Cell::get) - before
+}
+
+const WIDE: (f32, f32) = (1800., 900.);
+const COMPACT: (f32, f32) = (1280., 800.);
+
+fn open_graph(
+    cx: &mut TestAppContext,
+    window_size: (f32, f32),
+) -> (Entity<MainView>, &mut VisualTestContext) {
+    let (tx, session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 500, 500)))
+        .unwrap();
+    std::mem::forget(tx);
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_, _| Session::injected().1),
+            cx,
+        )
+    });
+    let view = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.simulate_resize(size(px(window_size.0), px(window_size.1)));
+    cx.run_until_parked();
+    (view, cx)
+}
+
+/// The allocations of one redraw of the graph, after a few that warm the caches, with the left
+/// panel open or collapsed to its strip.
+fn one_redraw(cx: &mut TestAppContext, window_size: (f32, f32), left_open: bool) -> u64 {
+    let (view, cx) = open_graph(cx, window_size);
+    if !left_open {
+        view.update(cx, |m, cx| m.set_left_panel_open(false, cx));
+        cx.run_until_parked();
+    }
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    allocations(|| redraw(cx))
+}
+
+#[gpui::test]
+fn one_redraw_of_the_wide_graph_stays_within_its_bound(cx: &mut TestAppContext) {
+    let n = one_redraw(cx, WIDE, true);
+    eprintln!("ALLOC wide: {n}");
+    assert!(n <= WIDE_BOUND, "wide: {n} allocations, bound {WIDE_BOUND}");
+}
+
+#[gpui::test]
+fn one_redraw_of_the_compact_graph_stays_within_its_bound(cx: &mut TestAppContext) {
+    let n = one_redraw(cx, COMPACT, true);
+    eprintln!("ALLOC compact: {n}");
+    assert!(
+        n <= COMPACT_BOUND,
+        "compact: {n} allocations, bound {COMPACT_BOUND}"
+    );
+}
+
+#[gpui::test]
+fn one_redraw_of_the_wide_graph_with_the_left_panel_collapsed_stays_within_its_bound(
+    cx: &mut TestAppContext,
+) {
+    let n = one_redraw(cx, WIDE, false);
+    eprintln!("ALLOC wide, left panel collapsed: {n}");
+    assert!(
+        n <= WIDE_COLLAPSED_BOUND,
+        "wide, left collapsed: {n} allocations, bound {WIDE_COLLAPSED_BOUND}"
+    );
+}
+
+#[gpui::test]
+fn one_redraw_of_the_compact_graph_with_the_left_panel_collapsed_stays_within_its_bound(
+    cx: &mut TestAppContext,
+) {
+    let n = one_redraw(cx, COMPACT, false);
+    eprintln!("ALLOC compact, left panel collapsed: {n}");
+    assert!(
+        n <= COMPACT_COLLAPSED_BOUND,
+        "compact, left collapsed: {n} allocations, bound {COMPACT_COLLAPSED_BOUND}"
+    );
+}
+
+/// The bounds on one redraw of the full window, 500 commits, in each layout and with the left
+/// panel open or collapsed to its strip: what this test measured at the end of the fix round's
+/// allocation job, plus 5.
+///
+/// The history of the figures (wide / compact, left panel open): 2641 / 1965 in 0.5.0 (`43bf659e`);
+/// 2713 / 2036 with the side panels' strips and collapse controls (`c1a84306`); 2715 / 2039 with
+/// the graph's column edges (`721b0bf4`); 2459 / 1784 once an icon's path is built once per place
+/// and kept (a cache of two generations of 128), an icon is its own small element instead of a
+/// canvas with two boxed closures, and the panels' click listeners are not boxed a second time.
+/// With the left panel collapsed: 2230 / 1555 (2298 / 1622 at `721b0bf4`, measured with this test).
+///
+/// What is left is GPUI's own work for the 30 or so rows in view (elements, their children and
+/// styles, text shaping, the painted paths binned for the display), the labels and the
+/// `debug_selector` strings that exist only in this test build, and the paint of each icon's path
+/// (GPUI bins it into tiles on every frame).
+const WIDE_BOUND: u64 = 2459 + 5;
+const COMPACT_BOUND: u64 = 1784 + 5;
+const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
+const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
+
+// ---- the pointer on an edge does not redraw the graph ----------------------------------------------
+
+/// A redraw of the graph costs thousands of allocations (see the bounds above); an event that
+/// does not redraw costs a handful. Anything under this per move is "no redraw".
+const NO_REDRAW: u64 = 6;
+/// What a move that does redraw costs at least, in this window.
+const A_REDRAW: u64 = 1_000;
+
+fn strip_at(cx: &mut VisualTestContext) -> Point<Pixels> {
+    let strip = cx.debug_bounds("graph-column-resize").expect("a strip");
+    let row = cx.debug_bounds("graph-row-3").expect("a row");
+    point(strip.center().x, row.center().y)
+}
+
+fn moves(cx: &mut VisualTestContext, to: &[Point<Pixels>]) -> u64 {
+    allocations(|| {
+        for at in to {
+            cx.simulate_mouse_move(*at, None, Modifiers::none());
+        }
+        cx.run_until_parked();
+    })
+}
+
+#[gpui::test]
+fn many_moves_resting_on_an_edge_do_not_redraw_the_graph(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let on = strip_at(cx);
+    // Onto the edge (one redraw: the line appears), then rest on it and warm up.
+    moves(cx, &[on]);
+    moves(cx, &[on + point(px(1.), px(0.))]);
+    let resting: Vec<_> = (0..20)
+        .map(|i| point(on.x + px((i % 3) as f32 - 1.), on.y + px((i % 7) as f32)))
+        .collect();
+    let n = moves(cx, &resting);
+    eprintln!("ALLOC 20 moves resting on an edge: {n}");
+    assert!(
+        n <= NO_REDRAW * 20,
+        "20 moves resting on an edge cost {n} allocations: the graph was redrawn"
+    );
+}
+
+#[gpui::test]
+fn a_move_onto_an_edge_and_a_move_off_it_redraw_once_each(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let on = strip_at(cx);
+    let away = point(px(2.), px(2.));
+    // Warm up with one round trip.
+    moves(cx, &[on]);
+    moves(cx, &[away]);
+    let onto = moves(cx, &[on]);
+    let off = moves(cx, &[away]);
+    eprintln!("ALLOC onto an edge: {onto}, off it: {off}");
+    assert!(
+        onto >= A_REDRAW,
+        "onto an edge costs {onto}: no redraw, no line"
+    );
+    assert!(
+        off >= A_REDRAW,
+        "off an edge costs {off}: no redraw, the line stays"
+    );
+    // Once each: a second frame would double it.
+    assert!(onto <= 3000 && off <= 3000, "onto {onto}, off {off}");
+}
+
+#[gpui::test]
+fn moves_over_rows_away_from_every_edge_do_not_redraw_from_the_edges(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    // Inside the message cell of one row, far from every strip.
+    let row = cx.debug_bounds("graph-row-3-message").expect("a cell");
+    let y = row.center().y;
+    let at = |i: usize| point(row.left() + px(40. + 5. * i as f32), y);
+    moves(cx, &[at(0)]);
+    moves(cx, &[at(1)]);
+    let all: Vec<_> = (2..22).map(at).collect();
+    let n = moves(cx, &all);
+    eprintln!("ALLOC 20 moves over a row: {n}");
+    assert!(
+        n <= NO_REDRAW * 20,
+        "20 moves over a row cost {n} allocations: the graph was redrawn"
+    );
+}

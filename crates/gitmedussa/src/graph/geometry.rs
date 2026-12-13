@@ -84,7 +84,7 @@ pub fn natural_width(lanes: u32) -> f32 {
 }
 
 /// `value` logical pixels as whole device pixels at `scale`.
-fn device(value: f32, scale: f32) -> i32 {
+pub(super) fn device(value: f32, scale: f32) -> i32 {
     (value * scale).round() as i32
 }
 

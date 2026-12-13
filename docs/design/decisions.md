@@ -124,6 +124,7 @@ confirms them.
 | Work-in-progress node | A hollow ring: a solid outlined circle with an empty centre, in the lane colour. Replaced on 2026-12-10, see the next row. | 2026-12-06 |
 | Work-in-progress node, snake head (first version) | The uncommitted-changes row, and only that row, is marked by the snake head of the logo instead of the ring: the head faces up with its forked tongue out above it, in the colour of the lane it sits on (the lane of `HEAD`), and the dashed link down to the commit leaves its chin and reads as the snake's body. About the size of a commit node. The tongue takes the logo's accent green (`#35d39a`, the theme's accent). Stash rows keep their dashed squares, so the two kinds stay easy to tell apart. The same marker is drawn in the one-column graph beside a diff. The approved mockup (`mockup/Main.dc.html`, `mockup/Diff.dc.html`) still shows the old circle and is not changed. Judged by the maintainer in the running app, no screenshot. Replaced the same day, see the next row: on screen it did not look like the logo (it was small, its green tongue read as a sprout, and the head on a hairline read as a balloon). | 2026-12-10 |
 | Work-in-progress node, snake head and tail (rework) | The maintainer judged the first version on screen: "I think it doesn't look too much alike" to the logo. After two sheets of variants (mock-up sheets made for the decision, not kept in the repository) the decisions, verbatim. Tongue colour: "The lane's colour, as in the logo (Recommended)". After sheet 1: "The best tongue is H, the best head is A, but I think the bottom of the head, the part that connects to the body looks weird on that oval finish, instead should have some other shape, maybe much less oval, or maybe convex or not sure, give me more designs preserving the tongue of H and the head size of A." and "Or maybe the head of A, but with a body like in B, but it is not a neck, it is the whole tail, and it goes until the node/circle of the last commit." After sheet 2: head shape "As in J", tail "Banded, tapering (Recommended)" (thick at the head, about 7 points, thin at the commit, about 2 points, in solid segments with small gaps; keeps the "not committed yet" meaning and stays light), priority "Balanced (Recommended)". Built: the head of panel J, a shield with rounded shoulders and a nearly flat bottom as wide as the tail, 12 points wide and 12 high (the outline is the logo's head as quadratic curves, scaled); a forked tongue of 3.3 points above it (stem 1.9, fork 1.4, spread 1.1 each side, stroke 1.0, round caps) in the lane colour; two round eyes of 1.2 points radius in the background colour; the tail in the lane colour from the flat bottom down the lane to the circle of the commit the changes hang from, 7.2 points wide at the head narrowing to 2.2, in solid bands of 8 points with gaps of 3. The same in the one-column graph. Only the uncommitted-changes row gets it; stash rows keep their dashed circles; every other link is untouched. Working choices of the build, not decisions of the maintainer: (1) the tail narrows from 7.2 to 2.2 points over at most 85 points (the length the mock-up showed for a commit three rows down), or over the distance to the edge of the commit's circle when that is shorter, so it is thin where it reaches the circle in every layout (a commit in the next row gets a taper of 17 points); it then keeps 2.2 points, still banded, to the commit; the width and the bands are functions of the distance from the head alone, so every row paints its own piece and the bands meet across rows; (2) a band is a plain rectangle of the width at its start, so the first band is as wide as the flat bottom of the head (the mock-up drew narrowing trapezoids; at the far end of a band the rectangle is wider by 40 / taper points: 0.47 for the full 85-point taper, under a quarter point on each side, and up to 2.35 for the shortest, 17-point taper of a commit in the next row) and each band is one quad; band widths are snapped to whole device pixels of the parity that keeps the band centred on the lane, so at 100% scaling the first band is 8 pixels, not 7.2; (3) when the commit is in another lane the tail goes down the column, then across the commit's row at mid-height with the same square corner the dashed link had, bands and taper continuing along the path, the band at the corner reaching back half its width to fill it; (4) the first band starts at the bottom of the head, about 1.8 points lower than on the sheet; (5) the one-column graph uses the same sizes; (6) while `HEAD`'s commit is not loaded, the snake's column is the widest row loaded so far, and it is worked out again when `HEAD`'s row comes in (it can move while the batches arrive; it is not frozen), but the graph column is not widened for it until `HEAD`'s row is in, so loading does not widen and narrow it; (7) a column that does not fit the graph cell (the user dragged the column narrower, or the lane is beyond the 360 points below) falls back to the last visible lane, where the tail may run along commit lines and behind their circles. The approved mockup still shows the old circle and is not changed. How it looks on macOS and on Windows is judged by the maintainer in the running app. After it was built the maintainer saw a real capture and said: "The design looks good but the mock has an error, the snake comes from a branch that has a yellowish color, so the snake should follow that color, in the mock it is blue." The explanation: the uncommitted changes hang from the checked-out commit, so the snake takes the colour of that commit's lane (`main`, blue); the colour was right and the path was wrong. In a wide history the graph column was capped at 240 points (seven lanes), the snake's lane did not fit, and the tail was drawn on the last visible lane, the yellow branch's, passing behind that branch's circle (the earlier dashed link did the same). Decision: "Fix the path, keep the colour (Recommended)" (2026-12-10). Width decision (2026-12-10): "Grow, up to 360 points (Recommended)" (option text: the graph column grows just enough to show the snake's lane, to at most 360 points, twelve lanes; beyond that the old fallback applies (last visible lane, may overlap), as a documented limit). As built: the automatic graph width is the larger of the history's own width (cap 240) and the width that shows the snake's lane, at most 360; 360 points show eleven lanes fully (columns 0 to 10), so a snake lane at column 11 or further right uses the fallback, and twelve lanes would need 372 points (open for the maintainer). A width the user dragged still wins. What gives way when the graph grows by up to 120 points, as the budget decides: in the wide layout the message column shrinks first, down to its 160 points, and only then is the graph cut back (at a centre of 1000 points the message goes from 258 to 160 and the graph is cut from 360 to 338; the labels and the columns on the right keep theirs); in the compact layout the labels column shrinks first, down to 40 points (at 660 points from 138 to 40, which hides most branch chips), then the graph, to 36 points; the message column never goes below 160 points in either layout. While `HEAD`'s commit is not loaded, the snake's lane does not widen the graph (the width is what it was before: the lanes loaded so far, at most 240, with the snake's column counted among them); once `HEAD`'s row is in, the graph grows to show the exact column once. | 2026-12-10 |
+| Stash rows, a lesser snake head (fix round 0.5.1) | Maintainer's decision, 2026-12-12, form "D2" of the mock-up sheet: a stash row's dashed square becomes the uncommitted head's own shape at its full size (12 points high), as an outline only, 2 points wide, in the lane colour; the interior is the same dark colour the square had; the crown is solid from cheek to cheek; the jaw is dashed in three dashes that meet the crown with no gap; the tongue is forked and points up; two eyes in the lane colour; the normal solid lane line leaves from the chin. The uncommitted row keeps its filled head and thick dashed body. As built, the numbers of the mock-up script: the outline's centre line is the head's curves scaled by (12 - stroke) / 12, so the stroke fills the 12 points; the cheek is where the centre line reaches 7 / 12 of the head's height; eyes 2.1 points from the lane and 6.3 below the outer top, radius 1.0; the tongue is the uncommitted head's (stem, fork, spread, stroke 1.04) on the outer top. The curves and the tongue come from the same constants and function as the uncommitted head (`snake.rs`). The head's bottom is on a whole device pixel, centred on the middle of the row; the outline and the tongue are whole device pixels wide (at least one), and the tongue is moved half a pixel when its width and the lane line's width differ in parity, so that it stands on whole pixels. The head is built once per scale and shared by every stash row; a row only moves it. Working choices, not decisions: (1) the mock-up's rule for the number of dashes (5 on, 2 off) gives three dashes of about 3.9 points at scales 1, 1.5 and 2 (the jaw is about 16 points long) and two dashes at 1.25, so the number is fixed at three with 2 points between them, and the dashes come out 3.7 to 3.9 points long, not 5; at 100% scaling a dash is 4 pixels with 2 pixels between; (2) the dashes and the crown have flat ends so that they meet exactly on the cheeks; (3) the one-column graph beside a diff keeps its small dashed square for stashes (its marker is a smaller, separate drawing); (4) the box of the head is about 14 points wide and from the tip of the tongue (about 7.2 points from the top of the row) to the chin. Painting is not observable on the test platform: the paths were not seen on a screen. Follow-up: the outline has six flat pieces per curve (it had four), so no corner between two pieces turns more than 18 degrees (it was about 25, a faint facet of about 0.9 px on a 2x display); a test states the deviation bound and the turn bound. The shape is still built once per scale. To look at: the Mac at 2x and Windows at 100% and 125%: the outline is crisp, three separate dashes are visible, the tongue is not cut by the row above, the lane line leaves the chin without a gap. | 2026-12-12 |
 | Stash badge | "Give stash rows a \"STASH\" badge now" (option text: a small badge like the "WIP" one, in front of the stash message, in the fix round after iteration 3). Why: in the commit graph a stash row shows Git's default stash message, for example "WIP on main: latest", right below the uncommitted-changes row that carries the "WIP" badge, so stashes looked like uncommitted work. Working choice, not the maintainer's: the badge is built by the same function as the "WIP" one (same shape, font, size and colours, the theme's chip colour), the message after it still truncates with an ellipsis, and the one-column graph has no message column and is unchanged. The approved mockup is not changed. | 2026-12-10 |
 | Right panel, collapsible | The maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is selected? In the case I saw that would allow the extra width to be visible and perhaps even more text of the commit messages." The decisions, in the words of the chosen options: when, "In this fix round"; collapsed shape, "A thin strip at the right edge"; strip content, "An arrow and a vertical label"; label, "\"Details\" (Recommended)"; manual toggle, "Yes, until the selection changes (Recommended)" (option text: clicking the strip opens the panel even with nothing selected, and a small arrow in the open panel's header closes it even with a commit selected; the manual choice holds until the next change of selection, then the automatic rule applies again); motion, "1. We may put slide in iteration 4 if I observe it being too ugly" (option 1 was: instantly, in one frame; settled on 2026-12-10: not built, see the decisions of iteration 4); clearing a selection, "Escape, and a click on the selected row (Recommended)" (option text: Escape first closes an open diff; pressed again, or with no diff open, it clears the selection and the panel collapses; clicking the already selected row also clears it); freed width, "To the commit message column (Recommended)" (the graph column keeps its own rule). So the panel is open while a commit, a stash or the uncommitted-changes row is selected and collapsed to the strip while nothing is; the app starts collapsed; the panel opens again at its previous width; the strip has the tooltip "Show details". Working choices of the build, not decisions of the maintainer: (1) the strip is 28 points wide, the whole of it clickable, with a left arrow 12 points from its top; (2) the label is written as stacked letters, one under the other, because the pinned GPUI paints text glyphs unrotated (its `svg` element can rotate, but the product has no asset source and the label would have to be drawn as outlines); (3) the arrow in the open panel's header points right, sits at the right end of the 44-point header, says "Hide details", and the commit details and uncommitted headers keep 36 points clear for it on their right; (4) the layout of the commit list (wide or compact) is chosen from the centre width the open panel leaves, so collapsing never switches it: no header comes or goes and the rows stay under the pointer, and the freed width goes to the message column (the labels column grows back to its own width first: at the default 1280-point window, with a wide history, from 138 to 184 points, and the message takes the other 306 of the 352); (5) Escape with nothing selected does nothing, so a panel opened by hand stays open; (6) only the first press of a click clears the selected row, so a double click leaves it selected; found in review, to be put to the maintainer: a double click on the selected row clears it on the first press and selects it again on the second, so the panel collapses and opens again and the commit's details are requested once more; (7) in the one-column graph beside a diff, a click on the selected row closes the diff and keeps the selection, as Escape's first step; (8) while the rows are frozen during a rebuild, Escape and a click on the selected row do nothing, as the arrow keys; (9) a refresh that removes the selected commit selects `HEAD`'s commit (as before), so the panel stays open, and a panel closed by hand opens again; (10) closing the panel by hand does not close an open diff; (11) the welcome screen and the error page show the strip too; (12) after a click on the strip or the arrow the keys go back to the graph (or to an open diff); (13) a jump from the left panel to the commit that is selected already changes no selection, so a panel closed by hand stays closed; (14) when the uncommitted-changes row goes while it is selected, `HEAD`'s commit is selected and the panel stays open (or opens again), and with no `HEAD` row the selection ends and the panel collapses; (15) while the panel is collapsed the reads of the uncommitted state go on, as they feed the graph's uncommitted row; (16) the window hands the graph its centre width every frame, so opening or closing the panel draws the graph once. Choice (4) differs from what the build brief expected (a switch to the wide layout when the panel collapses): with it, at the default 1280-point window the wide layout and its column header no longer appear while the panel is collapsed. Open for the maintainer. | 2026-12-10 |
 | Work-in-progress row text | "Uncommitted changes" followed by counts per kind (staged, unstaged, untracked), a zero count left out. The author, date and hash cells stay empty. | 2026-12-06 |
@@ -363,6 +364,12 @@ on, has the two switches and the progress of the run.
 - A line of more than 4,096 bytes shows its first 4,096 and "... N more bytes not shown"; the width
   for the horizontal scroll counts the marker.
 - Showing the File side of a screen opened in the Diff view reads the text then, not at open.
+- "Show blame" is enabled on the Diff side too (changed on the maintainer's report of 2026-12-12: the
+  first build followed the mockup and drew it dimmed there, which looked like a dead control). There
+  it is drawn unchecked, whatever the state of blame, and a click shows the File side with blame on
+  (the text is read, then blame starts as usual; the two switches stay off). On the File side it
+  toggles blame as before. The box and the label are one hit area, as in the diff view's options.
+  This is a working choice of the package author, not a decision of the maintainer.
 
 **Differences from the mockup.**
 
@@ -513,6 +520,398 @@ choices of the package's author, none of which was asked of the maintainer, and 
   it). A right click outside closes it and opens the menu on the row under the pointer.
 - The look of the menu itself (colours, shadow, radius, sizes) is built from the mockup and has not
   been looked at on a screen.
+
+### File blame from a changed file, and the search box over the history, as built (fix round 0.5.1, package 8a)
+
+Decided by the maintainer (2026-12-12, fix round 0.5.1, decisions 9a and 9d):
+
+- "File blame" on a file of the uncommitted changes panel opens the file history with the
+  "Uncommitted changes" row selected, on the File side, with blame on. The file on disk shows with
+  its "Not committed yet" lines.
+- Focusing the toolbar's search box while a file history is open closes the history first, as
+  Escape does. The search then works on the graph that comes back.
+
+As built:
+
+- The menu's "File blame" for a work tree file calls `MainView::open_file_blame_uncommitted`. For a
+  commit's file it still calls `open_file_blame`, which selects that commit. "File history" from an
+  uncommitted file is not changed: HEAD's commit stays selected on the Diff side, with the
+  "Uncommitted changes" row above it. Items that the one `history_path` rule turns off stay off.
+- The screen is opened with `HistoryEnv::uncommitted_first`. The first selection is then held
+  back in the list model until the owner of the row has the answer. The owner answers from the
+  status the panel holds (`HistoryView::uncommitted_answered`): the row is selected if the file
+  differs, else the first commit is selected as before. So HEAD's commit is never selected first,
+  and no text read, blame run or diff of it starts. The tests count what the hands of the history
+  and of the File view are asked: none for HEAD before the answer.
+- Working choices, not decisions of the maintainer: (1) while the panel has no state yet (its
+  first read has not been applied), the list waits, with nothing selected; (2) if the earlier run
+  ends and the answer never came, HEAD's commit is selected, so the screen is never left with no
+  selection; (3) a window with no work-tree port answers "no row" at once.
+- The search box closes the history from two places: the search shortcut and command, and a frame
+  that finds the box has the keyboard when the last frame did not (a click). A history opened while
+  the box has the keyboard is left open, because it takes the keyboard on open. The history's
+  runs are stopped by the existing rule. The finder (Cmd+P / Ctrl+P) is not changed: it opens over
+  the history and the history stays open behind it. Its command "Search commits" sends the same
+  `FocusSearch` action as the shortcut, so it closes the history as well (not tried by hand).
+- Not seen by eye: both changes were tested headless only.
+
+## Fix round 0.5.1: decisions of 2026-12-12
+
+Decided by the maintainer in a question dialog on 2026-12-12. Each row is a decision.
+
+| Topic | Decision | Date |
+|---|---|---|
+| Version | This round is 0.5.1, in the workspace `Cargo.toml` only. It is released later, on the maintainer's word. No subagent tags or releases anything. | 2026-12-12 |
+| Show blame | "Show blame" works from the Diff side of the file history. One click on the box or on the label switches to the File side with blame on. | 2026-12-12 |
+| Dividers | The edge of the right details panel is draggable, as the left panel's is. In the file history, the edge between the commit list and the Diff / File view is draggable. In the File view, the edge between the blame gutter and the code is draggable. In the graph there are three edges: after the branch labels, after the lanes, and the date column. | 2026-12-12 |
+| Limits | Each divider has a minimum and a maximum. A double-click puts it back to its default. When the window is narrower than the saved widths allow, the panels shrink to fit and the saved widths are not overwritten. | 2026-12-12 |
+| Saved state | Sizes and collapsed states are saved in the settings file, one set for all tabs, and kept across restarts. | 2026-12-12 |
+| Collapsing | A collapsed side panel leaves a thin vertical strip with its name, as the right panel does today ("Details"). The left panel becomes collapsible the same way; its strip says "Branches". The arrow on the strip is replaced by our own drawing of a window with a side bar: near the left edge for the left panel, near the right edge for the right panel. It is not a copy of another product's artwork. | 2026-12-12 |
+| Shortcuts | Cmd+B (macOS) or Ctrl+B (Windows) toggles the left panel. Cmd+Alt+B or Ctrl+Alt+B toggles the right panel. Both are checked against the shortcuts the product already uses, and both are commands in the finder's command list. | 2026-12-12 |
+| Stash rows | A stash row gets a lesser snake head, "D2": the uncommitted head's own shape at full size (12 pt), in outline only (2 pt), dark inside, with a solid crown, a dashed jaw (about 5 pt on, 2 pt off, three dashes), a forked tongue and two eyes in the lane colour, on the normal solid lane line. The uncommitted row keeps its filled head and thick dashed body. | 2026-12-12 |
+| Open points taken | (a) "File blame" from an uncommitted file's row opens the history with the "Uncommitted changes" row selected, the File side, and blame on. (b) In the blame gutter, the block's author, age and hash stay shown at the top when its first line is scrolled off. (c) The "Uncommitted changes" row looks like a real row, with a marker and a detail line. (d) Focusing the toolbar's search box while a file history is open closes the history. | 2026-12-12 |
+
+### The pinned blame entry and the Uncommitted changes row as a real row (fix round 0.5.1, package 8b)
+
+Decisions 9b and 9c of the maintainer (2026-12-12). Everything below that is not said to be
+decided is a working choice of the package's author.
+
+- **Pinned entry (decided: the entry stays at the top).** With blame on, when the first line of a
+  run is above the top edge of the body and the run still covers the line at the top, the run's
+  entry (author, age, short hash, avatar, band, background) is drawn at the top of the gutter. It
+  is the normal entry's element, with the same tooltip and the same click (it selects that commit
+  when it is a row of the list). Its first line must be cut by the top edge, not only gone: at the
+  moment a run's first line is exactly at the top its own entry shows and nothing is pinned.
+- **Push-out (working choice: exact push-out built).** The next run pushes the entry up as it
+  comes within one line of the top, so the entry slides out as in a sticky header. The last run is
+  pushed out by the end of the file in the same way. The arithmetic is `file_view/pin.rs`: pure,
+  one lookup of the run of the top line (the blame model's search among its runs), no allocation,
+  no walk over the file. The rows built per frame are the same as before.
+- **No pinned entry** for a top line blame has not reached (it appears when its result arrives,
+  without a scroll), with blame off, on the Diff side, and where a notice replaces the text. A
+  "Not committed yet" run pins too.
+- **Looks (not seen on a screen).** The pinned entry has a 1 px line under it, in the border colour,
+  so that it reads as laid over the lines. The line numbers and the code are not covered, only the
+  gutter. The hot run under the pointer follows the pointer's line, so while the pointer is over
+  the pinned entry the highlight may be on the run of the line behind it.
+- **Follow-up: the pin takes the mouse.** It blocks the mouse behind it except the wheel
+  (`block_mouse_except_scroll`), so one click is one action and one hover builds one tooltip; the
+  wheel over it still scrolls the body. As built, the pin looks like a block's first line (entry
+  shown) and draws no boundary mark above it, since it sits at the very top of the body (the painted
+  pin says `boundary: false`, and a test pins it for a block that does not start the file).
+- **Gutter width.** The pin takes the gutter's width from the same place as the rows (`GUTTER_W`
+  through the frame's `gutter_w`), so a later change of how that width is set reaches it.
+- **The Uncommitted changes row (decided: a real row).** It has the height and columns of a commit
+  row: a marker where the avatar is, the title "Uncommitted changes" in the title's style, a
+  second line in the detail style, and no hash. Selection, hover, click and keys are unchanged.
+- **The marker (working choice).** A dashed circle of the avatar's size (28 px), 2 px dashed
+  border and the word "WIP" in bold monospace (8.5 px), both in the accent colour: the graph row's
+  "WIP" tag in the shape of the avatar. The snake head is not drawn here.
+- **The detail line (working choice).** "On disk · not committed" as one fixed text. The
+  history screen is given only the row's label and note by its owner, and holds no counts of staged
+  or unstaged lines, so nothing more is said and no `git` run is started for it. The counts could
+  be added later by the window (`main_window`), which has them.
+
+## Fix round 0.5.1 (package 3): the shared divider, as built
+
+What the maintainer decided on 2026-12-12 (question dialog): the side panels, the list of commits
+in the file history, the blame gutter and the graph's columns get dividers that can be dragged;
+each has a minimum, a maximum and a default; a double-click on a divider puts it back to its
+default; a window narrower than the saved sizes allow shows the panels narrower and does not
+overwrite the saved sizes; the sizes and the collapsed panels are saved in the settings file, one
+set for all tabs, and kept across restarts. This package builds the part they share and converts
+the one divider that existed in the way it is told here: the left panel's edge.
+
+**Decided by the maintainer.**
+
+- Dragging, minimum and maximum, the double-click that puts a divider back to its default, shrinking
+  to fit without overwriting, one saved set for all tabs.
+
+**Working choices of the package's author** (none was asked, each can be changed).
+
+- The hit area is 6 points wide, inside the pane along its inner edge, so it never lies on the
+  flexible part (the left edge's width and place since iteration 1). The cursor is the column
+  resize cursor, and it stays so while dragging.
+- The edge is tinted on hover as before, and now also while it is held, because the toolkit takes
+  the hover look off during a drag.
+- The edge follows the pointer: the size is the distance of the pointer from the pane's outer
+  edge, not a sum of movements, so a drag that ends at the limit and comes back does not drift.
+  At a scale factor of 1.25, 1.5 or 1.75 the boxes lie on whole device pixels, so the edge can be
+  one device pixel off the pointer.
+- A drag never takes the room of the flexible part: the pane may grow only up to what the row
+  leaves after the flexible part's minimum and what the other panes are set to (their wanted
+  sizes, as the left edge always did). In a window too short for that the minimum wins, so in a
+  window narrower than 980 points with the right panel open the left panel can only be dragged
+  to its minimum. The alternatives, not chosen: use the widths the other panes show now (the left
+  panel could then take room the window has already taken from the right panel, but could not
+  go back, because the right panel grows back as the left one shrinks), or use the other panes'
+  minimums (a drag would squeeze them).
+- When the row is too short, the right panel gives way first (as before), then the left panel,
+  each down to its minimum. A strip (a collapsed panel) never gives way. For a chain of columns
+  the author suggests that the one farthest from the flexible part gives way last.
+- A saved size over the maximum is drawn at the maximum and stays in the file as it was until the
+  user drags; a size that is the default is saved as nothing.
+- A double-click is the second press and release of the system's own click count (two). It does
+  nothing else: a single click on a divider changes nothing and saves nothing.
+- The left panel keeps its numbers: default 240, minimum 180, maximum 480 points. The right
+  panel's numbers are unchanged too (380, 280, 640), and the centre keeps at least 360 points.
+- Proposals for the dividers still to be built, as starting points for their authors and not
+  decisions: history list default 304 (its width today), minimum 220, maximum 560; blame gutter
+  default 216 (its width today), minimum 140, maximum 400; graph labels default 184, minimum 40,
+  maximum 420; graph lanes minimum 72, maximum 720, with no saved default (the graph chooses it
+  from the history); graph date default 104, minimum 56, maximum 240. The graph keeps saving its
+  column widths under `columns.*` (a saved size has one key, and a divider that exists in 0.5.0
+  keeps its 0.5.0 key); the graph package wires that save to the shared divider.
+- Not done here: the right panel's edge and its collapse, the left panel's collapse, the strips
+  and their glyph, the shortcuts, the dividers of the history and the graph.
+
+## Fix round 0.5.1 (package 6): the graph's column edges, as built
+
+What the maintainer asked (2026-12-12): draggable edges in the graph, after the branch labels,
+after the lanes and at the date column, found in a window that did not seem to have them. They
+exist since 0.5.0 (five edges in the wide layout, three in the compact one), but the strips were
+invisible and the hover shade was very faint, and the default window is the compact layout, which
+has no header. The decisions of the round that apply (dividers findable, a double-click puts a
+divider back, limits, one saved set) are the maintainer's. Everything below is the author's working
+choice unless it says otherwise.
+
+**The edges.** Wide layout: labels|graph, graph|message, message|author, author|date, date|sha.
+Compact layout: labels|graph, graph|message, message|date (the single date column, saved as
+`columns.meta`). The one-column graph beside an open diff has no columns and is unchanged.
+
+**Built.**
+
+- Findable. Under the pointer an edge shows a line 2 points wide in the middle of its 6 point
+  strip, over the full height of the graph view, in the accent colour at 60 % opacity; while it is
+  dragged the line is the accent colour at full opacity. At rest nothing is drawn. The old faint
+  shade is gone. The colours, the 2 point line and the 6 point strip are the shared divider's
+  (`hover_line()`, `held_line()`, `LINE_WIDTH`, `HANDLE_WIDTH` of `shell/divider/handle.rs`, used by
+  `graph/view/edges.rs`), so there is one source for the look.
+- Cost per frame. The graph is the hot path, so the edges add almost nothing to a frame: a strip
+  is a bare element (cursor, mouse block, drag start), and one canvas laid over the view, for all
+  the strips, puts a hitbox on each strip, paints the line of the edge under the pointer, and
+  registers three window listeners for the whole view (a mouse move that asks for a frame when the
+  pointer enters or leaves an edge, the press, which notes which strip it was on, and the release,
+  which ends a drag and handles the double-click). Counted with a counting allocator for one redraw of the full window
+  (`tests/graph_alloc.rs`): before the edges had a line, 2641 allocations wide and 1965 compact;
+  with a child element and three listeners on each strip, 2697 and 1999; now 2643 and 1968, and the
+  test holds both to 5 over the first figures. After the side panels were merged the same redraw
+  without the edges' line is 2713 and 2036 (the panels' strips and controls), with the edges 2715 and 2039;
+  the bounds follow the new base. Only the held edge and the edge last painted as hovered are fields of the view.
+- Double-click. A double-click (a click count of two) on an edge puts back the columns that edge
+  moves: labels|graph resets the labels (184) and the lanes; graph|message the lanes;
+  message|author the author column (132); message|date in the compact layout the date column
+  (108); author|date both (132, 104); date|sha both (104, 68). The lanes column goes back to
+  being chosen from the history, not to a width. A single click, or two single clicks, change
+  nothing, and a second press that goes on to drag is a drag, not a reset, and a double-click resets only when its press and its release are on the same strip. Reading, not a decision: "that column" was read as "the columns the edge moves", so
+  that the SHA column can be put back too. The alternative is the column to the left of the edge
+  only.
+- Saved. The drag changes the widths as the pointer moves and asks for no save. The release (over
+  the strip or anywhere) sends one `ColumnsSettled`, and a reset sends one; the window saves on it
+  through its usual path (a pause, then one write off the main thread; the quit writes the last
+  state at once). A width equal to its default is saved as nothing (the lanes have no fixed
+  default and are kept as dragged). A drag that changes nothing saves nothing.
+- Kept from 0.5.0: the limits of every column and the message column's 160 point minimum; the
+  wide and compact layouts keep their own widths (`columns.date` and `columns.meta` apart); a click
+  on a strip selects no row; the wheel over a strip scrolls the graph; a drag goes on outside the
+  strip and the window and ends on release anywhere.
+- Storage. The graph keeps its own column code and its `columns.*` keys, not the shared `Sizes`
+  and no `layout.*` key.
+
+Two things follow in the record of the saving: the graph's column widths now have a change event
+(the one above), so the sentence in the iteration 4 saving row that the column widths "have no
+change event" no longer holds for them (it still holds for the folds). A drag that ends where it
+began saves nothing, also on the lanes edges: the lanes column stays automatic then. In a centre
+too short for the columns, a drag fixes the neighbours that are squeezed at the width they have
+(code of 0.5.0); that now reaches the file at the release. Reported, not changed.
+
+**Not changed, and open for the maintainer.** The compact layout, which is the default window, has
+no header, so the edges there are findable only by the hover line. Whether the compact layout
+should get a header or a visible resting mark is a design decision that is not made.
+
+**Not observable on the test platform** (the standing exception): how the line looks on a screen.
+Which quads are painted, their size, place and colour, and the held and hover states are tested.
+To look at, on the Mac at 2x and on Windows at 100 %: the line is crisp and centred on the edge,
+it follows the edge while dragging, and it is visible against the rows.
+
+## Fix round 0.5.1 (package 4): the side panels, as built
+
+What the maintainer decided on 2026-12-12 (question dialog): the right panel's edge is draggable
+like the left one's; each side panel collapses to a thin strip with its name ("Details", and
+"Branches" for the left panel); the arrow on the strip is replaced by our own drawing of a
+window with a side bar; Cmd+B (Ctrl+B) toggles the left panel and Cmd+Alt+B (Ctrl+Alt+B) the right
+one, both also commands of the finder. The sizes and the collapsed state are saved, one set for
+all tabs. Everything below that is not in that list is a working choice of the package's author or
+of the orchestrator (none was asked, each can be changed).
+
+**What the user sees.**
+
+- Dividers can be found. The 6 point strip stays invisible at rest. Under the pointer a line of
+  2 points shows in the middle of it, in the accent colour at 60 %; while the divider is dragged
+  the line is the accent, solid, wherever the pointer is. This is the orchestrator's rule for
+  every divider; the graph's own edges use the same two colours (`hover_line()`, `held_line()`,
+  `LINE_WIDTH`).
+- The right panel's edge is the shared divider: same numbers as before (380 default, 280 minimum,
+  640 maximum, the centre keeps 360), a double-click puts it back, one save at the end of a drag
+  and none while it moves (the old code saved on every move), the window shows less in a small
+  window and keeps the saved width.
+- The left panel collapses to a strip 28 points wide, the width of the right panel's, with the
+  glyph at the top and "Branches" written down it, one letter under the other. A click anywhere
+  on the strip opens the panel. The left panel's own edge is not drawn while it is collapsed, and
+  the centre takes the room. A collapsed strip never gives way in a small window: only the open
+  panels do, the right one first.
+- The control that collapses a panel is the glyph, in the panel's header: for the right panel
+  where the arrow was; for the left panel at the right end of the filter box's row, which gave up
+  36 points of its width for it. Tooltips: "Hide branches" and "Show branches", "Hide details" and
+  "Show details", each followed by the shortcut in brackets (on macOS the symbols, as `Hide
+  details (⌥⌘B)`; on Windows `Hide details (Ctrl+Alt+B)`).
+- The glyph is our own drawing on the toolbar icons' mechanism (stroked paths on a 24 by 24
+  grid): a rounded rectangle and a vertical bar near the left edge for the left panel, near the
+  right edge for the right panel (the mirror image).
+- The finder lists "Hide branches panel" or "Show branches panel", and "Hide details panel" or
+  "Show details panel" (the second existed; both now show their key). The View menu has "Toggle
+  Branches Panel" and "Toggle Details Panel".
+
+**Working choices.**
+
+- What is saved. The left panel's collapsed state is saved (`layout.left_collapsed`, written only
+  when on) and restored at start, one for all tabs; a settings file of 0.5.0 has no such key and
+  starts with the panel open. Nothing is saved for the right panel's collapse (the orchestrator
+  suggested `panel.details_collapsed`): its state follows the selection, and a choice by hand
+  holds only until the selection changes (`shell/collapse.rs`). At a restart nothing is selected,
+  so the panel is collapsed whatever was saved; a saved choice could only matter by keeping the
+  panel closed when a commit is selected, which would change the rule. The rule was kept and the
+  existing key is carried through unchanged.
+
+  **Open question for the maintainer** (not decided): should a details panel the user closed by
+  hand stay closed (and one opened by hand stay open) across selection changes, and across
+  restarts? Today's rule (2026-12-10) ends the manual choice at the next selection change, so
+  nothing is saved for the right panel.
+- While the left panel is collapsed its content is not built: no list, no filter box, no
+  scrollbar. The panel's entity stays, so the filter text, the scroll position and the folds are
+  there when it opens. Refs that change while the panel is away (a checkout, a new branch) are
+  not built while it is away; they are read at the moment it opens, before its first frame, so
+  that no frame shows the old tick or a missing row. The ahead and behind step still starts only
+  after a frame that draws the panel.
+- Keyboard focus. If the filter box had the keyboard when the left panel collapses (by key,
+  click or finder), the keyboard goes to the page's graph, diff or history, at the next frame.
+  If something else had it (the search box), it stays there.
+- The graph's layout (the wide or the compact form) follows the centre both panels would leave
+  when open, as it did for the right panel, so collapsing the left panel gives the message column
+  more room and switches no layout.
+- The keys. Cmd+B (Ctrl+B) works everywhere in the window, in a text box too (it types nothing).
+  Cmd+Alt+B works everywhere on macOS. On Windows Ctrl+Alt+B is bound outside text boxes only
+  (`!TextInput`), because Ctrl+Alt is how AltGr arrives and AltGr+B types a character on some
+  keyboards (Czech and Slovak); not tried on those keyboards. Toggling the right panel with
+  nothing selected does what a click on its strip or its arrow does: it opens by hand, and the
+  next toggle closes it. Neither key moves the keyboard (the right panel has nothing that takes
+  it). The keys work with the graph, a diff or the file history on the screen, and do nothing
+  behind the finder, as the window's other keys.
+- No clash. Every key the product binds, on both systems: Cmd+O, W, F, R, Q, P, Shift+P, 1 to 9
+  and the text box's Cmd+A, C, X, V, Left, Right on macOS; Ctrl+O, W, F, R, P, Shift+P, 1 to 9,
+  F5 and Ctrl+A, C, X, V on Windows; Ctrl+Tab and Ctrl+Shift+Tab on both; plain keys (arrows,
+  Home, End, Page keys, Enter, Escape, Backspace, Delete) in the contexts of the graph, the diff,
+  the history, the file view, the menus and the text box. None is B. A test asks the key map of
+  the host and finds exactly one binding for each of the two keys; the other system is checked
+  against the written list.
+- The finder's "details" command keeps its rule (it needs a tab open); the branches command works
+  with none, as the keys do.
+
+**Not seen by eye.** The look of the hover and held lines, the glyph, the strips, the tooltips;
+that the divider is easy to find; the keys on a real keyboard and on Windows. All is tested on the
+headless test platform only.
+
+## Fix round 0.5.1 (package 5): the dividers of the file history screen, as built
+
+Maintainer decisions of 2026-12-12 (decisions 3 to 5 of the round): the list of commits and the
+blame gutter get a draggable edge, each with a minimum and a maximum, a double-click puts it back
+to its default, a window that is too narrow shows less and keeps the saved size, and the sizes are
+saved in the settings file, one set for all tabs. The rest below is the author's working choices,
+not decisions.
+
+- The list's edge is the shared divider (`layout.history_list`), on the inner edge of the list,
+  between it and the Diff / File view. Default 304 (its width until 0.5.0), minimum 220, maximum
+  560. The Diff / File view keeps at least 320 when the row allows it, and a drag never takes more.
+- The gutter's edge is the shared divider (`layout.blame_gutter`), one strip over the body of the
+  File view, which does not scroll, never one per line. Default 216 (its width until 0.5.0),
+  minimum 140, maximum 400. The code keeps at least 160 past the gutter and the line numbers. The
+  strip is part of the text body, which is drawn only with the text shown and blame on: with
+  blame off, on the Diff side (the File view is not drawn at all) or when a notice replaces the
+  text, nothing draws it. The gutter keeps its width in a short File view as a drawn size only;
+  the saved size is not touched. The strip covers the last 6 pixels of the gutter, including its 3
+  pixel colour band, so the band has no tooltip or click of its own there.
+- The row's length is handed down, not measured: the main window gives the history screen the
+  centre's width each frame (one line in `MainView::render`, next to the graph's), the screen gives
+  the File view the width it keeps for it, and the File view reads it, the window's sizes and the
+  saved gutter width once per frame, not per line. A screen drawn with no length given (no window
+  of ours) cuts nothing and has no room limit. The window's `Entity<Sizes>` reaches the screen at
+  construction (`HistoryEnv::sizes`).
+- What an entry shows at a width (`file_view/gutter.rs`): the avatar and the short hash always;
+  the author name is what stretches and is cut with an ellipsis, so it gives way first; the age is
+  hidden when the author would keep less than about 56 pixels, that is below 207 pixels
+  (the sum of an entry's parts: padding, avatar, gaps, the room of an age and of a hash, the
+  band). At the default 216 the age shows as it always did. At 400 the author has about 250 pixels.
+  The pinned entry is the same element and follows the same width.
+- Not done: the look of the strip (its hover line) is package 4's; nothing was looked at on a
+  screen.
+
+## Fix round 0.5.1 (allocation trim): the icons and the panel controls, as built
+
+Not a maintainer decision: a job of the round, from an independent count of the allocations of
+one full-window redraw (`tests/graph_alloc.rs`). The side panels (package 4) had added 72 to the
+count and the icon painter 257 even in 0.5.0. Looks and behaviour are unchanged.
+
+- **Icons.** Every icon is drawn through `shell/left_panel/icons.rs`. Its path was built (the
+  stroke outline, the curves, the boxed result) on every frame. It is now built once per place
+  and kept: a thread-local cache keyed by the icon, its size, its stroke and its origin, each as
+  the exact bits of the number, so a size or stroke change or a moved icon is just another key and
+  nothing can be stale. The scale factor is not in the key, unlike the stash head's shape: the
+  path is in logical pixels and GPUI bins it for the display's scale when it is painted. The cache
+  is two generations of at most 128 paths (at most 256 held, a path is 40 bytes a curve and an icon
+  has 8 to 60 curves, so at most about 600 KB, normally far less); the young generation becomes the old
+  one when it is full, a path used while old moves back. Both maps are made with their room, so a
+  hit or an insert allocates nothing. Working choice: 128 is what a tall branch list with chevrons
+  needs (about 90 icons); a frame with more than 128 different icons would rebuild some each frame,
+  as before the cache. A test builds every icon at every size and stroke in use (the 12 pairs of the
+  `icon(..)` calls), at positions of scale 1 and of scale 2, and checks the cached path is the same (compared by its debug form) as the one the
+  old painter built.
+- **An icon is its own element** (`IconElement`), not a canvas with two boxed closures. A test
+  checks it is as wide as asked in a wide and in a narrow row, as before.
+- **Panel strips and controls.** The click listener was boxed a second time in `panel_strip.rs`
+  and in the left panel; no longer. The tooltips were already built lazily (only the closure is
+  registered) from texts built once, and the strip's labels are static slices already. Not
+  changed, working choices: the stacked letters stay one element per letter (the tests, and the
+  look, are per letter; one multi-line text would save an estimated 30 allocations (not measured) but changes the
+  elements the tests read), and the `debug_selector` strings (a `String` per call) exist only in
+  test builds, so they are in the counts here but not in the application.
+- **Figures** (500 commits, one redraw, after four warm-up redraws), wide / compact, left panel
+  open: 2641 / 1965 in 0.5.0; 2715 / 2039 before this job; 2459 / 1784 after. Left panel
+  collapsed: 2298 / 1622 before (measured with the same test on `721b0bf4`), 2230 / 1555 after. The target, below
+  the 0.5.0 base, is met by 182 / 181. Measured with painting switched off for a run: what is left of the icons is
+  about 3 allocations an icon for GPUI's binning of the painted path (36 of the 2459 wide, with
+  the left panel open) and one box an icon for the element; the rest is GPUI's own work for the
+  rows in view and the panels, my reading, not itemised.
+- Measured by the reviewer (not by me): a frame with up to 129 icons rebuilds none; 150 rebuild
+  26, 200 rebuild 106, 256 or more rebuild all of them. A frame in which every icon misses (a
+  scroll step, a resize) is still about 120 allocations cheaper than before this job (300 branches,
+  1800 by 900: 4285 to 4368 before, 4167 to 4249 now). Memory: a full cache of the largest paths is
+  about 590 KB, a normal session holds about 50 to 150 KB, and nothing frees the cache when
+  scrolling stops. A key without the origin is not possible with the pinned GPUI: a built `Path`
+  cannot be translated.
+- Method, said plainly: the bounds in `graph_alloc.rs` were set from measurement after the code,
+  not as a failing test first. The cache itself and the icon equality test were written test
+  first (a `Red:` commit). The tests of the generations (the bound reached and never passed during
+  the drawing, a path found in the old generation and moved back) were added after review; the
+  mutations `>=` to `>` on the full-generation test, a `GENERATION` of 100000, no move-back and
+  no look in the old generation each fail a test now.
+- Working choices, left as they are: the key has the icon's place in it because GPUI cannot move a
+  built path, so while the branch list scrolls every frame misses for the icons that moved (the
+  cost is what it was before the cache, plus one insert); `IconElement` saves 16 allocations
+  (3 with the left panel collapsed) and the target was met without it, kept because it is a small
+  element with the same layout and a test for it; the logo (`logo.rs`) still builds its paths
+  per frame, but it is drawn only in the About card, not in the window's redraw.
+- Painted under the standing exception (not observable by tests): `paint_path` of the cached path
+  in `icons.rs`; its geometry is tested through the path's debug form.
 
 ## After iteration 5: code review and documentation
 

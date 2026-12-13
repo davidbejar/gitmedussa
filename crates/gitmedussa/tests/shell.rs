@@ -423,9 +423,9 @@ fn drag(cx: &mut VisualTestContext, from: gpui::Point<Pixels>, to: gpui::Point<P
 #[gpui::test]
 fn the_panels_start_at_the_mockup_widths(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, StartState::Welcome);
-    view.read_with(cx, |view, _| {
-        assert_eq!(view.left_panel_width(), px(240.));
-        assert_eq!(view.right_panel_width(), px(380.));
+    view.read_with(cx, |view, cx| {
+        assert_eq!(view.left_panel_width(cx), px(240.));
+        assert_eq!(view.right_panel_width(cx), px(380.));
     });
     assert_eq!(bounds(cx, "left-panel").size.width, px(240.));
     assert_eq!(bounds(cx, "right-panel").size.width, px(380.));
@@ -458,8 +458,8 @@ fn dragging_the_left_handle_resizes_the_left_panel(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, StartState::Welcome);
     let handle = bounds(cx, "left-panel-resize").center();
     drag(cx, handle, point(px(300.), handle.y));
-    view.read_with(cx, |view, _| {
-        assert!((view.left_panel_width() - px(300.)).abs() < px(1.5));
+    view.read_with(cx, |view, cx| {
+        assert!((view.left_panel_width(cx) - px(300.)).abs() < px(1.5));
     });
     assert!((bounds(cx, "left-panel").size.width - px(300.)).abs() < px(1.5));
     // The right panel did not move in size, and the centre took the difference.
@@ -475,8 +475,8 @@ fn dragging_the_right_handle_resizes_the_right_panel(cx: &mut TestAppContext) {
     let total = window_width(cx);
     let handle = bounds(cx, "right-panel-resize").center();
     drag(cx, handle, point(total - px(450.), handle.y));
-    view.read_with(cx, |view, _| {
-        assert!((view.right_panel_width() - px(450.)).abs() < px(1.5));
+    view.read_with(cx, |view, cx| {
+        assert!((view.right_panel_width(cx) - px(450.)).abs() < px(1.5));
     });
     assert!((bounds(cx, "right-panel").size.width - px(450.)).abs() < px(1.5));
     assert_eq!(bounds(cx, "left-panel").size.width, px(240.));
@@ -489,15 +489,18 @@ fn a_panel_cannot_be_dragged_narrower_than_its_minimum_or_wider_than_its_maximum
     let (view, cx) = open(cx, StartState::Welcome);
     let handle = bounds(cx, "left-panel-resize").center();
     drag(cx, handle, point(px(5.), handle.y));
-    assert_eq!(view.read_with(cx, |v, _| v.left_panel_width()), px(180.));
+    assert_eq!(view.read_with(cx, |v, cx| v.left_panel_width(cx)), px(180.));
     let handle = bounds(cx, "left-panel-resize").center();
     drag(cx, handle, point(px(900.), handle.y));
-    assert_eq!(view.read_with(cx, |v, _| v.left_panel_width()), px(480.));
+    assert_eq!(view.read_with(cx, |v, cx| v.left_panel_width(cx)), px(480.));
 
     let total = window_width(cx);
     let handle = bounds(cx, "right-panel-resize").center();
     drag(cx, handle, point(total - px(5.), handle.y));
-    assert_eq!(view.read_with(cx, |v, _| v.right_panel_width()), px(280.));
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.right_panel_width(cx)),
+        px(280.)
+    );
 }
 
 #[gpui::test]
@@ -508,7 +511,9 @@ fn the_centre_keeps_its_minimum_when_both_panels_are_dragged_wide(cx: &mut TestA
     drag(cx, handle, point(px(0.), handle.y));
     let handle = bounds(cx, "left-panel-resize").center();
     drag(cx, handle, point(total, handle.y));
-    let (left, right) = view.read_with(cx, |v, _| (v.left_panel_width(), v.right_panel_width()));
+    let (left, right) = view.read_with(cx, |v, cx| {
+        (v.left_panel_width(cx), v.right_panel_width(cx))
+    });
     assert!(
         total - left - right >= px(360.) - px(0.5),
         "{left:?} {right:?} of {total:?}"
@@ -524,7 +529,9 @@ fn shrinking_the_window_after_a_resize_keeps_the_panels_inside_it(cx: &mut TestA
     drag(cx, handle, point(px(0.), handle.y));
     let handle = bounds(cx, "left-panel-resize").center();
     drag(cx, handle, point(px(1280.), handle.y));
-    let stored = view.read_with(cx, |v, _| (v.left_panel_width(), v.right_panel_width()));
+    let stored = view.read_with(cx, |v, cx| {
+        (v.left_panel_width(cx), v.right_panel_width(cx))
+    });
     cx.simulate_resize(gpui::size(px(1000.), px(700.)));
     cx.run_until_parked();
     let right = bounds(cx, "right-panel");
@@ -534,7 +541,10 @@ fn shrinking_the_window_after_a_resize_keeps_the_panels_inside_it(cx: &mut TestA
     assert!(right.size.width >= px(280.));
     // What the user chose is kept: a wide window gives it back.
     assert_eq!(
-        view.read_with(cx, |v, _| (v.left_panel_width(), v.right_panel_width())),
+        view.read_with(cx, |v, cx| (
+            v.left_panel_width(cx),
+            v.right_panel_width(cx)
+        )),
         stored
     );
     cx.simulate_resize(gpui::size(px(1280.), px(800.)));
@@ -550,7 +560,7 @@ fn the_resized_widths_stay_when_a_repository_is_opened(cx: &mut TestAppContext) 
     drag(cx, handle, point(px(320.), handle.y));
     view.update(cx, |view, cx| view.open_repository(repo(), cx));
     cx.run_until_parked();
-    assert!((view.read_with(cx, |v, _| v.left_panel_width()) - px(320.)).abs() < px(1.5));
+    assert!((view.read_with(cx, |v, cx| v.left_panel_width(cx)) - px(320.)).abs() < px(1.5));
 }
 
 // ---- painted regions ------------------------------------------------------------------------

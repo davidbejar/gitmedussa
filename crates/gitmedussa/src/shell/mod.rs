@@ -8,12 +8,14 @@
 pub mod collapse;
 pub mod commit_details;
 pub mod copy_button;
+pub mod divider;
 pub mod file_menu;
 pub mod git_prompt;
 pub mod history_icon;
 pub mod left_panel;
 pub mod messages;
 pub mod notices;
+pub mod panel_strip;
 pub mod panels;
 pub mod right_panel;
 pub mod search_box;

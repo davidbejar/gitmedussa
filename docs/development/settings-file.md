@@ -54,7 +54,16 @@ open = section tags
   when they are `tree` (a file written before they existed reads as `path`, and an older version
   skips them as unknown keys).
 - `panel.details_collapsed` is read and written by the file code, but the application does not use
-  it: the right panel follows the selection.
+  it: the right panel follows the selection. It is the one key of the right panel's collapsed flag.
+- `panel.left` and `panel.right` are the widths of the two side panels, and since 0.5.1 they are
+  two of the four saved sizes of the layout (one set for all tabs, in logical pixels). A saved
+  size has exactly one key: a divider that exists in 0.5.0 keeps its 0.5.0 key (the two panels
+  here, the graph's columns as `columns.*`), and only a new divider gets a `layout.*` key. The
+  two others are `layout.history_list` and `layout.blame_gutter`; `layout.left_collapsed = on` is
+  written only when the left panel is collapsed. A file written by 0.5.0 has none of them and
+  reads with the defaults. Version 0.5.0 skips the `layout.*` lines as unknown keys (no notice)
+  and drops them at its next save. A size that is not a number, not over zero or over 4096 is
+  read as "not set" for that key.
 - `tab` and `recent` name a repository by the top of its work tree once the tab's load has found
   it (the load learns it at no extra Git run), so a restored tab has the repository's name before
   it loads. Until a tab has loaded, and for a repository with no work tree (a bare one), the
@@ -162,8 +171,9 @@ new one, never half of one. Two running copies end with the last writer's text. 
 nothing if nothing changed since it last wrote or read, and only inside its own folder. It
 writes after a pause and at quit (the application decides when; the disk work can run off the
 main thread). The application waits 0.4 s after a change (a tab event, a change of window focus,
-a drag of a panel divider, a change of Path or Tree, a choice in the diff view), writes once for
-a burst, and writes the last state at the quit and when the window is closed. The column widths
-and the folds have no change event: they are written with the next of those. A benchmark run (`--bench`) reads and
+a drag of a panel divider, the end of a drag of a graph column edge or its double-click reset, a
+change of Path or Tree, a choice in the diff view), writes once for
+a burst, and writes the last state at the quit and when the window is closed. The folds have no
+change event: they are written with the next of those. A benchmark run (`--bench`) reads and
 writes nothing. The store logs nothing of the file's content: the file holds the user's folder
 paths.

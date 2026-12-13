@@ -58,7 +58,7 @@ pub use history::file_view::source::{
 };
 pub use history::file_view::view::{
     bind_file_view_keys, real_clock, BlameStatus, Clock as FileClock, FileView, FileViewEnv,
-    PaintedGutter, PaintedLine, Shown as FileShown, REFRESH_SETTLE, SELECTION_SETTLE,
+    PaintedGutter, PaintedLine, PaintedPin, Shown as FileShown, REFRESH_SETTLE, SELECTION_SETTLE,
 };
 pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
@@ -71,10 +71,11 @@ pub use history::{
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, About, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
-    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
-    TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
-    STASH_UNPLACED_NOTE,
+    open_main_window, refresh_keys, toggle_details_context, About, CloseTab, ClosedTab,
+    FocusSearch, MainView, NextTab, OpenRepository, OpenRequested, PreviousTab, Quit, Refresh,
+    SaveWriter, SelectTab, StartState, TabEvent, TabInfo, ToggleBranchesPanel, ToggleDetailsPanel,
+    AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE, STASH_UNPLACED_NOTE,
+    TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY,
 };
 pub use overlay::menu::{MenuItem, MenuState};
 pub use overlay::menu_view::{bind_menu_keys, ContextMenu, MenuEvent};
@@ -89,6 +90,7 @@ pub use shell::commit_details::{
     CommitDetailsPanel, DetailsChoices, FileHistoryRequested, FileLayout, FileSelected,
     PanelPressed, ParentSelected,
 };
+pub use shell::divider;
 pub use shell::git_prompt::{
     GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
 };
@@ -97,7 +99,9 @@ pub use shell::left_panel::{
     bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, RealBackend,
     TrackingOutcome, TrackingSink,
 };
+pub use shell::left_panel::{HIDE_BRANCHES, SHOW_BRANCHES, STRIP_LABEL as BRANCHES_STRIP_LABEL};
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
+pub use shell::panels::tooltip_with_key;
 pub use shell::panels::STRIP_W as RIGHT_STRIP_W;
 pub use shell::right_panel::{HEADER_END, HIDE_DETAILS, SHOW_DETAILS, STRIP_LABEL};
 pub use shell::stash_details::{

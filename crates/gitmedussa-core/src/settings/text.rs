@@ -26,7 +26,13 @@
 //! | `uncommitted.layout`, `stash.layout` | `tree`; written only when it is `tree` |
 //! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
-//! | `panel.details_collapsed` | `on` or `off` |
+//! | `layout.history_list`, `layout.blame_gutter` | a width in pixels; absent for "the default" |
+//! | `panel.details_collapsed` | `on` or `off`: the right panel is collapsed |
+//! | `layout.left_collapsed` | `on`; written only when the left panel is collapsed |
+//!
+//! The sizes of the dividers and the collapsed panels are one set for the whole application (every
+//! tab), in logical pixels. Version 0.5.1 added the `layout.*` keys and no format version: a
+//! reader that does not know them skips them (see below), so the file is still read by 0.5.0.
 //!
 //! A fold choice names what it is about: `section local|remote|stashes|tags`, `remote <name>`,
 //! `folder <path>` (a branch folder of the Local section) or `remote-folder <remote> <path>`.
@@ -70,8 +76,8 @@ use std::path::{Path, PathBuf};
 
 use super::escape::{escape_os, escape_str, unescape_os, unescape_str, Place};
 use super::model::{
-    canonical_folds, DiffModeSetting, FileLayoutSetting, RepoFolds, Settings, MAX_FOLDS_PER_REPO,
-    MAX_WIDTH,
+    canonical_folds, DiffModeSetting, FileLayoutSetting, LayoutKey, RepoFolds, Settings,
+    MAX_FOLDS_PER_REPO, MAX_WIDTH,
 };
 use super::tabs::{lexical_id, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
 use crate::panel::{FoldKey, Section};
@@ -165,18 +171,24 @@ impl Settings {
             ("columns.date", columns.date),
             ("columns.sha", columns.sha),
             ("columns.meta", columns.meta),
-            ("panel.left", view.panels.left_width),
-            ("panel.right", view.panels.right_width),
         ] {
             if let Some(width) = width {
                 let _ = writeln!(out, "{key} = {width}");
             }
         }
+        for key in LayoutKey::ALL {
+            if let Some(width) = view.layout.size(key) {
+                let _ = writeln!(out, "{} = {width}", key.key());
+            }
+        }
         line_flag(
             &mut out,
             "panel.details_collapsed",
-            view.panels.details_collapsed,
+            view.layout.right_collapsed,
         );
+        if view.layout.left_collapsed {
+            out.push_str("layout.left_collapsed = on\n");
+        }
         let kept: Vec<PathBuf> = self
             .tabs
             .tabs()
@@ -441,13 +453,15 @@ impl Reader {
             "columns.date" => width(value).map(|w| view.columns.date = Some(w)),
             "columns.sha" => width(value).map(|w| view.columns.sha = Some(w)),
             "columns.meta" => width(value).map(|w| view.columns.meta = Some(w)),
-            "panel.left" => width(value).map(|w| view.panels.left_width = Some(w)),
-            "panel.right" => width(value).map(|w| view.panels.right_width = Some(w)),
-            "panel.details_collapsed" => flag(value).map(|on| view.panels.details_collapsed = on),
-            _ => {
-                self.unknown += 1;
-                return;
-            }
+            "panel.details_collapsed" => flag(value).map(|on| view.layout.right_collapsed = on),
+            "layout.left_collapsed" => flag(value).map(|on| view.layout.left_collapsed = on),
+            other => match LayoutKey::ALL.into_iter().find(|key| key.key() == other) {
+                Some(key) => width(value).map(|w| view.layout.set_size(key, Some(w))),
+                None => {
+                    self.unknown += 1;
+                    return;
+                }
+            },
         };
         if ok.is_none() {
             self.malformed += 1;
@@ -574,13 +588,10 @@ mod tests {
                 graph: Some(300.5),
                 ..ColumnWidths::default()
             },
-            panels: PanelSettings {
-                left_width: Some(260.),
-                right_width: None,
-                details_collapsed: true,
-            },
             ..ViewSettings::default()
         };
+        s.view.layout.set_size(LayoutKey::LeftPanel, Some(260.));
+        s.view.layout.right_collapsed = true;
         s.set_folds(
             &p("other"),
             vec![
@@ -619,6 +630,152 @@ panel.details_collapsed = on
 closed = folder feature/ui
 open = section tags
 ";
+
+    fn layout_sample() -> Settings {
+        let mut s = Settings::new();
+        let layout = &mut s.view.layout;
+        layout.set_size(LayoutKey::LeftPanel, Some(260.));
+        layout.set_size(LayoutKey::RightPanel, Some(410.5));
+        layout.set_size(LayoutKey::HistoryList, Some(300.));
+        layout.set_size(LayoutKey::BlameGutter, Some(170.));
+        layout.left_collapsed = true;
+        layout.right_collapsed = true;
+        s
+    }
+
+    const LAYOUT_TEXT: &str = "\
+panel.left = 260
+panel.right = 410.5
+layout.history_list = 300
+layout.blame_gutter = 170
+panel.details_collapsed = on
+layout.left_collapsed = on
+";
+
+    #[test]
+    fn the_layout_is_written_as_one_line_per_divider_and_per_collapsed_panel() {
+        let text = layout_sample().to_text();
+        assert!(text.contains(LAYOUT_TEXT), "{text}");
+        let parsed = parse(&text);
+        assert_eq!(parsed.settings, layout_sample());
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
+        assert_eq!(parsed.settings.to_text(), text);
+    }
+
+    #[test]
+    fn the_keys_of_the_dividers_are_the_documented_ones() {
+        let keys: Vec<_> = LayoutKey::ALL.iter().map(|key| key.key()).collect();
+        assert_eq!(
+            keys,
+            [
+                "panel.left",
+                "panel.right",
+                "layout.history_list",
+                "layout.blame_gutter"
+            ]
+        );
+    }
+
+    #[test]
+    fn defaults_write_no_layout_line_and_a_collapsed_left_panel_writes_one() {
+        let text = Settings::new().to_text();
+        assert!(!text.contains("layout."), "{text}");
+        assert!(text.contains("\npanel.details_collapsed = off\n"), "{text}");
+        let mut s = Settings::new();
+        s.view.layout.left_collapsed = true;
+        let text = s.to_text();
+        assert!(text.contains("\nlayout.left_collapsed = on\n"), "{text}");
+        assert!(text.contains("\npanel.details_collapsed = off\n"), "{text}");
+        assert_eq!(parse(&text).settings, s);
+    }
+
+    #[test]
+    fn a_file_of_version_0_5_0_reads_its_panel_widths_into_the_layout_and_keeps_its_keys() {
+        let parsed = parse(
+            "gitmedussa-settings 1\npanel.left = 300\npanel.right = 450\npanel.details_collapsed = off\n",
+        );
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
+        let layout = parsed.settings.view.layout;
+        assert_eq!(layout.size(LayoutKey::LeftPanel), Some(300.));
+        assert_eq!(layout.size(LayoutKey::RightPanel), Some(450.));
+        assert!(!layout.right_collapsed && !layout.left_collapsed);
+        for key in &LayoutKey::ALL[2..] {
+            assert_eq!(layout.size(*key), None, "{key:?}");
+        }
+        // Written back with the same keys, so version 0.5.0 still reads them.
+        let text = parsed.settings.to_text();
+        assert!(
+            text.contains("panel.left = 300\npanel.right = 450\n"),
+            "{text}"
+        );
+        assert!(!text.contains("layout."), "{text}");
+    }
+
+    #[test]
+    fn a_layout_size_that_is_not_usable_falls_back_to_the_default_for_that_divider_only() {
+        let parsed = parse(
+            "gitmedussa-settings 1\n\
+             panel.left = NaN\n\
+             panel.right = -5\n\
+             layout.history_list = inf\n\
+             layout.blame_gutter = 0\n\
+             layout.left_collapsed = maybe\n",
+        );
+        let layout = parsed.settings.view.layout;
+        for key in LayoutKey::ALL {
+            assert_eq!(layout.size(key), None, "{key:?}");
+        }
+        assert!(!layout.left_collapsed);
+        assert_eq!(parsed.malformed_lines, 5);
+        // One bad line does not take a good one with it.
+        let parsed = parse("gitmedussa-settings 1\npanel.left = NaN\nlayout.blame_gutter = 170\n");
+        assert_eq!(
+            parsed.settings.view.layout.size(LayoutKey::BlameGutter),
+            Some(170.)
+        );
+        assert_eq!(parsed.malformed_lines, 1);
+    }
+
+    #[test]
+    fn the_graph_columns_have_one_key_each_and_no_layout_key() {
+        // A saved size has exactly one key: the graph's widths stay `columns.*`, as in 0.5.0.
+        // A `layout.graph_*` line is nothing this version writes: it is an unknown line.
+        let parsed = parse(
+            "gitmedussa-settings 1\ncolumns.date = 120\nlayout.graph_labels = 200\n\
+             layout.graph_lanes = 120\nlayout.graph_date = 140\n",
+        );
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 3));
+        assert_eq!(parsed.settings.view.columns.date, Some(120.));
+        assert_eq!(parsed.settings.view.layout, LayoutSettings::default());
+        let text = parsed.settings.to_text();
+        assert!(text.contains("columns.date = 120\n"), "{text}");
+        assert!(!text.contains("layout."), "{text}");
+    }
+
+    #[test]
+    fn the_last_layout_line_of_a_key_counts_and_an_unknown_one_is_skipped() {
+        let parsed = parse(
+            "gitmedussa-settings 1\nlayout.history_list = 200\nlayout.history_list = 250\nlayout.sideways = 9\n",
+        );
+        assert_eq!(
+            parsed.settings.view.layout.size(LayoutKey::HistoryList),
+            Some(250.)
+        );
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 1));
+    }
+
+    #[test]
+    fn a_size_set_by_the_program_that_is_not_usable_is_kept_as_the_default() {
+        let mut layout = LayoutSettings::default();
+        for bad in [f32::NAN, f32::INFINITY, -1., 0., MAX_WIDTH + 1.] {
+            layout.set_size(LayoutKey::LeftPanel, Some(bad));
+            assert_eq!(layout.size(LayoutKey::LeftPanel), None, "{bad}");
+        }
+        layout.set_size(LayoutKey::LeftPanel, Some(MAX_WIDTH));
+        assert_eq!(layout.size(LayoutKey::LeftPanel), Some(MAX_WIDTH));
+        layout.set_size(LayoutKey::LeftPanel, None);
+        assert_eq!(layout, LayoutSettings::default());
+    }
 
     #[test]
     fn the_other_two_file_layouts_are_written_only_when_they_are_tree() {
@@ -885,9 +1042,9 @@ open = section tags
         assert_eq!(view.diff, DiffSettings::default());
         assert_eq!(view.file_layout, FileLayoutSetting::Path);
         assert_eq!(view.columns, ColumnWidths::default());
-        assert_eq!(view.panels.left_width, None);
-        assert_eq!(view.panels.right_width, Some(4096.));
-        assert!(!view.panels.details_collapsed);
+        assert_eq!(view.layout.size(LayoutKey::LeftPanel), None);
+        assert_eq!(view.layout.size(LayoutKey::RightPanel), Some(4096.));
+        assert!(!view.layout.right_collapsed);
         assert_eq!(parsed.settings.tabs.active(), Some(0));
         assert_eq!(parsed.malformed_lines, 12);
     }
@@ -1281,8 +1438,8 @@ open = section tags
         s.tabs.close(0, id);
         s.tabs.set_active(2);
         s.view.columns.author = Some(123.5);
-        s.view.panels.left_width = Some(260.);
-        s.view.panels.details_collapsed = true;
+        s.view.layout.set_size(LayoutKey::LeftPanel, Some(260.));
+        s.view.layout.right_collapsed = true;
         s.view.diff.mode = DiffModeSetting::Split;
         s.set_folds(
             &p("100%41"),

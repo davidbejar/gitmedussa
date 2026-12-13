@@ -614,6 +614,14 @@ pub(crate) fn checkbox(
         .text_color(theme::on_accent())
         .text_size(px(10.))
         .font_weight(FontWeight::BOLD)
+        // Tests see which tick is drawn. Both states build one string, so a frame allocates the
+        // same whether the box is checked or not.
+        .debug_selector(move || {
+            format!(
+                "{selector}-{}",
+                if checked { "checked" } else { "unchecked" }
+            )
+        })
         .child(if checked { "\u{2713}" } else { "" });
     let base = div()
         .debug_selector(move || selector.into())

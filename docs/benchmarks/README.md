@@ -692,4 +692,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-4/attempt-1-20261210T212136Z](iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
 | [iteration-4-fixes/attempt-1-20261211T085024Z](iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
 | [iteration-5/attempt-1-20261212T025544Z](iteration-5/attempt-1-20261212T025544Z/summary.md) | iteration-5 | 1 | 2026-12-12T02:55:44Z | official | PASS | 225.0 | 63.8 |
+| [iteration-5-fixes/attempt-1-20261213T000406Z](iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | iteration-5-fixes | 1 | 2026-12-13T00:04:06Z | official | PASS | 200.4 | 61.3 |
 <!-- results-index:end -->

@@ -1,46 +1,32 @@
 //! The view choices of the window to and from the settings file's types.
 //!
 //! What is saved is what the window holds as a choice of the user: the diff view's four choices,
-//! Path or Tree in the three panels of the right side, the graph's column widths and the widths
-//! of the two side panels. Not saved: whether the right panel is open (it follows the selection,
-//! see `shell::collapse`).
+//! Path or Tree in the three panels of the right side, the graph's column widths, the widths
+//! of the two side panels and whether the left panel is collapsed. Not saved: whether the right
+//! panel is open (it follows the selection, see `shell::collapse`).
 
 use crate::diff::{DiffChoices, DiffMode};
 use crate::graph::Chosen;
 use crate::page::PanelChoices;
 use crate::shell::commit_details::{DetailsChoices, FileLayout};
-use crate::shell::panels::{LEFT_DEFAULT, LEFT_MAX, LEFT_MIN, RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN};
 use gitmedussa_core::settings::{
-    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, PanelSettings, ViewSettings,
+    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, LayoutSettings, ViewSettings,
 };
 
 /// The view choices as the window holds them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Live {
     pub diff: DiffChoices,
     pub panels: PanelChoices,
     pub columns: Chosen,
-    pub left_width: f32,
-    pub right_width: f32,
+    /// The sizes of the dividers and the collapsed panels, as saved.
+    pub layout: LayoutSettings,
 }
 
-impl Default for Live {
-    fn default() -> Live {
-        Live {
-            diff: DiffChoices::default(),
-            panels: PanelChoices::default(),
-            columns: Chosen::default(),
-            left_width: LEFT_DEFAULT,
-            right_width: RIGHT_DEFAULT,
-        }
-    }
-}
-
-/// What the file keeps for `live`: a width that is the default is left out.
+/// What the file keeps for `live`.
 pub(crate) fn to_settings(live: &Live) -> ViewSettings {
     let diff = &live.diff;
     let columns = &live.columns;
-    let not_default = |width: f32, default: f32| (width != default).then_some(width);
     ViewSettings {
         diff: DiffSettings {
             mode: match diff.mode {
@@ -63,11 +49,7 @@ pub(crate) fn to_settings(live: &Live) -> ViewSettings {
             sha: columns.sha,
             meta: columns.meta,
         },
-        panels: PanelSettings {
-            left_width: not_default(live.left_width, LEFT_DEFAULT),
-            right_width: not_default(live.right_width, RIGHT_DEFAULT),
-            details_collapsed: false,
-        },
+        layout: live.layout,
     }
 }
 
@@ -100,14 +82,7 @@ pub(crate) fn from_settings(view: &ViewSettings) -> Live {
             sha: columns.sha,
             meta: columns.meta,
         },
-        left_width: view
-            .panels
-            .left_width
-            .map_or(LEFT_DEFAULT, |w| w.clamp(LEFT_MIN, LEFT_MAX)),
-        right_width: view
-            .panels
-            .right_width
-            .map_or(RIGHT_DEFAULT, |w| w.clamp(RIGHT_MIN, RIGHT_MAX)),
+        layout: view.layout,
     }
 }
 
@@ -128,7 +103,7 @@ fn layout(setting: FileLayoutSetting) -> FileLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::settings::{DiffModeSetting, FileLayoutSetting, MAX_WIDTH};
+    use gitmedussa_core::settings::{DiffModeSetting, FileLayoutSetting, LayoutKey};
 
     #[test]
     fn the_defaults_are_the_files_defaults_both_ways() {
@@ -216,33 +191,17 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_width_that_is_the_default_is_not_saved_and_another_is() {
+    fn the_layout_is_carried_as_it_is() {
+        let mut layout = LayoutSettings::default();
+        layout.set_size(LayoutKey::LeftPanel, Some(300.));
+        layout.set_size(LayoutKey::HistoryList, Some(250.));
+        layout.left_collapsed = true;
         let live = Live {
-            left_width: 300.,
+            layout,
             ..Live::default()
         };
         let view = to_settings(&live);
-        assert_eq!(view.panels.left_width, Some(300.));
-        assert_eq!(view.panels.right_width, None);
-        assert!(
-            !view.panels.details_collapsed,
-            "the panel follows the selection"
-        );
+        assert_eq!(view.layout, layout);
         assert_eq!(from_settings(&view), live);
-    }
-
-    #[test]
-    fn saved_panel_widths_are_cut_to_the_limits_of_a_drag() {
-        let mut view = ViewSettings::default();
-        view.panels.left_width = Some(MAX_WIDTH);
-        view.panels.right_width = Some(1.);
-        let live = from_settings(&view);
-        assert_eq!(live.left_width, LEFT_MAX);
-        assert_eq!(live.right_width, RIGHT_MIN);
-        view.panels.left_width = Some(2.);
-        view.panels.right_width = Some(MAX_WIDTH);
-        let live = from_settings(&view);
-        assert_eq!(live.left_width, LEFT_MIN);
-        assert_eq!(live.right_width, RIGHT_MAX);
     }
 }

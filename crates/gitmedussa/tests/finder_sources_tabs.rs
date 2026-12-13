@@ -274,6 +274,27 @@ fn next_and_previous_tab_move_between_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_branches_command_hides_and_shows_the_left_panel(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let open = |rig: &mut Rig<'_>| rig.main.read_with(rig.cx, |m, cx| m.left_panel_open(cx));
+    assert!(open(&mut rig));
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Hide branches",
+        "Hide branches panel",
+    );
+    assert!(!open(&mut rig));
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Show branches",
+        "Show branches panel",
+    );
+    assert!(open(&mut rig));
+}
+
+#[gpui::test]
 fn the_details_command_hides_and_shows_the_right_panel(cx: &mut TestAppContext) {
     let mut rig = three(cx);
     // With nothing selected the panel is collapsed by the window's own rule.
@@ -539,15 +560,31 @@ fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
         ("Next tab", Box::new(NextTab)),
         ("Previous tab", Box::new(PreviousTab)),
         ("Quit gitMedussa", Box::new(Quit)),
+        (
+            "Hide branches panel",
+            Box::new(gitmedussa::ToggleBranchesPanel),
+        ),
+        (
+            "Show details panel",
+            Box::new(gitmedussa::ToggleDetailsPanel),
+        ),
     ];
     for (label, chips) in &hints {
         let (_, action) = actions
             .iter()
             .find(|(name, _)| name == label)
             .unwrap_or_else(|| panic!("{label} shows a key but has no action here"));
-        let bindings = rig
-            .cx
-            .update(|window, _| window.bindings_for_action(action.as_ref()));
+        // The keymap itself, whatever the context: a binding under `!TextInput` (the right panel's
+        // key on Windows) is not found through the window while nothing is focused, because GPUI
+        // evaluates a negated predicate as false on an empty context stack.
+        let bindings: Vec<gpui::KeyBinding> = rig.cx.update(|_, app| {
+            let keymap = app.key_bindings();
+            let keymap = keymap.borrow();
+            keymap
+                .bindings_for_action(action.as_ref())
+                .cloned()
+                .collect()
+        });
         assert!(
             bindings.iter().any(|binding| &chips_of(binding) == chips),
             "{label} shows {chips:?} but its bindings are {:?}",

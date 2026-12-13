@@ -164,6 +164,20 @@ pub struct PaintedLine {
     pub boundary: bool,
 }
 
+/// The entry pinned at the top of the gutter in the last frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedPin {
+    /// The first line of the run it belongs to.
+    pub line: u32,
+    /// Its top, in pixels from the top of the body: `0`, or negative while it is pushed out.
+    pub top: f32,
+    /// What it says.
+    pub gutter: PaintedGutter,
+    /// Whether it draws the mark that a block's first line has above it. The pin sits at the top
+    /// of the body, so it never does.
+    pub boundary: bool,
+}
+
 /// What the gutter says at the first line of a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaintedGutter {
@@ -295,6 +309,7 @@ pub struct FileView {
     tips_built: Cell<u64>,
     record: bool,
     painted: RefCell<Vec<PaintedLine>>,
+    painted_pin: RefCell<Option<PaintedPin>>,
 }
 
 impl Focusable for FileView {
@@ -382,6 +397,7 @@ impl FileView {
             tips_built: Cell::new(0),
             record: false,
             painted: RefCell::default(),
+            painted_pin: RefCell::default(),
         }
     }
 
@@ -733,6 +749,15 @@ impl FileView {
         cx.notify();
     }
 
+    /// The click on "Show blame" from the Diff side: blame is turned on and the screen switches to
+    /// the File side, where the text is read and blame starts as usual.
+    pub fn show_blame(&mut self, cx: &mut Context<Self>) {
+        self.set_blame(true, cx);
+        if let Some(history) = self.history.upgrade() {
+            history.update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
+        }
+    }
+
     /// The "Detect moved lines" switch as the user left it.
     pub fn moved(&self) -> bool {
         self.moved
@@ -1081,6 +1106,15 @@ impl FileView {
         self.painted.borrow()
     }
 
+    /// The entry pinned at the top of the gutter in the last frame, while recording is on.
+    pub fn painted_pin(&self) -> Option<PaintedPin> {
+        self.painted_pin.borrow().clone()
+    }
+
+    pub(super) fn set_painted_pin(&self, pin: Option<PaintedPin>) {
+        *self.painted_pin.borrow_mut() = pin;
+    }
+
     pub(super) fn set_painted(&self, lines: Vec<PaintedLine>) {
         *self.painted.borrow_mut() = lines;
     }
@@ -1092,6 +1126,11 @@ impl FileView {
             _ => 0,
         };
         text + self.gutter.as_ref().map_or(0, |g| g.heap_bytes())
+    }
+
+    /// The screen this view lives in, while it is open.
+    pub(super) fn history_entity(&self) -> Option<Entity<HistoryView>> {
+        self.history.upgrade()
     }
 
     /// How many times the view was drawn.
