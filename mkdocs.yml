@@ -278,6 +278,7 @@ nav:
   - Security:
       - security/data-handling.md
       - security/threat-model.md
+      - security/threat-model-evidence.md
       - security/releases-and-supply-chain.md
   - Development and method:
       - Development:
