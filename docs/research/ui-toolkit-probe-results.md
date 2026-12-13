@@ -2,7 +2,7 @@
 
 Two throwaway probes of the same commit-graph screen, one in GPUI and one in Slint, were built and
 measured on a Mac (Apple M1 Pro, 120 Hz display, 100,000-commit test repository). The protocol, the
-definitions and the pass marks are in [spikes/measure/README.md](../../spikes/measure/README.md).
+definitions and the pass marks are in [spikes/measure/README.md](https://github.com/davidbejar/gitmedussa/blob/main/spikes/measure/README.md).
 The decision is recorded in [docs/architecture/decisions.md](../architecture/decisions.md).
 
 ## Outcome
@@ -32,7 +32,7 @@ This is the quieter of the two Mac runs. Even so, the load average was about 5 w
 | Drag onto a row, right-click menu | Not measured | Not measured | Not measured |
 
 Each figure is recomputed from raw per-frame data by `analyze.py`. The raw record is committed in
-[spikes/measure/results/mac-20261201-2258](../../spikes/measure/results/mac-20261201-2258/summary.md).
+[spikes/measure/results/mac-20261201-2258](https://github.com/davidbejar/gitmedussa/blob/main/spikes/measure/results/mac-20261201-2258/summary.md).
 "On time" uses the time a frame reached the screen. The alternative reading, from the time
 rendering started, is the second figure in the GPUI frame row.
 
@@ -43,7 +43,7 @@ were open. Its numbers are worse for both toolkits. GPUI scored 84.94 to 87.50% 
 Slint at its default renderer scored 94.26% at the lowest, so it also missed both frame marks there,
 and its start-up median was 651 ms. GPUI still passed start-up, idle memory and growth. The run
 shows how much load moves the frame figures; it is not used for the table. Its
-[summary](../../spikes/measure/results/mac-20261201-2139/summary.md) is committed too.
+[summary](https://github.com/davidbejar/gitmedussa/blob/main/spikes/measure/results/mac-20261201-2139/summary.md) is committed too.
 
 ## Weaknesses of the measurement
 
@@ -83,7 +83,7 @@ None of these is needed for the decision as the maintainer made it.
 
 GPUI ships few ready-made parts. The probe built its own text input, menus, scrollbar and diff view,
 and the documentation is mostly source code. See
-[spikes/probe-gpui/NOTES.md](../../spikes/probe-gpui/NOTES.md). Plan for that work.
+[spikes/probe-gpui/NOTES.md](https://github.com/davidbejar/gitmedussa/blob/main/spikes/probe-gpui/NOTES.md). Plan for that work.
 
 ## Note on the raw files
 

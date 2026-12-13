@@ -26,7 +26,7 @@ that matters; the pick is not forced by the figures.
 
 ## Method
 
-- A throwaway probe, [`tools/watch-probe/`](../../tools/watch-probe/), its own cargo package outside
+- A throwaway probe, [`tools/watch-probe/`](https://github.com/davidbejar/gitmedussa/tree/main/tools/watch-probe), its own cargo package outside
   the product workspace (the product's `Cargo.lock` is unchanged). Each backend is a separate
   release binary built with the product's release profile (fat LTO, one codegen unit, panic abort,
   stripped): `baseline` (watches nothing), `notify` (`notify` 9.0.0, default features, the

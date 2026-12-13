@@ -1,0 +1,146 @@
+site_name: gitMedussa
+site_description: A fast, light desktop Git client for macOS and Windows.
+site_url: https://davidbejar.github.io/gitmedussa/
+repo_url: https://github.com/davidbejar/gitmedussa
+repo_name: davidbejar/gitmedussa
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+
+# The benchmark result folders hold raw run data; their summary.md files stay readable on GitHub.
+exclude_docs: |
+  benchmarks/*/attempt-*/
+  requirements*.txt
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - tables
+  - footnotes
+  - attr_list
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+# Anything that does not resolve is an error: the build runs with --strict.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+
+nav:
+  - Home: index.md
+  - User guide:
+      - guide/install.md
+      - guide/tour.md
+      - guide/graph.md
+      - guide/commit-details-and-diff.md
+      - guide/file-history-and-blame.md
+      - guide/search-and-finder.md
+      - guide/tabs.md
+      - guide/panels-and-layout.md
+      - guide/shortcuts.md
+      - guide/settings.md
+      - guide/limits.md
+  - Architecture:
+      - architecture/overview.md
+      - architecture/crates.md
+      - architecture/threads-and-tasks.md
+      - architecture/git-process.md
+      - architecture/loading-history.md
+      - architecture/graph-layout.md
+      - architecture/diff.md
+      - architecture/history-and-blame.md
+      - architecture/watcher.md
+      - architecture/settings-and-state.md
+      - architecture/memory.md
+      - architecture/ui-gpui.md
+      - Decision records:
+          - decisions/index.md
+  - Performance:
+      - performance/overview.md
+      - performance/gates.md
+      - performance/method.md
+      - performance/dataset.md
+      - performance/results.md
+      - performance/lessons.md
+  - Security:
+      - security/data-handling.md
+      - security/threat-model.md
+      - security/releases-and-supply-chain.md
+  - Development and method:
+      - Development:
+          - development/documentation-site.md
+          - development/build.md
+          - development/testing.md
+          - development/release.md
+          - development/local-ci.md
+          - development/packaging.md
+          - development/parallel-work.md
+          - development/agent-tooling.md
+          - development/settings-file.md
+      - Method:
+          - method/overview.md
+          - method/rules.md
+          - method/roles-and-models.md
+          - method/reviews.md
+      - Project:
+          - project/roadmap.md
+          - project/iterations/index.md
+  - Records (being reorganised):
+      - Roadmap (current): roadmap.md
+      - Architecture decisions: architecture/decisions.md
+      - Watcher comparison: architecture/watcher-comparison.md
+      - Design decisions: design/decisions.md
+      - Logo: design/logo/README.md
+      - Mockups: design/mockup/README.md
+      - Benchmarks: benchmarks/README.md
+      - Research:
+          - research/desktop-git-client-stack-options.md
+          - research/early-gitkraken-features-and-design.md
+          - research/gpui-third-drawable.md
+          - research/ui-toolkit-probe-results.md

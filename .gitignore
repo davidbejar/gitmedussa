@@ -18,3 +18,7 @@ docs/benchmarks/**/runs/*.sync/
 
 # Installer output of tools/ci-local.sh
 /out/
+
+# Built documentation site (mkdocs build)
+/site/
+/.venv-docs/
