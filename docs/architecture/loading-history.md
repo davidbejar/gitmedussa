@@ -127,7 +127,7 @@ shows progress. The constants are in the [reference](reference.md#loading-the-hi
 ## The commit store
 
 A `CommitBatch` ([`store/batch.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/store/batch.rs))
-holds one chunk of history in flat arrays, with nothing allocated per commit: the 20-byte ids, one
+holds one chunk of history in flat arrays, with nothing allocated per commit. It holds the 20-byte ids, one
 24-byte record per commit, all parent ids in one shared array, all subjects in one text buffer,
 and the authors new since the batch before, numbered once per load. The field list is in the
 [reference](reference.md#loading-the-history).
@@ -181,10 +181,8 @@ Painting then asks the layout for the visible rows only (see [Graph layout](grap
 The timeline shows the official 0.5.1 benchmark on the reference machine: the 100,000-commit
 synthetic repository, warm start, medians of 10 launches. The process reaches `main` at 6.6 ms,
 presents its first frame at 216.9 ms (210.3 ms after `main`), and presents its first frame with
-commit rows at 217.5 ms (worst launch 242 ms). The loader timings drawn under the axis come from an
-older measurement in the crate guide, on a machine under some load, and are for orientation only:
-`Opened` at about 20 ms, `RefsKnown` at 37 to 40 ms, and the first batch of 64 rows at 68 to 72 ms
-after `start_load`, on a repository with a commit-graph file. They are drawn from `main`.
+commit rows at 217.5 ms (worst launch 242 ms). The loader timings drawn under the axis come from an older measurement in the crate guide, on a
+machine under some load. They are for orientation only. With a commit-graph file, `Opened` came at about 20 ms, `RefsKnown` at 37 to 40 ms, and the first batch of 64 rows at 68 to 72 ms after `start_load`. They are drawn from `main`.
 
 In the measurements there are, **the window, not Git, is the long pole**. The first batch is parsed
 well before GPUI has opened the window and presented its first frame, so it waits in the channel

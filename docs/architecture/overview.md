@@ -17,9 +17,9 @@ read-only by decision, and the interface draws its write controls dimmed, with n
    lane layout and draws only the rows in view, while named worker threads do the slow work.
 2. Every Git operation is a run of the installed `git` as a child process, mostly one-shot or
    streamed, with a few `cat-file` processes kept alive to answer single-object reads.
-3. Opening a repository starts a loader thread that streams `git log`, parses it into compact
-   batches and sends them over a channel to the main thread, which appends them to the store and
-   lays out their lanes as they arrive.
+3. Opening a repository starts a loader thread that streams `git log` and parses it into compact
+batches. The loader sends the batches over a channel to the main thread, which appends them to the
+store and lays out their lanes as they arrive.
 4. A file watcher on the repository's folders triggers small refreshes when files, refs or the
    index change.
 5. The only state on disk is the settings file (with its temporary file and backups), and the
@@ -154,17 +154,16 @@ The reasons behind the larger choices are in the [decision records](../decisions
 
 ## Limits and open questions
 
-- **Windows.** CI builds and tests every change for Windows x64 and ARM64. By hand, the project's
-  records show three Windows trials: on 2026-12-10 the maintainer opened a real repository with an
-  earlier build, on 2026-12-11 tried 0.4.1 (search and tab names worked), and on 2026-12-12 saw the
-  dark title bar of 0.5.0. Nothing else of 0.5.0 or 0.5.1 has been tried on Windows, and there are
+- **Windows.** CI builds and tests every change for Windows x64 and ARM64. By hand, the project's records show these Windows trials. The iteration 1 build installed and
+  started on Windows ARM64, on a machine with no Git. On 2026-12-10 the maintainer opened a real repository with an earlier
+  build. On 2026-12-11 the maintainer tried 0.4.1 (search and tab names worked), and on 2026-12-12
+  saw the dark title bar of 0.5.0. Nothing else of 0.5.0 or 0.5.1 has been tried on Windows, and there are
   no Windows measurements. The Windows paths on these pages are read from the code.
 - **One machine, synthetic data.** Every figure on these pages comes from the reference machine,
   mostly with synthetic repositories. Cold starts are not measured.
 - **Frame timing.** The toolkit probe missed its frame-timing mark (85.96 to 88.83 % of scroll
   frames on time against 95 %). In the 0.5.1 scroll run, the median frame was 8.3 ms and the 99th
-  percentile 10.8 ms, against the 8.33 ms of one frame at 120 Hz; 55.8 % of the 35,849 frames were
-  over 8.33 ms and 0.1 % over 16.67 ms. Frame timing is not one of the gates, and these pages draw no
+  percentile 10.8 ms, against the 8.33 ms of one frame at 120 Hz. Of the 35,849 frames, 55.8 % were over 8.33 ms and 0.1 % over 16.67 ms. Frame timing is not one of the gates, and these pages draw no
   conclusion from those figures. See [Results](../performance/results.md#frame-times-while-scrolling).
 - **A pinned GPUI.** The interface depends on one commit of a library that its authors publish for
   their own editor. Moving the pin can change the interface code; see [Interface layer](ui-gpui.md#the-pin).

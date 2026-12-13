@@ -124,6 +124,40 @@ repository, a repository owned by another user (with the `safe.directory` path),
 (SHA-256) repository, Git failed (exit code and a stderr excerpt), Git could not be run, unreadable
 output, and Git stopped for silence.
 
+### What no run can reach
+
+How each program a repository could name is kept out of reach:
+
+- **No pager, editor or prompt.** `--no-pager`, a pipe for stdout, `GIT_TERMINAL_PROMPT=0`, and
+  `PAGER`, `EDITOR`, `VISUAL`, `SSH_ASKPASS` and every `GIT_*` variable removed.
+- **No external diff and no textconv.** For `diff.external` and `diff.<driver>.command`, `--no-ext-diff` on every `log` and `diff-tree`, and
+  `--no-textconv` on `log`, `diff-tree` and `blame`; no `git diff` run exists.
+- **No filter driver.** For `status`, `ls-files` and blame on disk, every driver named in the
+  config gets `clean`, `smudge` and `process` emptied and `required=false` through
+  `GIT_CONFIG_COUNT`, plus `core.useBuiltinFSMonitor=false`. `-c core.fsmonitor=` stops the
+  file-system monitor hook.
+- **No hooks.** No run writes, and `GIT_OPTIONAL_LOCKS=0` stops index refreshes in passing.
+- **No signature program.** `log.showSignature=false`, and no format asks for a signature.
+- **No merge driver.** No `--remerge-diff`, no merge.
+- **No transport.** `protocol.allow=never`, `GIT_ALLOW_PROTOCOL=none` and `GIT_NO_LAZY_FETCH=1`;
+  no fetch command exists. So `core.sshCommand`, `remote.<name>.uploadpack`, remote helpers,
+  credential helpers and askpass are never reached. `GIT_ASKPASS` goes with the other `GIT_*`
+  variables.
+- **No aliases or changed defaults.** Every `--format` contains `%`, so no `pretty.<name>` alias
+  is read. `blame.ignoreRevsFile`, `diff.algorithm`, `diff.renames`, `diff.renameLimit`,
+  `log.follow` and similar settings are overridden on the command line for the runs that read
+  them.
+
+The test [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs)
+arms a repository with trap programs and hostile names. It runs the typed runs against it and
+asserts that no trap fires and nothing in the folder changes, byte for byte. For the external diff,
+textconv, the clean and process filters, fsmonitor and the signature program, the test first shows
+that plain Git does fire the trap. For the merge driver, the SSH and upload-pack commands, the pager
+and `pretty` aliases, no run can reach the setting, so the test only shows that nothing started.
+[`tests/work_tree_traps.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/work_tree_traps.rs)
+does the same for the working-tree reads, with every filter, hook and fsmonitor armed and plain Git
+shown to fire each of them first.
+
 ### Every Git invocation
 
 The table lists each typed run with its arguments after the global options and the repository
@@ -452,6 +486,14 @@ view's body, the logo, the history icon, the commit-details glyph and the text i
 | `Finder` | the finder | Page Up and Down |
 | `Overlay`, `ContextMenu` | overlays and the right-click menu | Escape, moving and choosing |
 | `TextInput` | every text box | editing, selection, clipboard |
+
+## Limits and open questions
+
+- The tables were read from the code on main at 0.5.1 and are not generated from it, so a change in
+  the code can leave them behind.
+- A figure in these tables is a constant chosen in the code unless its row names a measurement.
+  Measured figures come from one machine and synthetic repositories; Windows behaviour is read from
+  the code and exercised by CI only.
 
 ## Glossary
 

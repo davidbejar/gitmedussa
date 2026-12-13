@@ -51,10 +51,10 @@ flowchart LR
     watch -. "asks or stops" .-> spawn
 ```
 
-Every run gets the same frame: the absolute path of `git`, stdin from nothing unless the engine
-writes the input itself, a set of global `-c` options that switch off pagers, colours, signatures,
-the file-system monitor and every transport, and an environment with every `GIT_*` variable
-removed and a few safe ones set. The two tables are in the
+Every run gets the same frame. It runs `git` by its absolute path, with stdin from nothing unless
+the engine writes the input itself. Global `-c` options switch off pagers, colours, signatures, the
+file-system monitor and every transport. The environment has every `GIT_*` variable removed and a
+few safe ones set. The two tables are in the
 [reference](reference.md#what-every-run-gets).
 
 ## Finding Git and checking its version
@@ -115,12 +115,11 @@ because a `Repository` can be built no other way than through the open run, whic
 
 ## Long-lived and one-shot processes
 
-Starting a process costs far more than asking an open one. The decision records give figures from
-the project's early probe, recorded on 2026-12-03 and measured on GitHub-hosted machines, not on
-the reference machine: starting `git` costs about 9 ms on macOS, 34 ms on Windows x64 and 46 ms on
-Windows ARM64. The same probe (`spikes/git-cost`, cited in the decision of 2026-12-04 and in the
-`ObjectReader` documentation) measured an open `git cat-file --batch` answering in about 0.01 to
-0.07 ms a request. So object contents (commit objects, blobs, trees) go through long-lived readers,
+Starting a process costs far more than asking an open one. The decision records give figures
+recorded on 2026-12-03 and measured on GitHub-hosted machines, not on the reference machine:
+starting `git` costs about 9 ms on macOS, 34 ms on Windows x64 and 46 ms on Windows ARM64. The project's `spikes/git-cost` probe is cited in a decision of 2026-12-04 and in the
+`ObjectReader` documentation. It measured an open `git cat-file --batch` answering in about 0.01 to 0.07 ms a
+request, against 15 to 45 ms for a `git` run of its own. So object contents (commit objects, blobs, trees) go through long-lived readers,
 and everything else is a run of its own.
 
 <!-- decision: Git read path (Decided table) -->
@@ -167,9 +166,8 @@ Blame of the file on disk also makes a short-lived reader, to check that the pat
 `HEAD`. The owner table is in the [reference](reference.md#owners-of-the-object-readers).
 
 So the number of `cat-file` processes is not fixed; it follows what is open. Background tabs keep
-their own workers. The official 0.5.1 benchmark counted the `git` children of the process while it
-opened and closed diffs: 1 before any diff (a commit had been selected, so the details reader was
-running), 3 with a diff open, 1 again after closing. These are measured results for that scenario,
+their own workers. The official 0.5.1 benchmark counted the `git` children of the process while it opened and closed diffs. It counted 1 before any diff, because a selected commit had
+started the details reader; 3 with a diff open; and 1 again after closing. These are measured results for that scenario,
 not a limit the code enforces.
 
 A request blocks its owner thread until `git` answers. Replies are framed by length (a header line
@@ -208,38 +206,14 @@ run from any thread, so a read blocked on another thread returns end of file.
 
 ## What is never run
 
-A repository someone else made can name programs in its config. The engine's answer is that no
-run can reach them:
-
-- **No pager, editor or prompt.** `--no-pager`, a pipe for stdout, `GIT_TERMINAL_PROMPT=0`, and
-  `PAGER`, `EDITOR`, `VISUAL`, `SSH_ASKPASS` and every `GIT_*` variable removed.
-- **No external diff and no textconv.** For `diff.external` and `diff.<driver>.command`, `--no-ext-diff` on every `log` and `diff-tree`, and
-  `--no-textconv` on `log`, `diff-tree` and `blame`; no `git diff` run exists.
-- **No filter driver.** For `status`, `ls-files` and blame on disk, every driver named in the
-  config gets `clean`, `smudge` and `process` emptied and `required=false` through
-  `GIT_CONFIG_COUNT`, plus `core.useBuiltinFSMonitor=false`. `-c core.fsmonitor=` stops the
-  file-system monitor hook.
-- **No hooks.** No run writes, and `GIT_OPTIONAL_LOCKS=0` stops index refreshes in passing.
-- **No signature program.** `log.showSignature=false`, and no format asks for a signature.
-- **No merge driver.** No `--remerge-diff`, no merge.
-- **No transport.** `protocol.allow=never`, `GIT_ALLOW_PROTOCOL=none` and `GIT_NO_LAZY_FETCH=1`;
-  no fetch command exists. So `core.sshCommand`, `remote.<name>.uploadpack`, remote helpers,
-  credential helpers and askpass are never reached. `GIT_ASKPASS` goes with the other `GIT_*`
-  variables.
-- **No aliases or changed defaults.** Every `--format` contains `%`, so no `pretty.<name>` alias
-  is read. `blame.ignoreRevsFile`, `diff.algorithm`, `diff.renames`, `diff.renameLimit`,
-  `log.follow` and similar settings are overridden on the command line for the runs that read
-  them.
-
-The test [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs)
-arms a repository with trap programs and hostile names. It runs the typed runs against it and
-asserts that no trap fires and nothing in the folder changes, byte for byte. For the external diff,
-textconv, the clean and process filters, fsmonitor and the signature program, the test first shows
-that plain Git does fire the trap. For the merge driver, the SSH and upload-pack commands, the pager
-and `pretty` aliases, no run can reach the setting, so the test only shows that nothing started.
-[`tests/work_tree_traps.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/work_tree_traps.rs)
-does the same for the working-tree reads, with every filter, hook and fsmonitor armed and plain Git
-shown to fire each of them first.
+A repository someone else made can name programs in its config: a pager, an external diff, a
+filter, a hook, a signature program, an SSH command. No run can reach them. Every run carries
+command-line `-c` settings and a cleaned environment that switch those programs off, and no run
+exists that would need them (no write, no fetch, no `git diff`). A test arms a repository with a
+trap program for each of them and checks that nothing fires and nothing in the folder changes. Every
+vector, its switch and the tests are listed in the
+[reference](reference.md#what-no-run-can-reach); how the switches were chosen is in the
+[implementation note on safe reads](notes/git-engine-safety.md).
 
 Why each vector matters, and what an attacker could still do, is the subject of the
 [threat model](../security/threat-model.md) in the Security part.
@@ -308,8 +282,8 @@ A run is stopped in every way the program can leave it:
   the wrapper) are read from the code and exercised by CI, which builds and tests x64 and ARM64.
   0.5.1 has not been run through them by hand. The project's records list as untried on Windows,
   since 0.4.1: Stop killing `git.exe`, and closing or quitting leaving no process.
-- **Start costs.** The only figures for starting `git` come from the early probe on GitHub-hosted
-  machines and from the undated crate guide. The cost on the reference machine, or in the real
+- **Start costs.** The only figures for starting `git` come from GitHub-hosted machines, the
+  `spikes/git-cost` probe and the undated crate guide. The cost on the reference machine, or in the real
   product on Windows, has not been measured.
 - **Unbounded reads.** The short runs listed above read their whole output, and a commit's
   changed-file list has no cap on its number of files. A hostile repository could make them large.

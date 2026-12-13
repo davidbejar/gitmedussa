@@ -76,8 +76,9 @@ status run and hands to `Watcher::set_ignored_dirs`. An unknown path inside the 
 
 The *hub* ([`watch/hub.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/watch/hub.rs))
 is the state one watcher shares between the system's callback, its timer and the main thread: the
-pending classes, and **at most one timer armed** at a time. With nothing pending no timer is armed,
-so an idle watcher never wakes up. The sink gets one `WatchSignal::Changed(classes)`:
+pending classes, and **at most one timer armed** at a time. A change arms the timer only if none is
+armed; when it fires, the hub sends the classes if they are due, or arms it again for the time they
+will be. With nothing pending no timer is armed, so an idle watcher never wakes up. The sink gets one `WatchSignal::Changed(classes)`:
 
 - once nothing has changed for `QUIET`, **200 ms** (four times the FSEvents latency, so a burst
   still running is never taken for a quiet moment), or
@@ -92,15 +93,15 @@ sequenceDiagram
     participant H as Hub
     participant M as Main thread
     S->>H: change at 0 ms (index)
-    Note over H: arm the timer for 200 ms
+    Note over H: arm the one timer for 200 ms
     S->>H: change at 60 ms (a working file)
-    Note over H: move the timer to 260 ms
     S->>H: change at 130 ms (a working file)
-    Note over H: move the timer to 330 ms
+    Note over H: the armed timer is left as it is
+    Note over H: 200 ms: not quiet yet, re-armed for 330 ms
     Note over H: 330 ms: quiet for 200 ms
     H->>M: Changed(INDEX and WORK_FILES)
     S->>H: a build writes without a pause, from 1 s
-    Note over H: the quiet time never comes
+    Note over H: each firing finds no quiet moment and re-arms
     H->>M: Changed at 6 s, 5 s after the burst began
 ```
 
@@ -149,9 +150,8 @@ turns the classes into reads, so a refresh stays as small as the change:
 | a window catch-up with nothing heard | the refs and the status | loaded only if the refs differ (`IfRefsDiffer`) |
 
 The ignored folders are re-read after a change to the index or to an ignore-rule file, after a
-rescan or catch-up, and after a manual refresh. "Compared" means a second load streams the whole
-history again and compares it with the rows shown; the graph is rebuilt only when something
-differs. [Loading the history](loading-history.md#reloading-and-comparing) describes that
+rescan or catch-up, and after a manual refresh. "Compared" means a second load streams the whole history again and compares it with the rows
+shown. The graph is rebuilt only when something differs. [Loading the history](loading-history.md#reloading-and-comparing) describes that
 comparison.
 
 ## Measured

@@ -177,9 +177,8 @@ Some bounded work does run there. These are its costs, with their sources:
 - **The main thread never runs `git`, never waits for a worker and never joins a thread.** The
   loader's handle is dropped, not joined. Dropping a `DetailsWorker` only sets a flag, cancels and
   wakes the thread.
-- **The main thread does no file reads or writes while the window runs**, with two exceptions that
-  are one small file each: the settings file is read once before GPUI starts, and written
-  synchronously at quit and at window close so the last state reaches the disk. It also makes a few
+- **The main thread does no file reads or writes while the window runs**, with two exceptions, both the one small settings file. The program reads it once before GPUI
+starts. It writes it synchronously at quit and at window close, so the last state reaches the disk. It also makes a few
   single-entry lookups: whether a repository folder still exists, and whether a folder has a
   `.git` entry when it is opened.
 - **Painting does no work proportional to the history.** It fills a reusable `RowWindow` for the

@@ -64,8 +64,9 @@ The details that matter:
   commit.
 - **No `GIT_FLUSH=0`.** Entries are few and far apart, so Git flushes after each, and each arrives
   as soon as it is found. `git log --follow` walks the whole repository's history. The module
-  documentation gives about 0.6 s in all on 100,000 commits, with the first byte after about 20 ms;
-  that is its own undated measurement, of a different file from the benchmark's below.
+  documentation gives about 0.6 s in all on 100,000 commits, with the first byte after about 20 ms.
+  That figure is undated and names no file; the benchmark's figures below are for one file of the
+  synthetic repository, so the two do not compare directly.
 
 ### A file that moved after the start
 
@@ -173,8 +174,8 @@ sequenceDiagram
     Note over V: late batches of r are ignored
 ```
 
-- Blame starts only after the frame that shows the text has been presented, and after a *settle*
-  time, a short wait so that a burst of events starts one run: `SELECTION_SETTLE` (200 ms) when the
+- Blame starts only after the frame that shows the text has been presented, and after a *settle* time, a short wait so that a burst of events starts one run. The settle time is
+`SELECTION_SETTLE` (200 ms) when the
   selection caused it, `REFRESH_SETTLE` (1,000 ms) when the automatic refresh did. Moving quickly
   down the list, or a burst of saves, starts one run.
 - A run is stopped when the selection moves, when the Diff side is shown, when blame is turned off

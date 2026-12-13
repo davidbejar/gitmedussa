@@ -83,8 +83,8 @@ Each panel has the test's name, the drawn lanes on the left and the test's expec
 right. Each commit is a numbered disc; a merge is a ring. Colours only tell lanes apart; they are
 not the product's colour indices.
 
-The drawing is enough to follow the examples. The text beside it is the tests' own notation, one
-string per row, for readers who want to match a test: `|` is a line passing straight through a
+The drawing is enough to follow the examples. The text beside it is the tests' own notation, one string per row, for readers who want to match a
+test. In it, `|` is a line passing straight through a
 lane, `*` a node, `M` a merge node, `^n` a line from lane `n` ending at the node, and `vn` a line
 leaving the node towards lane `n`.
 
@@ -116,8 +116,8 @@ Two more tests show the subtler rules. In
 `a_lane_freed_at_a_node_is_not_reused_by_a_line_leaving_that_node` (`30[10]`, `31[10]`, `10[9,8]`,
 `8[9]`, `9[]`), commit 10 frees lane 1 but its merge line to 8 opens lane 2 (`M ^0 ^1 v0 v2`), by
 rule 5. In `the_node_takes_the_lane_of_its_own_branch_rather_than_a_merge_line` (`70[60,61]`,
-`62[61]`, `61[60]`, `60[]`), commit 61 is awaited both by 70's merge line in lane 1 and by its own
-branch's line from tip 62 in lane 2; it sits in lane 2 (`| * ^2 ^1 v2`), by rule 1.
+`62[61]`, `61[60]`, `60[]`), commit 61 is awaited both by 70's merge line in lane 1 and by its own branch's line from tip 62 in
+lane 2. It sits in lane 2 (`| * ^2 ^1 v2`), by rule 1.
 
 ## Why lines do not shift left
 
@@ -134,8 +134,7 @@ gaps, at the price of wandering lines and diagonal rows. So lanes stay fixed.
 
 The code calls this the conservative choice and leaves the question to the maintainer. The
 layout's contract still lets a pass-through edge change lane, so changing the rule later would not
-break callers. The project's [open points](../project/open-points.md) record a related point,
-decided on 2026-12-04 for after milestone 1: a side branch takes a new lane when another lane ends
+break callers. The project's [open points](../project/open-points.md) record a related point, decided on 2026-12-04 for after milestone 1. A side branch takes a new lane when another lane ends
 on that same row (rule 5), which can make the graph a lane wider than needed.
 
 ## Colours
@@ -148,7 +147,7 @@ lane and, for a merge line, from its node. The view maps the index to its eight-
 
 ## What is stored, and how a window is filled
 
-Per row, the layout keeps only its **lane changes**, encoded in a byte stream: a flag byte, the
+Per row, the layout keeps only its **lane changes**, encoded in a byte stream. Each row is a flag byte, the
 node's lane relative to the previous node, and the other lanes ending at the node and the merge
 lines' lanes, as small varints. A row in the same lane as the row above, with one line in and one
 out, is the flag byte alone. No parent ids are kept. While pushing, an id-to-lane hash map finds the
@@ -205,7 +204,7 @@ The graph view ([`crates/gitmedussa/src/graph/`](https://github.com/davidbejar/g
 asks the layout only for the rows GPUI's `uniform_list` is about to draw. It paints them with
 geometry computed by pure functions in
 [`graph/geometry.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/geometry.rs),
-which the tests check without a window: a row is 34 logical pixels high and a lane 30 wide, lines
+which the tests check without a window. A row is 34 logical pixels high and a lane 30 wide, lines
 are 2 pixels thick, and a commit's node is a 26-pixel disc with the author's initials. The full set
 of sizes is in the [reference](reference.md#the-graph).
 

@@ -128,10 +128,8 @@ Divider and column sizes are part of these settings; how the window uses them is
 
 Nothing stops two copies of gitMedussa from running at once; the code has no single-instance
 check. Each copy's temporary file is named after its process and a counter, so two copies never
-share one. Each copy writes the whole file from its own state, so when two copies save, the file
-ends with the text of the one that renamed last; the code's documentation calls this "last writer
-wins", and a test checks that two programs saving in turn never leave a torn file. One case is
-handled explicitly: a copy that found the file had to be moved aside, and then found it already
+share one. Each copy writes the whole file from its own state, so when two copies save, the file ends with the text of the one that renamed last. The code's
+documentation calls this "last writer wins". A test checks that two programs saving in turn never leave a torn file. The code handles one case explicitly. A copy that found the file had to be moved aside, and then found it already
 gone (most likely moved by another copy started at the same moment), writes nothing for the rest
 of its run. It never overwrites the other copy's new file.
 

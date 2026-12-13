@@ -11,9 +11,8 @@ lists, custom canvases), which GPUI lays out and paints on the GPU. Views talk t
 (`cx.emit` and `cx.subscribe`) and **observation** (`cx.notify` and `cx.observe`), never by
 holding each other's state.
 
-Nothing is drawn on a timer. Per the project's rule book for GPUI (below), `cx.notify` only marks a
-view and its window as needing a new frame; repeated notifies in one cycle count once, and the
-window is drawn when the system asks for a frame. An idle window therefore draws nothing; the
+Nothing is drawn on a timer. Per the project's rule book for GPUI (below), `cx.notify` only marks a view and its window as needing a new frame. Repeated notifies in one cycle
+count once, and the window is drawn when the system asks for a frame. An idle window therefore draws nothing; the
 benchmark's idle reading of 0.00 % of a core agrees. On macOS, GPUI also stops drawing a window
 that is not visible.
 
@@ -36,7 +35,8 @@ measured for either toolkit. How the shipped product's frames compare is in the
 
 <!-- decision: UI toolkit (Decided table) -->
 <!-- decision: UI parts (Decided table) -->
-The decision, and the later choice to build the interface's parts directly on GPUI rather than adopt the `gpui-component` library (its trial missed the start-up, idle memory and binary size limits), are in the [decision records](../decisions/index.md); the numbers are in the [toolkit probe results](../research/ui-toolkit-probe-results.md).
+The interface's parts are built directly on GPUI rather than on the `gpui-component` library,
+whose trial missed the start-up, idle memory and binary size limits. Both decisions are in the [decision records](../decisions/index.md); the numbers are in the [toolkit probe results](../research/ui-toolkit-probe-results.md).
 
 ## The pin
 
@@ -111,7 +111,7 @@ flowchart TB
 ```
 
 Solid arrows are ownership: `MainView` holds the pages, and each `RepositoryPage` holds its views.
-Dashed arrows are events. `MainView` subscribes to them, and its handlers (many in
+Dashed arrows are events. `MainView` subscribes to them. Its handlers (many in
 [`graph/wiring.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/wiring.rs))
 apply each to the other views: a selection in the graph to the details panel, a file chosen there to
 a new Diff view, a settled size to a save. The diagram shows the main events only.
