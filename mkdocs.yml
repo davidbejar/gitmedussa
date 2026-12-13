@@ -12,6 +12,7 @@ exclude_docs: |
   benchmarks/*/attempt-*/
   requirements*.txt
   assets/vendor/README.md
+  assets/screens/README.md
   # The mockups load web fonts from another host; the site makes no request to a third party.
   design/mockup/*.html
 
