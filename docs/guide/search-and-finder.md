@@ -7,7 +7,10 @@ marks commits in the graph, and gitMedussa's finder, one box over the window for
 
 ## Find a commit
 
-<!-- picture: search | the graph with a query that matches several commits: matching rows highlighted, the others dimmed, the count such as 3 of 12 and the two arrows in the box | alt: The Search commits box with a query, matching commits highlighted in the graph and the others dimmed | caption: Search marks the matching commits and keeps the rest of the graph in view. -->
+<figure markdown="span">
+  ![The Search commits box with the query "wind", the counter 2/145 and two arrows, the matching commits highlighted in the graph with the second match selected and its details open on the right](../assets/screens/search.png)
+  <figcaption>Search marks the matching commits and keeps the rest of the graph in view.</figcaption>
+</figure>
 
 1. Click the **Search commits** box at the right of the toolbar, or press **Cmd+F** (macOS) or
    **Ctrl+F** (Windows). On macOS the menu item is **View > Search Commits**.
@@ -61,7 +64,10 @@ is something to say.
 
 ## Jump with the finder
 
-<!-- picture: finder | the finder open over the window with a short query that hits a branch, a changed file and a command, so that several group titles show | alt: The finder box over the window, with results grouped under BRANCHES, COMMANDS and FILES | caption: The finder: one box for branches, files, repositories and commands. -->
+<figure markdown="span">
+  ![The finder box over the window with the query "mode", listing under BRANCHES a local branch, a remote branch and two stashes](../assets/screens/finder.png)
+  <figcaption>The finder: type a few letters to reach a branch or a stash; the same box also finds files, repositories and commands.</figcaption>
+</figure>
 
 gitMedussa's finder is a box over the window that lists what you can jump to, filtered as you
 type.
@@ -103,7 +109,10 @@ When nothing matches, the box says **Nothing matches** followed by your text.
 
 ## Run a command from the keyboard
 
-<!-- picture: command-palette | the command palette with an empty query: the runnable commands with their keys, then the greyed-out write commands | alt: The command palette listing commands, with the write commands greyed out at the end | caption: The command palette lists every command; the ones that would change a repository are greyed out. -->
+<figure markdown="span">
+  ![The command palette with an empty query, listing commands with their descriptions and keys, such as Open repository, Refresh and Search commits](../assets/screens/command-palette.png)
+  <figcaption>The command palette lists every command with its description and its key. The commands that would change a repository are greyed out further down.</figcaption>
+</figure>
 
 Press **Cmd+Shift+P** (macOS) or **Ctrl+Shift+P** (Windows) to open the command palette: the
 finder showing commands only. The box says **Command**. Press the same key again to close it, or

@@ -231,7 +231,7 @@ BLAME_GUTTER_CROP = (546.0, 250.0, 1000.0, 459.0)  # the bottom edge above the l
 
 
 def shots():
-    """The twenty stills and three animations of the plan (tools/screenshots/shots.md)."""
+    """The nineteen stills and three animations of the plan (tools/screenshots/shots.md)."""
     return [
         Shot("overview", "still", HERO_SIZE, "README hero; user guide: the main window",
              tabs=2, settle=1.5, note="three tabs, nothing selected, the uncommitted row at the top of the graph"),
@@ -294,8 +294,6 @@ def shots():
                   "the status bar has no repository path, so there is nothing to measure"),
         Shot("tab-bar", "still", STANDARD_SIZE, "user guide: the tabs (a close-up)", tabs=2, settle=1.0,
              crop=TAB_BAR_CROP, note="three tabs, cropped to the title bar and the tab strip; the pointer guard keeps a tooltip away"),
-        Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8, expect={"about": "true"},
-             note="built with GITMEDUSSA_COMMIT=45fa4897: the card reads Version 0.5.1 (45fa489)"),
         Shot("scroll", "animation", ANIMATION_SIZE, "user guide only (never the README): the graph while scrolling",
              steps=scroll_steps, setup=["commit {merge}"], guide_only=True, caption=SCROLL_CAPTION,
              note="GUIDE ONLY. Not for the README and never a proof of speed; the caption is required"),
@@ -309,9 +307,24 @@ def shots():
 def spare_shots():
     """Extra stills made only when asked for with --only."""
     return [
+        Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8, expect={"about": "true"},
+             note="spare: never written into docs/assets/screens (about_refusal); built with GITMEDUSSA_COMMIT=45fa4897: the card reads Version 0.5.1 (45fa489)"),
         Shot("history-diff", "still", STANDARD_SIZE, "user guide: file history, diff side",
              setup=["history {head} " + LONG_FILE], settle=1.5, expect={"history": "true"}),
     ]
+
+
+def about_refusal(chosen, out):
+    """The error text when the About card (about.png shows the repository address with an account name)
+    would be written into the published pictures folder, else None."""
+    if "about" not in [shot.name for shot in chosen]:
+        return None
+    parts = [part.lower() for part in os.path.realpath(out).replace(os.sep, "/").split("/")]
+    for i in range(len(parts) - 2):
+        if parts[i:i + 3] == ["docs", "assets", "screens"]:
+            return ("refusing to write about.png into a folder named docs/assets/screens: the About card shows the "
+                    "repository address with an account name and is never published; use another --out folder")
+    return None
 
 
 def chosen_shots(only):
@@ -756,6 +769,10 @@ def command_run(args):
         menu_at = tuple(parse_point_list(args.menu_at, 2)) if args.menu_at else None
     except ValueError as error:
         print("capture.py: %s" % error, file=sys.stderr)
+        return 2
+    refusal = about_refusal(chosen, args.out)
+    if refusal:
+        print("capture.py: %s" % refusal, file=sys.stderr)
         return 2
     if not args.binary or not os.path.exists(args.binary):
         print("capture.py: --binary must be the built screenshot-scenes example", file=sys.stderr)

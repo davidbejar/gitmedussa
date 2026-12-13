@@ -9,7 +9,10 @@ It shows a repository's history as a commit graph, with commit details, diffs, f
 blame. In 0.5.1 it is **read-only**: it never changes a repository. The first milestone is
 read-only by decision, and the interface draws its write controls dimmed, with nothing behind them.
 
-<!-- picture: overview | The main window with a repository of many branches open: left panel, the graph with branch labels and many lanes, commit details panel on the right | alt: gitMedussa's main window showing a commit graph with many branches, the left panel of branches and the commit details panel | caption: The main window: the graph, the branches panel and a commit's details -->
+<figure markdown="span">
+  ![gitMedussa's main window showing a commit graph with many branches, the left panel of branches and the commit details panel](../assets/screens/overview.png)
+  <figcaption>The main window: the graph, the branches panel and a commit's details</figcaption>
+</figure>
 
 ## How it works, in five sentences
 

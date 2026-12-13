@@ -30,7 +30,10 @@ The marker and the link to the commit form one drawing in the lane colour. The t
 
 The shape is drawn in [`graph/snake.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/snake.rs) and the tail in [`graph/tail.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/tail.rs). The seven working choices of the build (the taper length, band shape, bent tails, where the first band starts, the one-column graph, the column while `HEAD` is not loaded, and the fallback lane) are in the [snake head and tail note](../../design/notes/snake-head-and-tail.md). See [the commit graph](../../guide/graph.md).
 
-<!-- picture: uncommitted | the graph's top rows of 0.5.1 with the uncommitted-changes row: the snake head and its banded, tapering tail down to HEAD | alt: The uncommitted-changes row marked by the logo's snake head, with a banded tail down to the HEAD commit | caption: The snake head and tail of the uncommitted-changes row in version 0.5.1. -->
+<figure markdown="span">
+  ![The uncommitted-changes row marked by the logo's snake head, with a banded tail down to the HEAD commit](../../assets/screens/uncommitted.png)
+  <figcaption>The snake head and tail of the uncommitted-changes row in version 0.5.1.</figcaption>
+</figure>
 
 ## Not seen on a screen
 

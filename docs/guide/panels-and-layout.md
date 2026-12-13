@@ -5,7 +5,10 @@ narrow window. The exact sizes are in a reference section at the end.
 
 ## Hide or collapse a side panel
 
-<!-- picture: panels-collapsed | both side panels collapsed into their strips, Branches on the left and Details on the right, with a commit selected and the graph using the full width | alt: The window with the branches panel and the details panel collapsed into narrow strips | caption: Both side panels collapsed: the graph gets the width. -->
+<figure markdown="span">
+  ![The window with the branches panel and the details panel collapsed into narrow strips](../assets/screens/panels-collapsed.png)
+  <figcaption>Both side panels collapsed: the graph gets the width.</figcaption>
+</figure>
 
 Each side panel can collapse into a narrow strip that shows its name written downwards,
 **Branches** on the left and **Details** on the right, under a small window-with-side-bar button.
@@ -41,7 +44,10 @@ The branches panel never collapses by itself: it stays as you left it.
 
 ## Resize a part of the window
 
-<!-- picture: panels | animation: drag the edge of the branches panel wider and back, then collapse the branches panel with Cmd+B, then collapse and open the details panel with its button | alt: Animation of a panel edge being dragged, and both side panels collapsing into their strips | caption: Drag an edge to resize; collapse a panel to give the graph the room. -->
+<figure markdown="span">
+  ![Animation of a panel edge being dragged, and both side panels collapsing into their strips](../assets/screens/panels.webp)
+  <figcaption>Drag an edge to resize; collapse a panel to give the graph the room.</figcaption>
+</figure>
 
 You can drag the edges of both side panels, of the file history's list and blame gutter, and the
 edges between the graph's columns. Edges are invisible at rest. Move the pointer over one and a thin
