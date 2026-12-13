@@ -92,6 +92,10 @@ reach any open or recent repository, branch, tag, stash, file of the selected co
 
 ### Keep several repositories open
 
+<p align="center"><img src="docs/assets/screens/tab-bar.png" alt="gitMedussa's tab bar with three repository tabs, the first one active, and a + after the last tab" width="760"></p>
+
+<p align="center"><sub>The tab bar: one tab for each open repository.</sub></p>
+
 Each repository opens in its own tab, and background tabs stay loaded; Cmd+1 to Cmd+9 switch
 between them, and Cmd+B and Cmd+Option+B hide the side panels. Your tabs, view choices and panel
 sizes come back at the next launch.
