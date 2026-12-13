@@ -21,7 +21,7 @@ import sys
 
 SCHEMA_VERSION = 1
 
-# The gates (docs/roadmap.md, "Speed gates and the benchmark"). They apply only to results measured
+# The gates (docs/project/iteration-process.md, "Speed gates and the benchmark"). They apply only to results measured
 # on this dataset: the synthetic 100,000-commit repository.
 GATE_DATASET = "synthetic-100k"
 # The same history with 500 branches, 500 tags, two remotes and stashes (tools/bench/add-refs.py). The
@@ -44,7 +44,7 @@ FIRST_ROWS_LIMIT_MS = 350.0  # 300 ms until 2026-12-10
 IDLE_LIMIT_BYTES = 120000000  # 1 MB = 1,000,000 bytes; 100 MB until 2026-12-10
 GROWTH_LIMIT_PCT = 10.0
 
-# At most three attempts at the gates per iteration (docs/roadmap.md, "Three attempts").
+# At most three attempts at the gates per iteration (docs/project/iteration-process.md, "Three attempts").
 ATTEMPTS = (1, 3)
 
 # Frame timing is recorded and compared, never gated. The Mac display is 120 Hz: one frame is 8.33 ms,
