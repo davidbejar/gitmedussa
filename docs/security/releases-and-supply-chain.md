@@ -24,8 +24,11 @@ to know what they are trusting, and for reviewers.
     How `rustup` checks the Rust toolchain it downloads was not examined.
 
     **Who checked this.** An AI agent wrote this page from the workflow files, scripts and the
-    repository's GitHub settings, and a second AI agent checked it against them on 2026-12-13. No
-    test was run for this page. No human security audit has taken place.
+    repository's GitHub settings. A second AI agent checked an earlier version against them on
+    2026-12-13; the page was rewritten after that check. A third AI agent, which wrote none of it, re-checked the
+    revised pages on 2026-12-13, and its corrections were applied; it did not check Windows,
+    Git's source and release notes, Git 2.31.0, the shipped programs or the `unsafe` code.
+    No test was run for this page. No human security audit has taken place.
 
 !!! tip "What you can do"
     - **Download only from the project's
@@ -148,7 +151,8 @@ workflow, not on GitHub rules.
 ## Unsigned installers: what it means for you
 
 gitMedussa's installers are not signed with a publisher certificate. This was decided at the start
-of the project (see the [architecture decisions](../architecture/decisions.md)); signing can be
+of the project ([ADR-0017](../decisions/adr/0017-publish-unsigned-builds.md), "Publish unsigned
+builds", decided by the maintainer on 2026-11-30); signing can be
 added later without changing gitMedussa.
 
 **On macOS.** The app has an ad-hoc signature only (`codesign --sign -`): enough for Apple Silicon
@@ -258,8 +262,10 @@ make a release, only the job that **publishes** pins its actions by commit.
 
 Dependency changes follow the project's rules for every change: they are made on a branch,
 reviewed by an independent agent and reach `main` through a pull request that the maintainer
-merges. A move of the GPUI pin is a recorded maintainer decision (see the
-[architecture decisions](../architecture/decisions.md)). No tool checks the dependencies for known
+merges. The GPUI pin is a recorded maintainer decision
+([ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), "Pin GPUI to one Zed commit"),
+and so is its move
+([ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md)). No tool checks the dependencies for known
 vulnerabilities in CI.
 
 ## Can you rebuild it and compare?
@@ -308,7 +314,11 @@ None of these is decided. They are listed for the maintainer to weigh; each has 
 - **Build provenance attestations** (GitHub's artifact attestations: a signed statement from
   GitHub saying which workflow run produced a file), so a user can check which run built a file.
 - **Sign `SHA256SUMS`**, or publish it somewhere other than next to the files.
-- **Protect tags and `main`** with enforced rulesets, and consider immutable releases.
+- **Protect tags and `main`** with enforced rulesets, and consider immutable releases. From
+  GitHub's documentation, not verified here: an immutable release cannot have its files or tag
+  changed after it is published, and a tag ruleset can stop a version tag being moved or deleted.
+  Neither stops whoever controls the maintainer's account from publishing a new release or
+  switching them off.
 - **A dependency audit in CI** (`cargo-audit` or `cargo-deny`), and Dependabot version updates.
 - **Hashes for the documentation tools** in `docs/requirements.lock.txt` (`pip install
   --require-hashes`), and a pinned `pefile` in CI.

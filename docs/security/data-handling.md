@@ -23,15 +23,21 @@ for each statement; [Known gaps](#known-gaps) lists what was not verified.
     named gaps: a bare repository (a Git folder with no working files) inside a clone, a filter (a
     program Git runs when it reads a file) added at the very moment gitMedussa reads, hooks
     (programs a repository asks Git to run when something happens) and many Git settings that no
-    test has set up as a trap, and an old Git. The detail is
+    test has set up as a trap, submodules during the file history and blame, which no test
+    covers, and an old Git. The detail is
     in the [threat model](threat-model.md#known-gaps).
 
     **Not known:** what macOS, Windows and the interface library keep on their own, and what the
     accessibility support exposes of the window's text.
 
-    **Who checked this.** An AI agent wrote this page from the code of version 0.5.1, and a second
-    AI agent checked it against the code and settings on 2026-12-13. No test was run for this page.
-    No human security audit has taken place. The installers are not signed; see
+    **Who checked this.** An AI agent wrote this page from the code of version 0.5.1. A second AI
+    agent checked an earlier version against the code and settings on 2026-12-13; the page was
+    rewritten after that check. A third AI agent, which wrote none of it, re-checked the
+    revised pages on 2026-12-13, and its corrections were applied; it did not check Windows,
+    Git's source and release notes, Git 2.31.0, the shipped programs or the `unsafe` code.
+    The author ran no test for this page; the third agent ran the core tests once, on one Mac
+    ([details](threat-model-evidence.md#how-this-model-was-made)). No human security audit has
+    taken place. The installers are not signed; see
     [Releases and supply chain](releases-and-supply-chain.md).
 
 !!! tip "What you can do"
@@ -40,8 +46,8 @@ for each statement; [Known gaps](#known-gaps) lists what was not verified.
       repositories are not touched.
     - **Do not paste a copied file path into a terminal without looking at it.** "Copy file path"
       copies a file's name as it is, including line feeds and control characters.
-    - **Keep Git current, and consider `safe.bareRepository=explicit`** in your own Git
-      configuration. Why, and what each needs, is in the
+    - **Keep Git current, and, if you do not use bare repositories, consider
+      `safe.bareRepository=explicit`** in your own Git configuration. Why, and what each needs, is in the
       [threat model](threat-model.md#known-gaps).
     - **Check each download** against `SHA256SUMS`
       ([how, and what it proves](releases-and-supply-chain.md#checking-a-download-with-sha256sums)).

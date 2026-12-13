@@ -14,11 +14,11 @@ tests by name and links to the source, is in the appendix,
     filters (programs Git runs when it reads a file, Git LFS for example), file-system monitors,
     the main signature program, text conversion in blame, and hooks (programs a repository asks
     Git to run when something happens) during the reads of working files. For external diff
-    programs, text conversion in the history and submodules, the tests show only that nothing
+    programs, text conversion in the history, and submodules, the tests show only that nothing
     started. There are known gaps: a bare repository (a Git folder with no working files) inside
     a clone, a filter added at the moment gitMedussa reads, hooks and many Git settings that no
-    test has set up as a trap, and an old Git. They are listed first, under
-    [Known gaps](#known-gaps).
+    test has set up as a trap, submodules during the file history and blame, which no test
+    covers, and an old Git. They are listed first, under [Known gaps](#known-gaps).
 
     **What is not protected.** Misleading names and invisible characters in commit messages and
     branch names are shown as they are. A repository can choose the names shown in blame and the
@@ -29,47 +29,46 @@ tests by name and links to the source, is in the appendix,
     accessibility support exposes, how Git for Windows looks for helper programs, the `unsafe`
     code, and behaviour beyond about 100,000 commits.
 
-    **The count.** 82 threats: 39 defended, 11 not reachable because gitMedussa never runs the Git
-    command involved, 26 not defended, 6 unknown. Of the 39 defended, 27 are tested, 4 are tested
-    only in that nothing started, and 8 rest on reading the code or a search.
+    **The count.** 82 threats: 40 defended, 10 not reachable because gitMedussa never runs the Git
+    command, or the form of it, involved, 26 not defended, 6 unknown. Of the 40 defended, 26 are
+    tested, 5 are tested only in that nothing started, and 9 rest on reading the code or a
+    search.
 
-    **Who checked this.** An AI agent wrote this page, and a second AI agent checked it against the
-    code. No test was run for this page. No human security audit has taken place.
+    **Who checked this.** An AI agent wrote this page. A second AI agent checked an earlier version
+    against the code; what it did not check again is listed in the
+    [appendix](threat-model-evidence.md#how-this-model-was-made). A third AI agent, which wrote
+    none of it, re-checked the revised pages on 2026-12-13, and its corrections were applied; it
+    did not check Windows, Git's source and release notes, Git 2.31.0, the shipped programs or the
+    `unsafe` code. The author ran no test for this page; the third agent ran the core tests once,
+    on one Mac. No human security audit has taken place.
 
 !!! warning "Status: a proposal, not an accepted model"
-    An AI agent wrote this model from the code of version 0.5.1 (`main` at `45fa4897`). A second AI
-    agent, which did not write it, checked it against the code, the tests, the workflow files and
-    the repository's GitHub settings (read on 2026-12-13): it opened every test named as evidence
-    for a row then marked as tested, ran plain Git on gitMedussa's own command lines to see which
-    traps could fire, and named the rows where a test showed less than claimed; those rows were
-    corrected. It checked the version before that correction: the rows added after its review
-    (T28, T33, T34, T65, T78, and the rows split from earlier ones), the counts and the advice
-    boxes were not checked again by it. Neither agent ran the test suite or gitMedussa for this
-    page, and nobody watched gitMedussa's network traffic. No human security audit or penetration test has
-    taken place. The maintainer has not signed this model off: it is a proposal for the
-    maintainer to accept, change or reject in the security pass that the
-    [roadmap](../project/roadmap.md) plans at the end of milestone 1. An earlier, shorter proposal
-    in the [architecture decisions](../architecture/decisions.md) stays the recorded one until the
-    maintainer decides; this page also covers three Git commands added since it was written: file
-    history, `merge-base --is-ancestor` and blame. A later version of gitMedussa may differ from
-    what this page says.
+    The maintainer has not signed this model off: it is a proposal for the maintainer to accept,
+    change or reject in the security pass that the [roadmap](../project/roadmap.md) plans at the
+    end of milestone 1. Until then the earlier, shorter proposal,
+    [ADR-0080](../decisions/adr/0080-threat-model-for-reading-a-repository.md), stays the recorded
+    one. It describes version 0.5.1 (`main` at `45fa4897`); a later version may differ. How it was
+    written and checked is in the [appendix](threat-model-evidence.md#how-this-model-was-made).
 
 !!! tip "What you can do"
-    - **Keep Git current.** Some protections come from Git itself. Git added its check that
-      refuses a repository owned by another user account in 2022; the exact versions were not
+    - **Keep Git current.** Some protections come from Git itself. Git has a check that refuses a
+      repository owned by another user account; when it was added, and in which versions, was not
       verified here. gitMedussa's block on the lazy fetch of a partial clone uses a setting that
       needs Git 2.45, as its code says; older Git relies on the other network settings, which were
       tried on Git 2.54 only. gitMedussa accepts Git 2.31.0 and newer, and does not warn about an
       old Git.
-    - **Make Git refuse a bare repository inside a clone.** Set it in your own global Git
-      configuration: `git config --global safe.bareRepository explicit`. Git's documentation says
-      it honours this setting only there, never from a repository, and that Git then works only
-      with bare repositories named by `--git-dir` or `GIT_DIR`. gitMedussa opens a folder without
-      either, so, as read in the documentation and the code, it could then not open any bare
-      repository; this was not tested. Git 2.54 refused a bare repository with this setting when
-      the author tried it; when Git added the setting was not verified here.
+    - **If you do not work with bare repositories, make Git refuse them.** Set it in your own
+      global Git configuration: `git config --global safe.bareRepository explicit`. Git's
+      documentation recommends this for people who do not use bare repositories. Git then works
+      only with a bare repository named by `--git-dir` or `GIT_DIR`, so your own Git, and
+      gitMedussa, which opens a folder without either, refuse every bare repository you open. Git
+      honours the setting only in your system or global configuration or on the command line,
+      never in a repository's. Git 2.54 refused a bare repository with this setting when the
+      author tried it; gitMedussa with it was not tested, and when Git added it was not verified
+      here. To undo it: `git config --global --unset safe.bareRepository`.
     - **Open repositories from sources you trust.** An unpacked archive or a shared folder that
-      someone else prepared brings its own Git configuration and hooks, which a clone does not.
+      someone else prepared brings its own Git configuration and hooks. A plain clone does not,
+      unless you open a bare repository inside it (G1).
     - **Do not paste a copied file path into a terminal without looking at it.** "Copy file path"
       copies a file's name as it is, including line feeds and control characters.
     - **To reset gitMedussa,** quit it and delete its settings folder:
@@ -102,10 +101,11 @@ are not repeated here.
   Git to run when something happens, such as a checkout. Hooks are set up as a trap only for the
   reads of working files (T17), not for the other commands (T18). Credential helpers, editors,
   aliases, the tool settings and the server-side settings (T10, T14 to T16, T19 to T22) are not
-  set up as traps either. If Git started one of these programs for a read, no test would notice.
+  set up as traps either. If Git started one of these programs for a read, no test would notice. A submodule's filter under a name of its own is held off
+  only by one option, which no test shows at work (T23).
 - **G4. An old Git** (T13, T26). The tests have never run on Git 2.31.0, the oldest Git gitMedussa
-  accepts. Git added its ownership check in 2022; the exact versions were not verified here, and
-  neither was whether Git 2.31.0 has that check or `safe.bareRepository`. On a Git without them,
+  accepts. Git has an ownership check; when it was added, and in which versions, was not
+  verified here, and neither was whether Git 2.31.0 has that check or `safe.bareRepository`. On a Git without them,
   those protections are missing. `GIT_NO_LAZY_FETCH` needs Git 2.45, as gitMedussa's code says.
   gitMedussa does not warn about a Git with published vulnerabilities.
 - **G5. Submodules in the file history and blame** (T25) are not tested, so whether a
@@ -155,7 +155,7 @@ are not repeated here.
 - **G17. No fuzzing** (T59). The Git output parsers are tested with hand-written cases only; the
   settings parser has one repeatable random test.
 - **G18. `unsafe` code** (T61), Rust code outside the language's memory-safety checks, in the
-  watcher, the process tree and the title bar, was not reviewed for this model.
+  watcher, the process tree, `git/repo.rs` and the title bar, was not reviewed for this model.
 - **G19. Accessibility** (T75). What the interface library's accessibility support exposes of the
   window's text to other programs was not examined.
 - **G20. Network claims** (T74) rest on reading the code and the dependency list, not on watching
@@ -175,7 +175,7 @@ What gitMedussa does:
 | Word | Meaning |
 | --- | --- |
 | Defended | The code has a defence against it. |
-| Not reachable | gitMedussa never runs the Git command that would do it, so the threat does not arise. |
+| Not reachable | gitMedussa never runs the Git command, or the form of it, that would do it, so the threat does not arise. For example, it runs `status` only in a machine-readable format, for which Git makes no submodule summary (T20), and only built-in commands, which an alias cannot replace (T19). |
 | Not defended | The code does nothing against it. "By decision" or "by design" means the maintainer chose this; otherwise nobody has accepted it. |
 | Unknown | Not established either way. |
 
@@ -249,7 +249,7 @@ flowchart LR
     app -->|"reads, writes"| settings
     sys -->|"file change events"| app
     app -->|"draws, copies, About link"| sys
-    sys -->|"only request: About link, in your browser"| net
+    sys -->|"gitMedussa's only request: the About link, in your browser"| net
     git -.->|"blocked"| net
 ```
 
@@ -319,7 +319,7 @@ A few terms: an **external diff** is a program Git runs to compare files; a **te
 | T15. A credential helper or password prompt starts | No network, so Git never asks; the prompt variables are removed | Not reachable. Read in the code |
 | T16. An editor starts | No command opens an editor; the editor variables are removed | Not reachable. Read in the code |
 | T17. A hook runs during the reads of working files | No read writes the index, a ref or a file; Git's optional index refresh is switched off | Defended. Tested; the control shows that at least one hook ran, not each |
-| T18. A hook runs during the other commands | No command writes, so no event that runs a hook happens | Not reachable. Read in the code; no hook armed for these commands |
+| T18. A hook runs during the other commands | No command writes the index, a ref or a file; Git's optional index refresh is switched off | Defended. Read in the code; a test shows no index write |
 | T19. An alias replaces a Git command | Every command is a built-in one, which Git's documentation says an alias cannot hide | Not reachable. Not verified: from Git's documentation, no test |
 | T20. `status` starts a submodule summary | The reads use a format for which Git's documentation says no summary is made | Not reachable. Not verified: from Git's documentation, no test |
 | T21. A tool setting (difftool, mergetool, browser and others) runs a program | Only commands gitMedussa never runs read these settings | Not reachable. Read in the code |
@@ -333,8 +333,8 @@ rows above cover both halves. Reading attributes runs nothing.
 
 | Threat | What gitMedussa does | Status and evidence |
 | --- | --- | --- |
-| T23. A submodule's configuration runs a program during `status` | Git is kept from running inside the submodule; its filters are switched off | Defended. Tested |
-| T24. A submodule runs a diff program for the changed files or the history | `--submodule=short` keeps Git from running a diff inside it | Defended. Tested only that nothing starts; for the changed files Git would not start it anyway |
+| T23. A submodule's configuration runs a program during `status` | `--ignore-submodules=dirty` keeps Git from running inside it | Defended. Tested only that nothing starts |
+| T24. A submodule runs a diff program for the changed files or the history | `--submodule=short` keeps Git from running a diff inside it | Defended. Tested only that nothing starts, for the changed files; the history is not tested with a submodule |
 | T25. A submodule runs a program during the file history or blame | The file history uses the options of T24; nothing specific for blame | Unknown. Not verified; no test with a submodule |
 
 ## Repository location and ownership
