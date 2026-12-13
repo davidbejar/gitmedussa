@@ -5,7 +5,7 @@ How the File view of the history screen is built and stopped, when blame starts,
 Decision records that rely on it: [ADR-0109](../../decisions/adr/0109-stream-blame-with-git-blame-incremental.md). Moved whole from "Iteration 5 (package 6): the File view and the blame gutter" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
 
 How the File view is built and stopped. What the user sees and how it differs from the mockup is in
-the [design decisions](../../design/decisions.md).
+the [design note](../../design/notes/file-view-and-blame.md) and the [design records](../../decisions/design/index.md).
 The choices below are the package author's working choices unless a decision is named. The core's
 blame (`BlameRun`, `BlameModel`) is described in "Blame in the core (iteration 5, package 3)".
 

@@ -141,7 +141,7 @@ EOF
     cat <<EOF
 
 The project's plan and the outcome of each iteration:
-https://github.com/$repo/blob/v$version/docs/roadmap.md
+https://github.com/$repo/blob/v$version/docs/project/roadmap.md
 EOF
 }
 

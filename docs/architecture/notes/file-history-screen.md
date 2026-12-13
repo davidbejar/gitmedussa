@@ -6,7 +6,7 @@ Decision records that rely on it: [ADR-0059](../../decisions/adr/0059-cancel-a-g
 
 Where the screen lives, who runs what, and the seams the next packages use. What the user sees and
 how it differs from the mockup is in the
-[design decisions](../../design/decisions.md).
+[design note](../../design/notes/file-history-screen.md) and the [design records](../../decisions/design/index.md).
 The choices below are the package author's working choices unless a decision is named.
 
 **Modules** (`crates/gitmedussa/src/history/`).

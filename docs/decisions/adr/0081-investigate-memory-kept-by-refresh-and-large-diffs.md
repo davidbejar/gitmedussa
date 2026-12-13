@@ -18,7 +18,7 @@ Answered by the maintainer in an interview after packages 8, 10b, 10c and 15. Th
 except where an item says it stays a proposal (the threat model, item 31).
 Items marked "fixes package" are new packages inside iteration 3, before its
 close-out. The maintainer gave the go for them on 2026-12-08 and they are built; the
-[roadmap](../../roadmap.md) says which package built which item.
+[iteration 3 page](../../project/iterations/iteration-3.md) says which package built which item.
 
 ## Options considered
 

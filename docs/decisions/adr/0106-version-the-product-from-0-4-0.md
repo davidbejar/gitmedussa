@@ -35,7 +35,7 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - The version lives in one place, the workspace version in `Cargo.toml`. The installers' file names
   follow it. The application shows it as "Version 0.4.1 (e7dfba7)": the version and the short
   commit of the build. Where the application shows it is in the
-  [design decisions](../../design/decisions.md).
+  [About card record, DES-0093](../design/0093-about-dialog.md).
 
 Later answers: iteration 5 is version 0.5.0, "in the workspace `Cargo.toml` only" (2026-12-11):
 

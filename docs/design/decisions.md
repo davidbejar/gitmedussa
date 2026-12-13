@@ -106,4 +106,4 @@ Moved whole to the [icon cache note](notes/icon-cache-and-panel-controls.md). It
 
 ## Open
 
-The open design questions are listed in the [index](../decisions/design/index.md#open-for-the-maintainer). The architecture decisions are in [docs/architecture/decisions.md](../architecture/decisions.md); the roadmap is [docs/roadmap.md](../roadmap.md).
+The open design questions are listed in the [index](../decisions/design/index.md#open-for-the-maintainer). The architecture decisions are in the [decision records](../decisions/index.md); the roadmap is [docs/project/roadmap.md](../project/roadmap.md).

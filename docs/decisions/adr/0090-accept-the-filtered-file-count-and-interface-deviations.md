@@ -30,7 +30,7 @@ The record names no alternatives.
 
 ## Consequences
 
-- The deviations from the mockup are recorded as accepted for now; the [design decisions](../../design/decisions.md) hold the interface rules.
+- The deviations from the mockup are recorded as accepted for now; the [design records](../design/index.md) hold the interface rules.
 
 ## As built
 

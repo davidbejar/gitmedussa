@@ -18,7 +18,7 @@ The record names no alternatives.
 
 ## Decision
 
-Saved between launches: The open tabs, the active tab, 10 recent repositories, and the view choices (diff mode, word diff, ignore whitespace, Path/Tree, column widths, panel folding). At launch only the active tab loads; the others show their name and load when first selected. A tab whose folder is gone, or is no longer a Git repository, keeps its tab and shows the existing message page with Close and Choose folder. The file and its format are in the [architecture decisions](../../architecture/decisions.md).
+Saved between launches: The open tabs, the active tab, 10 recent repositories, and the view choices (diff mode, word diff, ignore whitespace, Path/Tree, column widths, panel folding). At launch only the active tab loads; the others show their name and load when first selected. A tab whose folder is gone, or is no longer a Git repository, keeps its tab and shows the existing message page with Close and Choose folder. The file and its format are in [ADR-0102](../adr/0102-save-the-session-in-one-small-text-file.md).
 
 ## Consequences
 

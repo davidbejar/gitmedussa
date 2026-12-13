@@ -5,7 +5,7 @@ How the right-click menu on a file is built: the menu component, its ownership, 
 Decision records that rely on it: [ADR-0108](../../decisions/adr/0108-read-a-files-history-with-git-log-follow.md). Moved whole from "Iteration 5 (package 8): the right-click menu on a file" in the old decisions file ([source map](../../decisions/adr/source-map.md)); where it says "below" or "above", it means that file.
 
 What the user sees, the rules and the working choices are in the
-[design decisions](../../design/decisions.md).
+[design note](../../design/notes/file-context-menu.md) and the [design records](../../decisions/design/index.md).
 The choices below are the package author's working choices unless a decision is named.
 
 **Modules** (`crates/gitmedussa/src/`).

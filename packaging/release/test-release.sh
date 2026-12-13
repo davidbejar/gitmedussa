@@ -163,7 +163,7 @@ n=$out
 for needle in "gitMedussa 0.4.1" "pre-release" "unsigned" "Privacy & Security" "Open Anyway" \
     "More info" "Run anyway" "Smart App Control" "gitmedussa-0.4.1-macos-arm64.dmg" \
     "gitmedussa-0.4.1-windows-x64-setup.exe" "gitmedussa-0.4.1-windows-arm64-setup.exe" \
-    "SHA256SUMS" "https://github.com/owner/repo/blob/v0.4.1/docs/roadmap.md"; do
+    "SHA256SUMS" "https://github.com/owner/repo/blob/v0.4.1/docs/project/roadmap.md"; do
     has "notes: says '$needle'" "$n" "$needle"
 done
 expect "notes: release" 0 "$script" notes 1.2.0 false owner/repo

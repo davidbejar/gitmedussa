@@ -34,7 +34,7 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 ## As built
 
-See [The interface on GPUI](../../architecture/ui-gpui.md) and the [design decisions](../../design/decisions.md).
+See [The interface on GPUI](../../architecture/ui-gpui.md) and the [design records](../design/index.md), for example [DES-0044](../design/0044-opening-on-windows-no-menu-bar.md) (opening on Windows, no menu bar) and [DES-0094](../design/0094-reaching-about.md) (reaching About).
 
 ## Related
 
