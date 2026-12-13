@@ -30,6 +30,16 @@ BACKGROUND = (22, 24, 29)
 TEXT = (154, 163, 178)
 
 
+def noisy_image(width, height):
+    """Many different colours, like a gradient with antialiased text: no 256-colour palette fits."""
+    image = Image.new("RGBA", (width, height))
+    pixels = image.load()
+    for y in range(height):
+        for x in range(width):
+            pixels[x, y] = ((x * 37 + y * 11) % 256, (x * 7 + y * 53) % 256, (x * 19 + y * 29) % 256, 255)
+    return image
+
+
 def synthetic_window(scale=2.0, width_pt=1280, height_pt=800, path_end_pt=700.0):
     """A made-up window picture: a status bar with a path drawn as blocks of 'letters' up to
     path_end_pt, then a gap of 16 points and a branch name."""
@@ -51,7 +61,7 @@ class Redaction(unittest.TestCase):
     def test_the_rectangle_is_known_for_known_metrics(self):
         # 2x display, window 1280 by 800 points, the folder name starts at 330 points
         rect = shotlib.status_path_rect((2560, 1600), 2.0, 330.0)
-        self.assertEqual(rect, (12, 1550, 665, 1600))
+        self.assertEqual(rect, (12, 1550, 661, 1600))
 
     def test_the_rectangle_stays_inside_the_picture_and_covers_the_bottom_edge(self):
         left, top, right, bottom = shotlib.status_path_rect((2560, 1600), 2.0, 5000.0)
@@ -59,7 +69,7 @@ class Redaction(unittest.TestCase):
         self.assertTrue(0 <= left < right and 0 <= top < bottom)
 
     def test_one_x_displays_work_too(self):
-        self.assertEqual(shotlib.status_path_rect((1280, 800), 1.0, 330.0), (6, 775, 333, 800))
+        self.assertEqual(shotlib.status_path_rect((1280, 800), 1.0, 330.0), (6, 775, 331, 800))
 
     def test_an_empty_box_is_refused(self):
         with self.assertRaises(shotlib.RedactionError):
@@ -106,11 +116,37 @@ class Redaction(unittest.TestCase):
     def test_a_still_keeps_its_alpha_channel(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "a.png")
-            image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+            image = noisy_image(64, 64)
+            image.putpixel((0, 0), (0, 0, 0, 0))
             shotlib.optimise_png(image, path)
             with Image.open(path) as saved:
                 self.assertEqual(saved.mode, "RGBA")
                 self.assertEqual(saved.getpixel((0, 0))[3], 0)
+                self.assertEqual(saved.tobytes(), image.tobytes())  # true-colour: every pixel exactly
+
+    def test_a_flat_picture_may_take_a_palette_and_stays_exact_to_the_tolerance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            flat = Image.new("RGBA", (1200, 1200), (30, 33, 40, 255))
+            for i in range(40):  # a few hundred flat colours
+                flat.paste(((i * 6) % 256, (i * 11) % 256, (i * 3) % 256, 255), (i * 20, 100, i * 20 + 15, 1100))
+            a, b = os.path.join(tmp, "palette.png"), os.path.join(tmp, "colour.png")
+            palette_size = shotlib.optimise_png(flat, a)
+            colour_size = shotlib.optimise_png(flat, b, palette_tolerance=None)
+            self.assertLessEqual(palette_size, colour_size)  # never bigger than the lossless one
+            with Image.open(a) as saved:
+                from PIL import ImageChops
+
+                diff = ImageChops.difference(saved.convert("RGBA"), flat)
+                self.assertLessEqual(max(high for _, high in diff.getextrema()), shotlib.PALETTE_TOLERANCE)
+
+    def test_a_picture_the_palette_would_spoil_stays_true_colour(self):
+        quantised, error = shotlib.palette_error(noisy_image(128, 128))
+        self.assertGreater(error, shotlib.PALETTE_TOLERANCE)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "n.png")
+            shotlib.optimise_png(noisy_image(128, 128), path)
+            with Image.open(path) as saved:
+                self.assertEqual(saved.mode, "RGBA")
 
     def test_the_box_is_opaque_on_a_picture_with_alpha(self):
         image = synthetic_window().convert("RGBA")
@@ -208,17 +244,70 @@ class Capture(unittest.TestCase):
 
 
 class Plans(unittest.TestCase):
-    def test_twelve_stills_and_three_animations(self):
+    def test_twenty_stills_and_three_animations(self):
         kinds = [s.kind for s in capture.shots()]
-        self.assertEqual(kinds.count("still"), 12)
+        self.assertEqual(kinds.count("still"), 20)
         self.assertEqual(kinds.count("animation"), 3)
         names = [s.name for s in capture.shots()]
         self.assertEqual(len(names), len(set(names)))
+        for wanted in ("graph-lanes", "blame-gutter", "left-panel", "command-palette", "welcome", "diff-inline",
+                       "tab-bar", "overview-callouts"):
+            self.assertIn(wanted, names)
+        self.assertNotIn("history-blame-anim", names)
+        self.assertNotIn("diff-too-large", names)
 
     def test_the_spare_stills_are_not_in_the_main_list(self):
         names = set(s.name for s in capture.shots())
         for spare in capture.spare_shots():
             self.assertNotIn(spare.name, names)
+
+    def test_the_scroll_animation_is_guide_only_with_the_required_caption(self):
+        scroll = [s for s in capture.shots() if s.name == "scroll"][0]
+        self.assertTrue(scroll.guide_only)
+        self.assertEqual(scroll.caption.format(count=585),
+                         "A scripted scroll through the 585-commit demo repository, captured one frame at a time and "
+                         "played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.")
+        self.assertEqual([s.name for s in capture.shots() if s.guide_only], ["scroll"])
+
+    def test_an_unknown_picture_name_is_an_error(self):
+        with self.assertRaises(ValueError):
+            capture.chosen_shots(["overview", "overwiew"])
+        self.assertEqual([s.name for s in capture.chosen_shots(["history-diff", "about"])], ["about", "history-diff"])
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("launched")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(capture.main(["plan", "--only", "nonsense"]), 2)
+            self.assertEqual(capture.main(["run", "--repo", "/x", "--out", "/y", "--only", "nonsense"]), 2)
+
+    def test_the_finder_picture_is_saved_only_when_no_repository_row_is_listed(self):
+        finder = [s for s in capture.shots() if s.name == "finder"][0]
+        self.assertEqual(finder.post_expect.get("finder_repos"), "0")
+        self.assertEqual(finder.expect.get("finder_repos"), "0")
+        # the query cannot even be fuzzily matched by the names of the three repositories
+        query = capture.FINDER_QUERY
+
+        def subsequence(needle, hay):
+            it = iter(hay)
+            return all(ch in it for ch in needle)
+
+        for name in ("aurora-station", "aurora-dashboard", "aurora-gateway"):
+            self.assertFalse(subsequence(query.lower(), name), name)
+
+    def test_the_welcome_screen_opens_no_repository_and_no_tab(self):
+        with tempfile.TemporaryDirectory() as work:
+            welcome = [s for s in capture.shots() if s.name == "welcome"][0]
+            plan = capture.launch_plan(welcome, "/bin/rig", "/demo/aurora-station", ["/demo/a", "/demo/b"], work)
+            self.assertEqual(plan["argv"][-1], "1280x800")
+            self.assertNotIn("/demo/aurora-station", plan["argv"])
+            self.assertEqual(plan["settings_text"].count("tab = "), 0)
+            self.assertNotIn("recent", plan["settings_text"])
+
+    def test_the_inline_layout_and_the_crops_are_set(self):
+        by_name = {s.name: s for s in capture.shots()}
+        self.assertEqual(by_name["diff-inline"].settings["diff.mode"], "inline")
+        self.assertIsNotNone(by_name["tab-bar"].crop)
+        self.assertEqual(by_name["tab-bar"].tabs, 2)
+        self.assertIsNotNone(by_name["blame-gutter"].crop)
+        self.assertEqual([n for n, _, _ in by_name["overview-callouts"].callouts], [1, 2, 3, 4, 5, 6])
 
     def test_every_launch_has_a_settings_folder_of_its_own_inside_the_work_folder(self):
         with tempfile.TemporaryDirectory() as work:
@@ -231,6 +320,20 @@ class Plans(unittest.TestCase):
                 seen.add(folder)
                 self.assertTrue(plan["settings_text"].startswith("gitmedussa-settings 1\n"))
                 self.assertIn("--size", plan["argv"])
+
+    def test_corrections_from_the_command_line_change_crops_and_callouts(self):
+        class Args(object):
+            crop = ["blame-gutter=1,2,300,400"]
+            callout = ["3=50,60"]
+
+        chosen = capture.shots()
+        capture.apply_overrides(chosen, Args())
+        by_name = {s.name: s for s in chosen}
+        self.assertEqual(by_name["blame-gutter"].crop, (1.0, 2.0, 300.0, 400.0))
+        self.assertIn((3, 50.0, 60.0), by_name["overview-callouts"].callouts)
+        Args.crop = ["nonsense=1,2,3,4"]
+        with self.assertRaises(ValueError):
+            capture.apply_overrides(chosen, Args())
 
     def test_the_tabs_picture_opens_three_tabs_and_the_others_one_folder(self):
         with tempfile.TemporaryDirectory() as work:
@@ -287,6 +390,237 @@ class RigProtocol(unittest.TestCase):
             self.assertIsNotNone(rig.process.poll())
             with open(os.path.join(work, "s", "settings.txt")) as f:
                 self.assertTrue(f.read().startswith("gitmedussa-settings 1"))
+
+
+class FakeRig(object):
+    pid = 4242
+
+    def __init__(self, state="loaded=true finder=true finder_repos=0 tabs=1"):
+        self.state = state
+        self.sent = []
+
+    def send(self, command, timeout=60):
+        self.sent.append(command)
+        return self.state
+
+
+def window_found(window_id=77, rect=(100.0, 100.0, 1280.0, 800.0)):
+    return lambda pid: (window_id, rect)
+
+
+class Guards(unittest.TestCase):
+    """The checks that run around each capture, on stubs: no window, no pointer, no capture."""
+
+    def test_the_pointer_rule(self):
+        rect = (100.0, 100.0, 1280.0, 800.0)
+        self.assertTrue(shotlib.pointer_over(rect, (500.0, 500.0)))
+        self.assertTrue(shotlib.pointer_over(rect, (98.0, 500.0)))  # within the margin
+        self.assertFalse(shotlib.pointer_over(rect, (20.0, 20.0)))
+        self.assertFalse(shotlib.pointer_over(rect, (2000.0, 500.0)))
+
+    def test_it_waits_for_the_pointer_to_leave_then_goes_on(self):
+        points = iter([(500.0, 500.0), (500.0, 500.0), (10.0, 10.0)])
+        sleeps = []
+        clock = iter(range(100))
+        shotlib.wait_for_clear_pointer(77, lambda: (77, (100.0, 100.0, 1280.0, 800.0)), lambda: next(points),
+                                       sleep=sleeps.append, clock=lambda: next(clock))
+        self.assertEqual(len(sleeps), 2)
+
+    def test_it_fails_when_the_pointer_stays_for_the_time_allowed(self):
+        clock = iter(range(0, 1000, 10))
+        with self.assertRaises(shotlib.PointerError):
+            shotlib.wait_for_clear_pointer(77, lambda: (77, (0.0, 0.0, 100.0, 100.0)), lambda: (50.0, 50.0),
+                                           timeout=30.0, sleep=lambda s: None, clock=lambda: next(clock))
+
+    def test_a_window_with_another_id_or_none_is_refused(self):
+        for found in (None, (78, (0.0, 0.0, 10.0, 10.0))):
+            with self.assertRaises(shotlib.PointerError):
+                shotlib.wait_for_clear_pointer(77, lambda: found, lambda: (500.0, 500.0), sleep=lambda s: None)
+
+    def test_the_pointer_reader_only_reads(self):
+        import inspect
+
+        source = inspect.getsource(shotlib.pointer_position)
+        self.assertIn("CGEventGetLocation", source)
+        for forbidden in ("CGEventPost", "CGWarpMouse", "CGDisplayMoveCursor", "CGEventCreateMouseEvent"):
+            self.assertNotIn(forbidden, source)
+
+    def stubs(self, found=(77, (100.0, 100.0, 1280.0, 800.0)), pointer=(10.0, 10.0), image=None):
+        raw = []
+
+        def fake_capture(window_id, path):
+            with open(path, "wb") as f:
+                f.write(b"raw")
+            raw.append(path)
+            return image if image is not None else synthetic_window()
+
+        patches = [mock.patch.object(shotlib, "window_bounds", lambda pid: found),
+                   mock.patch.object(shotlib, "pointer_position", lambda: pointer),
+                   mock.patch.object(shotlib, "capture_window", fake_capture)]
+        return patches, raw
+
+    def run_take(self, shot, rig=None, work=None, **stubs):
+        patches, raw = self.stubs(**stubs)
+        for p in patches:
+            p.start()
+        try:
+            path = os.path.join(work, "raw.png")
+            measured = {"status_prefix_end": "330", "status_text_end": "700"}
+            return capture.take_picture(shot, rig or FakeRig(), 77, 1280.0, measured, path, pointer_timeout=0.0), path
+        finally:
+            for p in patches:
+                p.stop()
+
+    def shot(self, name):
+        return [s for s in capture.shots() + capture.spare_shots() if s.name == name][0]
+
+    @needs_pillow
+    def test_a_picture_is_redacted_and_the_raw_capture_is_gone(self):
+        with tempfile.TemporaryDirectory() as work:
+            image, path = self.run_take(self.shot("about"), work=work)
+            self.assertFalse(os.path.exists(path))
+            rect = shotlib.status_path_rect(image.size, 2.0, 330.0)
+            self.assertTrue(shotlib.rect_is_solid(image, rect))
+
+    @needs_pillow
+    def test_a_pointer_over_the_window_fails_the_picture(self):
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaises(shotlib.PointerError):
+                self.run_take(self.shot("about"), work=work, pointer=(500.0, 500.0))
+            self.assertFalse(os.path.exists(os.path.join(work, "raw.png")))
+
+    @needs_pillow
+    def test_a_window_with_a_different_id_fails_the_picture(self):
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaises(shotlib.PointerError):
+                self.run_take(self.shot("about"), work=work, found=(99, (100.0, 100.0, 1280.0, 800.0)))
+
+    @needs_pillow
+    def test_the_finder_picture_is_refused_when_a_repository_row_is_listed(self):
+        with tempfile.TemporaryDirectory() as work:
+            finder = self.shot("finder")
+            image, _ = self.run_take(finder, rig=FakeRig("finder=true finder_repos=0"), work=work)
+            self.assertIsNotNone(image)
+            with self.assertRaises(capture.PictureRefused):
+                self.run_take(finder, rig=FakeRig("finder=true finder_repos=1"), work=work)
+            self.assertFalse(os.path.exists(os.path.join(work, "raw.png")))
+
+    @needs_pillow
+    def test_a_crop_is_made_after_the_redaction_and_has_the_size_asked_for(self):
+        with tempfile.TemporaryDirectory() as work:
+            image, _ = self.run_take(self.shot("tab-bar"), work=work)
+            self.assertEqual(image.size, (1120, 152))
+
+    @needs_pillow
+    def test_the_welcome_screen_without_status_text_needs_no_box_and_with_text_is_covered(self):
+        with tempfile.TemporaryDirectory() as work:
+            empty = Image.new("RGB", (2560, 1600), BACKGROUND)
+            image, _ = self.run_take(self.shot("welcome"), work=work, image=empty, rig=FakeRig("tabs=0"))
+            self.assertEqual(image.size, (2560, 1600))
+            image, _ = self.run_take(self.shot("welcome"), work=work, image=synthetic_window(), rig=FakeRig("tabs=0"))
+            pixels = image.load()
+            for x in range(24, 700 * 2):
+                self.assertNotEqual(pixels[x, 1580], TEXT)
+
+    @needs_pillow
+    def test_callouts_are_drawn_after_the_redaction_and_never_over_it(self):
+        image = synthetic_window()
+        box = shotlib.redact_status_path(image, 2.0, 330.0)
+        boxes = shotlib.annotate(image, [(1, 100.0, 100.0), (2, 1000.0, 787.0)], 2.0, avoid=[box])
+        self.assertEqual(len(boxes), 2)
+        cx, cy = 200, 200
+        self.assertEqual(image.getpixel((cx, cy - 18))[:3], shotlib.CALLOUT_FILL)
+        self.assertTrue(shotlib.rect_is_solid(image, box))
+        with self.assertRaises(ValueError):
+            shotlib.annotate(image, [(3, 100.0, 787.0)], 2.0, avoid=[box])  # over the box
+        with self.assertRaises(ValueError):
+            shotlib.annotate(image, [(4, 2.0, 2.0)], 2.0)  # leaves the picture
+
+    @needs_pillow
+    def test_a_crop_outside_the_picture_is_an_error_and_a_good_one_is_exact(self):
+        image = Image.new("RGB", (400, 200), (1, 2, 3))
+        self.assertEqual(shotlib.crop_points(image, (10, 20, 60, 70), 2.0).size, (100, 100))
+        with self.assertRaises(ValueError):
+            shotlib.crop_points(image, (10, 20, 500, 70), 2.0)
+        with self.assertRaises(ValueError):
+            shotlib.crop_points(image, (10, 20, 10, 70), 2.0)
+
+
+class WorkFolder(unittest.TestCase):
+    def test_the_work_folder_is_removed_even_when_the_run_is_interrupted(self):
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def tracking(*args, **kwargs):
+            made.append(real_mkdtemp(*args, **kwargs))
+            return made[-1]
+
+        class Args(object):
+            only = ["about"]
+            crop = None
+            callout = None
+            menu_at = None
+            binary = sys.executable
+            out = None
+            repo = None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args = Args()
+            args.repo = os.path.join(tmp, "aurora-station")
+            args.out = os.path.join(tmp, "out")
+            os.makedirs(args.repo)
+            for name in ("aurora-dashboard", "aurora-gateway"):
+                os.makedirs(os.path.join(tmp, name))
+            with mock.patch.object(shotlib, "screen_capture_allowed", lambda: True), \
+                    mock.patch.object(capture, "resolve_picks", lambda repo: {}), \
+                    mock.patch.object(capture.tempfile, "mkdtemp", tracking), \
+                    mock.patch.object(capture, "run_shot", side_effect=KeyboardInterrupt()):
+                with self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+                    capture.command_run(args)
+            self.assertEqual(len(made), 1)
+            self.assertFalse(os.path.exists(made[0]))
+
+
+class Picks(unittest.TestCase):
+    def test_the_diff_pick_has_a_real_hunk_of_code(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = os.path.join(tmp, "aurora-station")
+            out = subprocess.run([sys.executable, capture.DEMO_SCRIPT, repo], stdout=subprocess.PIPE, universal_newlines=True, check=True)
+            self.assertIn("head", json.loads(out.stdout.strip().splitlines()[-1]))
+            sha = capture.find_hunk_commit(repo)
+            self.assertIsNotNone(sha)
+            files = [l.split("\t") for l in capture.git(repo, "show", "--numstat", "--format=", sha).split("\n") if l.strip()]
+            self.assertEqual(len(files), 1)
+            added, removed, path = int(files[0][0]), int(files[0][1]), files[0][2]
+            self.assertTrue(path.endswith((".c", ".py", ".js")), path)
+            self.assertTrue(10 <= added + removed <= 30, (added, removed))
+            self.assertTrue(added >= 3 and removed >= 2, (added, removed))
+            body = [l[1:] for l in capture.git(repo, "show", "--format=", "-U0", sha).split("\n")
+                    if l[:1] in "+-" and l[:3] not in ("+++", "---")]
+            code = [l for l in body if l.strip() and not capture.CONSTANT_LINE.match(l)]
+            self.assertTrue(len(code) >= 6, body)
+            self.assertEqual(capture.resolve_picks(repo)["diffc"], sha)
+
+    def test_a_constants_only_commit_is_not_a_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                       GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.org", GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@example.org")
+
+            def run(*args):
+                subprocess.run(["git", "-C", tmp] + list(args), env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            run("init", "-q", "-b", "main")
+            lines = ["#define A%d %d" % (i, i) for i in range(12)]
+            with open(os.path.join(tmp, "c.c"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+            run("add", ".")
+            run("commit", "-q", "-m", "one")
+            with open(os.path.join(tmp, "c.c"), "w") as f:
+                f.write("\n".join("#define A%d %d" % (i, i + 5) for i in range(12)) + "\n")
+            run("commit", "-q", "-am", "retune")
+            self.assertIsNone(capture.find_hunk_commit(tmp))
 
 
 if __name__ == "__main__":

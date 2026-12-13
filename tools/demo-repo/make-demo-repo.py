@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 import datetime
+import collections
 
 # --------------------------------------------------------------------------------------------
 # A small deterministic random number generator: the same on every Python version.
@@ -462,6 +463,121 @@ RELEASE_BRANCH_AT = {"v1.0.0": "release/1.0", "v1.3.0": "release/1.3", "v2.0.0":
 
 
 # --------------------------------------------------------------------------------------------
+# What a good team writes.  Subjects are plain sentences built from these phrases; none is cut,
+# and the builder keeps each one under 70 characters and uses no subject more than twice.
+# --------------------------------------------------------------------------------------------
+
+NOUN_PHRASE = {
+    "temperature": "temperature", "humidity": "humidity", "pressure": "air pressure", "wind_speed": "wind speed",
+    "wind_gust": "wind gust", "wind_dir": "wind direction", "rain_rate": "rain rate", "battery_mv": "battery voltage",
+    "solar_mv": "solar panel voltage", "uv_index": "UV index", "lux": "light level", "soil_moisture": "soil moisture",
+    "dew_point": "dew point", "pm25": "PM2.5", "lightning_dist": "lightning distance", "cloud_base": "cloud base height",
+}
+SCOPE_STEMS = ("sampling", "sampler", "radio", "power", "storage", "bme280", "anemometer", "rain_gauge", "decode",
+               "ingest", "store", "api", "chart", "units", "app", "theme")
+AREA_PREFIX = {"firmware": "firmware", "gateway": "gateway", "dashboard": "dashboard", "docs": "docs"}
+
+ADD = {
+    "c_read": ["Read {np} from the sensor", "Add a {np} reader", "Read {np} over I2C", "Support the {np} sensor"],
+    "c_filter": ["Smooth {np} readings with a moving average", "Filter noise out of {np}", "Average the last few {np} samples"],
+    "c_range": ["Reject implausible {np} values", "Check {np} against its valid range", "Add a range check for {np}"],
+    "c_irq": ["Count {np} pulses in an interrupt handler", "Debounce the {np} interrupt", "Count {np} events without polling"],
+    "c_encode": ["Send {np} in the radio frame", "Encode {np} for the radio", "Add a {np} field to the frame format"],
+    "c_calibrate": ["Calibrate {np} against the reference", "Apply a stored offset to {np}", "Correct {np} drift on the station"],
+    "c_sleep": ["Sleep until {np} is ready", "Wait for {np} in light sleep", "Save power while waiting for {np}"],
+    "c_consts": ["Make the {np} timing configurable", "Add a timeout and retries for {np}", "Add settings for {np}"],
+    "p_decode": ["Decode {np} frames", "Decode {np} from the station payload", "Add a decoder for {np}"],
+    "p_plausible": ["Reject implausible {np} readings", "Check that {np} is plausible before storing", "Add a plausibility check for {np}"],
+    "p_store": ["Store {np} readings", "Save {np} in the readings table", "Write {np} to the database"],
+    "p_route": ["Serve {np} over the API", "Add the {np} endpoint", "Expose {np} history in the API"],
+    "p_offset": ["Apply per-station offsets to {np}", "Add a station offset for {np}", "Correct {np} per station"],
+    "p_consts": ["Add limits for {np}", "Configure how long {np} is kept", "Batch {np} writes"],
+    "j_format": ["Format {np} with its unit", "Show the unit next to {np}", "Round {np} for display"],
+    "j_fetch": ["Fetch {np} from the API", "Load {np} history on start", "Add a client call for {np}"],
+    "j_series": ["Chart {np} over time", "Plot {np} on the main chart", "Add a {np} series to the chart"],
+    "j_card": ["Add a {np} card", "Show {np} on the overview", "Mark stale {np} cards"],
+    "j_consts": ["Add a refresh interval for {np}", "Limit the {np} chart to fewer points", "Make the {np} refresh rate a setting"],
+    "css_card": ["Lay out the {np} card in the grid", "Tidy the {np} card spacing", "Give the {np} card its own style"],
+    "md_section": ["Document {np} readings", "Describe {np} in the protocol", "Explain how {np} is checked", "Write up {np}"],
+}
+ADD_FIX = {
+    "c_read": ["Handle a failed {np} read", "Stop a failed {np} read from stalling the loop", "Return an error when the {np} sensor is silent"],
+    "c_filter": ["Fix the {np} filter drifting at start-up", "Reset the {np} filter after a sensor error"],
+    "c_range": ["Discard out-of-range {np} readings", "Stop reporting {np} spikes"],
+    "c_irq": ["Fix a double count in the {np} interrupt", "Ignore {np} glitches shorter than the debounce time"],
+    "c_encode": ["Fix the sign of {np} in the radio frame", "Fix {np} byte order in the frame"],
+    "c_calibrate": ["Fix the {np} offset after calibration", "Correct the {np} scale factor"],
+    "c_sleep": ["Fix a hang while waiting for {np}", "Wake for {np} after a missed interrupt"],
+    "c_consts": ["Give {np} more time to settle", "Retry {np} before reporting a fault"],
+    "p_decode": ["Fix the sign of {np} when decoding", "Fix {np} scaling in the decoder"],
+    "p_plausible": ["Stop dropping valid {np} readings", "Widen the {np} limits for cold sites"],
+    "p_store": ["Fix duplicate {np} rows", "Fix {np} not being stored after a restart"],
+    "p_route": ["Make the {np} endpoint honour since", "Return an empty list for {np} instead of an error"],
+    "p_offset": ["Fix the {np} offset being applied twice", "Apply the {np} offset before the range check"],
+    "p_consts": ["Keep {np} in memory for longer", "Raise the {np} batch limit that stalled ingest"],
+    "j_format": ["Fix the {np} unit label", "Fix {np} rounding on the cards"],
+    "j_fetch": ["Show an error when the {np} request fails", "Retry the {np} request once"],
+    "j_series": ["Fix the {np} series starting at zero", "Fix {np} points drawn out of order"],
+    "j_card": ["Fix the {np} card showing old values", "Fix the stale mark on the {np} card"],
+    "j_consts": ["Fix the {np} chart refreshing too often", "Stop the {np} chart from freezing on long ranges"],
+    "css_card": ["Fix the {np} card overflowing on phones", "Fix the {np} card clipped in print"],
+    "md_section": ["Correct the {np} section", "Fix the {np} numbers in the protocol"],
+}
+IMPROVE = {
+    "c_read": ["Retry a failed {np} read before giving up", "Retry {np} reads three times", "Retry a {np} read that hits a busy bus"],
+    "c_filter": ["Average only the {np} samples we have", "Ignore empty slots in the {np} average"],
+    "p_store": ["Ignore repeated {np} frames when storing", "Store each {np} reading in one transaction"],
+    "j_fetch": ["Allow cancelling the {np} request", "Return an empty list when there is no {np} data", "Show the server's message when {np} fails"],
+}
+IMPROVE_FIX = {
+    "c_read": ["Fix {np} read failures on a busy bus", "Retry the {np} read when the bus is busy"],
+    "c_filter": ["Fix the {np} average right after boot", "Fix {np} reading too low after a reset"],
+    "p_store": ["Fix duplicate {np} rows after a retransmit", "Fix {np} rows lost on a crash"],
+    "j_fetch": ["Fix {np} request errors hiding the cause", "Fix the {np} request failing on an empty answer"],
+}
+ROLES = [
+    ("sleep_until_", "wake-up wait"), ("_irq_handler", "interrupt handler"), ("_in_range", "range check"),
+    ("_is_plausible", "plausibility check"), ("read_", "reader"), ("filter_", "filter"), ("encode_", "encoder"),
+    ("decode_", "decoder"), ("calibrate_", "calibration"), ("store_", "storage code"), ("get_", "endpoint"),
+    ("apply_", "offset code"), ("format", "formatter"), ("fetch", "request code"), ("render", "card"),
+    ("Series", "chart series"), (".card-", "card style"),
+]
+
+
+def noun_of(name):
+    """The sensor a function, constant or heading is about, or None."""
+    norm = re.sub(r"[^a-z0-9]", "", name.lower())
+    for n in sorted(NOUNS, key=len, reverse=True):
+        if n.replace("_", "") in norm:
+            return n
+    return None
+
+
+def role_of(name):
+    for key, role in ROLES:
+        if key in name:
+            return role
+    return ""
+
+
+def humanise_constant(name):
+    tokens = [t for t in name.lower().split("_") if t]
+    while len(tokens) > 1 and tokens[-1] in ("ms", "s", "mv"):
+        tokens.pop()
+    text = " ".join(tokens)
+    for n in NOUNS:
+        text = text.replace(words(n), NOUN_PHRASE[n])
+    return text
+
+
+def decap(text):
+    if len(text) > 1 and text[0].isupper() and text[1].islower():
+        return text[0].lower() + text[1:]
+    return text
+
+
+
+# --------------------------------------------------------------------------------------------
 # The builder.
 # --------------------------------------------------------------------------------------------
 
@@ -503,6 +619,9 @@ class Builder(object):
         self.branches = []
         self.kept = []
         self.log = []
+        self.subjects = collections.Counter()  # first lines used so far
+        self.issue_number = 410
+        self.sweeps = 0
 
     # ---- time and people ----
 
@@ -557,6 +676,11 @@ class Builder(object):
         """Writes one commit on `branch` (state is updated by the caller first). Returns its mark."""
         if epoch is None:
             epoch = self.when()
+        first, sep, rest = message.partition("\n")
+        if self.subjects[first] >= 2:
+            first = self.unique(first)
+            message = first + sep + rest
+        self.subjects[first] += 1
         mark = self.next_mark
         self.next_mark += 1
         who = self.person(idx, epoch)
@@ -614,8 +738,79 @@ class Builder(object):
                 if lang == "c" and at > len(blocks):
                     at = len(blocks)
                 blocks.insert(at, "\n".join(lines))
-                return self.join(blocks), ("add", name, noun)
+                return self.join(blocks), ("add", name, (noun, tpl.__name__))
         return None
+
+    def op_improve(self, path, text):
+        """Rewrites one early version of a function into a better one: a real hunk of added and removed code."""
+        blocks = self.blocks(text)
+        cands = []
+        for i, b in enumerate(blocks):
+            lines = b.split("\n")
+            first = lines[0]
+            if re.match(r"static int read_\w+\(struct sample \*out\)$", first) and any(l.startswith("    int raw = i2c_read_word(") for l in lines):
+                cands.append((i, "c_read"))
+            elif re.match(r"static int filter_\w+\(int value\)$", first) and "    int sum = 0;" in lines and not any("filled" in l for l in lines):
+                cands.append((i, "c_filter"))
+            elif first.startswith("def store_") and len(lines) > 1 and lines[1] == "    db.execute(":
+                cands.append((i, "p_store"))
+            elif re.match(r"export async function fetch\w+\(since\) \{$", first):
+                cands.append((i, "j_fetch"))
+        if not cands:
+            return None
+        i, tpl = self.r.pick(cands)
+        lines = blocks[i].split("\n")
+        name = re.search(r"(?:function |def |int )(\w+)\(", lines[0]).group(1)
+        noun = noun_of(name)
+        if noun is None:
+            return None
+        if tpl == "c_read":
+            out = []
+            for l in lines:
+                m = re.match(r"    int raw = (i2c_read_word\(.*\));$", l)
+                if m:
+                    out += ["    int raw = -1;", "    for (int attempt = 0; attempt < 3; attempt++) {", "        raw = %s;" % m.group(1),
+                            "        if (raw >= 0) {", "            break;", "        }", "        delay_ms(5);", "    }"]
+                elif "read failed (%d)" in l:
+                    out.append(l.replace("read failed (%d)", "read failed after 3 tries (%d)"))
+                elif l.startswith("    out->"):
+                    out.append(re.sub(r"\(raw \* (\d+)\) / 1000", lambda m: "(raw * %s + 500) / 1000" % m.group(1), l))
+                else:
+                    out.append(l)
+        elif tpl == "c_filter":
+            w = re.search(r"window\[(\d+)\]", blocks[i]).group(1)
+            out = []
+            for l in lines:
+                if l == "    static int head;":
+                    out += [l, "    static int filled;"]
+                elif l.startswith("    for (int i = 0; i < "):
+                    out += ["    if (filled < %s) {" % w, "        filled++;", "    }", "    for (int i = 0; i < filled; i++) {"]
+                elif l == "        sum += window[i];":
+                    out += [l, "    }"]
+                elif l.startswith("    return sum / "):
+                    out.append("    return sum / filled;")
+                else:
+                    out.append(l)
+        elif tpl == "p_store":
+            out = [lines[0], '    """Stores one %s reading; a frame that arrives twice is ignored."""' % words(noun), "    with db:"]
+            for l in lines[1:]:
+                out.append(("    " + l) if l else l)
+            out = [l.replace("INSERT INTO", "INSERT OR IGNORE INTO") for l in out]
+        else:
+            out = []
+            for l in lines:
+                if l.startswith("export async function fetch"):
+                    out.append(l.replace("(since)", "(since, signal)"))
+                elif "await fetch(" in l:
+                    out.append(l.replace("}`);", "}`, { signal });"))
+                elif l == "  if (!res.ok) {":
+                    out += ["  if (res.status === 204) {", "    return [];", "  }", l, "    const detail = await res.text();"]
+                elif "request failed:" in l:
+                    out.append("    throw new Error(`%s request failed: ${res.status} ${detail}`);" % noun)
+                else:
+                    out.append(l)
+        blocks[i] = "\n".join(out)
+        return self.join(blocks), ("improve", name, (noun, tpl))
 
     def op_tweak(self, path, text):
         pat = re.compile(r"^(#define\s+(\w+)\s+|(\w+)\s*=\s*|const\s+(\w+)\s*=\s*)(-?\d+)(.*)$")
@@ -717,61 +912,99 @@ class Builder(object):
 
     # ---- messages ----
 
-    def message_for(self, area, kind, op, path, branch_kind, fix):
+    def subject_options(self, area, op, path, fix):
+        """Candidate subjects (plain sentences, none cut) for one change."""
         what, name, extra = op
-        stem = os.path.basename(path).split(".")[0]
-        noun = None
-        for n in NOUNS:
-            if n in name.lower() or upper(n) in name or n in name.lower().replace(" ", "_"):
-                noun = n
-                break
-        nw = words(noun) if noun else stem.replace("_", " ")
-        fn = name
-        r = self.r
-        constant = name.isupper()
+        stem = os.path.basename(path)
+        base = stem.split(".")[0]
+        if what in ("add", "improve"):
+            noun, tpl = extra
+            np_ = NOUN_PHRASE[noun]
+            bank = (IMPROVE_FIX if fix else IMPROVE).get(tpl) if what == "improve" else (ADD_FIX if fix else ADD).get(tpl)
+            if not bank:
+                bank = ADD[tpl]
+            return [p.format(np=np_) for p in bank]
         if what == "tweak":
             old, new = extra
             verb = "Raise" if new > old else "Lower"
+            return ["%s the %s to %d" % (verb, humanise_constant(name), new)]
+        if what == "retune":
+            noun = noun_of(name)
+            thing = NOUN_PHRASE[noun] if noun else "sensor"
             if fix:
-                subject = r.pick([
-                    "Fix %s timing out in the field: %s %s to %d",
-                    "Stop %s from failing on slow starts: %s %s to %d",
-                ]) % (nw, verb.lower(), fn, new)
-            else:
-                subject = r.pick(["%s %s from %d to %d", "%s %s (%d to %d)"]) % (verb, fn, old, new)
-        elif what == "add" and constant:
-            subject = r.pick(["Make the %s limits configurable", "Add timeout and retry limits for %s", "Add settings for %s"]) % nw
-        elif what == "add":
-            if fix:
-                subject = r.pick(["Handle a failed %s read in %s", "Fix %s reporting stale values (%s)", "Guard %s against bad frames in %s"]) % (nw, stem)
-            else:
-                bank = {
-                    "firmware": ["Add %s to the %s code", "Introduce %s for the %s path", "Add %s to %s"],
-                    "gateway": ["Add %s to the %s module", "Support %s in %s", "Add the %s helper to %s"],
-                    "dashboard": ["Add %s to the %s view", "Add %s to %s", "Show %s through %s"],
-                    "docs": ["Document %s", "Describe %s", "Write up %s"],
-                }[area]
-                tpl = r.pick(bank)
-                subject = tpl % ((fn, stem) if tpl.count("%s") == 2 else (fn if area != "docs" else nw,))
-        elif what == "retune":
-            subject = r.pick(["Retune the %s timings", "Retune %s after the field test", "Update the %s limits for the new hardware revision"]) % words(fn.lower())
-            if fix:
-                subject = "Fix %s timeouts on cold starts" % words(fn.lower())
-        elif what == "log":
-            subject = r.pick(["Log timing in %s", "Add debug output to %s", "Trace %s while we chase the field reports"]) % fn
-        else:  # remove
-            if area == "docs":
-                subject = "Remove the %s section" % fn.lower()
-            else:
-                subject = r.pick(["Remove unused %s", "Drop %s in favour of the shared helper", "Delete %s: nothing calls it"]) % fn
-        if len(subject) > 72:
-            subject = subject[:69].rstrip() + "..."
+                return ["Fix %s timeouts on cold starts" % thing, "Give %s more time to settle in the cold" % thing]
+            return ["Retune the %s timings" % thing, "Retune %s timeouts after the field test" % thing]
+        if what == "log":
+            noun = noun_of(name)
+            role = role_of(name)
+            if noun:
+                thing = NOUN_PHRASE[noun] + ((" " + role) if role else "")
+                return ["Log when the %s runs" % thing, "Add debug output to the %s" % thing, "Trace the %s for field debugging" % thing]
+            return ["Add debug output to %s" % stem, "Log the main steps of %s" % stem]
+        # remove
+        if area == "docs":
+            noun = noun_of(name)
+            thing = (NOUN_PHRASE[noun] + " readings") if noun else name.lower()
+            return ["Remove the %s section" % thing, "Drop the outdated %s section" % thing]
+        noun = noun_of(name)
+        role = role_of(name)
+        if noun and role:
+            thing = NOUN_PHRASE[noun] + " " + role
+            return ["Remove the unused %s" % thing, "Drop the %s: nothing calls it" % thing, "Delete the dead %s" % thing]
+        return ["Remove dead code from %s" % stem, "Clean up unused code in %s" % stem]
+
+    def message_for(self, area, kind, op, path, branch_kind, fix, release=None):
+        r = self.r
+        stem = os.path.basename(path).split(".")[0]
+        options = self.subject_options(area, op, path, fix)
+        chosen = None
+        tried = []
+        for _ in range(16):
+            subject = r.pick(options)
+            roll = r.below(100)
+            suffix = ""
+            if release:
+                pass
+            elif roll < 11 and area != "docs":
+                subject = AREA_PREFIX[area] + ": " + decap(subject)
+            elif roll < 17 and stem in SCOPE_STEMS and stem.replace("_", " ") not in subject.lower():
+                subject = stem + ": " + decap(subject)
+            elif roll < 24:
+                suffix = " (#%d)" % (100 + r.below(900))
+            head = "Backport to %s: " % release if release else ""
+            full = head + (decap(subject) if release else subject) + suffix
+            if len(full) > 64:
+                full = head + (decap(subject) if release else subject)
+            if len(full) > 68:
+                continue
+            tried.append(full)
+            if self.subjects[full] == 0:
+                chosen = full
+                break
+        if chosen is None:
+            for full in tried:
+                if self.subjects[full] < 2:
+                    chosen = full
+                    break
+        if chosen is None:
+            chosen = tried[0] if tried else (("Backport to %s: " % release if release else "") + "Tidy " + stem)
+            chosen = self.unique(chosen)
         body = ""
-        if r.chance(0.38):
+        if r.chance(0.3):
             body = "\n\n" + r.pick(REASONS[area])
-            if r.chance(0.3):
+            if fix and r.chance(0.5):
+                body += "\n\nFixes #%d" % (100 + r.below(900))
+            elif r.chance(0.2):
                 body += "\n\nRefs: #%d" % (100 + r.below(900))
-        return subject[0].upper() + subject[1:] + body
+        return chosen + body
+
+    def unique(self, subject):
+        """A subject that is used fewer than twice: a reference to an issue makes it different."""
+        while self.subjects[subject] >= 2:
+            self.issue_number += 7
+            core = re.sub(r" \(#\d+\)$", "", subject)
+            subject = "%s (#%d)" % (core, self.issue_number)
+        return subject
 
     # ---- one ordinary commit on a branch ----
 
@@ -809,8 +1042,8 @@ class Builder(object):
                 # a cross-team fix: the long file has many hands
                 who = self.author_of(self.r.pick(self.areas), None)
             text = b.state[path]
-            op = self.r.weighted([("add", 5), ("tweak", 4), ("log", 1), ("remove", 1), ("retune", 2)])
-            fn = {"add": self.op_add, "tweak": self.op_tweak, "log": self.op_logline, "remove": self.op_remove, "retune": self.op_retune}[op]
+            op = self.r.weighted([("add", 12), ("improve", 7), ("tweak", 1), ("log", 3), ("remove", 3), ("retune", 1)])
+            fn = {"add": self.op_add, "improve": self.op_improve, "tweak": self.op_tweak, "log": self.op_logline, "remove": self.op_remove, "retune": self.op_retune}[op]
             res = fn(path, text)
             if res is None:
                 continue
@@ -818,10 +1051,8 @@ class Builder(object):
             changes = {path: new_text}
             b.state[path] = new_text
             fix = b.name.startswith("fix/") or (b.kind == "release")
-            msg = self.message_for(area, b.kind, desc, path, b.kind, fix)
-            if b.kind == "release":
-                first, _, rest = msg.partition("\n")
-                msg = "Backport: " + first[0].lower() + first[1:] + (("\n" + rest) if rest else "")
+            release = b.name.split("/", 1)[1] if b.kind == "release" else None
+            msg = self.message_for(area, b.kind, desc, path, b.kind, fix, release)
             # sometimes a second file changes with it (a test or a doc)
             if self.r.chance(0.18) and area in ("gateway", "firmware", "dashboard"):
                 other = "docs/protocol.md" if "docs" in self.areas and "docs/protocol.md" in b.state else None
@@ -838,7 +1069,8 @@ class Builder(object):
 
     def sweep_commit(self, b):
         """One commit that adds the same sensor to many files of every area: a change of 6 to 12 files."""
-        noun = self.r.pick(["uv_index", "lux", "soil_moisture", "dew_point", "pm25", "lightning_dist", "cloud_base"])
+        noun = ["uv_index", "lux", "soil_moisture", "dew_point", "pm25", "lightning_dist", "cloud_base"][self.sweeps % 7]
+        self.sweeps += 1
         who = self.author_of(self.areas[0], None)
         changes = {}
         for path in sorted(FILES):
@@ -856,7 +1088,7 @@ class Builder(object):
         if len(changes) < 3:
             return self.tiny_commit(b, who)
         b.state.update(changes)
-        msg = "Support %s readings end to end\n\nThe station sends it, the gateway decodes and stores it, and the dashboard\nshows it. The sensor is optional: stations without it report nothing." % words(noun)
+        msg = "Support %s readings end to end\n\nThe station sends it, the gateway decodes and stores it, and the dashboard\nshows it. The sensor is optional: stations without it report nothing." % NOUN_PHRASE[noun]
         self.commit(b, who, msg, changes)
         b.made += 1
 
@@ -865,7 +1097,7 @@ class Builder(object):
         if "firmware" in self.areas and self.r.chance(0.4):
             path = "firmware/include/config.h"
             text = re.sub(r"(RADIO_CHANNEL )(\d+)", lambda m: m.group(1) + str((int(m.group(2)) % 12) + 1), b.state[path])
-            msg = "Move the radio to the next channel"
+            msg = "Use radio channel %s to avoid the neighbour's mesh" % re.search(r"RADIO_CHANNEL (\d+)", text).group(1)
         else:
             path = ".gitignore"
             ext = self.r.pick(["log", "tmp", "bak", "orig", "swp", "out", "pyc", "map", "lst", "dump"])
@@ -1103,14 +1335,15 @@ class Builder(object):
                         b.keep_ref = True
                         self.kept.append(b)
                     continue
-            if roll < 26 and releases:
+            if roll < 26 and releases and x < 0.85:
                 rb = r.pick(releases)
-                if rb.live:
+                if rb.live and rb.made < 5:
                     self.ordinary_commit(rb)
                     continue
             if roll < 28 and releases and x > 0.5:
                 rb = r.pick(releases)
-                if rb.made >= 2 and rb.made % 3 == 0:
+                if rb.made == 3 and getattr(rb, "merged_at", None) != rb.made:
+                    rb.merged_at = rb.made
                     self.merge(rb, main, 0)
                     rb.live = True  # release branches live on
                     rb.base_state = dict(rb.state)

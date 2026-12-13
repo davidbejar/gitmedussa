@@ -28,7 +28,7 @@
 //! | `mouse down\|up\|move X Y [right] [held]` | sends a pointer event at window point (X, Y); `held` on a move says the left button is down (a drag) |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
-//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `about`, `blame` (off, waiting, running, done) |
+//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done) |
 
 use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, ViewKind};
 use gitmedussa_core::ObjectId;
@@ -85,6 +85,61 @@ pub enum PointerKind {
     Down,
     Up,
     Move,
+}
+
+/// What the command line of the example says.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Args {
+    /// The repository folder, if one was given.
+    pub folder: Option<std::path::PathBuf>,
+    /// The window size in points, if `--size WIDTHxHEIGHT` was given.
+    pub size: Option<(f32, f32)>,
+}
+
+/// Reads the arguments after the program name. The error is the sentence the example prints.
+pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut out = Args::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg == "--size" {
+            let value = args.next().unwrap_or_default();
+            let parsed = value
+                .split_once('x')
+                .and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))
+                .filter(|(w, h)| *w > 0.0 && *h > 0.0);
+            out.size = Some(parsed.ok_or("--size needs WIDTHxHEIGHT, for example 1440x900")?);
+        } else if out.folder.is_none() && !arg.starts_with("--") {
+            out.folder = Some(std::path::PathBuf::from(arg));
+        } else {
+            return Err(format!("unknown argument `{arg}`"));
+        }
+    }
+    Ok(out)
+}
+
+/// What a line of standard input asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    /// An empty line: ignored.
+    Blank,
+    /// `quit`: answer `OK bye` and end.
+    Quit,
+    /// A line that is not a command: answer `ERR` and this sentence.
+    Bad(String),
+    /// A command to run on the window.
+    Run(Command),
+}
+
+/// Sorts one line of standard input.
+pub fn classify(line: &str) -> Line {
+    if line.trim().is_empty() {
+        return Line::Blank;
+    }
+    match parse(line) {
+        Ok(Command::Quit) => Line::Quit,
+        Ok(command) => Line::Run(command),
+        Err(error) => Line::Bad(error),
+    }
 }
 
 /// Reads one line. The error is the sentence the example prints after `ERR`.
@@ -283,12 +338,11 @@ pub fn apply(
         Command::Search(text) => {
             let text = text.clone();
             window
-                .update(cx, |main, window, cx| {
+                .update(cx, |main, _, cx| {
                     let input = main.search_input();
                     input.update(cx, |input, cx| input.set_text(&text, cx));
                     let graph = main.graph().ok_or("no repository is shown")?;
                     graph.update(cx, |graph, cx| graph.set_search_query(&text, cx));
-                    let _ = window;
                     Ok(format!("search `{text}`"))
                 })
                 .map_err(gone)?
@@ -526,11 +580,24 @@ pub fn apply(
                         })
                     })
                     .unwrap_or(-1);
+                // The rows of the finder's REPOSITORIES group show the path of an open tab or a
+                // recent repository: the picture tooling saves a finder picture only when this is 0.
+                let finder_repos: usize = main
+                    .finder_view()
+                    .map(|view| {
+                        view.read(cx)
+                            .group_counts()
+                            .iter()
+                            .filter(|(title, _)| title == "REPOSITORIES")
+                            .map(|(_, total)| *total)
+                            .sum()
+                    })
+                    .unwrap_or(0);
                 let blame = main
                     .history_file_view()
                     .map_or("none".to_string(), |view| format!("{:?}", view.read(cx).blame_status()));
                 Ok(format!(
-                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} about={} blame={} left_open={} tabs={}",
+                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={}",
                     main.load_finished(),
                     main.commits_loaded(),
                     main.has_diff(),
@@ -539,6 +606,7 @@ pub fn apply(
                     files,
                     main.file_menu().is_some(),
                     main.finder_view().is_some(),
+                    finder_repos,
                     main.about_card().is_some(),
                     blame.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("none"),
                     main.left_panel_open(cx),
@@ -600,6 +668,32 @@ mod parse_tests {
                 blame: true
             })
         );
+    }
+
+    #[test]
+    fn the_arguments_are_a_size_and_a_folder() {
+        let args = |list: &[&str]| parse_args(list.iter().map(|s| s.to_string()));
+        assert_eq!(args(&[]), Ok(Args::default()));
+        assert_eq!(
+            args(&["--size", "1440x900", "/some/folder"]),
+            Ok(Args {
+                folder: Some("/some/folder".into()),
+                size: Some((1440.0, 900.0))
+            })
+        );
+        assert!(args(&["--size"]).is_err());
+        assert!(args(&["--size", "wide"]).is_err());
+        assert!(args(&["--size", "0x900"]).is_err());
+        assert!(args(&["--frobnicate"]).is_err());
+        assert!(args(&["one", "two"]).is_err());
+    }
+
+    #[test]
+    fn a_line_of_input_is_blank_quit_bad_or_a_command() {
+        assert_eq!(classify("  \n"), Line::Blank);
+        assert_eq!(classify("quit"), Line::Quit);
+        assert_eq!(classify("wip"), Line::Run(Command::Wip));
+        assert!(matches!(classify("row x"), Line::Bad(_)));
     }
 
     #[test]

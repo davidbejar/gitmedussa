@@ -16,8 +16,12 @@
 //! `READY` when the window shows a loaded repository (or the welcome screen), then `OK ...` or
 //! `ERR ...` for every command. Standard input closing ends the program.
 //!
-//! Not covered by a test (program entry, window size and placement: the standing exception of
-//! 2026-12-04). The commands are, in `tests/screenshot_scenes.rs`.
+//! Under the standing exception of 2026-12-04 (code the test platform cannot observe), and only
+//! this: `main` (the program entry, the settings guard, the window size and placement, the choice
+//! of the start state), the standard-input reader thread, and `drive` (the wait for the first load
+//! and the loop that prints `READY` and the answers). Everything with logic is in `scenes.rs` and
+//! tested in `tests/screenshot_scenes.rs`: the argument parser (`parse_args`), the sorting of a
+//! line (`classify`) and every command (`parse`, `apply`).
 
 mod scenes;
 
@@ -32,34 +36,20 @@ use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
 use gpui::{point, px, size, App, Bounds, QuitMode, WindowBounds, WindowHandle};
 use std::io::BufRead;
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 fn main() -> ExitCode {
-    let mut folder: Option<PathBuf> = None;
-    let mut window_size: Option<(f32, f32)> = None;
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--size" {
-            let value = args.next().unwrap_or_default();
-            let parsed = value
-                .split_once('x')
-                .and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)));
-            match parsed {
-                Some(pair) => window_size = Some(pair),
-                None => {
-                    eprintln!("screenshot-scenes: --size needs WIDTHxHEIGHT, for example 1440x900");
-                    return ExitCode::from(2);
-                }
-            }
-        } else if folder.is_none() && !arg.starts_with("--") {
-            folder = Some(PathBuf::from(arg));
-        } else {
-            eprintln!("screenshot-scenes: unknown argument `{arg}`");
+    let scenes::Args {
+        folder,
+        size: window_size,
+    } = match scenes::parse_args(std::env::args().skip(1)) {
+        Ok(args) => args,
+        Err(error) => {
+            eprintln!("screenshot-scenes: {error}");
             return ExitCode::from(2);
         }
-    }
+    };
     let isolated = std::env::var_os(gitmedussa_core::settings::OVERRIDE_VAR)
         .is_some_and(|value| !value.is_empty());
     if !isolated {
@@ -169,21 +159,19 @@ fn drive(
             .await;
         println!("READY");
         while let Some(line) = commands.next().await {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let command = match scenes::parse(&line) {
-                Ok(command) => command,
-                Err(error) => {
+            let command = match scenes::classify(&line) {
+                scenes::Line::Blank => continue,
+                scenes::Line::Bad(error) => {
                     println!("ERR {error}");
                     continue;
                 }
+                scenes::Line::Quit => {
+                    println!("OK bye");
+                    cx.update(|cx| cx.quit());
+                    return;
+                }
+                scenes::Line::Run(command) => command,
             };
-            if command == scenes::Command::Quit {
-                println!("OK bye");
-                cx.update(|cx| cx.quit());
-                return;
-            }
             let reply = cx.update(|cx| scenes::apply(&command, window, cx));
             match reply {
                 Ok(text) => println!("OK {text}"),

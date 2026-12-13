@@ -237,6 +237,17 @@ fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
     assert!(main.read_with(cx, |m, _| m.about_card().is_none()));
     assert!(run(cx, window, "finder").is_ok());
     assert!(main.read_with(cx, |m, _| m.finder_view().is_some()));
+    // Before anything is typed the finder lists the open tab with its path.
+    let state = run(cx, window, "state").unwrap();
+    let repos = |state: &str| -> usize {
+        state
+            .split_whitespace()
+            .find_map(|part| part.strip_prefix("finder_repos="))
+            .expect("state names finder_repos")
+            .parse()
+            .unwrap()
+    };
+    assert!(repos(&state) >= 1, "{state}");
     assert!(run(cx, window, "type Second").is_ok());
     let finder = main.read_with(cx, |m, _| m.finder_view().unwrap());
     assert_eq!(finder.read_with(cx, |f, cx| f.query(cx)), "Second");

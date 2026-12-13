@@ -21,6 +21,7 @@ Python 3.9 or later.
 import argparse
 import json
 import os
+import re
 import selectors
 import shutil
 import subprocess
@@ -57,6 +58,44 @@ def git(repo, *args):
     return out.stdout
 
 
+HUNK_LINES = (10, 30)  # the changed lines (added plus removed) of the diff that is shown
+HUNK_MIN_ADDED, HUNK_MIN_REMOVED = 3, 2
+CONSTANT_LINE = re.compile(r"\s*(#define\b|const\s+\w+\s*=|\w+\s*=\s*-?\d+\b)")
+
+
+def find_hunk_commit(repo, limit=400):
+    """A commit whose diff is worth showing in the split view: one code file (C, Python or
+    JavaScript) changed by 10 to 30 lines, with at least 3 added and 2 removed, and at least six
+    of those lines real code (not constants), so that the old and new sides and the word marks
+    show something. Of the candidates the most balanced (most lines on the thinner side) wins, the
+    newest first among equals. None when there is none."""
+    current, files, candidates = None, [], []
+
+    def close():
+        if current and len(files) == 1:
+            added, removed, path = files[0]
+            if path.endswith((".c", ".py", ".js")) and added >= HUNK_MIN_ADDED and removed >= HUNK_MIN_REMOVED \
+                    and HUNK_LINES[0] <= added + removed <= HUNK_LINES[1]:
+                candidates.append((current, added, removed))
+
+    for line in git(repo, "log", "--branches", "--no-merges", "-n", str(limit), "--numstat", "--format=@%H").split("\n"):
+        if line.startswith("@"):
+            close()
+            current, files = line[1:], []
+        elif line.strip():
+            added, deleted, path = (line.split("\t") + ["", "", ""])[:3]
+            files.append((int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0, path))
+    close()
+    best, best_score = None, -1
+    for sha, added, removed in candidates:
+        body = [l[1:] for l in git(repo, "show", "--format=", "-U0", sha).split("\n")
+                if l[:1] in "+-" and l[:3] not in ("+++", "---")]
+        code = [l for l in body if l.strip() and not CONSTANT_LINE.match(l)]
+        if len(code) >= 6 and min(added, removed) > best_score:
+            best, best_score = sha, min(added, removed)
+    return best
+
+
 def resolve_picks(repo):
     """The commit ids the shots refer to, found in the repository. Missing ones are left out."""
     picks = {}
@@ -80,18 +119,7 @@ def resolve_picks(repo):
         best = current
     if best:
         picks["multi"] = best
-    # a modest change to one C file: a diff that fits on the screen
-    current, files = None, []
-    found = None
-    for line in git(repo, "log", "--all", "--no-merges", "-n", "400", "--numstat", "--format=@%H").split("\n"):
-        if line.startswith("@"):
-            if current and len(files) == 1 and files[0][2].endswith(".c") and files[0][0] >= 3 and files[0][1] >= 3 and files[0][0] + files[0][1] <= 40:
-                found = found or current
-            current, files = line[1:], []
-        elif line.strip():
-            added, deleted, path = (line.split("\t") + ["", "", ""])[:3]
-            files.append((int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0, path))
-    picks["diffc"] = found or picks["head"]
+    picks["diffc"] = find_hunk_commit(repo) or picks["head"]
     stash_parent = git(repo, "rev-parse", "--verify", "-q", "stash@{0}^1").strip() if git(repo, "stash", "list").strip() else ""
     if stash_parent:
         picks["stash_parent"] = stash_parent
@@ -105,7 +133,8 @@ def resolve_picks(repo):
 
 class Shot(object):
     def __init__(self, name, kind, size, uses, setup=(), settings=None, tabs=0, settle=0.8,
-                 steps=None, extra_redactions=(), note="", expect=None):
+                 steps=None, extra_redactions=(), note="", expect=None, post_expect=None,
+                 crop=None, guide_only=False, caption="", no_repo=False, callouts=()):
         self.name = name
         self.kind = kind  # "still" or "animation"
         self.size = size
@@ -118,6 +147,14 @@ class Shot(object):
         self.extra_redactions = list(extra_redactions)  # (left, top, right, bottom) in points
         self.note = note
         self.expect = expect or {}  # what `state` must say before the picture is taken
+        # What `state` must say right after the capture: if it does not, the picture is refused and
+        # not saved (the finder: no row may show the path of an open tab or a recent repository).
+        self.post_expect = post_expect or {}
+        self.crop = crop  # (left, top, right, bottom) in points, applied after the redactions
+        self.guide_only = guide_only  # never for the README
+        self.caption = caption  # required text under a guide-only animation; {count} is the commit count
+        self.no_repo = no_repo  # the welcome screen: no repository, no tab, an empty recent list; no path to measure
+        self.callouts = list(callouts)  # (number, x, y) in points, drawn after the redactions
 
 
 def scroll_steps(context):
@@ -158,11 +195,36 @@ def panel_steps(context):
     return steps
 
 
+# What the numbers mean (shots.md): 1 the tabs, 2 the toolbar and search box, 3 the left panel (refs),
+# 4 the graph, 5 the details panel, 6 the status bar. Points in the 1440 x 900 window; a guess from
+# the earlier screenshots, corrected with `--callout N=X,Y` after looking at the first capture.
+OVERVIEW_CALLOUTS = [(1, 120.0, 52.0), (2, 1200.0, 92.0), (3, 120.0, 330.0), (4, 700.0, 330.0),
+                     (5, 1330.0, 330.0), (6, 1100.0, 887.0)]
+SCROLL_CAPTION = ("A scripted scroll through the {count}-commit demo repository, captured one frame at a time and "
+                  "played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.")
+# A query that no repository name can match: none of "aurora-station", "aurora-dashboard" and
+# "aurora-gateway" has an m, so the finder's repository rows cannot match it. The code does not
+# rely on that: it saves the picture only if `state` reports no repository row (finder_repos=0).
+FINDER_QUERY = "mode"
+# Where the blame gutter (author, age, commit, colour bar, line numbers) is in the file-history
+# window, in points: a measured guess from the earlier screenshots. Check the first picture;
+# `--crop blame-gutter=L,T,R,B` corrects it without editing the code.
+TAB_BAR_CROP = (0.0, 0.0, 560.0, 76.0)
+BLAME_GUTTER_CROP = (540.0, 178.0, 1010.0, 440.0)
+
+
 def shots():
-    """The twelve stills and three animations of the plan (tools/screenshots/shots.md)."""
+    """The twenty stills and three animations of the plan (tools/screenshots/shots.md)."""
     return [
         Shot("overview", "still", HERO_SIZE, "README hero; user guide: the main window",
              tabs=2, settle=1.5, note="three tabs, nothing selected, the uncommitted row at the top of the graph"),
+        Shot("overview-callouts", "still", HERO_SIZE, "user guide: the main window with numbered callouts 1 to 6",
+             tabs=2, settle=1.5, callouts=OVERVIEW_CALLOUTS,
+             note="the same window as `overview` with numbered circles; the positions are a guess to be corrected "
+                  "after the first capture (--callout N=X,Y); see shots.md for what each number points at"),
+        Shot("graph-lanes", "still", STANDARD_SIZE, "README close-up; user guide: lanes and labels in the graph",
+             setup=["scroll-row 0", "left off", "right off"], settle=1.5,
+             note="both panels collapsed so the graph has the width: lanes, merges, branch and tag labels at the top of the history"),
         Shot("details", "still", STANDARD_SIZE, "README features; user guide: commit details",
              setup=["commit {multi}"], settings={"details.layout": "tree"}, settle=1.5,
              expect={"details": "true", "files": lambda v: int(v) >= 5}),
@@ -172,6 +234,9 @@ def shots():
         Shot("diff-unified", "still", STANDARD_SIZE, "user guide: the diff, unified layout",
              setup=["commit {diffc}", "file 0"], settings={"diff.mode": "unified", "diff.word": "on"}, settle=1.8,
              expect={"diff": "true"}),
+        Shot("diff-inline", "still", STANDARD_SIZE, "user guide: the diff, inline layout",
+             setup=["commit {diffc}", "file 0"], settings={"diff.mode": "inline", "diff.word": "on"}, settle=1.8,
+             expect={"diff": "true"}),
         Shot("uncommitted", "still", STANDARD_SIZE, "user guide: uncommitted changes",
              setup=["scroll-row 0", "wip"], settle=1.5),
         Shot("stash-row", "still", STANDARD_SIZE, "user guide: stashes in the graph",
@@ -180,20 +245,41 @@ def shots():
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",
              setup=["search wind"], settle=2.5),
         Shot("finder", "still", STANDARD_SIZE, "user guide: the finder",
-             setup=["commit {merge}", "finder", "type sampl"], settle=1.0, expect={"finder": "true"},
-             note="the finder shows the path of open tabs and recents: check the first picture and add rectangles to extra_redactions"),
+             setup=["commit {merge}", "finder", "type " + FINDER_QUERY], settle=1.0,
+             expect={"finder": "true", "finder_repos": "0"}, post_expect={"finder": "true", "finder_repos": "0"},
+             note="the rule is in code: the picture is saved only if `state` reports finder_repos=0, "
+                  "that is no row of the repositories group (the rows that show an open tab's or a recent repository's path)"),
         Shot("history-blame", "still", STANDARD_SIZE, "README features; user guide: file history and blame",
              setup=["history {head} " + LONG_FILE + " blame"], settle=1.0,
              expect={"history": "true", "blame": "Done"}),
+        Shot("blame-gutter", "still", STANDARD_SIZE, "README close-up; user guide: the blame gutter",
+             setup=["history {head} " + LONG_FILE + " blame"], settle=1.0,
+             expect={"history": "true", "blame": "Done"}, crop=BLAME_GUTTER_CROP,
+             note="a crop of the history-blame window (redaction first, crop after); the rectangle is a guess: check it"),
         Shot("context-menu", "still", STANDARD_SIZE, "user guide: the right-click menu on a file",
              setup=["commit {multi}", "wait 2", "mouse move {menu_x} {menu_y}", "mouse down {menu_x} {menu_y} right",
                     "mouse up {menu_x} {menu_y} right"], settle=1.0, expect={"menu": "true"},
              note="the pointer position of the file row is a guess (RIGHT_CLICK_OFFSET): look at the first picture and pass --menu-at X,Y"),
         Shot("panels-collapsed", "still", STANDARD_SIZE, "user guide: the panels",
              setup=["commit {merge}", "left off", "right off"], settle=1.0),
-        Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8, expect={"about": "true"}),
-        Shot("scroll", "animation", ANIMATION_SIZE, "README; user guide: the graph", steps=scroll_steps,
-             setup=["commit {merge}"]),
+        Shot("left-panel", "still", STANDARD_SIZE, "user guide: the left panel",
+             setup=["commit {merge}", "mouse move {filter_x} {filter_y}", "mouse down {filter_x} {filter_y}",
+                    "mouse up {filter_x} {filter_y}", "type feat"], settle=1.0,
+             note="clicks the filter box at a guessed position (filter_x, filter_y in run_shot); check the first picture"),
+        Shot("command-palette", "still", STANDARD_SIZE, "user guide: the command palette",
+             setup=["commands"], settle=1.0, expect={"finder": "true"},
+             note="the greyed-out write commands show what is not built yet"),
+        Shot("welcome", "still", STANDARD_SIZE, "user guide: the welcome screen (no repository open)",
+             no_repo=True, settle=1.0, expect={"tabs": "0"}, post_expect={"tabs": "0"},
+             note="no repository, no tab and an empty recent list (a fresh settings folder), so no path shows; "
+                  "the status bar has no repository path, so there is nothing to measure"),
+        Shot("tab-bar", "still", STANDARD_SIZE, "user guide: the tabs (a close-up)", tabs=2, settle=1.0,
+             crop=TAB_BAR_CROP, note="three tabs, cropped to the title bar and the tab strip; the pointer guard keeps a tooltip away"),
+        Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8, expect={"about": "true"},
+             note="built with GITMEDUSSA_COMMIT=45fa4897: the card reads Version 0.5.1 (45fa489)"),
+        Shot("scroll", "animation", ANIMATION_SIZE, "user guide only (never the README): the graph while scrolling",
+             steps=scroll_steps, setup=["commit {merge}"], guide_only=True, caption=SCROLL_CAPTION,
+             note="GUIDE ONLY. Not for the README and never a proof of speed; the caption is required"),
         Shot("open-commit-diff", "animation", ANIMATION_SIZE, "README; user guide: commit details and diff",
              steps=open_diff_steps),
         Shot("panels", "animation", ANIMATION_SIZE, "user guide: the panels", steps=panel_steps,
@@ -202,17 +288,24 @@ def shots():
 
 
 def spare_shots():
-    """Extra stills of section 10 of the fact base, made only when asked for with --only."""
+    """Extra stills made only when asked for with --only."""
     return [
-        Shot("command-palette", "still", STANDARD_SIZE, "user guide: the command palette",
-             setup=["commands"], settle=1.0, expect={"finder": "true"}, note="the greyed-out write commands show what is not built yet"),
         Shot("history-diff", "still", STANDARD_SIZE, "user guide: file history, diff side",
              setup=["history {head} " + LONG_FILE], settle=1.5, expect={"history": "true"}),
-        Shot("left-panel", "still", STANDARD_SIZE, "user guide: the left panel",
-             setup=["commit {merge}", "mouse move {filter_x} {filter_y}", "mouse down {filter_x} {filter_y}",
-                    "mouse up {filter_x} {filter_y}", "type feat"], settle=1.0,
-             note="clicks the filter box at a guessed position (FILTER_AT); check the first picture"),
     ]
+
+
+def chosen_shots(only):
+    """The shots to make: the main list, or the named ones (spares included). An unknown name
+    raises ValueError, so a typo is not a silent empty run."""
+    everything = shots() + spare_shots()
+    if not only:
+        return shots()
+    known = {s.name for s in everything}
+    unknown = [name for name in only if name not in known]
+    if unknown:
+        raise ValueError("unknown picture name(s): %s. Known: %s" % (", ".join(unknown), ", ".join(sorted(known))))
+    return [s for s in everything if s.name in only]
 
 
 # --------------------------------------------------------------------------------------------
@@ -238,7 +331,7 @@ def launch_plan(shot, binary, repo, companions, work):
     if shot.tabs == 0:
         tab_paths = []
     argv = [binary, "--size", "%dx%d" % (shot.size[0], shot.size[1])]
-    if shot.tabs == 0:
+    if shot.tabs == 0 and not shot.no_repo:
         argv.append(repo)
     env_extra = {"GITMEDUSSA_SETTINGS_DIR": settings_dir}
     return {
@@ -357,10 +450,73 @@ def parse_kv(reply):
     return out
 
 
-def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None):
-    """The real thing for one picture. Captures only the window of the process started here."""
-    from PIL import Image
+class PictureRefused(Exception):
+    """A picture was taken but must not be saved: the window showed something it must not."""
 
+
+def state_matches(seen, expect):
+    return all((want(seen.get(key, "")) if callable(want) else seen.get(key) == want) for key, want in expect.items())
+
+
+def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=None, pointer_timeout=30.0):
+    """One guarded picture of the window with id `window_id` (the window of `rig`'s process):
+
+    1. the window of the process is looked up again and must still have this id (O1);
+    2. the pointer must be outside the window (it waits up to 30 s, then fails): a hover text such as
+       a tab's tooltip shows a full path outside the redacted box;
+    3. the window is captured, the raw capture is deleted at once, and the pointer is checked again;
+    4. `shot.post_expect` is read from `state` right after the capture; if the window does not say
+       it, the picture is refused and never reaches the disk (the finder: no row of the repositories
+       group, whose rows show paths);
+    5. the measured start of the folder name is compared with the picture, the start of the status-bar
+       path and the extra rectangles are covered, then the callouts are drawn and the crop is made.
+    Returns the finished image (a pure function of the capture, so a test can run it on stubs)."""
+
+    def locate():
+        return shotlib.window_bounds(rig.pid)
+
+    shotlib.wait_for_clear_pointer(window_id, locate, shotlib.pointer_position, timeout=pointer_timeout)
+    try:
+        image = shotlib.capture_window(window_id, raw_path)
+    finally:
+        try:
+            os.remove(raw_path)  # the raw capture shows the whole path: it does not stay on disk
+        except OSError:
+            pass
+    found = locate()
+    if not found or found[0] != window_id:
+        raise shotlib.PointerError("the window changed during the capture")
+    if shotlib.pointer_over(found[1], shotlib.pointer_position()):
+        raise shotlib.PointerError("the pointer moved over the window during the capture")
+    if shot.post_expect:
+        seen = parse_kv(rig.send("state"))
+        if not state_matches(seen, shot.post_expect):
+            raise PictureRefused("%s: the window says %r after the capture, not %r: not saved"
+                                 % (shot.name, {k: seen.get(k) for k in shot.post_expect}, sorted(shot.post_expect)))
+    scale = shotlib.scale_of(image.width, window_w)
+    if shot.kind == "animation":
+        image = image.convert("RGB")
+    boxes = []
+    if shot.no_repo:
+        # No repository: the status bar has no path. Whatever text is found at its left is covered whole.
+        try:
+            boxes.append(shotlib.redact_status_path(image, scale, None))
+        except shotlib.RedactionError:
+            pass
+    else:
+        shotlib.check_measurement(image, scale, float(measured["status_text_end"]))
+        boxes.append(shotlib.redact_status_path(image, scale, float(measured["status_prefix_end"])))
+    boxes += shotlib.redact_rects(image, shot.extra_redactions, scale)
+    marks = callouts if callouts is not None else shot.callouts
+    if marks:
+        shotlib.annotate(image, marks, scale, avoid=boxes)
+    if shot.crop:
+        image = shotlib.crop_points(image, shot.crop, scale)
+    return image
+
+
+def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None, callouts=None):
+    """The real thing for one picture. Captures only the window of the process started here."""
     plan = launch_plan(shot, binary, repo, companions, work)
     rig = Rig(plan)
     try:
@@ -390,26 +546,12 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None)
             send_retrying(rig, fill(command, picks, context))
         if shot.expect:
             wait_for_state(rig, shot.expect)
-        measured = parse_kv(rig.send("measure"))
-        prefix_end = float(measured["status_prefix_end"])
+        measured = {} if shot.no_repo else parse_kv(rig.send("measure"))
         raw_path = os.path.join(work, shot.name + "-raw.png")
         os.makedirs(out_dir, exist_ok=True)
 
-        text_end = float(measured["status_text_end"])
-
         def grab():
-            image = shotlib.capture_window(window_id, raw_path)
-            try:
-                os.remove(raw_path)  # the raw capture shows the whole path: it does not stay on disk
-            except OSError:
-                pass
-            scale = shotlib.scale_of(image.width, window_w)
-            if shot.kind == "animation":
-                image = image.convert("RGB")
-            shotlib.check_measurement(image, scale, text_end)
-            shotlib.redact_status_path(image, scale, prefix_end)
-            shotlib.redact_rects(image, shot.extra_redactions, scale)
-            return image
+            return take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts)
 
         if shot.kind == "still":
             time.sleep(shot.settle)
@@ -433,6 +575,14 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None)
         gif_size, gif_width, _ = shotlib.fit_animation(frames, holds, gif, MAX_ANIMATION_BYTES, "gif", widths=(960, 800, 720, 640, 560))
         result["gif"] = gif
         result["gif_bytes"] = gif_size
+        if shot.caption:
+            count = parse_kv(rig.send("state")).get("commits", "?")
+            caption = shot.caption.format(count=count)
+            caption_file = os.path.join(out_dir, shot.name + ".caption.txt")
+            with open(caption_file, "w", encoding="utf-8") as f:
+                f.write(caption + "\n")
+            result["caption_file"] = caption_file
+            result["guide_only"] = shot.guide_only
         return result
     finally:
         rig.close()
@@ -465,7 +615,7 @@ def command_plan(args):
     try:
         repo = args.repo or "<demo>/aurora-station"
         companions = ["<demo>/aurora-dashboard", "<demo>/aurora-gateway"]
-        for shot in shots():
+        for shot in chosen_shots(getattr(args, "only", None)):
             plan = launch_plan(shot, args.binary or "<screenshot-scenes>", repo, companions, work)
             print("%s (%s, %dx%d points): %s" % (shot.name, shot.kind, shot.size[0], shot.size[1], shot.uses))
             print("  launch: %s" % " ".join(plan["argv"]))
@@ -475,6 +625,14 @@ def command_plan(args):
             if shot.steps:
                 steps = shot.steps({})
                 print("  animation: %d steps, playback %d fps" % (len(steps), PLAYBACK_FPS))
+            if shot.guide_only:
+                print("  GUIDE ONLY, never the README. Required caption: %s" % shot.caption)
+            if shot.crop:
+                print("  crop (points): %s" % (shot.crop,))
+            if shot.callouts:
+                print("  callouts: %s" % (shot.callouts,))
+            if shot.post_expect:
+                print("  saved only if, right after the capture, state says: %s" % sorted(shot.post_expect.items()))
             if shot.note:
                 print("  note: %s" % shot.note)
     finally:
@@ -496,9 +654,43 @@ def command_check_permission(args):
     return 0
 
 
+def parse_point_list(text, count):
+    values = [float(v) for v in text.split(",")]
+    if len(values) != count:
+        raise ValueError("`%s` needs %d numbers separated by commas" % (text, count))
+    return values
+
+
+def apply_overrides(chosen, args):
+    """`--crop NAME=L,T,R,B` and `--callout N=X,Y` correct the guessed rectangles and positions
+    after a look at the first capture, without editing the code. Raises ValueError on a mistake."""
+    for item in args.crop or []:
+        name, _, rect = item.partition("=")
+        match = [s for s in chosen if s.name == name and s.crop]
+        if not match:
+            raise ValueError("--crop %s: no such picture with a crop among the chosen ones" % name)
+        match[0].crop = tuple(parse_point_list(rect, 4))
+    marks = {}
+    for item in args.callout or []:
+        number, _, point = item.partition("=")
+        x, y = parse_point_list(point, 2)
+        marks[int(number)] = (int(number), x, y)
+    if marks:
+        for shot in chosen:
+            if shot.callouts:
+                shot.callouts = [marks.get(n, (n, x, y)) for n, x, y in shot.callouts]
+
+
 def command_run(args):
     if not args.repo or not args.out:
         print("capture.py: run needs --repo and --out", file=sys.stderr)
+        return 2
+    try:
+        chosen = chosen_shots(args.only)
+        apply_overrides(chosen, args)
+        menu_at = tuple(parse_point_list(args.menu_at, 2)) if args.menu_at else None
+    except ValueError as error:
+        print("capture.py: %s" % error, file=sys.stderr)
         return 2
     if not args.binary or not os.path.exists(args.binary):
         print("capture.py: --binary must be the built screenshot-scenes example", file=sys.stderr)
@@ -507,29 +699,30 @@ def command_run(args):
         print("capture.py: this program may not read window pictures (Screen Recording permission)", file=sys.stderr)
         return 2
     work = tempfile.mkdtemp(prefix="shots-run-")
-    repo = os.path.abspath(args.repo)
-    parent = os.path.dirname(repo)
-    companions = []
-    for name, profile in (("aurora-dashboard", "dashboard"), ("aurora-gateway", "gateway")):
-        folder = os.path.join(parent, name)
-        if not os.path.exists(folder):
-            subprocess.run([sys.executable, DEMO_SCRIPT, folder, "--profile", profile], check=True, stdout=subprocess.DEVNULL)
-        companions.append(folder)
-    picks = resolve_picks(repo)
-    menu_at = tuple(float(v) for v in args.menu_at.split(",")) if args.menu_at else None
-    results = {}
-    failed = []
-    chosen = [s for s in shots() + spare_shots() if s.name in args.only] if args.only else shots()
-    for shot in chosen:
-        print("capturing %s ..." % shot.name, flush=True)
-        try:
-            results[shot.name] = run_shot(shot, args.binary, repo, companions, picks, work, args.out, menu_at)
-        except Exception as error:  # one bad picture does not stop the others
-            failed.append(shot.name)
-            print("  FAILED %s: %s" % (shot.name, error), flush=True)
-            continue
-        print("  %s" % json.dumps(results[shot.name], sort_keys=True), flush=True)
-    shutil.rmtree(work, ignore_errors=True)
+    try:  # whatever happens, even an interruption, the work folder (raw captures included) is removed
+        repo = os.path.abspath(args.repo)
+        parent = os.path.dirname(repo)
+        companions = []
+        for name, profile in (("aurora-dashboard", "dashboard"), ("aurora-gateway", "gateway")):
+            folder = os.path.join(parent, name)
+            if not os.path.exists(folder):
+                subprocess.run([sys.executable, DEMO_SCRIPT, folder, "--profile", profile], check=True, stdout=subprocess.DEVNULL)
+            companions.append(folder)
+        picks = resolve_picks(repo)
+        results = {}
+        failed = []
+        for shot in chosen:
+            print("capturing %s ..." % shot.name, flush=True)
+            try:
+                results[shot.name] = run_shot(shot, args.binary, repo, companions, picks, work, args.out, menu_at,
+                                              shot.callouts or None)
+            except Exception as error:  # one bad picture does not stop the others
+                failed.append(shot.name)
+                print("  FAILED %s: %s" % (shot.name, error), flush=True)
+                continue
+            print("  %s" % json.dumps(results[shot.name], sort_keys=True), flush=True)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     if failed:
         print("failed: %s" % ", ".join(failed))
         return 1
@@ -546,7 +739,15 @@ def main(argv):
         p.add_argument("--out")
         p.add_argument("--only", nargs="*")
         p.add_argument("--menu-at", help="X,Y in window points for the right-click of the context-menu picture")
+        p.add_argument("--crop", action="append", metavar="NAME=L,T,R,B", help="corrects the crop rectangle (points) of a cropped picture")
+        p.add_argument("--callout", action="append", metavar="N=X,Y", help="corrects the position (points) of callout N")
     args = parser.parse_args(argv)
+    if args.command in ("plan", "dry-run"):
+        try:
+            chosen_shots(args.only)
+        except ValueError as error:
+            print("capture.py: %s" % error, file=sys.stderr)
+            return 2
     return {"plan": command_plan, "dry-run": command_dry_run, "run": command_run,
             "check-permission": command_check_permission}[args.command](args)
 

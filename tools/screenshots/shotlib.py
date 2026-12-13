@@ -10,16 +10,21 @@ they are used, so the geometry functions and their tests run without either of t
 Python 3.9 or later.
 """
 import io
+import math
 import os
 import subprocess
+import time
 
 # The status bar of the application (crates/gitmedussa/src/shell/status_bar.rs): 26 points
 # high at the bottom of the window, text 11.5 points, 12 points of padding at the left.
 STATUS_BAR_HEIGHT_PT = 26.0
 STATUS_TEXT_LEFT_PT = 12.0
-# How far past the end of the folder-name-less path the box reaches, and how far left of the text
-# it starts, in points. The box is made wider than the text on purpose: too much is covered, never too little.
-REDACTION_MARGIN_PT = 2.0
+# How far past the end of the part of the path before the folder name the box reaches, in points.
+# The application measures where the folder name starts (the text system, the same one that draws
+# it), so half a point is enough to cover the last character before it (the separator) and does
+# not touch the first letter of the folder name. The box starts 6 points left of the text and is
+# rounded outwards: if anything is unsure the box is too big, never too small.
+REDACTION_MARGIN_PT = 0.5
 BOX_COLOUR = (0, 0, 0)
 
 
@@ -49,7 +54,7 @@ def status_path_rect(image_size, scale, prefix_end_pt, margin_pt=REDACTION_MARGI
     exclusive. This is the function that says what is covered: the test pins it."""
     width, height = image_size
     left = max(0, int(round((STATUS_TEXT_LEFT_PT - 6.0) * scale)))
-    right = min(width, int(round((prefix_end_pt + margin_pt) * scale)) + 1)
+    right = min(width, int(math.ceil((prefix_end_pt + margin_pt) * scale)))
     top = max(0, height - int(round(STATUS_BAR_HEIGHT_PT * scale)) + max(1, int(round(scale))))
     if right <= left:
         raise RedactionError("the box is empty: prefix_end_pt=%r" % (prefix_end_pt,))
@@ -155,16 +160,86 @@ def redact_rects(image, rects_pt, scale):
 # --------------------------------------------------------------------------------------------
 
 
-def optimise_png(image, path, palette=False):
-    """Writes `image` as a PNG, lossless by default (`optimize=True`). With `palette=True` the
-    colours are reduced to 256 (adaptive, no dithering), which is much smaller and fine for a
-    flat user interface; the caller decides when a picture is too big. Returns the size in bytes."""
-    # A still keeps its alpha channel: the window's rounded corners are transparent.
+CALLOUT_RADIUS_PT = 11.0
+CALLOUT_FILL = (232, 90, 60)
+CALLOUT_INK = (255, 255, 255)
+
+
+def annotate(image, marks_pt, scale, radius_pt=CALLOUT_RADIUS_PT, avoid=()):
+    """Draws numbered circles on `image`, in place: `marks_pt` is a list of (number, x, y) with the
+    centre in points from the top-left of the window. Call it AFTER the redactions: a callout that
+    would touch one of the `avoid` rectangles (pixels: the redaction boxes) or leave the picture is
+    refused with ValueError, so a callout can never hide or replace a redaction. Returns the
+    pixel rectangles of the circles."""
+    from PIL import ImageDraw, ImageFont
+
+    draw = ImageDraw.Draw(image)
+    radius = radius_pt * scale
+    try:
+        font = ImageFont.load_default(size=int(round(radius * 1.25)))
+    except TypeError:  # an old Pillow without sized default fonts
+        font = ImageFont.load_default()
+    boxes = []
+    for number, x, y in marks_pt:
+        box = (int(round(x * scale - radius)), int(round(y * scale - radius)),
+               int(round(x * scale + radius)), int(round(y * scale + radius)))
+        if box[0] < 0 or box[1] < 0 or box[2] > image.width or box[3] > image.height:
+            raise ValueError("callout %s at (%s, %s) leaves the picture" % (number, x, y))
+        for left, top, right, bottom in avoid:
+            if box[0] < right and box[2] > left and box[1] < bottom and box[3] > top:
+                raise ValueError("callout %s at (%s, %s) touches a redaction box" % (number, x, y))
+        boxes.append(box)
+    for (number, _, _), box in zip(marks_pt, boxes):
+        draw.ellipse(box, fill=CALLOUT_FILL, outline=CALLOUT_INK, width=max(1, int(round(scale))))
+        draw.text(((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0), str(number), fill=CALLOUT_INK, font=font, anchor="mm")
+    return boxes
+
+
+PALETTE_TOLERANCE = 6  # the largest error per colour channel (of 255) that still counts as visually lossless
+
+
+def palette_error(image, colours=256):
+    """(quantised copy, largest error per channel) of reducing `image` to `colours` colours."""
+    from PIL import ImageChops
+
+    rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+    quantised = rgba.quantize(colors=colours, method=2, dither=0)
+    diff = ImageChops.difference(quantised.convert("RGBA"), rgba)
+    return quantised, max(high for _, high in diff.getextrema()[:3])
+
+
+def optimise_png(image, path, palette_tolerance=PALETTE_TOLERANCE):
+    """Writes `image` as a PNG and returns the size in bytes. It is true-colour and lossless
+    (`optimize=True`, alpha kept: the window's rounded corners are transparent) unless a 256-colour
+    palette reproduces every pixel to within `palette_tolerance` per channel, which is checked
+    here for each picture. Real interface pictures (antialiased text on gradients and shadows) miss
+    that by a wide margin (measured: up to 52 on 12% of the pixels), so they stay true-colour;
+    flat ones (the About card on a plain background) may take the palette. `None` forbids it."""
     to_save = image if image.mode in ("RGB", "RGBA") else image.convert("RGBA")
-    if palette:
-        to_save = to_save.quantize(colors=256, method=2, dither=0)
-    to_save.save(path, format="PNG", optimize=True)
+    best = io.BytesIO()
+    to_save.save(best, format="PNG", optimize=True)
+    if palette_tolerance is not None:
+        quantised, error = palette_error(to_save)
+        if error <= palette_tolerance:
+            candidate = io.BytesIO()
+            quantised.save(candidate, format="PNG", optimize=True)
+            if len(candidate.getvalue()) < len(best.getvalue()):  # the palette only when it is smaller
+                best = candidate
+    with open(path, "wb") as f:
+        f.write(best.getvalue())
     return os.path.getsize(path)
+
+
+def crop_points(image, rect_pt, scale):
+    """The part of `image` inside `rect_pt` = (left, top, right, bottom) in points from the
+    top-left corner of the window, as a new image. Do the redactions on the full image first and
+    crop afterwards, so that no redaction depends on the crop. The rectangle must lie inside the
+    image and have an area."""
+    left, top, right, bottom = rect_pt
+    box = (int(round(left * scale)), int(round(top * scale)), int(round(right * scale)), int(round(bottom * scale)))
+    if not (0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height):
+        raise ValueError("the crop %r lies outside the %dx%d picture" % (rect_pt, image.width, image.height))
+    return image.crop(box)
 
 
 def resized(image, width):
@@ -243,10 +318,10 @@ def screen_capture_allowed():
     return bool(Quartz.CGPreflightScreenCaptureAccess())
 
 
-def find_window(pid):
-    """(window id, (width, height) in points) of the biggest normal on-screen window owned by
-    process `pid`, or None. Only the keys owner pid, layer, number and bounds are read; the
-    titles and names of other programs' windows are never looked at."""
+def window_bounds(pid):
+    """(window id, (x, y, width, height) in points on the screen) of the biggest normal on-screen
+    window owned by process `pid`, or None. Only the keys owner pid, layer, number and bounds are
+    read; the titles and names of other programs' windows are never looked at."""
     import Quartz
 
     listing = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
@@ -255,12 +330,57 @@ def find_window(pid):
         if entry.get(Quartz.kCGWindowOwnerPID) != pid or entry.get(Quartz.kCGWindowLayer) != 0:
             continue
         bounds = entry.get(Quartz.kCGWindowBounds) or {}
-        size = (float(bounds.get("Width", 0)), float(bounds.get("Height", 0)))
-        if size[0] <= 0 or size[1] <= 0:
+        rect = (float(bounds.get("X", 0)), float(bounds.get("Y", 0)), float(bounds.get("Width", 0)), float(bounds.get("Height", 0)))
+        if rect[2] <= 0 or rect[3] <= 0:
             continue
-        if best is None or size[0] * size[1] > best[1][0] * best[1][1]:
-            best = (int(entry[Quartz.kCGWindowNumber]), size)
+        if best is None or rect[2] * rect[3] > best[1][2] * best[1][3]:
+            best = (int(entry[Quartz.kCGWindowNumber]), rect)
     return best
+
+
+def find_window(pid):
+    """(window id, (width, height) in points) of the window `window_bounds` finds, or None."""
+    found = window_bounds(pid)
+    if not found:
+        return None
+    return found[0], (found[1][2], found[1][3])
+
+
+def pointer_position():
+    """Where the pointer is, in screen points (top-left origin, like window bounds). Reads only:
+    it does not move or click anything."""
+    import Quartz
+
+    point = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+    return float(point.x), float(point.y)
+
+
+class PointerError(Exception):
+    """The pointer stayed over the window, or the window is not the one expected."""
+
+
+def pointer_over(rect, point, margin=4.0):
+    """True when `point` lies inside `rect` = (x, y, width, height), widened by `margin` points."""
+    x, y, width, height = rect
+    return x - margin <= point[0] <= x + width + margin and y - margin <= point[1] <= y + height + margin
+
+
+def wait_for_clear_pointer(expected_id, locate, pointer, wait=0.5, timeout=30.0, sleep=time.sleep, clock=time.time):
+    """Returns once the window `locate()` finds is the one with id `expected_id` and the pointer is
+    outside it. A pointer over the window makes hover texts appear (a tab's tooltip shows its full
+    path, outside the redacted box), so a picture must not be taken then. Waits up to `timeout`
+    seconds for the person to move it away, then raises PointerError. `locate` returns
+    (id, (x, y, width, height)) or None; `pointer` returns (x, y)."""
+    end = clock() + timeout
+    while True:
+        found = locate()
+        if not found or found[0] != expected_id:
+            raise PointerError("the window %r is gone or changed (now %r)" % (expected_id, found and found[0]))
+        if not pointer_over(found[1], pointer()):
+            return found[1]
+        if clock() >= end:
+            raise PointerError("the pointer stayed over the window for %d seconds" % timeout)
+        sleep(wait)
 
 
 def capture_command(window_id, out_path):
