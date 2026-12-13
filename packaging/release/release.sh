@@ -266,6 +266,8 @@ publish() {
 
     # Two temporary files, made before anything changes on GitHub; the one trap removes what exists.
     # (A bare mktemp ignores TMPDIR on macOS, hence the template.)
+    # Both names are cleared first: a value from the caller's environment must never be removed.
+    NOTES_FILE="" ERR_FILE=""
     trap 'rm -f "${NOTES_FILE:-}" "${ERR_FILE:-}"' EXIT
     NOTES_FILE=$(mktemp "${TMPDIR:-/tmp}/release-notes.XXXXXX") ||
         fail "cannot create a temporary file; nothing is public"
@@ -311,7 +313,7 @@ publish() {
             [ "$count" -eq 1 ] && break
             found=$(one_line <<<"$drafts")
             [ "$count" -eq 0 ] ||
-                fail "wanted exactly one draft for $tag, found: $found; two drafts are not lag, so there is no retry"
+                fail "wanted exactly one draft for $tag, found: $found; two drafts are not lag, so there is no retry. Nothing is public: re-run the failed jobs (every draft of the tag is deleted first)."
             [ "$try" -lt "$tries" ] ||
                 fail "wanted exactly one draft for $tag, found: none; read $tries times, $pause s apart"
             wait_to_retry "the draft of $tag is not listed yet (found none)" "$try" "$tries" "$pause"
@@ -349,8 +351,12 @@ publish() {
             reason=$(published_problem "$tag" "$id" "$version" <<<"$final")
             status=$?
             [ "$status" -eq 0 ] && break
-            [ "$status" -ne 2 ] ||
-                fail "$reason. The publish step was sent: check the release page by hand."
+            if [ "$status" -eq 2 ]; then
+                if [ "$public" = true ]; then
+                    fail "$reason. The publish step answered that the draft was published, so the release is public: check the release page by hand."
+                fi
+                fail "$reason. The publish step was sent but its answer did not show a published release, so the release may already be public: check the release page by hand."
+            fi
             problem="not confirmed yet ($reason)"
         else
             reason=$(one_line <"$ERR_FILE")
