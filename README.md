@@ -73,7 +73,7 @@ in the full history.
 
 ### Find a commit in a long history
 
-<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with a search word typed: the matching commits stand out and the others are dimmed" width="760"></p>
+<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with the word wind typed in the search box: the matching commits stand out, the others are dimmed, the counter reads 2/145, and the details panel shows the current match" width="760"></p>
 
 <p align="center"><sub>Matching commits light up where they are in the history; the rest dim.</sub></p>
 
@@ -83,7 +83,7 @@ each commit hash.
 
 ### Jump to anything by name
 
-<p align="center"><img src="docs/assets/screens/finder.png" alt="gitMedussa's finder: one search box over the window, with matching branches, files and commands listed in groups below it" width="760"></p>
+<p align="center"><img src="docs/assets/screens/finder.png" alt="gitMedussa's finder: one search box over the window, with a short query and the matching branches and stashes listed below it" width="760"></p>
 
 <p align="center"><sub>The finder: one box for repositories, branches, tags, stashes, changed files and commands.</sub></p>
 
