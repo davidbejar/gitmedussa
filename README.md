@@ -16,15 +16,15 @@
 </p>
 
 - **Fast on very large repositories.** Designed and measured on 100,000 commits: the first rows
-  appear in about a fifth of a second on a repeat launch, on a MacBook Pro with an M1 Pro chip.
-- **Light.** About a 3 MB download on a Mac, and about 80 MB of memory at rest with 100,000
-  commits open: about 107 MB while scrolling, more after a very large diff
-  ([figures](#speed-and-memory)).
+  appear in about a fifth of a second on a repeat launch, on a MacBook Pro with an M1 Pro chip
+  ([how it was measured](#speed-and-memory)).
+- **Light.** About a 3 MB download on a Mac. With 100,000 commits open it uses about 80 MB of
+  memory at rest and about 107 MB while scrolling, and more after a very large diff.
 - **Changes nothing in your repositories.** [A test](crates/gitmedussa-core/src/git/run/hostile.rs)
   runs every kind of Git command gitMedussa uses and checks that the repository stays the same,
   byte for byte. Its own code makes no network connections.
 - **Works beside your terminal.** It uses the Git already on your computer. Commit, switch
-  branches or fetch in your terminal or editor, and the window updates by itself.
+  branches or fetch in your terminal or editor, and gitMedussa picks the changes up by itself.
 - **Free forever, open source, no account.** Under GPL-3.0-only, anyone may use, change and share
   the code, and shared changes keep the same licence.
 
@@ -154,10 +154,9 @@ flowchart TB
   s1 --> s2 --> s3
 ```
 
-The rules, in [`CLAUDE.md`](CLAUDE.md): only the maintainer answers design questions and gives the
-go; every change in behaviour starts with a failing test, except what a test cannot see, such as
-painting; a second agent reviews each piece before it is merged; only the maintainer merges into
-`main` and releases. Each pass through this loop, an iteration, adds one whole feature.
+The rules are in [`CLAUDE.md`](CLAUDE.md). Only the maintainer answers design questions, and
+every change in behaviour starts with a failing test, except what a test cannot see, such as
+painting. Each pass through the loop, an iteration, adds one whole feature.
 
 Up to version 0.5.1: two weeks, 28 pull requests, 1,966 commits and 4,394 Rust test functions.
 Most commits name their model in a `Co-Authored-By` line, but the agent writes that line itself
@@ -180,7 +179,7 @@ Two moments from the record:
 The [Method](https://davidbejar.github.io/gitmedussa/method/overview/) pages explain the rules,
 roles and models, and reviews; the
 [iteration reports](https://davidbejar.github.io/gitmedussa/project/iterations/) record what was
-built and where the rules were not kept.
+built and, when it happened, where the rules were not kept.
 
 ## Build it yourself
 
