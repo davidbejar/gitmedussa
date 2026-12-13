@@ -33,7 +33,7 @@ These come from separate measurements recorded in the code's documentation, not 
 
 | Component | Size | Source |
 |---|---|---|
-| Commit store, 100,000 commits | 10.99 MB, about 110 bytes a commit, in 26 batches | crate guide, iteration 1 |
+| Commit store, 100,000 commits | 10.99 MB, about 110 bytes a commit, in 26 batches | crate guide (undated) |
 | Lane layout, 100,000 commits (steady test history) | 701 KB persistent: 288 KB of encoded rows plus checkpoints | `layout/mod.rs`, 2026-12-04 |
 | Lane layout, the project's benchmark repository | 310 KB | `layout/mod.rs` |
 | File history list | about 158 bytes a row (15.8 MB for 100,000 rows) | decision records, iteration 5 |

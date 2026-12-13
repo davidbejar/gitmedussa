@@ -76,7 +76,7 @@ classDiagram
 
 The left panel, the right panel (commit details, uncommitted changes, stash details), the status bar and the welcome screen live under [`shell/`](https://github.com/davidbejar/gitmedussa/tree/main/crates/gitmedussa/src/shell).
 
-**Wide and compact layout.** When the centre of the window is at least 734 pixels wide, the graph shows six columns with a header (branch and tag labels, graph, message, author, date, SHA); narrower, it switches to a compact layout with no header and one relative-date column. The column arithmetic is pure ([`graph/columns.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/columns.rs)) and tested without a window.
+**Wide and compact layout.** The graph chooses its layout from the width the centre would have with both side panels open at their saved widths (`panels::open_centre` in [`shell/panels.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/panels.rs)), so collapsing a panel never switches the layout. When that width is at least 734 pixels, the graph shows six columns with a header (branch and tag labels, graph, message, author, date, SHA); narrower, it uses a compact layout with no header and one relative-date column. With the default panel widths (240 and 380), a window of the default 1280 points is therefore always compact (1280 - 240 - 380 = 660). The column arithmetic is pure ([`graph/columns.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/columns.rs)) and tested without a window.
 
 ## Async work
 

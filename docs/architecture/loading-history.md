@@ -34,7 +34,7 @@ The loader needs no window and no GPUI. `launch` in [`crates/gitmedussa/src/lib.
 
 1. It reads the settings file (one small file) to learn which tab was active when gitMedussa last closed.
 2. If there is such a tab, or a folder on the command line, it calls `Session::start(path, LoadOptions::default())` and attaches the watcher hook, **before** `gpui_platform::application()` runs.
-3. Only then does GPUI start, bind the keys, build the menus and open the window. By the time the window's first frame is planned, `git log` has usually produced the first batch, so the first frame can already show rows.
+3. Only then does GPUI start, bind the keys, build the menus and open the window. By the time the window's first frames are planned, `git log` has usually produced the first batch, so the rows are waiting for the window rather than the other way round. (`GraphView::start` drains whatever has already arrived before the view's first draw.)
 
 Only the active tab loads at start. Other restored tabs are created but not started; each loads the first time it is shown. A tab opened later with the folder picker starts its load at once, with its view already in place.
 
@@ -103,7 +103,7 @@ The vectors are trimmed to size on the loader thread. Appending a batch to the `
 
 **Labels** (the branch, tag and stash badges of a row) are kept apart in [`store/labels.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/store/labels.rs): the refs are sorted by target commit, only the ref targets (hundreds, not 100,000) are hashed, each arriving row is looked up once, and a row's labels are one slice. A ref whose commit has not arrived yet simply waits in the table. That is why `RefsKnown` can arrive before, between or after the batches.
 
-**Memory.** The module documentation estimates about 100 bytes a commit at 100,000 commits: 20 for the id, 24 for the record, 20 to 24 for the parents, plus the subject. The crate guide measured 10.99 MB for 100,000 commits (110 bytes a commit, in 26 batches) on the benchmark data in iteration 1; that is a component measurement, not part of the official benchmark. The lane layout adds its own few bytes a row (see [Graph layout](graph-layout.md)).
+**Memory.** The module documentation estimates about 100 bytes a commit at 100,000 commits: 20 for the id, 24 for the record, 20 to 24 for the parents, plus the subject. The crate guide measured 10.99 MB for 100,000 commits (110 bytes a commit, in 26 batches) on the benchmark data, at a date it does not give; that is a component measurement, not part of the official benchmark. The lane layout adds its own few bytes a row (see [Graph layout](graph-layout.md)).
 
 ## On the main thread
 
@@ -123,7 +123,7 @@ Painting then asks the layout for the visible rows only (see [Graph layout](grap
 ![Timeline from launch to the first rows on the 100,000-commit benchmark repository](../assets/diagrams/open-repository-light.svg#only-light)
 ![Timeline from launch to the first rows on the 100,000-commit benchmark repository](../assets/diagrams/open-repository-dark.svg#only-dark)
 
-The picture puts the official 0.5.1 benchmark figures for a warm start on the maintainer's M1 Pro, with the 100,000-commit synthetic repository, on one time axis (medians of 10 launches, one official run): the process reaches `main` after 6.6 ms; the first frame is presented 210.3 ms after launch; the first rows are presented 217.5 ms after launch (worst of the 10 runs, 242 ms). The loader's own timings below the axis come from a different, older measurement: the crate guide's loader timing in iteration 1 (`Opened` about 20 ms, `RefsKnown` 37 to 40 ms, the first batch of 64 rows 68 to 72 ms after `start_load`, on a repository with a commit-graph file). They are drawn from `main` for orientation only and are not part of the official run.
+The picture puts the official 0.5.1 benchmark figures for a warm start on the maintainer's M1 Pro, with the 100,000-commit synthetic repository, on one time axis (medians of 10 launches, one official run): the process reaches `main` after 6.6 ms; the first frame is presented 216.9 ms after launch (210.3 ms after `main`); the first frame with commit rows is presented 217.5 ms after launch (worst of the 10 runs, 242 ms). The loader's own timings below the axis come from a different, older measurement recorded in the crate guide, on a machine under some load (`Opened` about 20 ms, `RefsKnown` 37 to 40 ms, the first batch of 64 rows 68 to 72 ms after `start_load`, on a repository with a commit-graph file). They are drawn from `main` for orientation only and are not part of the official run.
 
 What the timeline shows is that **the window, not Git, is the long pole**: the first batch is parsed well before GPUI has opened the window and presented its first frame, so it waits in the channel and is drained into the first frames.
 
