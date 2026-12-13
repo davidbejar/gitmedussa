@@ -52,7 +52,7 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 Nothing was built for this. See [Memory](../../architecture/memory.md).
 
-48 MB was the figure when this was decided (2026-12-09). The 0.5.1 benchmark opened and closed the 200,000-line forced diff five times and measured a footprint of 80.2 MB before any diff and 136.0 to 144.9 MB after closing it, 56 to 65 MB more. Its summary says the allocator on macOS does not give freed, grown buffers back to the system ([summary](../../benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md)). Windows behaviour is still an assumption.
+48 MB was the figure when this was decided (2026-12-09). The 0.5.1 benchmark opened and closed the 200,000-line forced diff five times and measured a footprint of 80.2 MB before any diff and 136.0 to 144.9 MB after closing it, 56 to 65 MB more. Its summary says the allocator on macOS does not give freed, grown buffers back to the system ([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md)). Windows behaviour is still an assumption.
 
 ## Related
 
