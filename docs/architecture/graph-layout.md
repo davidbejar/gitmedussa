@@ -71,7 +71,7 @@ Two more tests show the subtler rules. In `a_lane_freed_at_a_node_is_not_reused_
 
 When a branch in the middle ends, its lane stays empty until a new tip or merge line takes it. Shifting every line on its right one lane to the left would close the gap, but without look-ahead that has to happen inside one row, as a diagonal across every line to the right of the gap. The module documentation measured how much this would buy on generated 100,000-commit histories: the widest row is already one lane wider than the most lines open in any row (418 against 417 on the steady history, 384 against 384 on the narrowing one), and the mean width is 7 to 13 % above the lines open. Shifting would not narrow the widest row at all; it would only fill gaps, at the price of wandering lines and diagonal rows. So lanes stay fixed.
 
-The code calls this the conservative choice and leaves the question open for the maintainer; the layout contract still allows a pass-through edge to change lane if it is revisited. The roadmap's list of known issues records a related point, decided on 2026-12-04 for after milestone 1: a side branch takes a new lane when another lane ends on that same row (rule 5), which can make the graph a lane wider than needed.
+The code calls this the conservative choice and leaves the question open for the maintainer; the layout contract still allows a pass-through edge to change lane if it is revisited. The project's [open points](../project/open-points.md) record a related point, decided on 2026-12-04 for after milestone 1: a side branch takes a new lane when another lane ends on that same row (rule 5), which can make the graph a lane wider than needed.
 
 ## Colours
 
