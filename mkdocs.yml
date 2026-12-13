@@ -112,6 +112,7 @@ nav:
       - architecture/settings-and-state.md
       - architecture/memory.md
       - architecture/ui-gpui.md
+      - architecture/reference.md
       - Implementation notes:
           - architecture/notes/index.md
           - architecture/notes/git-engine-safety.md
