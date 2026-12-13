@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <em>Version 0.5.0, built from the current source. Three synthetic sample repositories are open as tabs; the
+  <em>Version 0.5.0 (this picture was not retaken for 0.5.1), built from its source. Three synthetic sample repositories are open as tabs; the
   one shown has 20,000 commits and 60 branches. The start of the path in the status bar is covered.</em>
 </p>
 
@@ -42,17 +42,17 @@ The technical details (architecture, security, goals, roadmap, benchmarks) are i
 has no garbage collector and no browser engine, and draws its own interface on the graphics card with
 [GPUI](docs/architecture/decisions.md). Each iteration is measured against fixed limits on a
 synthetic repository of 100,000 commits and about 400 branches. The latest official run (the
-version 0.5.0 build, 2026-12-12, a MacBook Pro with an M1 Pro chip and 16 GB):
+version 0.5.1 build, 2026-12-13, a MacBook Pro with an M1 Pro chip and 16 GB):
 
 | What is measured | Result | Limit |
 |---|---|---|
-| First rows of the graph, warm start | median 251 ms, worst of 10 launches 263 ms | under 350 ms |
-| Memory when idle, with the repository open | median 80.8 MB | under 120 MB |
-| Memory growth after five minutes of scrolling | -0.2 % | under 10 % |
+| First rows of the graph, warm start | median 218 ms, worst of 10 launches 242 ms | under 350 ms |
+| Memory when idle, with the repository open | median 78.4 MB | under 120 MB |
+| Memory growth after five minutes of scrolling | 0.8 % | under 10 % |
 
 Two more figures are recorded and not limited. On a file of 4,985 lines with 2,040 commits in its
-history, the history list is complete after a median of 382 ms and the whole file is blamed after
-1.2 s. Searching the 100,000 commits for a common word settles in about 190 ms.
+history, the history list is complete after a median of 388 ms and the whole file is blamed after
+1.2 s. Searching the 100,000 commits for a common word settles in about 160 ms.
 
 How to read these figures:
 
@@ -60,12 +60,12 @@ How to read these figures:
 - They come from one Mac and one synthetic repository. The product benchmark runs only on the
   maintainer's Mac; its figures are not Windows figures.
 - The idle memory has two levels about 16 MB apart, from one launch to the next, because the window
-  sometimes holds one more graphics buffer. The last three official runs read 78.5, 94.5 and
-  80.8 MB. See
+  sometimes holds one more graphics buffer. The last four official runs read 78.5, 94.5,
+  80.8 and 78.4 MB. See
   [idle memory is bimodal](docs/benchmarks/README.md#idle-memory-is-bimodal).
 - The method, the machine, the dataset and every figure are in the
   [benchmark notes](docs/benchmarks/README.md) and in the
-  [iteration 5 result](docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md).
+  [0.5.1 result](docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md).
 
 **Beautiful is a feature, not a finish.** The look is designed first and approved before it is built:
 a dark interface in the spirit of the early, much-loved Git clients, redrawn with its own palette,
@@ -102,7 +102,7 @@ install is yours to keep.
   with lines added and removed for each file. Click a parent to jump to it.
 - **Diffs you can read.** Unified, split and inline views, word-level highlighting, and an option to
   ignore whitespace. Very large files wait for your say-so instead of freezing the window.
-- **File history and blame (version 0.5.0).** Open it from the History button in a diff, from an icon on a
+- **File history and blame (since version 0.5.0).** Open it from the History button in a diff, from an icon on a
   changed-file row, or from a right-click menu on a file ("File history", "File blame", "Copy file
   path"). The list follows renames. "Show N later commits" adds the newer ones. The blame has two
   switches, "Detect moved lines" and "Detect copied lines". "Show in graph" jumps to the commit.
@@ -110,7 +110,11 @@ install is yours to keep.
   lists what is staged, unstaged and untracked, each with its diff. A file's history has its own
   "Uncommitted changes" row.
 - **A left panel to navigate by name.** Local branches, remotes, tags and stashes, with counts, a
-  filter box, and how far each branch is ahead of or behind its remote.
+  filter box, and how far each branch is ahead of or behind its remote. It folds into a thin
+  "Branches" strip (Cmd/Ctrl+B).
+- **Panels and columns you can resize (version 0.5.1).** Drag the edge of the left or right panel,
+  of the history list, of the blame gutter or of a graph column; a double-click puts it back, and
+  the sizes are kept between launches. Cmd/Ctrl+Alt+B folds the right panel.
 - **Search commits.** Cmd/Ctrl+F lights up the matching commits and dims the others, with a match
   count. It looks at the first line of the message, the author and the hash.
 - **A finder for everything.** Cmd/Ctrl+P opens one box for repositories, branches, tags, stashes,
@@ -157,9 +161,11 @@ pre-releases.
   [Installing an unsigned build](docs/development/packaging.md#installing-an-unsigned-build) says
   what to click.
 - The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or ARM64.
-- The pictures above are of version 0.5.0, which is built but **not released yet**. It adds the file
-  history and blame, the "Uncommitted changes" row of a file, the right-click menu on files and a dark
-  title bar on Windows. It is released when the maintainer says so.
+- The pictures above are of version 0.5.0. Versions 0.5.0 and 0.5.1 are built but **not released
+  yet**. 0.5.0 adds the file history and blame, the "Uncommitted changes" row of a file, the
+  right-click menu on files and a dark title bar on Windows. 0.5.1 adds resizable panels, dividers
+  and graph columns, a collapsible left panel with two keyboard shortcuts, a smaller snake head for
+  stashes and "Show blame" from a diff. They are released when the maintainer says so.
 
 ## Build it yourself
 
@@ -183,14 +189,16 @@ speed measurement. The full plan is in the [roadmap](docs/roadmap.md).
 
 | Milestone | What you get | State |
 |---|---|---|
-| 1. Read-only viewer | The commit graph, details, diffs, the left panel, uncommitted changes, automatic refresh, search, a finder, tabs, file history and blame | In progress: iterations 0 to 4 are merged and 0.4.1 is released; iteration 5 (file history and blame) is built and waits for the merge. A code review and a documentation iteration come before 1.0.0 |
+| 1. Read-only viewer | The commit graph, details, diffs, the left panel, uncommitted changes, automatic refresh, search, a finder, tabs, file history and blame | In progress: iterations 0 to 4 are merged and 0.4.1 is released; iteration 5 (file history and blame) and its fix round 0.5.1 (resizable panels) are built and wait for the merge. A code review and a documentation iteration come before 1.0.0 |
 | 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
 | 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
 | 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
 
-*Status on 2026-12-12.* Iteration 5 passed all three speed limits on its first official run. Nothing
-of it has been tried on Windows beyond CI, and the dark Windows title bar has not been seen. The open
-points for the maintainer are in the [iteration 5 outcome](docs/roadmap.md#iteration-5-outcome).
+*Status on 2026-12-13.* Iteration 5 and its fix round 0.5.1 each passed all three speed limits on
+their first official run. Nothing of either has been tried on Windows beyond CI, and nothing of 0.5.1
+has been seen on a screen. The open points for the maintainer are in the
+[iteration 5 outcome](docs/roadmap.md#iteration-5-outcome) and the
+[fix round 0.5.1 outcome](docs/roadmap.md#fix-round-051-outcome).
 Tried by hand on Windows with 0.4.1: search and the tab name. Still untried there: close and quit
 leaving no process, right-to-left and emoji text, display sleep and wake.
 
@@ -208,7 +216,7 @@ and the history of every decision are written down in the open: see
 | If you want to know | Read |
 |---|---|
 | What the project is for, and what comes first | [Project priorities](CLAUDE.md#project-priorities): speed, then looks, then one codebase |
-| What is built, what is next, and the speed limits | [Roadmap](docs/roadmap.md), its [iteration 5 outcome](docs/roadmap.md#iteration-5-outcome) and [speed gates](docs/roadmap.md#speed-gates-and-the-benchmark) |
+| What is built, what is next, and the speed limits | [Roadmap](docs/roadmap.md), its [iteration 5 outcome](docs/roadmap.md#iteration-5-outcome), [fix round 0.5.1 outcome](docs/roadmap.md#fix-round-051-outcome) and [speed gates](docs/roadmap.md#speed-gates-and-the-benchmark) |
 | Why it is built the way it is (Rust, GPUI, the `git` program, versions, releases) | [Architecture decisions](docs/architecture/decisions.md) |
 | How it looks, and why | [Design decisions](docs/design/decisions.md), the [mockups](docs/design/mockup/README.md) and the [logo](docs/design/logo/) |
 | How speed is measured, and every result | [Benchmarks](docs/benchmarks/README.md): method, dataset, gates and results for each iteration |
