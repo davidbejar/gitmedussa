@@ -4,7 +4,7 @@ Every decision about gitMedussa's architecture, technology, performance, testing
 
 ## What a decision record is
 
-A decision record (often called an ADR, architecture decision record) describes one decision: the problem it answered, the options that were on the table, what was chosen, and what followed from it. Records are numbered in the order the decisions were made: by date, then by their place in the old file they came from. A record is never rewritten to change its decision; a later decision gets a record of its own and points back.
+A decision record (often called an ADR, architecture decision record) describes one decision: the problem it answered, the options that were on the table, what was chosen, and what followed from it. Records are numbered in the order the decisions were made: by date, then by their place in the old file they came from. On 2026-11-30 the rules from `CLAUDE.md` (ADR-0001 to ADR-0012) come before the entries of the old file. Later rules from `CLAUDE.md` and the roadmap sit beside the records of their day. One record breaks the file order: ADR-0073 (the file watcher, a row of the old "Decided" table) sits with the iteration 3 watcher records of 2026-12-06. A record is never rewritten to change its decision; a later decision gets a record of its own and points back.
 
 ## How to read a record
 
@@ -13,7 +13,7 @@ Each record starts with a small table of facts, then has the same sections:
 | Section | What it tells you |
 |---|---|
 | Status | Whether the decision holds (see below). |
-| Date | The day it was decided. For the rules in `CLAUDE.md`, the day the rule first appears in the commit history. |
+| Date | The day it was decided. For the rules in `CLAUDE.md`, and for entries of the old file that carry no date (most of its Open list), the day they first appear in the commit history. |
 | Decided by | The maintainer, or a working choice of the orchestrator or a package author that the maintainer has not confirmed. |
 | Area | Architecture, technology, performance, testing, release, security, process or documentation. |
 | Applies from | The version or iteration from which the decision is in force. |

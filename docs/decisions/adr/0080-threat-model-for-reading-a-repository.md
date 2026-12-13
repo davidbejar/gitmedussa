@@ -12,7 +12,7 @@ This record is the proposed threat model for reading a repository: what gitMedus
 
 ## Context
 
-A desktop Git client is often pointed at repositories from elsewhere: cloned, downloaded, unpacked. Git trusts a repository's configuration, attributes and hooks, so a careless client can be made to run programs, write files, read outside the folder or use the network just by opening one. Iteration 3 (package 2) proposed this model. On 2026-12-08 the maintainer did not accept the residual cases as decided; the environment rule inside it was decided separately ([ADR-0088](0088-strip-git-variables-from-gits-environment.md)).
+Git reads a repository's configuration, attributes and hooks, and some of them name programs that Git runs. The model below lists what gitMedussa defends when it opens and refreshes a repository someone else made (cloned, downloaded, unpacked). Iteration 3 (package 2) proposed this model. On 2026-12-08 the maintainer did not accept the residual cases as decided; the environment rule inside it was decided separately ([ADR-0088](0088-strip-git-variables-from-gits-environment.md)).
 
 ## Options considered
 
@@ -54,6 +54,8 @@ git dir: it then claims the repository as its work tree, as a linked worktree or
 dir does.
 
 The typed runs (package 2b), what the engine guarantees for every run, what it does not guarantee and the known reftable gap are in [The Git engine's safe reads and typed runs](../../architecture/notes/git-engine-safety.md).
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

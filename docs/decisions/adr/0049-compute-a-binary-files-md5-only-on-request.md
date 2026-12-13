@@ -12,7 +12,7 @@ This record computes the MD5 of a binary file only when the user asks for it.
 
 ## Context
 
-A binary file has no line diff; a hash lets the user tell versions apart. Hashing large binaries on every selection would read whole files for nothing.
+A binary file has no line diff; gitMedussa offers its MD5 instead. The reasoning for computing it only on request is not recorded.
 
 ## Options considered
 

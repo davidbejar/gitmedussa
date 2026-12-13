@@ -12,7 +12,7 @@ This record lays out the commit details as a fixed header, a scrolling message a
 
 ## Context
 
-The commit store keeps compact rows for the graph and no message body. The details panel needs the full message, which may be long, and the file list, which may hold thousands of entries.
+The commit store keeps compact rows for the graph and no message body. The details panel shows the full message and the file list.
 
 ## Options considered
 

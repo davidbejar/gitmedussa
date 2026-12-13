@@ -12,7 +12,7 @@ This record fixes the format of the maintainer's interview, a question dialog wi
 
 ## Context
 
-The interview rule ([ADR-0003](0003-interview-the-maintainer-first.md)) said to use the question dialog with "several questions with options per round". In practice agents could slip from asking into deciding: an advisor or a subagent proposing an answer, or a recommendation presented as settled. The maintainer made the format and the ownership of answers explicit on 2026-12-06 (commit `530472eb`).
+The interview rule ([ADR-0003](0003-interview-the-maintainer-first.md)) said to use the question dialog with "several questions with options per round". On 2026-12-06 (commit `530472eb`) the maintainer made the format exact and said who answers. The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -38,4 +38,4 @@ The rules are in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/mai
 
 - Amends [ADR-0003](0003-interview-the-maintainer-first.md).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

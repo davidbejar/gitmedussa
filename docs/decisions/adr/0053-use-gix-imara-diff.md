@@ -33,6 +33,8 @@ That table had the columns "Topic", "Choice taken" and "Alternative". Its row "D
 
 > `gix-imara-diff` 0.3.4 (gitoxide's maintained copy of `imara-diff`), because `imara-diff` 0.2.0 takes quadratic time on repeated lines. Also `md-5` 0.10.6, `embed-resource` 3 at build time for the Windows icon, and `bstr`.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - `md-5` serves the on-request MD5 ([ADR-0049](0049-compute-a-binary-files-md5-only-on-request.md)); `embed-resource` puts the icon into the Windows executable.
@@ -43,6 +45,6 @@ That table had the columns "Topic", "Choice taken" and "Alternative". Its row "D
 
 ## Related
 
-- Amends [ADR-0044](0044-compute-line-diffs-in-rust.md). The outcome and the open points of iteration 2 are in the [roadmap](../../roadmap.md).
+- Concerns [ADR-0044](0044-compute-line-diffs-in-rust.md): it is built with another library than the one that decision named. This is a working choice awaiting the maintainer, so it does not amend that decision. The outcome and the open points of iteration 2 are in the [roadmap](../../roadmap.md).
 
 Moved from the old decisions file: PROPOSAL, in use: iteration 2 diff and details choices, row "Diff library and crates". The [source map](source-map.md) lists where every part of that file went.

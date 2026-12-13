@@ -12,7 +12,7 @@ This record makes a release by pushing a `v<version>` tag on main: a workflow ch
 
 ## Context
 
-Until 0.4.1 the installers existed only as CI artifacts of each iteration ([ADR-0028](0028-ship-installers-from-every-iteration.md)). A public release needs a fixed, repeatable path from a version to published files, and it must stay in the maintainer's control ([ADR-0007](0007-only-the-maintainer-merges-tags-and-publishes.md)).
+Until 0.4.1 the installers existed only as CI artifacts of each iteration ([ADR-0028](0028-ship-installers-from-every-iteration.md)). Releases stay in the maintainer's hands ([ADR-0007](0007-only-the-maintainer-merges-tags-and-publishes.md)). The reasoning for a tag-driven workflow is not recorded.
 
 ## Options considered
 
@@ -35,6 +35,8 @@ The record names no alternatives.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
   the maintainer has merged the pull request (for example when the maintainer says to release
   0.4.1). Never without that instruction.
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

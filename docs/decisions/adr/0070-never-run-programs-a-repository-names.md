@@ -12,7 +12,7 @@ This record forbids running any program that a repository's configuration names,
 
 ## Context
 
-Opening a repository someone else made (cloned, downloaded, unpacked) must be safe. Git runs programs named by a repository's config and attributes: filters, textconv, external diff, fsmonitor, hooks. Iteration 3 brought reads of the working files (status, diffs of uncommitted changes), where Git might run such programs. Two facts were unknown at the interview and marked TO VERIFY.
+The proposed threat model ([ADR-0080](0080-threat-model-for-reading-a-repository.md)) says that opening and refreshing a repository someone else made (cloned, downloaded, unpacked) must not "run any program its config, attributes or hooks name (filters, textconv, external diff, fsmonitor, hooks, pager, signature programs)". Iteration 3 brought reads of the working files (status, diffs of uncommitted changes), where Git might run such programs. Two facts were unknown at the interview and marked TO VERIFY.
 
 ## Options considered
 

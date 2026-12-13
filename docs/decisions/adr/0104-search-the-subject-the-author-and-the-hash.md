@@ -12,7 +12,7 @@ This record limits commit search to the first message line, the author and the h
 
 ## Context
 
-Iteration 4 added search and filter of commits. The commit store holds the first line, author and hash for every row, but no message body ([ADR-0061](0061-parse-commit-objects-in-the-details-worker.md)). Searching bodies would mean reading every commit's message from Git. An answer of the maintainer at the interview for iteration 4.
+Iteration 4 added search and filter of commits. The commit store holds no message body ([ADR-0061](0061-parse-commit-objects-in-the-details-worker.md)). An answer of the maintainer at the interview for iteration 4.
 
 ## Options considered
 

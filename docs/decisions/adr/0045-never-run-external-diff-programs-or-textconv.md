@@ -12,7 +12,7 @@ This record makes sure no diff-related `git` run ever starts an external diff pr
 
 ## Context
 
-A repository's configuration and attributes can name programs that Git runs while diffing: an external diff driver or a textconv filter. A repository someone else made could name any program, which gitMedussa would then run on the user's machine just by showing a diff.
+A repository's configuration and attributes can name programs that Git runs while diffing: an external diff driver or a textconv filter. The proposed threat model ([ADR-0080](0080-threat-model-for-reading-a-repository.md)) says that opening and refreshing a repository someone else made must not "run any program its config, attributes or hooks name".
 
 ## Options considered
 
@@ -24,7 +24,7 @@ The record names no alternatives.
 
 ## Consequences
 
-- Diffs of files that need a textconv filter to be readable show their raw content.
+- A file that a textconv filter would convert is diffed as stored.
 - It is one part of the wider rule that no repository-configured program runs ([ADR-0070](0070-never-run-programs-a-repository-names.md)).
 
 ## As built

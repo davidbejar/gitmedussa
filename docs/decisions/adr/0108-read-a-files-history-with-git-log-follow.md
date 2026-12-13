@@ -36,7 +36,7 @@ The record names no alternatives. `--follow` "is the only way Git gives a file's
 
 ## Consequences
 
-- A file's history walks the whole history even for a file with one commit, so a repository without the commit-graph file is slower.
+- A file's history walks the whole history even for a file with one commit.
 - Git follows a name back in time, never forward; following a move after the start needs extra runs (see As built).
 
 ## As built

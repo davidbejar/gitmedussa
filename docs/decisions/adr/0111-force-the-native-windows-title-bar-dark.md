@@ -12,7 +12,7 @@ This record makes the Windows title bar dark and matching the application, by se
 
 ## Context
 
-The application is dark. GPUI at the pinned commit sets only the dark-mode switch, from the system's appearance, so a Windows in light mode got a white title bar above the dark interface. The maintainer wanted it dark in iteration 5. Decision 10 of the iteration 5 interview.
+The application is dark. GPUI at the pinned commit sets only the dark-mode switch, from the system's appearance, so a Windows in light mode got a white title bar above the dark interface. Decision 10 of the iteration 5 interview settles it.
 
 ## Options considered
 
@@ -32,6 +32,8 @@ Decided by the maintainer on 2026-12-11 (decision 10 of the iteration 5 intervie
 system's own title bar dark and colour it to match the application. It is not a self-drawn bar, and
 the window keeps its native bar (`appears_transparent` stays false). Everything below that says
 "working choice" is the author's, not the maintainer's.
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

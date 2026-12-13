@@ -12,7 +12,7 @@ This record says that work starts only after the maintainer has heard what will 
 
 ## Context
 
-Agents can start a large amount of work quickly, and a question such as "shall we start?" can be misread as permission. The maintainer wanted to see each piece of work before it begins, including which model does it.
+The rule decides when agents may start work. Its first version spoke of increments, the current one of iterations. The reasoning is not recorded beyond the rule's own text, which warns: "A question about starting is not a go".
 
 ## Options considered
 
@@ -40,4 +40,4 @@ The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/
 - Amended by [ADR-0025](0025-run-each-iteration-on-its-own-branch.md) (one go covers one whole iteration).
 - [ADR-0003](0003-interview-the-maintainer-first.md), [ADR-0007](0007-only-the-maintainer-merges-tags-and-publishes.md).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

@@ -12,7 +12,7 @@ This record splits the product into four milestones and fixes the content of the
 
 ## Context
 
-The early GitKraken feature set is large: the graph, details, diffs, staging, branches, remote work, right-click and drag-and-drop actions, a merge tool and interactive rebase. Building it in one go would delay any usable result and mix the read paths with the risky write paths. The roadmap of 2026-12-03 came out of an interview with the maintainer.
+The early GitKraken research ([early GitKraken research](../../research/early-gitkraken-features-and-design.md)) lists a feature set that runs from the commit graph to drag-and-drop merge, rebase and push, and an in-app conflict tool. The roadmap of 2026-12-03 came out of an interview with the maintainer and orders that set into milestones. The reasoning for the order is not recorded, except for the one move below.
 
 ## Options considered
 

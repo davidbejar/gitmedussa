@@ -28,6 +28,8 @@ From the iteration 2 table:
 
 > **Word-level marks.** Words inside strings and comments are marked. Lines are paired by similarity above 40% within a window of 16. Blocks over 64 lines, and lines over 4,096 bytes or 1,024 tokens, get no marks.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - Word-level marking has a bounded cost per block and per line.

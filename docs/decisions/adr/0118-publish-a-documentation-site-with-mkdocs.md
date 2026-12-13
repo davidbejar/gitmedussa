@@ -12,7 +12,7 @@ This record publishes a documentation site built with MkDocs and the Material th
 
 ## Context
 
-Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The project's documents were Markdown files spread over the repository, readable on GitHub but without navigation, search or a structure for a newcomer.
+Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

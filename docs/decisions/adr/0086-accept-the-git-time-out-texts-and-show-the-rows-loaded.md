@@ -36,6 +36,8 @@ For item 26: a second button on the error page (taken) or an error bar above the
 
 On 2026-12-09 the maintainer answered "Keep Retry" for the error page's Retry button ([ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)), and "Keep labels, one note at a time" for the labels "Show the rows loaded" and "History is incomplete." (item 10 of [ADR-0096](0096-answer-iteration-3s-open-questions.md)).
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - Items 27 and 28 are known limits: on macOS an unkillable Git process stays a zombie until exit; only a real Windows machine can show that Stop kills the real `git.exe`, which is still untried.

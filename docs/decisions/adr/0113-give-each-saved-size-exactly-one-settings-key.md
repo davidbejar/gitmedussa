@@ -12,7 +12,7 @@ This record gives each saved size exactly one key in the settings file: a divide
 
 ## Context
 
-Fix round 0.5.1 made the panels and panes resizable with one shared divider, and saved the sizes. Some sizes were already saved in 0.5.0 (`panel.left`, `panel.right`, the graph's `columns.*`). The settings file must keep working when a user goes from 0.5.0 to 0.5.1 and back. The maintainer's decisions for the fix round (resizable dividers, a collapsible left panel, saved sizes) are design decisions.
+Fix round 0.5.1 made the panels and panes resizable with one shared divider, and saved the sizes. Some sizes were already saved in 0.5.0 (`panel.left`, `panel.right`, the graph's `columns.*`). The rule decides which settings key each saved size uses. The maintainer's decisions for the fix round (resizable dividers, a collapsible left panel, saved sizes) are design decisions.
 
 ## Options considered
 
@@ -30,6 +30,8 @@ From "Fix round 0.5.1 (package 3)":
   `panel.details_collapsed`, and one field in the model (`right_collapsed`). Today the right
   panel's collapse follows the selection and the window does not use the stored flag; the
   side-panels package decides its use. (Package 4: unused, see below.)
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

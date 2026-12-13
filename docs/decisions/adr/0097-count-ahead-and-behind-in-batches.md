@@ -35,6 +35,8 @@ replace item 29 of the earlier packages, which stays above as it was.
   kept on the checked-out branch for the session: each later refresh tries the batched count
   again, and the counts already cached are kept, so repeated attempts go further.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - A refresh counts again only branches whose tips moved.

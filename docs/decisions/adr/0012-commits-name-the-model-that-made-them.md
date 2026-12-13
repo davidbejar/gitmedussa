@@ -12,7 +12,7 @@ This record makes each commit's `Co-Authored-By` line name the model of the suba
 
 ## Context
 
-The repository shows which model did which work. Claude Code's default attribution names the model of the session that runs the tool, which for a subagent's commit would wrongly credit the main session.
+The repository records which model did which work: every subagent names its model ([ADR-0008](0008-name-every-subagents-model-and-effort.md)), and the end-of-iteration reports list the subagents used. The rule's text says the line names the subagent's model, "not the main agent's model". The reasoning is not recorded beyond that.
 
 ## Options considered
 
@@ -37,4 +37,4 @@ The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/
 
 - [ADR-0008](0008-name-every-subagents-model-and-effort.md).
 
-Moved from the old decisions file: `CLAUDE.md`, Models. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Models. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

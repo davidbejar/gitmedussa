@@ -12,7 +12,7 @@ This record sets `panic = "abort"` in the release profile, so that a panic ends 
 
 ## Context
 
-Rust can unwind the stack on a panic or abort the process. Unwinding needs tables and landing pads in the binary. The release profile was written in iteration 0 with speed first.
+Rust can unwind the stack on a panic or abort the process. The release profile was written in iteration 0; its comments in `Cargo.toml` give the reasons for each setting.
 
 ## Options considered
 

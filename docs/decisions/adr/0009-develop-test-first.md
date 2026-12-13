@@ -12,7 +12,7 @@ This record makes test-driven development the way every behaviour change is writ
 
 ## Context
 
-The project is written mostly by agents, reviewed by other agents, and must not regress in speed or behaviour across many iterations. A failing test written before the code is a precise statement of what the change should do, which an independent reviewer can check.
+Most code in the project is written by subagents and reviewed by other subagents ([ADR-0005](0005-the-main-session-orchestrates-subagents-make-changes.md), [ADR-0026](0026-review-every-piece-of-work-independently.md)). The rule is in the first commit of the repository. The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -38,4 +38,4 @@ How the tests are organised and run is in [Testing](../../development/testing.md
 
 - Amended by [ADR-0021](0021-allow-untested-interface-code-in-probes-only.md) (probes) and [ADR-0043](0043-allow-untested-code-the-test-platform-cannot-observe.md) (code the test platform cannot observe).
 
-Moved from the old decisions file: `CLAUDE.md`, Methodology. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Methodology. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

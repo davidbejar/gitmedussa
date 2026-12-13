@@ -12,7 +12,7 @@ This record uses the `nucleo-matcher` crate alone for the fuzzy finder, without 
 
 ## Context
 
-Iteration 4 added a fuzzy finder over branches, tags, files and commands. A good matcher exists in the `nucleo` family; the high-level `nucleo` crate brings a rayon thread pool, which would add threads to an application that keeps them few ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)). Answers of the maintainer at the interview for iteration 4, with a size condition.
+Iteration 4 added a fuzzy finder over branches, tags, files and commands. The matcher comes from the `nucleo` family. The decision takes the low-level crate and keeps a rayon thread pool out of the product. Answers of the maintainer at the interview for iteration 4, with a size condition; further reasoning is not recorded.
 
 ## Options considered
 

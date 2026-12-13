@@ -12,7 +12,7 @@ This record reads a work tree only when its own `.git` is this repository's git 
 
 ## Context
 
-A repository's `core.worktree` can point anywhere, including a folder above or beside the one the user opened. Reading that folder's files would read outside what the user chose to open ([ADR-0080](0080-threat-model-for-reading-a-repository.md)). The iteration 2 open points listed "the work-tree check" as owed.
+A repository's `core.worktree` can name a folder elsewhere. The proposed threat model ([ADR-0080](0080-threat-model-for-reading-a-repository.md)) says gitMedussa's own reads must not read "files outside the opened work tree (a `core.worktree` elsewhere, ...)". The iteration 2 open points listed "the work-tree check" as owed.
 
 ## Options considered
 
@@ -23,6 +23,8 @@ The record names no alternatives. Replacing `GIT_IMPLICIT_WORK_TREE` with `--bar
 From the safe reads section, "Which work tree is read":
 
 > Only one whose own `.git` is this repository's git dir (the folder, or a "gitdir:" file), and only when the opened folder is inside it. A `core.worktree` naming a folder above or beside the opened one is not read.
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

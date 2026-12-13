@@ -12,7 +12,7 @@ This record saves the session (open tabs, recent repositories, view choices) in 
 
 ## Context
 
-Iteration 4 remembers repository tabs between launches. A settings format could be JSON, TOML or similar through a library, or a small format of our own. Writing inside a repository is ruled out ([ADR-0041](0041-never-write-into-a-repository-in-milestone-1.md)). Answers of the maintainer at the interview for iteration 4.
+Iteration 4 remembers repository tabs between launches. Milestone 1 writes nothing into a repository ([ADR-0041](0041-never-write-into-a-repository-in-milestone-1.md)). These are answers of the maintainer at the interview for iteration 4.
 
 ## Options considered
 

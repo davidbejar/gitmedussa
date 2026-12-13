@@ -12,7 +12,7 @@ This record times the long-lived `git` process: it is built in iteration 2, toge
 
 ## Context
 
-The read path decision ([ADR-0023](0023-read-through-long-lived-git-processes.md)) called for long-lived `git` processes. Iteration 1 only needed the history, which is one long streamed read per load; the many small reads come with commit details and diffs in iteration 2. Building the process before it had a user would mean designing it without a real caller.
+The read path decision ([ADR-0023](0023-read-through-long-lived-git-processes.md)) called for long-lived `git` processes. Iteration 1 only needed the history, which is one long streamed read per load; the many small reads come with commit details and diffs in iteration 2. The decision gives its reason: the process is built "together with its first user".
 
 ## Options considered
 
@@ -21,6 +21,8 @@ The record names no alternatives.
 ## Decision
 
 > The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided.
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

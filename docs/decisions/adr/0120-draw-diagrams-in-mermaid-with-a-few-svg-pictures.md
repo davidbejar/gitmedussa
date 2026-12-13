@@ -12,7 +12,7 @@ This record draws the site's diagrams in Mermaid, inside the pages, with a few h
 
 ## Context
 
-Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). Architecture pages need diagrams that can be kept up to date with the text.
+Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

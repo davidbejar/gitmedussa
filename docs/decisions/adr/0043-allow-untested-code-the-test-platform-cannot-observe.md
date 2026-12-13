@@ -37,4 +37,4 @@ See [Testing](../../development/testing.md).
 
 - Amends [ADR-0009](0009-develop-test-first.md); [ADR-0021](0021-allow-untested-interface-code-in-probes-only.md).
 
-Moved from the old decisions file: Decided table, row "Test-first exception"; `CLAUDE.md`, Methodology. The [source map](source-map.md) lists where every part of that file went.
+Moved from the old decisions file: Decided table, row "Test-first exception". Also stated in `CLAUDE.md`, Methodology, which still holds it. The [source map](source-map.md) lists where every part of the old file went.

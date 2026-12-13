@@ -12,7 +12,7 @@ This record sets the minimum macOS version to 27.0.
 
 ## Context
 
-The application runs only on Apple Silicon Macs ([ADR-0016](0016-support-apple-silicon-macs-and-windows-x64-and-arm64.md)). GPUI itself would allow macOS 12.0. A lower minimum means testing and reasoning about older systems, including the Git that older command line tools ship ([ADR-0089](0089-require-git-2-31-0.md)).
+The application runs only on Apple Silicon Macs ([ADR-0016](0016-support-apple-silicon-macs-and-windows-x64-and-arm64.md)). GPUI itself would allow macOS 12.0. The reasoning for 27.0 is not recorded.
 
 ## Options considered
 

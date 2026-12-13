@@ -25,11 +25,10 @@ The record names no alternatives. The research raised the level of accessibility
 ## Consequences
 
 - The toolkit choice could weigh speed and look over screen-reader support ([ADR-0022](0022-use-gpui-for-the-interface.md)).
-- The application is not tested with VoiceOver or Narrator.
 
 ## As built
 
-Nothing is built for screen readers.
+The sources record no work for screen readers.
 
 ## Related
 

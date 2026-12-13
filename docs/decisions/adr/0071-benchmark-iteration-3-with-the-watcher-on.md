@@ -12,7 +12,7 @@ This record keeps the three gates for iteration 3, now measured with the watcher
 
 ## Context
 
-Iteration 3 added a file watcher, the left panel and automatic refresh. Each adds idle cost, and the existing data set has few refs, so the gates alone would miss the cost of hundreds of branches and tags ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)).
+Iteration 3 added a file watcher, the left panel and automatic refresh. The target scale includes hundreds of branches ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)). The reasoning for the second data set is not recorded beyond its content.
 
 ## Options considered
 

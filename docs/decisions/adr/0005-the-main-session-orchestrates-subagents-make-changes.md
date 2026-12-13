@@ -12,7 +12,7 @@ This record splits the work between the main session, which plans and reviews, a
 
 ## Context
 
-One long-running session that both plans and edits loses track of the plan and mixes roles. The project wanted a clear separation: one session that talks to the maintainer and keeps the overview, and many short-lived workers that each do one job with a model fitted to it ([ADR-0006](0006-fit-each-subagent-to-its-task.md)).
+The work is split by role between the main session and subagents, each subagent with a model fitted to its job ([ADR-0006](0006-fit-each-subagent-to-its-task.md)). `CLAUDE.md` names the main session's model, Fable, as the project advisor. The reasoning behind the split is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -30,7 +30,7 @@ and, under Models:
 
 ## Consequences
 
-- Even a one-line change is a subagent job with its own brief, which costs some overhead per change.
+- Even a one-line change is a subagent job with its own brief.
 - Work that does not depend on other work runs in parallel, which needs isolated checkouts ([ADR-0034](0034-work-in-parallel-in-separate-worktrees.md)).
 - Every change has an author that is not the reviewer, which the independent review rule builds on ([ADR-0026](0026-review-every-piece-of-work-independently.md)).
 
@@ -42,4 +42,4 @@ The rules are in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/mai
 
 - [ADR-0006](0006-fit-each-subagent-to-its-task.md), [ADR-0008](0008-name-every-subagents-model-and-effort.md), [ADR-0026](0026-review-every-piece-of-work-independently.md).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method and Models. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method and Models. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

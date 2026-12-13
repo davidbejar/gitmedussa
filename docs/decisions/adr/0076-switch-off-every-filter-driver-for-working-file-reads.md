@@ -26,6 +26,8 @@ From the iteration 3 table, row "To verify, settled: filters" (2026-12-07):
 
 That section is now [The Git engine's safe reads and typed runs](../../architecture/notes/git-engine-safety.md). In short: before each run that reads working files, gitMedussa lists the filter drivers the config knows and sets, for each, `clean`, `smudge` and `process` to empty and `required` to `false`, through `GIT_CONFIG_COUNT` and its pairs; `core.useBuiltinFSMonitor` is set to `false`; `--ignore-submodules=dirty` stops Git from running `status` inside submodules.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - `GIT_CONFIG_COUNT` needs Git 2.31.0, which fixes the minimum Git version ([ADR-0089](0089-require-git-2-31-0.md)).

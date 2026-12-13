@@ -12,7 +12,7 @@ This record decides what happens when Git stops answering during a command the u
 
 ## Context
 
-A `git` run can hang: a network file system, a lock held by another program, a huge repository. Before iteration 3 a hung run in the open step could not be cancelled at all. The user should never be left without a way out, but a slow, legitimate load must not be cut off.
+A `git` run can stop producing output. Before iteration 3 a hung `git --version` or `git rev-parse` in the open step could not be cancelled by the program (iteration 2 open points). The amendment of 2026-12-08 adds that a large history load is not cut off while rows keep arriving.
 
 ## Options considered
 

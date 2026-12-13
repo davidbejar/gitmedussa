@@ -12,7 +12,7 @@ This record keeps a background tab loaded so that switching is instant, refreshe
 
 ## Context
 
-Iteration 4 added repository tabs. A background tab could be unloaded to save memory, or kept so that switching back costs nothing; a watched background repository could refresh at once or wait. Answers of the maintainer at the interview for iteration 4.
+Iteration 4 added repository tabs. These are answers of the maintainer at the interview for iteration 4; their reasoning is not recorded beyond the text.
 
 ## Options considered
 

@@ -12,7 +12,7 @@ This record keeps the probe code under `spikes/` as frozen reference: it may be 
 
 ## Context
 
-The toolkit probes ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)) and later spikes were throwaway code, written under a test-first exception ([ADR-0021](0021-allow-untested-interface-code-in-probes-only.md)). Copying them into the product would bring untested code in; deleting them would lose the evidence behind the toolkit decision.
+The toolkit probes ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)) and later spikes were throwaway code, written under a test-first exception ([ADR-0021](0021-allow-untested-interface-code-in-probes-only.md)). Their measurement records under `spikes/measure/results/` are the raw data of the toolkit decision ([probe results](../../research/ui-toolkit-probe-results.md)). The decision's own reason is in its last sentence: "The product starts clean and test-first."
 
 ## Options considered
 

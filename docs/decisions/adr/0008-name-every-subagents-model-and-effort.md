@@ -12,7 +12,7 @@ This record makes the model and reasoning effort of every subagent explicit and 
 
 ## Context
 
-The maintainer wants to see what each subagent runs on as well as what it is doing, both to control cost and because the repository shows how the work is done. A subagent that silently inherits the main session's model hides that information.
+The rule's own text gives its purpose: "so the maintainer can see what each subagent runs on as well as what it is doing". `CLAUDE.md` also calls the repository a showcase of how its maintainer does agentic coding.
 
 ## Options considered
 
@@ -40,4 +40,4 @@ The rules are in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/mai
 
 - [ADR-0006](0006-fit-each-subagent-to-its-task.md), [ADR-0012](0012-commits-name-the-model-that-made-them.md).
 
-Moved from the old decisions file: `CLAUDE.md`, Models. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Models. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

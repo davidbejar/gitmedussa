@@ -41,6 +41,8 @@ maintainer asked. It is an assumption. The Windows heap is expected to return bl
 0.5 to 1 MB to the system when they are freed, so the large buffers of a big diff should be
 returned and the effect should be smaller than on macOS. To verify on a real Windows machine.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - About 48 MB can stay with the process on macOS after a 200,000-line diff, until the allocator reuses it.

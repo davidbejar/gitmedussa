@@ -12,7 +12,7 @@ This record sets the oldest Git that gitMedussa runs with: 2.31.0. An older Git 
 
 ## Context
 
-gitMedussa uses the user's own Git ([ADR-0015](0015-use-the-git-installed-on-the-machine.md)), so it must say which versions work. The Git engine package of iteration 1 proposed 2.31.0 on 2026-12-04, because the engine opens a repository with `git rev-parse --path-format=absolute` (2.31.0). Iteration 3 added a second hard requirement, `GIT_CONFIG_COUNT` (2.31.0), which switches off filter drivers ([ADR-0076](0076-switch-off-every-filter-driver-for-working-file-reads.md)).
+gitMedussa uses the user's own Git and checks its version at start-up ([ADR-0015](0015-use-the-git-installed-on-the-machine.md)). The Git engine package of iteration 1 proposed 2.31.0 on 2026-12-04, because the engine opens a repository with `git rev-parse --path-format=absolute` (2.31.0). Iteration 3 added a second hard requirement, `GIT_CONFIG_COUNT` (2.31.0), which switches off filter drivers ([ADR-0076](0076-switch-off-every-filter-driver-for-working-file-reads.md)).
 
 ## Options considered
 
@@ -91,6 +91,8 @@ not try to judge that; the engine's own protections (see `GitCommand` in
 Git that Apple ships for macOS 27, which is not checked, at the cost of refusing older command
 line tools). Lowering it to 2.25.0 by dropping `--path-format` is no longer possible: the
 working-tree reads of iteration 3 need `GIT_CONFIG_COUNT` (2.31.0).
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

@@ -12,7 +12,7 @@ This record replaces the single file of dated decision entries with one numbered
 
 ## Context
 
-Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). Until then every architecture, technology, testing, release and working-method decision lived in one file of about 1,850 lines, written as dated entries and "as built" notes. A single decision was hard to find, read or link to.
+Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). Until then every architecture, technology, testing, release and working-method decision lived in one file of about 1,850 lines, written as dated entries and "as built" notes.
 
 ## Options considered
 

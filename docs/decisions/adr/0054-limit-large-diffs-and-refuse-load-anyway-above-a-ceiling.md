@@ -33,6 +33,8 @@ Row "Refusing "Load anyway"":
 
 > Above 500,000 lines in total (`MAX_FORCED_LINES`) and above 1 GiB a side, because Myers is slow on one input: both sides drawn from 16 repeated lines took 1.17 s at 250,000 lines a side and 9.2 s at 1,000,000.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - A diff over 500,000 lines or 1 GiB a side cannot be shown at all.

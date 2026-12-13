@@ -12,7 +12,7 @@ This record keeps benchmark gates, measures and methods out of the README and li
 
 ## Context
 
-Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The figures matter to the project, but a newcomer needs the plain claim first.
+Part of the nine documentation decisions of 2026-12-13 ([ADR-0114](0114-rewrite-the-readme-for-a-newcomer.md)). The reasoning is in the decision's text.
 
 ## Options considered
 

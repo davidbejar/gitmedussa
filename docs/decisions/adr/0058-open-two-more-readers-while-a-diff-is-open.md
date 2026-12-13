@@ -12,7 +12,7 @@ This record opens two more `git cat-file` readers while a diff is open and close
 
 ## Context
 
-A diff reads two sides per file, often of large files, beside the repository's shared reader ([ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md)). Extra readers cost memory while they live.
+A diff reads two sides per file, beside the repository's shared reader ([ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md)). Extra readers cost memory while they live (see the figures below).
 
 ## Options considered
 

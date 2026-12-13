@@ -12,7 +12,7 @@ This record keeps every benchmark result in the repository, one folder per itera
 
 ## Context
 
-The gates are checked once per iteration on the maintainer's Mac ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)). For the figures to be compared across iterations and checked by anyone, the raw data and summaries must be kept with the code.
+The gates are checked once per iteration on the maintainer's Mac ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)), and the roadmap says the figures are committed to the repository. The reasoning for the location is not recorded.
 
 ## Options considered
 
@@ -24,8 +24,8 @@ The record names no alternatives. The location was a proposal of the roadmap, se
 
 ## Consequences
 
-- Each attempt folder holds the summary, the run files and the launch log, and a privacy check runs before it is written.
-- Committed result files must not hold personal data; the check once stopped a run with exit code 12 ([ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)).
+- Each attempt folder holds `machine.json`, `launches.jsonl`, the product's `runs/*.json`, and `summary.json` and `summary.md` from the analyser.
+- The script checks the result folder for personal data ([`tools/bench/privacy-check.sh`](https://github.com/davidbejar/gitmedussa/blob/main/tools/bench/privacy-check.sh)); the check once stopped a run with exit code 12 ([ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md)).
 
 ## As built
 

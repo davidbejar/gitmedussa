@@ -12,7 +12,7 @@ This record pins the GPUI dependency to one exact Zed commit, so that a GPUI cha
 
 ## Context
 
-GPUI is not released usefully on crates.io; Zed's `main` is where it lives, with "often breaking changes" ([ADR-0022](0022-use-gpui-for-the-interface.md)). The GPUI rules skill is checked against one GPUI source ([ADR-0032](0032-give-agents-rust-analyzer-and-gpui-skills.md)). An exact pin makes builds repeatable.
+The stack research found the crates.io release of GPUI stale and concluded that "A GPUI app would track a git revision"; GPUI's README promises "often breaking changes" ([ADR-0022](0022-use-gpui-for-the-interface.md)). The GPUI rules skill is checked against one GPUI source ([ADR-0032](0032-give-agents-rust-analyzer-and-gpui-skills.md)).
 
 ## Options considered
 

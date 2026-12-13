@@ -12,7 +12,7 @@ This record lifts two of the three gates from iteration 4 on: first rows from 30
 
 ## Context
 
-The gates were the probe pass marks: first rows under 300 ms warm, idle memory under 100 MB, growth under 10% ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)). Features added load: iteration 3's watcher and left panel, iteration 4's tabs and search. The idle memory was also bimodal because of GPUI's third window drawable, about 78 or about 95 MB ([ADR-0099](0099-postpone-the-third-window-drawable.md)), close to the 100 MB gate.
+The gates were the probe pass marks: first rows under 300 ms warm, idle memory under 100 MB, growth under 10% ([ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md)). The idle memory was also bimodal because of GPUI's third window drawable, about 78 or about 95 MB ([ADR-0099](0099-postpone-the-third-window-drawable.md)), close to the 100 MB gate.
 
 Answered by the maintainer in the question dialog. Text in quotes is the maintainer's own wording.
 The maintainer gave the go for the iteration as explained ("ok, undertood. Go.").

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted; item 2 amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
 | Date | 2026-12-09 |
 | Decided by | The maintainer |
 | Area | Process |
@@ -101,6 +101,8 @@ round after iteration 3: snake heads with the tongue
 out, from the logo, in place of the dotted hollow circle of the work-in-progress row. Its questions
 (placement, size at row height, the one-column graph, stash rows, both platforms by eye) are in the
 roadmap outcome.
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

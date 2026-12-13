@@ -58,6 +58,8 @@ maintainer's answer in the question dialog, in the words given:
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
 stopped. The test now cleans up after itself (package F's `Unblock` guard).
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - The fix round after iteration 3 (0.3.1) was explained and run on 2026-12-10.

@@ -12,7 +12,7 @@ This record lists every stash with a typed `git log -g` run and never runs `git 
 
 ## Context
 
-The left panel and the graph show stashes. The usual commands (`git stash list`, `git reflog`) were refused by the safe command builder, because they accept options and formats that could run programs or write. How to list older stashes safely was marked TO VERIFY at the iteration 3 interview ([ADR-0070](0070-never-run-programs-a-repository-names.md)).
+The left panel and the graph show stashes. The usual commands (`git stash list`, `git reflog`) were refused by the safe command builder of iteration 2. How to list older stashes safely was marked TO VERIFY at the iteration 3 interview ([ADR-0070](0070-never-run-programs-a-repository-names.md)).
 
 ## Options considered
 
@@ -25,6 +25,8 @@ From the iteration 3 table, row "To verify, settled: stashes" (2026-12-07):
 > Settled by package 2: every stash is listed with `git log -g --ignore-missing ... refs/stash` through the safe log builder; `stash` and `reflog` stay refused. Details below.
 
 The details ("Stashes" in the safe reads section) are in [How stashes are found](../../architecture/notes/stashes.md).
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

@@ -12,7 +12,7 @@ This record fixes the order of the project's first steps: research, a design rou
 
 ## Context
 
-A Git client can be built in many ways. Starting from the code would fix choices before the features, the look and the constraints were known. The maintainer set the order in which the project would reach its first line of product code.
+The project started from nothing on 2026-11-30, and the maintainer set the order of its first steps in the first commit. The reasoning is not recorded.
 
 ## Options considered
 
@@ -42,4 +42,4 @@ The order is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main
 
 - [ADR-0024](0024-build-milestone-1-as-a-read-only-viewer.md) (the milestones the roadmap sets).
 
-Moved from the old decisions file: `CLAUDE.md`, Process order. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Process order. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

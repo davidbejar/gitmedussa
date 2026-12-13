@@ -12,7 +12,7 @@ This record makes every iteration end with installable builds for both systems, 
 
 ## Context
 
-The maintainer judges each iteration by trying it. Waiting until the end of a milestone to package the application would hide packaging problems and leave nothing to try in between.
+The pull request that ends an iteration carries "a demo checklist for the maintainer, for the Mac and for Windows" and "the installers, with where to download them" (roadmap, "The end-of-iteration report"). The reasoning for building installers from the first iteration is not recorded.
 
 ## Options considered
 

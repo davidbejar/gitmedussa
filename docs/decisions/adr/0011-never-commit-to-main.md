@@ -12,7 +12,7 @@ This record forbids any commit on main: every change, documentation included, re
 
 ## Context
 
-Main is what the maintainer has accepted. An agent that commits there directly, even a small documentation fix, bypasses review and the maintainer's control. The rule was added on the first day, together with the GitKraken research report (commit `198ea8f6`).
+Main is the branch the maintainer merges into ([ADR-0007](0007-only-the-maintainer-merges-tags-and-publishes.md)). The rule was added on the first day, together with the GitKraken research report (commit `198ea8f6`). The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -39,4 +39,4 @@ The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/
 
 - [ADR-0007](0007-only-the-maintainer-merges-tags-and-publishes.md), [ADR-0025](0025-run-each-iteration-on-its-own-branch.md).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

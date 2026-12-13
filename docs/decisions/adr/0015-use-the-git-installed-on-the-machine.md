@@ -17,7 +17,7 @@ A client that runs `git` ([ADR-0014](0014-let-the-git-program-do-the-git-work.md
 ## Options considered
 
 - **Bundle Git** (as GitHub Desktop and Fork do). For: a known version everywhere. Against: about 38 to 39 MiB more per download, and every Git security release must be followed and re-shipped.
-- **Use the installed Git.** For: small downloads, the user's own Git and its configuration, security updates come with the system. Against: the version varies; a missing or old Git must be detected and explained.
+- **Use the installed Git.** For: no Git in the download and no Git security releases to follow. Against: the version varies, so a missing or old Git must be detected and explained.
 - **Both.** The research names it; nothing more is recorded.
 
 ## Decision

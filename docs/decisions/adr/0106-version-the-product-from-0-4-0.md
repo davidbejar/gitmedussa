@@ -12,7 +12,7 @@ This record gives the product version numbers from iteration 4 on, following the
 
 ## Context
 
-Until iteration 4 the product had no version: iterations were named, not numbered. Releases (from 0.4.1, [ADR-0107](0107-release-by-pushing-a-version-tag.md)) need a version for tags, installers and the About dialog.
+Until iteration 4 the product had no version: iterations were named, not numbered. Releases start with 0.4.1 ([ADR-0107](0107-release-by-pushing-a-version-tag.md)).
 
 ## Options considered
 
@@ -57,4 +57,4 @@ The workspace version in [`Cargo.toml`](https://github.com/davidbejar/gitmedussa
 
 - [ADR-0107](0107-release-by-pushing-a-version-tag.md).
 
-Moved from the old decisions file: Decisions of 2026-12-11 (versions); `CLAUDE.md`, Versions. The [source map](source-map.md) lists where every part of that file went.
+Moved from the old decisions file: Decisions of 2026-12-11 (versions). Also stated in `CLAUDE.md`, Versions, which still holds it. The [source map](source-map.md) lists where every part of the old file went.

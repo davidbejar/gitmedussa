@@ -12,7 +12,7 @@ This record keeps syntax colouring of diffs out of milestone 1.
 
 ## Context
 
-Syntax colouring needs grammars and highlighting state for every visible line, which costs memory and code size. Memory comes first ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)).
+Memory comes first in this project ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)), and the decision ties syntax colouring to a measurement against the memory budget. Further reasoning is not recorded.
 
 ## Options considered
 

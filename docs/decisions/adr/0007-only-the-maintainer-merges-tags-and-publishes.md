@@ -12,7 +12,7 @@ This record keeps every irreversible publishing step with the maintainer: mergin
 
 ## Context
 
-Agents can work for long periods while the maintainer is away. Merging into main, pushing a tag or publishing a release cannot be quietly undone and speaks for the project in public. The maintainer wanted those steps to need his word every time.
+Merging into main, tagging and publishing are the steps by which work becomes part of the accepted product or a public release. The rule applies "including when the maintainer is away". The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -40,4 +40,4 @@ The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/
 - Amended by [ADR-0025](0025-run-each-iteration-on-its-own-branch.md) and [ADR-0107](0107-release-by-pushing-a-version-tag.md).
 - [ADR-0011](0011-never-commit-to-main.md) (never commit to main).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

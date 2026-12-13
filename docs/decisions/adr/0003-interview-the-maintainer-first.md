@@ -12,7 +12,7 @@ This record makes the maintainer's interview the first step of any planned stret
 
 ## Context
 
-The project is built by AI agents for one maintainer, who owns every decision. Agents left to fill gaps tend to assume. The repository is also meant as a showcase of how the maintainer does agentic coding, so the way decisions are reached matters as much as the code.
+The project is built by AI agents for one maintainer. `CLAUDE.md` says: "This repository is also a showcase of how its maintainer does agentic coding. These rules apply to every Claude Code session here." The reasoning behind the rule is not recorded beyond its text.
 
 ## Options considered
 
@@ -30,7 +30,7 @@ The first version (2026-11-30) ended the interview rule with "Use the question d
 ## Consequences
 
 - Every iteration starts with an interview, and the answers are recorded as decisions (for example [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md) to [ADR-0104](0104-search-the-subject-the-author-and-the-hash.md) for iteration 4).
-- Work slows when the maintainer is away; [ADR-0027](0027-park-questions-and-continue.md) (park and continue) is the counterweight during an iteration.
+- During an iteration, [ADR-0027](0027-park-questions-and-continue.md) (park and continue) says what happens to a question that cannot be answered at once.
 
 ## As built
 
@@ -41,4 +41,4 @@ The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/
 - Amended by [ADR-0074](0074-interview-through-the-question-dialog.md) (the question dialog and "only the maintainer answers").
 - [ADR-0004](0004-explain-the-work-then-wait-for-a-go.md) (explain, then wait).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

@@ -12,7 +12,7 @@ This record turns the probe pass marks into gates that every iteration must meet
 
 ## Context
 
-Speed outranks everything ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)), and the target scale is 100,000 commits ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)). Without a fixed check, speed erodes one feature at a time. CI machines vary too much for timing, so a measurement on one known machine was chosen.
+Speed outranks everything ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)), and the target scale is 100,000 commits ([ADR-0002](0002-design-for-100000-commits-and-hundreds-of-branches.md)). The probe pass marks ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)) gave figures to hold. The decision puts the measurement on the maintainer's Mac and says "No timing checks in CI"; why is not recorded.
 
 ## Options considered
 
@@ -23,6 +23,8 @@ The record names no alternatives. The gates keep the probe pass marks ([ADR-0019
 > Gates per iteration (limits lifted on 2026-12-10, see the decisions of iteration 4 below; they were 300 ms and 100 MB until then): first rows under 350 ms warm, idle memory under 120 MB, memory growth under 10% after five minutes of scrolling. Frame timing is recorded and a clear drop is flagged, but it does not fail an iteration. No timing checks in CI. At the end of each iteration the main agent runs one benchmark script on the maintainer's Mac (100,000-commit data) and records the figures in the repository. A missed gate means a retry; after three failed attempts the figures become recorded, not gated, and the maintainer decides. Conditions are in the [roadmap](../../roadmap.md).
 
 The limits decided on 2026-12-03 were 300 ms and 100 MB; the lift is [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md).
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

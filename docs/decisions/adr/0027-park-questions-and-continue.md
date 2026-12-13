@@ -12,7 +12,7 @@ This record lets the main session keep working instead of stopping for a questio
 
 ## Context
 
-The maintainer is not always available, and an iteration has many independent pieces. Stopping all work for one question would waste the time the maintainer is away.
+The roadmap says the main agent "works independently for long periods" ("How an iteration runs", step 7). The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 

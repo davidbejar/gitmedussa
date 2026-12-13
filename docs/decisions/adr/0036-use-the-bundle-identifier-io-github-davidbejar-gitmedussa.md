@@ -12,7 +12,7 @@ This record uses `io.github.davidbejar.gitmedussa` as the macOS bundle identifie
 
 ## Context
 
-A macOS application needs a bundle identifier, which the system uses for preferences, permissions and the application's identity. It is awkward to change after release. It was proposed with the macOS packaging of iteration 0.
+A macOS application bundle carries a bundle identifier. This one was proposed with the macOS packaging of iteration 0 (package d); the packaging document marks it "PROPOSAL, not final". The reasoning for this identifier is not recorded.
 
 ## Options considered
 

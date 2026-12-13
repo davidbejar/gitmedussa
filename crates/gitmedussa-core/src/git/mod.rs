@@ -69,8 +69,8 @@ pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
 use crate::error::{Error, Result};
 use crate::version::GitVersion;
 
-/// The oldest Git gitMedussa works with. A PROPOSAL awaiting the maintainer's confirmation; the
-/// evidence is in `docs/decisions/adr/0089-require-git-2-31-0.md`. The hard floor is
+/// The oldest Git gitMedussa works with, kept by the maintainer on 2026-12-08; the decision and
+/// its evidence are in `docs/decisions/adr/0089-require-git-2-31-0.md`. The hard floor is
 /// `git rev-parse --path-format=absolute` (Git 2.31.0), which [`Git::open`] needs.
 pub const MINIMUM_GIT_VERSION: GitVersion = GitVersion::new(2, 31, 0);
 

@@ -12,7 +12,7 @@ This record decides the environment Git runs in: the user's environment, minus e
 
 ## Context
 
-Environment variables change what Git does: `GIT_DIR` and its kin redirect it, `GIT_CONFIG_*` add configuration, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS` name programs. A user's shell may carry any of them, and they would apply to every run. But Git also needs the user's own environment (home folder, `PATH`, proxies) to find its configuration and work as the user's Git does. This was item 31 of the interview of 2026-12-08; the threat model around it stays a proposal ([ADR-0080](0080-threat-model-for-reading-a-repository.md)).
+Environment variables change what Git does. The threat model removes every `GIT_*` variable and `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS`, and keeps on purpose "the rest of the user's own environment, which the user's Git reads too" (home and profile variables, `PATH`, the temporary folder, the loader and proxy variables). This was item 31 of the interview of 2026-12-08; the threat model around it stays a proposal ([ADR-0080](0080-threat-model-for-reading-a-repository.md)).
 
 ## Options considered
 

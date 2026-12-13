@@ -25,6 +25,8 @@ From the iteration 2 table, row "Algorithm above 100,000 lines":
 
 > Myers instead of histogram (`HISTOGRAM_MAX_LINES`). 1,000,000 lines a side with evenly spaced changes went from 22.5 s to 91 ms.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - Very large diffs may pair lines differently from smaller ones.

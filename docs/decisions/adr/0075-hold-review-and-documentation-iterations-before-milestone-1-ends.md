@@ -12,7 +12,7 @@ This record adds one or more iterations of code review and documentation at the 
 
 ## Context
 
-Feature iterations leave open points, proposals and known issues behind (many records in this collection are proposals awaiting the maintainer). A milestone that ends straight after its last feature would ship them unreviewed. The threat model for reading a repository could not be settled feature by feature.
+The feature iterations left open points, proposals and known issues (many records in this collection are proposals awaiting the maintainer). The reasoning for review iterations is not recorded beyond the decision's text.
 
 ## Options considered
 
@@ -41,4 +41,4 @@ Not yet held. Their number and content are decided in an interview after iterati
 
 - [ADR-0024](0024-build-milestone-1-as-a-read-only-viewer.md), [ADR-0080](0080-threat-model-for-reading-a-repository.md).
 
-Moved from the old decisions file: Roadmap, "After iteration 5: code review and documentation". The [source map](source-map.md) lists where every part of that file went.
+Source: Roadmap, "After iteration 5: code review and documentation". This decision was not in the old decisions file; it is taken from the roadmap, which still holds it.

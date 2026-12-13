@@ -12,7 +12,7 @@ This record keeps a settings file that cannot be read at start aside as a backup
 
 ## Context
 
-The session file of iteration 4 ([ADR-0102](0102-save-the-session-in-one-small-text-file.md)) left open what happens when the file is damaged or not ours. Replacing it with defaults would silently lose the user's tabs and choices. Decided at the interview for iteration 5.
+The session file of iteration 4 ([ADR-0102](0102-save-the-session-in-one-small-text-file.md)) left open what happens when the file is damaged or not ours. Decided at the interview for iteration 5; the reasoning is not recorded beyond the text.
 
 ## Options considered
 

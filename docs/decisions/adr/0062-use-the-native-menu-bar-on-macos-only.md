@@ -26,6 +26,8 @@ From the iteration 2 table, row "Menus and shortcuts":
 
 The behaviour "opening the folder already open reloads it" was replaced in iteration 4: it now switches to its tab ([ADR-0101](0101-keep-background-tabs-loaded.md)).
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - Windows has no menu bar; its commands are reached by keys and buttons.

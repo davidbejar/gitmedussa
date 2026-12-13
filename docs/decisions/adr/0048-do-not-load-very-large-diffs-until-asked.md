@@ -12,7 +12,7 @@ This record holds back very large diffs until the user asks for them.
 
 ## Context
 
-A diff of a generated or vendored file can be hundreds of thousands of lines. Reading and diffing it costs time and memory that the user may not want to spend just by selecting a commit.
+A diff can be very large; the iteration 2 limits ([ADR-0054](0054-limit-large-diffs-and-refuse-load-anyway-above-a-ceiling.md)) put the line at 20,000 lines or 5 MiB. The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

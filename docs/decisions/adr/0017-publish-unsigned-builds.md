@@ -12,7 +12,7 @@ This record publishes the installers without code signing or notarisation.
 
 ## Context
 
-Signed releases cost money and paperwork. The stack research found that macOS distribution with Developer ID signing and notarisation needs the Apple Developer Program at 99 USD per year, with no fee waiver for individuals. On Windows an unsigned app meets a SmartScreen warning whose reputation resets with each version, and Smart App Control on fresh Windows 11 installs can block it. The Windows routes out (Azure Artifact Signing, SignPath Foundation, the Microsoft Store) depend on the maintainer's country and legal form ([stack research](../../research/desktop-git-client-stack-options.md)).
+The stack research found that macOS distribution with Developer ID signing and notarisation needs the Apple Developer Program at 99 USD per year, with no fee waiver for individuals. On Windows an unsigned app meets a SmartScreen warning whose reputation resets with each version, and Smart App Control on fresh Windows 11 installs can block it. The Windows routes out (Azure Artifact Signing, SignPath Foundation, the Microsoft Store) depend on the maintainer's country and legal form ([stack research](../../research/desktop-git-client-stack-options.md)).
 
 ## Options considered
 

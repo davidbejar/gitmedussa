@@ -62,6 +62,8 @@ window-buffer (IOSurface) memory beside the footprint. The upstream discussion
 (zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
 [research note](../../research/gpui-third-drawable.md).
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - The idle gate no longer waits for it: it was lifted to 120 MB ([ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md)).

@@ -12,7 +12,7 @@ This record allows the Git engine to start only a closed set of typed runs, each
 
 ## Context
 
-Before package 2b the engine had an allow-list of subcommands with checks on options. Hostile data (a branch named `--output=x`, a `pretty.<name>` alias, a stash message of format directives) and options such as `--output`, `--remerge-diff` or `-v` on `status` could still reach a command line or make Git read configuration that runs programs. An allow-list must be right about every option of every subcommand.
+Before package 2b the engine had an allow-list of subcommands with checks on options. The threat model's tests arm a repository with hostile data, such as a branch `--output=x`, a `pretty.evil` alias and a stash message of format directives. The decision gives its reason: what it lists "can no longer be expressed at all".
 
 ## Options considered
 
@@ -30,6 +30,8 @@ and, from the safe reads section:
 > Package 2b replaced the allow-list and its option checks with typed runs (see "Typed runs" in the threat model below): the engine can start only the command lines of its own fixed templates, so `diff`, `difftool`, `grep`, `hash-object`, `stash`, `reflog`, any other subcommand, any option such as `--output`, `--remerge-diff`, `-v` on `status` or `--edit` on `config`, and any format or variable a caller would add can no longer be expressed at all.
 
 The full list of runs, what a caller may pass, the guarantees for every run and the tests that pin them are in [The Git engine's safe reads and typed runs](../../architecture/notes/git-engine-safety.md).
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 

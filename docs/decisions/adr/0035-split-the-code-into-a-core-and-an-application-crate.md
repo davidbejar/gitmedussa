@@ -12,7 +12,7 @@ This record splits the Cargo workspace into a core library with no UI dependency
 
 ## Context
 
-The core (Git engine, loader, layout, watcher, settings) must be testable without a window, and the toolkit choice should stay separable from the data. The stack research had suggested "designing the core behind a coarse, pull-based boundary (the UI asks for row ranges and gets plain data)". The crate layout was proposed in iteration 0's skeleton package and shown in the iteration's explanation.
+The stack research had suggested "designing the core behind a coarse, pull-based boundary (the UI asks for row ranges and gets plain data)", to keep the toolkit choice reversible. The crate layout was proposed in iteration 0's skeleton package (package c) and shown in the iteration's explanation. Its reasoning is not otherwise recorded.
 
 ## Options considered
 

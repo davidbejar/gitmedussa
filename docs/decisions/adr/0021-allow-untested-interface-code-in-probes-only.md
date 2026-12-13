@@ -12,7 +12,7 @@ This record limits the test-first exception for throwaway probes: shared core co
 
 ## Context
 
-The probes had to be built fast to compare toolkits ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)), yet one question the comparison had to answer was how test-first interface work goes in each toolkit. A full test suite for throwaway code would waste effort; no tests at all would leave that question unanswered.
+The probes were throwaway code built to compare toolkits ([ADR-0019](0019-choose-the-ui-toolkit-by-measured-probes.md)). The probe decision rule counted "how the test-first behaviour went" among the things the maintainer would weigh if both toolkits passed. The reasoning for the exact limits of the exception is not recorded.
 
 ## Options considered
 
@@ -36,4 +36,4 @@ The probes are under [`spikes`](https://github.com/davidbejar/gitmedussa/tree/ma
 
 - Amends [ADR-0009](0009-develop-test-first.md); [ADR-0043](0043-allow-untested-code-the-test-platform-cannot-observe.md).
 
-Moved from the old decisions file: Decided table, row "Testing in probes"; `CLAUDE.md`, Methodology. The [source map](source-map.md) lists where every part of that file went.
+Moved from the old decisions file: Decided table, row "Testing in probes". Also stated in `CLAUDE.md`, Methodology, which still holds it. The [source map](source-map.md) lists where every part of the old file went.

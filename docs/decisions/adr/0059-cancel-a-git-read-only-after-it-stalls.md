@@ -12,7 +12,7 @@ This record lets a newer request cancel a `git` read only after the read has bee
 
 ## Context
 
-Cancelling a read means killing the reader and starting a new one, which costs a process start. Most reads end quickly, so cancelling them at once wastes more than it saves.
+Cancelling a read means killing the reader and starting a new one. The reasoning for waiting 100 ms is not recorded beyond the decision's text; the file history screen later gives the effect: "Quick selections therefore do not start a `cat-file` each."
 
 ## Options considered
 

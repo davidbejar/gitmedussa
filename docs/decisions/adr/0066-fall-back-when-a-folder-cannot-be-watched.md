@@ -12,7 +12,7 @@ This record keeps gitMedussa usable when a folder cannot be watched: the manual 
 
 ## Context
 
-Watching can fail: network volumes are refused ([ADR-0085](0085-accept-the-watchers-known-limits.md)), and a watch can be lost. The application must still show current data, without the user having to know why.
+Watching can fail: network volumes are refused ([ADR-0085](0085-accept-the-watchers-known-limits.md)), and a watch can be lost. The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

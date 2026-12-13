@@ -12,7 +12,7 @@ This record serves file contents through one `git cat-file --batch` process per 
 
 ## Context
 
-The read path keeps long-lived `git` processes ([ADR-0023](0023-read-through-long-lived-git-processes.md)). A diff needs the old and new contents of each file, often in quick succession as the user moves through files.
+The read path keeps long-lived `git` processes ([ADR-0023](0023-read-through-long-lived-git-processes.md)). A diff needs the old and new contents of each file.
 
 ## Options considered
 

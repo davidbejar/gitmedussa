@@ -12,7 +12,7 @@ This record fixes the scale at which gitMedussa must stay fast: about 100,000 co
 
 ## Context
 
-Priority 1 ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)) says "lightning fast", which means nothing until it is tied to a size of repository. Many repositories that people work in daily are large: the stack research measured git/git at 86,478 commits and the Linux kernel at 1,509,187 commits ([stack research](../../research/desktop-git-client-stack-options.md)). A target was needed that design work and measurements could aim at.
+Priority 1 ([ADR-0001](0001-put-speed-first-then-the-interface-then-one-codebase.md)) asks for lightning-fast start and interaction. This record ties it to a size of repository. For scale, the stack research measured git/git at 86,478 commits and the Linux kernel at 1,509,187 commits ([stack research](../../research/desktop-git-client-stack-options.md)). Why roughly 100,000 commits was chosen is not recorded.
 
 ## Options considered
 
@@ -41,4 +41,4 @@ The figures and their method are in [Performance overview](../../performance/ove
 - Amended by [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md) (the end-of-iteration benchmark and its gates) and, through it, [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md).
 - Recorded in the first commit of the repository (`d4e0fca3`, 2026-11-30).
 
-Moved from the old decisions file: `CLAUDE.md`, Performance target. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Performance target. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

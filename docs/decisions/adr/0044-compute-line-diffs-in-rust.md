@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by [ADR-0053](0053-use-gix-imara-diff.md) |
+| Status | Accepted |
 | Date | 2026-12-04 |
 | Decided by | The maintainer |
 | Area | Architecture |
@@ -12,7 +12,7 @@ This record splits the diff work: Git lists the changed files and hands over the
 
 ## Context
 
-A diff view needs line pairs, word-level marks and an ignore-whitespace mode. `git diff` can produce text patches, but it would then also apply the repository's diff configuration (external diff programs, textconv) and would need a process per request. Computing in process allows a diff on already-read contents and fine control over limits.
+A diff view needs line pairs, word-level marks and an ignore-whitespace mode. This record divides that work between Git and Rust. The reasoning is not recorded; the diff safety decision of the same day ([ADR-0045](0045-never-run-external-diff-programs-or-textconv.md)) keeps Git's diff programs from running.
 
 ## Options considered
 
@@ -21,6 +21,8 @@ The record names no alternatives.
 ## Decision
 
 > Git lists the changed files and hands over file contents. Rust computes the line diff with `imara-diff` (the library gitoxide uses; as built, its maintained copy `gix-imara-diff` 0.3.4, see the iteration 2 proposals below), plus word-level changes and ignore-whitespace in Rust.
+
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
 
@@ -34,6 +36,6 @@ The record names no alternatives.
 
 ## Related
 
-- Amended by [ADR-0053](0053-use-gix-imara-diff.md) (the library as built); [ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md).
+- Built with another library: see [ADR-0053](0053-use-gix-imara-diff.md) (Open); [ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0046](0046-serve-file-contents-through-one-cat-file-per-repository.md).
 
 Moved from the old decisions file: Decided table, row "Diff engine". The [source map](source-map.md) lists where every part of that file went.

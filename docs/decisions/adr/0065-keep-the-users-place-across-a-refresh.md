@@ -12,7 +12,7 @@ This record keeps the user's place when a refresh changes the history: the selec
 
 ## Context
 
-An automatic refresh can arrive while the user is reading a commit or a diff. If the view jumped or lost the selection, automatic refresh would get in the way.
+An automatic refresh can arrive while the user is reading a commit or a diff. The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

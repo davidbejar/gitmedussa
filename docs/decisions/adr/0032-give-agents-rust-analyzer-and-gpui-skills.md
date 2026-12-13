@@ -12,7 +12,7 @@ This record gives the coding agents three tools: Anthropic's rust-analyzer plugi
 
 ## Context
 
-GPUI is documented mostly by its source, and breaks often. Agents writing GPUI code without guidance repeat the same mistakes. Rust workflow commands could go into `CLAUDE.md`, but that file is read by every session.
+GPUI is documented mostly by its source ([probe results](../../research/ui-toolkit-probe-results.md), "A caution for the roadmap"), and its README promises "often breaking changes". Iteration 0's package e gave the purpose: "Give subagents the GPUI knowledge that the documentation lacks." Where Rust workflow commands belong is part of the decision itself.
 
 ## Options considered
 

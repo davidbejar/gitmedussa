@@ -27,6 +27,8 @@ A Git client can read and write repositories through a library linked into the p
 
 The read path sentence refers to [ADR-0023](0023-read-through-long-lived-git-processes.md).
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - Behaviour matches the user's own Git, including its config, hooks and credentials when writes arrive in milestone 2.

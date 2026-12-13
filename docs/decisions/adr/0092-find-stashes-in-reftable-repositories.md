@@ -36,6 +36,8 @@ Answered by the maintainer on the design of the fixes package for items 11 and 1
   `show_one_reflog_ent`): what Git skips is skipped and the rest kept, so the list and the
   `stash@{n}` numbers match `git stash list`.
 
+Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
+
 ## Consequences
 
 - An ordinary repository costs no Git run for the stashes; a reftable repository costs the format check and one listing.

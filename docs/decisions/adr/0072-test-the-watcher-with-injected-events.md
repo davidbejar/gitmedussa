@@ -12,7 +12,7 @@ This record decides how the watcher is tested: its logic test-first with injecte
 
 ## Context
 
-File system events are timing-dependent and differ by system, so tests that rely on real events are slow and can be flaky. Most of the watcher's behaviour (filtering, grouping, incremental update) is logic that can be fed made-up events.
+The watcher's logic (filtering events, grouping a burst, incremental update) can be fed made-up events; real events come from a different system call on each platform ([ADR-0073](0073-use-our-own-calls-to-the-os-for-file-watching.md)). The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

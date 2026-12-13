@@ -12,7 +12,7 @@ This record says how a subagent's model and reasoning effort are chosen, and put
 
 ## Context
 
-Models differ in cost, speed and care. Using the strongest model for every mechanical change wastes time; using a small one for code that handles credentials or destroys data is a risk. The project needed a rule that matches the worker to the job.
+Subagents can run on different models (Haiku, Sonnet, Opus) at different reasoning efforts. The rule matches them to the task and names the kinds of code it treats as sensitive. The reasoning is not recorded beyond the rule's text.
 
 ## Options considered
 
@@ -38,4 +38,4 @@ The rule is in [`CLAUDE.md`](https://github.com/davidbejar/gitmedussa/blob/main/
 
 - [ADR-0008](0008-name-every-subagents-model-and-effort.md) (the model is always named), [ADR-0026](0026-review-every-piece-of-work-independently.md) (independent review).
 
-Moved from the old decisions file: `CLAUDE.md`, Working method. The [source map](source-map.md) lists where every part of that file went.
+Source: `CLAUDE.md`, Working method. This decision was not in the old decisions file; it is taken from `CLAUDE.md`, which still holds it.

@@ -12,7 +12,7 @@ This record runs each diff on its own thread, one running and one waiting, and d
 
 ## Context
 
-The diff library has no cancel hook. A user who moves quickly through files would otherwise queue up diffs that are no longer wanted.
+The diff library has no cancel hook, so a diff that has started runs to its end.
 
 ## Options considered
 

@@ -12,7 +12,7 @@ This record requires a second subagent, which did not write the work, to review 
 
 ## Context
 
-An author reviewing its own work tends to confirm it. With most code written by agents, an independent read is the main check before the maintainer sees the result.
+Most work is written by subagents ([ADR-0005](0005-the-main-session-orchestrates-subagents-make-changes.md)). The reasoning for a second reviewer is not recorded beyond the rule's text; the stricter rule for sensitive code is [ADR-0006](0006-fit-each-subagent-to-its-task.md).
 
 ## Options considered
 

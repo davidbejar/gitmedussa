@@ -12,7 +12,7 @@ This record sets the flow of an iteration: one go, one iteration branch, small b
 
 ## Context
 
-Many subagents work at once ([ADR-0005](0005-the-main-session-orchestrates-subagents-make-changes.md)), and the maintainer wants one coherent result per iteration to try and merge, not a stream of small pull requests. Main must only receive what the maintainer accepts ([ADR-0011](0011-never-commit-to-main.md)).
+Many subagents work at once ([ADR-0005](0005-the-main-session-orchestrates-subagents-make-changes.md)), and main receives only what the maintainer merges ([ADR-0011](0011-never-commit-to-main.md)). This record sets how their work comes together. The reasoning is not recorded beyond the decision's text.
 
 ## Options considered
 

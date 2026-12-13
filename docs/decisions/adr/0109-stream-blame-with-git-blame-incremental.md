@@ -12,7 +12,7 @@ This record streams blame with `git blame --incremental` and reads the file's te
 
 ## Context
 
-Blame of a long file with a long history takes seconds. The usual porcelain format prints nothing until the end, so the user would wait for the whole result. Answers of the maintainer in the question dialog on 2026-12-11.
+Blame of a long file with a long history takes seconds. Answers of the maintainer in the question dialog on 2026-12-11.
 
 ## Options considered
 

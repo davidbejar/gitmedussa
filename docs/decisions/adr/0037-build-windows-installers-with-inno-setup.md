@@ -12,7 +12,7 @@ This record builds the Windows installers with Inno Setup 6. It was chosen by it
 
 ## Context
 
-Every iteration ships a Windows installer for x64 and for ARM64 ([ADR-0028](0028-ship-installers-from-every-iteration.md)). The tool must build both on GitHub's runners and install natively on ARM64.
+Every iteration ships a Windows installer for x64 and for ARM64 ([ADR-0028](0028-ship-installers-from-every-iteration.md)). Iteration 0's package d compared installer technologies, with Windows ARM64 support marked TO VERIFY.
 
 ## Options considered
 

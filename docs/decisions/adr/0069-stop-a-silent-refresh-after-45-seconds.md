@@ -12,7 +12,7 @@ This record stops a `git` run started by the automatic refresh after 45 seconds 
 
 ## Context
 
-A refresh nobody asked for must not ask the user questions or hang forever, but a single slow moment should not turn automatic refresh off for good.
+A command started by the automatic refresh has no user waiting on it. The reasoning for the retry is not recorded beyond the decision's text.
 
 ## Options considered
 

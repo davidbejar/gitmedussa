@@ -2,7 +2,7 @@
 
 Where every heading, table row and dated entry of the old `docs/architecture/decisions.md` went. For anyone following an old reference or checking that nothing was lost.
 
-Line numbers refer to the file as it was before the move (the parent of the commit that split it). Blank lines and table headers are not listed. A destination in bold holds the text itself; the others quote or summarise it.
+Line numbers refer to the file as it was before the move (the parent of the commit that split it). Blank lines and table headers are not listed. Where a part went to two places, the first holds it in full and the others quote it or link to it.
 
 ## Architecture and technology decisions
 
