@@ -29,7 +29,7 @@ to know how it works, and anyone curious about how it is built. Start where your
 
     [Architecture](architecture/overview.md)
 
--   **I want to see the proof of speed**
+-   **I want to check the speed figures**
 
     ---
 

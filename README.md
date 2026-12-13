@@ -29,8 +29,8 @@ line. Keep committing from your terminal or editor as before; gitMedussa notices
 disk and updates its view.
 
 - **Built for large repositories.** Designed for 100,000 commits and hundreds of branches. On a
-  generated test repository of that size and a MacBook Pro (M1 Pro), the first rows appear about a
-  fifth of a second after launch ([how it was measured](#speed-and-memory-measured)).
+  generated test repository of that size and a MacBook Pro (M1 Pro), a repeat launch shows the
+  first rows in about a fifth of a second ([how it was measured](#speed-and-memory-measured)).
 - **Light.** A download of about 3 MB on a Mac, and about 80 to 110 MB of memory with that
   100,000-commit repository open.
 - **Mac and Windows.** Macs with Apple Silicon, and Windows on x64 and ARM64, from one codebase.
@@ -66,7 +66,7 @@ Shortcuts are written for the Mac. On Windows, use Ctrl where it says Cmd.
 
 ### See the whole history as one graph
 
-<!-- picture: graph-lanes | A close-up of the graph at the top of the demo repository's history, both side panels folded so the graph has the width: several coloured lanes branching and merging, branch and tag labels, initials avatars, and the Uncommitted changes row with its snake head | alt: A close-up of the gitMedussa commit graph: coloured lanes that branch and merge, branch and tag labels beside their commits, and the initials of each author | caption: The commit graph of an invented demo repository: one coloured lane per branch, with branch and tag labels on the commits they point to. -->
+<!-- picture: graph-lanes | A close-up, CROPPED from the full window to the graph alone (no side strips, no toolbar, no status bar), at the top of the demo repository's history, both side panels folded so the graph has the width before the crop: several coloured lanes branching and merging, branch and tag labels, initials avatars, and the Uncommitted changes row with its snake head | alt: A close-up of the gitMedussa commit graph: coloured lanes that branch and merge, branch and tag labels beside their commits, and the initials of each author | caption: The commit graph of an invented demo repository: one coloured lane per branch, with branch and tag labels on the commits they point to. -->
 
 Open a repository and its whole history appears as one graph: every local branch, remote branch
 and tag, newest first. Each branch keeps its own coloured lane, each commit shows its author's
@@ -139,7 +139,8 @@ chip and a generated test repository of 100,000 commits and about 400 branches. 
 0.5.1:
 
 - **About a fifth of a second** from launch to the first rows on screen: a median of 217 ms over
-  ten launches, after one warm-up launch.
+  ten repeat launches, after one warm-up launch. A first launch after the Mac restarts was not
+  measured.
 - **About 80 to 110 MB of memory** with that repository open: 78.4 MB at rest before any
   scrolling, and about 107 MB while scrolling through it for five minutes, growing by less than 1 %
   in that time. Three repositories of that size open as tabs take about 120 MB at rest.
