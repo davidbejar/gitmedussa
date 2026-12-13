@@ -7,7 +7,7 @@ window is for. Read it first if you have just installed gitMedussa.
 
 gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows PCs. It shows a
 repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
-history and blame of a file, with several repositories open in tabs. Linux is not supported.
+history and blame of a file, with several repositories open in tabs. It is built to stay fast on repositories of about 100,000 commits (see [The commit graph](graph.md#on-a-very-large-history)). Linux is not supported.
 
 **It cannot change a repository.** Version 0.5.1 cannot commit, stage, check out, fetch, pull or
 push. This is its main limit today. The greyed-out buttons and commands you see mark the actions

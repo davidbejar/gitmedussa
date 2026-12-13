@@ -58,12 +58,12 @@ folder has changes). The details panel shows how many changes there are in all, 
 - Ignored files are never shown.
 - During a merge, rebase, cherry-pick, revert or patch apply, the panel says so. Files with
   conflicts are not marked specially.
-- A file that needs a program named by the repository's settings to be read (a Git LFS file, for
-  example, or a file with a custom text encoding) is still listed when Git can tell it changed, and
-  its diff says it is not available.
+- A file that depends on a program named in the repository's settings (a Git LFS file, or a file
+  with a custom text encoding) is still listed when Git reports that it changed. Its diff says it
+  is not available.
 
 Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
-planned for milestone 2, the stage of the project's plan that adds writing ([What is not there yet](limits.md)).
+planned for milestone 2, which adds writing ([What is not there yet](limits.md)).
 The file lists have no keyboard movement: use the mouse, or the **FILES** group of gitMedussa's
 finder (the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens; not the
 macOS Finder; see [Search and the finder](search-and-finder.md#jump-with-the-finder)).

@@ -8,7 +8,7 @@ gitMedussa or is deciding whether to try it.
 
 gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows PCs. It shows a
 repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
-history and blame of a file, with several repositories open in tabs.
+history and blame of a file, with several repositories open in tabs. It is built to stay fast on repositories of about 100,000 commits (see [The commit graph](graph.md#on-a-very-large-history)).
 
 - **It cannot change a repository.** Version 0.5.1 cannot commit, stage, check out, fetch, pull or
   push. This is its main limit today.
@@ -41,14 +41,8 @@ If gitMedussa says that Git was not found or is too old, see
 [When Git is not found](#when-git-is-not-found) at the end of this page.
 
 !!! warning "Windows has been tried less than macOS"
-    - Version 0.5.1 was built for Windows x64 and ARM64, and its automatic tests ran there.
-    - Nothing added in 0.5.0 or 0.5.1 has been tried by hand on Windows, apart from the dark title
-      bar. That includes the file history and blame, the resizable panels and their shortcuts.
-    - Earlier versions were tried by hand on Windows: on 2026-12-04 an early build installed and
-      started on Windows ARM64, and its welcome screen, its folder picker and its "Git was not
-      found" message worked; on 2026-12-10 gitMedussa opened a repository of 1,334
-      commits; on 2026-12-11 the search and the tab names of 0.4.1 worked; on 2026-12-12 the dark
-      title bar of 0.5.0 was seen.
+    - Version 0.5.1 is built and tested automatically on Windows (x64 and ARM64) and was not tried
+      by hand there; see [What is not there yet](limits.md#systems-and-installers).
     - The speed and memory figures were measured on a Mac only.
 
 ## Download

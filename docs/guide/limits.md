@@ -82,7 +82,11 @@ written in MB, as the project's measurements record it.
   way to run them anyway. See [Install](install.md).
 - **Windows has been tried less.** Version 0.5.1 was built and tested automatically on Windows,
   but nothing added in 0.5.0 or 0.5.1 has been tried there by hand, apart from the dark title bar.
-  What was tried, and when, is listed in [Install](install.md#what-you-need).
+  That includes the file history and blame, the resizable panels and their shortcuts. Earlier
+  versions were tried by hand on Windows: on 2026-12-04 an early build installed and started on
+  Windows ARM64, and its welcome screen, its folder picker and its "Git was not found" message
+  worked; on 2026-12-10 gitMedussa opened a repository of 1,334 commits; on 2026-12-11 the search
+  and the tab names of 0.4.1 worked; on 2026-12-12 the dark title bar of 0.5.0 was seen.
 - **The Windows title bar.** On Windows 10 before build 18985 the title bar may stay light.
 - **Measurements.** The speed and memory figures were measured on a Mac only.
 - **Git is not included.** You need Git 2.31.0 or newer installed.
@@ -90,7 +94,7 @@ written in MB, as the project's measurements record it.
 ## Later, or not planned
 
 - Integration with hosting services (pull requests and the like) is a later roadmap item.
-- Git Flow, managing submodules, Git LFS or hooks, and profiles are not part of the plan today.
+- Git Flow, submodule management, Git LFS support, Git hooks and profiles are not part of the plan today.
 
 ## Known issues
 
