@@ -22,7 +22,8 @@ import sys
 REPO_URL = "https://github.com/davidbejar/gitmedussa/"
 SKIP_DIRS = {".git", ".worktrees", "target", "node_modules", "site", ".venv-docs", "venv", "__pycache__"}
 
-LINK = re.compile(r"(?<!\\)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK = re.compile(r"""(?<!\\)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)""")
+HTML_LINK = re.compile(r"""<(?:a|img)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"']+)["']""", re.I)
 REFDEF = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 HTML_ID = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
 
@@ -35,19 +36,46 @@ def markdown_files(root):
                 yield os.path.join(dirpath, name)
 
 
-def lines_outside_code(text):
-    """(line number, line with inline code removed) for each line outside a fenced block."""
-    fence = None
-    for number, line in enumerate(text.splitlines(), 1):
+def scrub(text):
+    """The text with fenced blocks and inline code blanked out, every newline kept, so that an
+    offset still gives the right line number."""
+    out, fence = [], None
+    for line in text.split("\n"):
         m = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
         if m:
             if fence is None:
                 fence = m.group(1)[0] * len(m.group(1))
-            elif line.strip().startswith(fence[0] * len(fence)):
+            elif line.strip().startswith(fence):
                 fence = None
+            out.append("")
+        elif fence is not None:
+            out.append("")
+        else:
+            out.append(line)
+    text = "\n".join(out)
+    return re.sub(r"`+[^`]*`+", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def lines_outside_code(text):
+    """(line number, line) for each line outside code."""
+    return enumerate(scrub(text).split("\n"), 1)
+
+
+def exists_exactly(root, path):
+    """True when `path` exists with the exact letter case of every part, whatever the file system
+    (macOS ignores case by default, Linux does not)."""
+    rel = os.path.relpath(path, root)
+    here = root
+    for part in rel.split(os.sep):
+        if part in ("", "."):
             continue
-        if fence is None:
-            yield number, re.sub(r"`+[^`]*`+", "", line)
+        try:
+            if part not in os.listdir(here):
+                return False
+        except OSError:
+            return False
+        here = os.path.join(here, part)
+    return True
 
 
 def slug(heading):
@@ -80,9 +108,11 @@ def anchors(path):
 
 
 def links(text):
-    for number, line in lines_outside_code(text):
-        for target in LINK.findall(line):
-            yield number, target
+    """(line number, target) of every link: inline, reference definition, HTML a/img."""
+    clean = scrub(text)
+    for m in list(LINK.finditer(clean)) + list(HTML_LINK.finditer(clean)):
+        yield clean.count("\n", 0, m.start(m.lastindex)) + 1, m.group(m.lastindex)
+    for number, line in enumerate(clean.split("\n"), 1):
         m = REFDEF.match(line)
         if m:
             yield number, m.group(1)
@@ -102,7 +132,7 @@ def check_link(root, path, target):
         if not m:
             return None
         local = os.path.join(root, m.group(1))
-        return None if os.path.exists(local) else "GitHub address of a path that does not exist"
+        return None if exists_exactly(root, local) else "GitHub address of a path that does not exist"
     if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
         return None
     file_part, _, anchor = target.partition("#")
@@ -114,13 +144,13 @@ def check_link(root, path, target):
         dest = os.path.normpath(os.path.join(base, file_part.lstrip("/") if base == root else file_part))
         if os.path.relpath(dest, root).startswith(".."):
             return None  # climbs out of the repository: a GitHub page address such as ../../releases
-        if not os.path.exists(dest):
-            return "target does not exist"
+        if not exists_exactly(root, dest):
+            return "target does not exist (names are compared letter for letter)"
         # A link from the site's own pages that stays in docs/ is checked by the site build.
         if in_docs_site(root, path) and in_docs_site(root, dest) and os.path.isfile(dest):
             return None
     if anchor and os.path.isfile(dest) and dest.endswith(".md"):
-        if anchor.lower() not in {a.lower() for a in anchors(dest)}:
+        if anchor not in anchors(dest):
             return "no heading or id '%s' in %s" % (anchor, os.path.relpath(dest, root))
     return None
 

@@ -101,6 +101,53 @@ class Docs(Fixture):
         self.assertEqual(len(self.problems()), 1)
 
 
+class Forms(Fixture):
+    def test_a_single_quoted_title_is_allowed(self):
+        self.write("a.md", "[b](b.md 'a title') [c](gone.md 'a title')\n")
+        self.write("b.md")
+        self.assertEqual(len(self.problems()), 1)
+
+    def test_a_link_wrapped_across_lines_is_checked(self):
+        self.write("a.md", "[the words\nof a link](\n  gone.md\n)\n")
+        problems = self.problems()
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("a.md:3:"))  # the line of the target
+
+    def test_a_link_after_a_code_block_keeps_its_line_number(self):
+        self.write("a.md", "```\nx\n```\n[b](gone.md)\n")
+        self.assertTrue(self.problems()[0].startswith("a.md:4:"))
+
+    def test_file_names_are_compared_exactly(self):
+        self.write("a.md", "[b](B.md) [c](sub/C.md) [d](Sub/c.md)\n")
+        self.write("b.md")
+        self.write("sub/c.md")
+        self.assertEqual(len(self.problems()), 3)
+
+    def test_exact_file_names_pass(self):
+        self.write("a.md", "[b](Readme.md) [c](sub/c.md)\n")
+        self.write("Readme.md")
+        self.write("sub/c.md")
+        self.assertEqual(self.problems(), [])
+
+    def test_anchors_are_compared_in_case(self):
+        self.write("a.md", "[x](#Top-Part)\n\n# Top Part\n")
+        self.assertEqual(len(self.problems()), 1)
+
+    def test_an_html_id_is_matched_exactly(self):
+        self.write("a.md", '[x](#MyId) [y](#myid)\n\n<a id="MyId"></a>\n')
+        self.assertEqual(len(self.problems()), 1)
+
+    def test_html_anchor_and_image_are_checked(self):
+        self.write("a.md", '<a href="gone.md">x</a> <img src="gone.png"> <img src="ok.png" alt="">\n'
+                           '<a href="https://example.com">e</a>\n')
+        self.write("ok.png")
+        self.assertEqual(len(self.problems()), 2)
+
+    def test_html_in_code_is_ignored(self):
+        self.write("a.md", '`<a href="gone.md">x</a>`\n')
+        self.assertEqual(self.problems(), [])
+
+
 class Slug(unittest.TestCase):
     def test_github_style(self):
         self.assertEqual(cdl.slug("Speed gates & the benchmark"), "speed-gates--the-benchmark")
