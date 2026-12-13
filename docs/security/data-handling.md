@@ -6,7 +6,8 @@ a link to the code for each statement; the last part lists what was not verified
 
 It describes version 0.5.1, read from the code on `main`. Every statement is marked by what backs
 it: the code that does it, a test that checks it, or "not verified". A test named here exists in
-the repository; the author of this page read it but did not run it.
+the repository and was found by its name and the code it covers; the main hostile-repository tests
+were read in full. None was run for this page.
 
 ## In short
 
@@ -38,6 +39,16 @@ working folder, never follows a symbolic link, and reads at most a fixed amount.
 stashes, it reads small files in the repository's Git folder. It runs nothing to do so.
 
 **Its settings file**, at start.
+
+**Changes on disk, through the file watcher.** While a repository is open, gitMedussa asks the
+operating system to report changes in its working folder and its Git folder (FSEvents on macOS,
+`ReadDirectoryChangesW` on Windows), so the view can refresh by itself. It receives file paths, not
+contents. A repository on a network volume is not watched.
+
+**The clipboard, only when you paste.** gitMedussa reads the clipboard only when you paste into
+one of its text boxes. It writes to the clipboard only when you ask: copying a commit hash, the
+suggested `git commit-graph write --reachable` command, a file path ("Copy file path"), or text you
+copy or cut in a text box.
 
 **Some environment variables**: `PATH` (to find Git), `HOME` on macOS or `APPDATA` on Windows (to
 find the settings folder), and three of its own, `GITMEDUSSA_SETTINGS_DIR`, `GITMEDUSSA_DEBUG` and
@@ -112,7 +123,9 @@ place. See
   clients (`reqwest`, `ureq`, `hyper`, `http_client`) and `open_url`. The only match is the About
   card's link.
 - A look at the dependencies that are built into each installer (`cargo tree` for the three
-  release targets): no HTTP client, no TLS library, no socket library is among them.
+  release targets), searched by name for HTTP clients, TLS libraries, socket and async network
+  crates and screen-capture crates (the names are listed in the detail below): none is among
+  them.
 - GPUI, the interface library, carries an HTTP client interface. gitMedussa starts GPUI in a way
   that leaves GPUI's placeholder client in place, which refuses every request.
 
@@ -200,7 +213,7 @@ here.
 | `-c protocol.allow=never`, `GIT_ALLOW_PROTOCOL=none`, `GIT_NO_LAZY_FETCH=1`, `GIT_TERMINAL_PROMPT=0` on every run | `GLOBAL_ARGS` and `ENV` in `git/run/command.rs` | Verified and tested (pinning test) |
 | A partial clone does not fetch missing objects, even when its own config allows its protocol | tests `a_partial_clone_does_not_fetch_missing_objects`, `a_partial_clone_that_allows_its_own_protocol_still_does_not_fetch` in `git/run/open_tests.rs` | Verified and tested on the Git the tests ran with. `GIT_NO_LAZY_FETCH` needs Git 2.45; on older Git the protocol settings stop the fetch, which was tried on Git 2.54 only |
 | No network code in the product | search of `crates/*/src` for `TcpStream`, `UdpSocket`, `std::net`, `http_client`, `reqwest`, `ureq`, `hyper`, `open_url`: one match, [`about.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/about.rs) | Verified by search |
-| No HTTP, TLS or socket crate in the release builds | `cargo tree --offline --locked -p gitmedussa --target <t> -e normal` for `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`: the HTTP-related crates present are `http_client` (Zed's interface crate), `http`, `http-body` and `url`, none of which opens a connection; `tokio`, `socket2`, `smol` and `async-net` are in [`Cargo.lock`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.lock) for other targets but not in these three trees | Verified by `cargo tree` (cargo 1.99.1 locally; the builds use 1.100.1). This is the resolved dependency graph, not an inspection of the shipped binary |
+| No HTTP, TLS or socket crate in the release builds | `cargo tree --offline --locked -p gitmedussa --target <t> -e normal` for `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, searched for `reqwest`, `hyper`, `h2`, `quinn`, `rustls`, `native-tls`, `openssl`, `curl`, `ureq`, `isahc`, `surf`, `attohttpc`, `tokio`, `mio`, `polling`, `async-io`, `async-net`, `smol`, `socket2`, `tungstenite`, `async-tungstenite`, `dioxus`, `zbus`, `scap`, `zed-scap`, `objc2-screen-capture-kit`: none found. The HTTP-related crates present are `http_client` (Zed's interface crate), `http`, `http-body` and `url`, none of which opens a connection. `tokio`, `socket2`, `smol`, `async-net` and `zed-scap` are in [`Cargo.lock`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.lock) for other targets | Verified by `cargo tree` (cargo 1.99.1 locally; the builds use 1.100.1). This is the resolved dependency graph, not an inspection of the shipped binary |
 | GPUI's HTTP client is a placeholder that refuses every request | gitMedussa starts GPUI with `gpui_platform::application()` ([`lib.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/lib.rs)), which installs GPUI's `NullHttpClient`; gitMedussa never calls `with_http_client` or `set_http_client`. Read in GPUI's source at the pinned commit (`crates/gpui/src/app.rs`, `crates/gpui_platform`) | Verified by reading, not tested |
 | The About link opens exactly `https://github.com/davidbejar/gitmedussa`, only on a click | `about.rs` (`REPOSITORY_URL`, `open_repository_page`); [`tests/about.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/tests/about.rs) checks the address GPUI's test platform records | Verified and tested |
 | The application reads and writes no credentials and no keychain entry | search for GPUI's `read_credentials` and `write_credentials` in the product code: none | Verified by search |

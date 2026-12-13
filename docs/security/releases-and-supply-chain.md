@@ -54,7 +54,9 @@ Step by step:
    a `.dmg` ([`build-dmg.sh`](https://github.com/davidbejar/gitmedussa/blob/main/packaging/macos/build-dmg.sh));
    the Windows builds make an Inno Setup installer
    ([`gitmedussa.iss`](https://github.com/davidbejar/gitmedussa/blob/main/packaging/windows/gitmedussa.iss)).
-   Each installer is installed and started by a smoke test on its runner.
+   A smoke test on each runner checks the result: the Mac disk image is mounted, its structure,
+   signature and version are checked and the program in it is started; each Windows installer is
+   installed silently, the program is started, and it is uninstalled again.
 3. **Publish.** The `publish` job is the only job with a token that can write to the repository
    (`contents: write`). It downloads the three installers, checks that they are exactly the three
    expected files and not empty, and computes `SHA256SUMS` from them. It refuses to touch a
@@ -88,9 +90,9 @@ show beyond that:
 
 - `main` has no branch protection rule. One repository ruleset exists (deletion and non-fast-forward
   rules), with enforcement switched **off**.
-- No tag protection, immutable-release setting or required review was found in the repository's
-  settings or files. (An earlier roadmap entry mentions such settings; no file or setting read for
-  this page shows them.)
+- No ruleset covers tags, immutable releases are switched off (GitHub API), and no required review
+  was found. (An earlier roadmap entry mentions a tag ruleset, immutable releases and pinned
+  actions; no file or setting read for this page shows them.)
 - The workflows run with `contents: read` by default; only the `publish` job can write.
 - `release.sh` reads tags and `main` from GitHub without a token, which works only while the
   repository is public.
@@ -195,7 +197,7 @@ by the action's owner, so a changed action would run inside the release build. O
 | Secret scanning | On, with push protection | GitHub API |
 | Dependabot | Vulnerability alerts on (none listed); security updates on. There is no `dependabot.yml`, so no routine version updates. Whether Dependabot matches the crates that come from Git commits (GPUI and its Zed crates) was not checked | GitHub API, repository files |
 | Rust dependency audit tools | None: no `cargo-audit`, `cargo-deny` or `cargo-vet` in any workflow | Workflow files |
-| Workflow safety test | [`tools/test_workflows.py`](https://github.com/davidbejar/gitmedussa/blob/main/tools/test_workflows.py), run by CI, fails if a workflow that can be started by hand (or one it calls) checks out a commit named by an input; it also checks the release build's commit checks and that it skips the cache | Repository file |
+| Workflow checkout test | [`tools/test_workflows.py`](https://github.com/davidbejar/gitmedussa/blob/main/tools/test_workflows.py), run by CI, fails if a workflow that can be started by hand (or one it calls) checks out a commit named by an input; it also checks the release build's commit checks and that it skips the cache | Repository file |
 
 Dependency changes follow the project's rules for every change: they are made on a branch,
 reviewed by an independent agent and reach `main` through a pull request that the maintainer
