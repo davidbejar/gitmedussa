@@ -228,7 +228,7 @@ git tag -a v0.4.1 -m "gitMedussa 0.4.1" && git push origin v0.4.1
 Push the one tag by name, never with `git push --tags`: GitHub creates no push event when more
 than three tags are pushed at once, so the release would silently not start. Then follow the run
 under Actions, Release (`gh run list --workflow release.yml`). Without a cargo cache the run
-takes about 10 minutes: the three installer jobs run side by side, each 8 to 9 minutes on the
+takes about 10 minutes: the three installer jobs run side by side, each 7 to 9 minutes on the
 last three releases.
 
 ### Recovery

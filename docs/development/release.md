@@ -22,7 +22,7 @@ A release is made only on the maintainer's explicit word for that version, after
    ```
 
    Never `git push --tags`: GitHub starts no workflow when more than three tags are pushed at once.
-3. The push of a tag of the form `v<major>.<minor>.<patch>` starts the Release workflow (`.github/workflows/release.yml`). Follow it under Actions on GitHub, or with `gh run list --workflow release.yml`. It takes about 10 minutes: the three installer jobs run side by side, each 8 to 9 minutes on the last three releases.
+3. The push of a tag of the form `v<major>.<minor>.<patch>` starts the Release workflow (`.github/workflows/release.yml`). Follow it under Actions on GitHub, or with `gh run list --workflow release.yml`. It takes about 10 minutes: the three installer jobs run side by side, each 7 to 9 minutes on the last three releases.
 
 Whether a version is out is shown only by the Releases page. A pushed tag does not mean a published release: if the publish job fails, the tag exists, the installers are built, and at most a draft remains, which only people with write access see.
 
