@@ -24,7 +24,7 @@ product measures itself: the released binary has the bench modes described in
 ## The gates
 
 The data is the synthetic 100,000-commit repository, on the maintainer's Mac
-([roadmap](../roadmap.md#speed-gates-and-the-benchmark)).
+([roadmap](../project/iteration-process.md#speed-gates-and-the-benchmark)).
 
 | Gate | Limit | How it is decided |
 |---|---|---|
