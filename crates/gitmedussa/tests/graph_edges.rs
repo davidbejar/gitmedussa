@@ -375,7 +375,10 @@ fn the_resting_lines_take_no_layout_width(cx: &mut TestAppContext) {
     let cells = widths(cx, &WIDE_CELLS);
     // The same widths as before this feature: the six columns share the centre as they did.
     let slot = w(bounds(cx, "centre-slot"));
-    assert!((cells.iter().sum::<f32>() + 14. - slot).abs() < 0.6, "{cells:?}");
+    assert!(
+        (cells.iter().sum::<f32>() + 14. - slot).abs() < 0.6,
+        "{cells:?}"
+    );
 }
 
 #[gpui::test]
@@ -482,7 +485,12 @@ fn a_double_click_in_the_compact_layout_puts_back_the_column_left_of_the_edge(
     cx: &mut TestAppContext,
 ) {
     let (_view, cx) = open_graph(cx, COMPACT);
-    check_double_clicks(cx, &COMPACT_EDGES, &COMPACT_CELLS, &[Some(0), Some(1), None]);
+    check_double_clicks(
+        cx,
+        &COMPACT_EDGES,
+        &COMPACT_CELLS,
+        &[Some(0), Some(1), None],
+    );
 }
 
 #[gpui::test]

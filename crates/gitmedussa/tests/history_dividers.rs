@@ -291,7 +291,12 @@ fn blaming(cx: &mut TestAppContext, lines: u32) -> (Fv, &mut VisualTestContext, 
 /// strip, as (left, top, height) in points.
 fn border_lines(cx: &mut VisualTestContext) -> Vec<(f32, f32, f32)> {
     let colour = Hsla::from(gpui::rgb(0x2e333c));
-    let strip_h = f32::from(cx.debug_bounds(GUTTER_STRIP).expect("the strip").size.height);
+    let strip_h = f32::from(
+        cx.debug_bounds(GUTTER_STRIP)
+            .expect("the strip")
+            .size
+            .height,
+    );
     cx.update(|window, _| {
         let scale = window.scale_factor();
         window

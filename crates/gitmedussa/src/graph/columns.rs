@@ -1228,11 +1228,7 @@ mod tests {
                     ..all
                 },
             ),
-            (
-                Divider::DateSha,
-                Mode::Wide,
-                Chosen { date: None, ..all },
-            ),
+            (Divider::DateSha, Mode::Wide, Chosen { date: None, ..all }),
             (
                 Divider::LabelsGraph,
                 Mode::Compact,

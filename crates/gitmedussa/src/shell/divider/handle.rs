@@ -52,6 +52,7 @@ pub struct Divider {
     shown: f32,
     room: f32,
     offset: f32,
+    rest: bool,
 }
 
 impl Divider {
@@ -77,6 +78,7 @@ impl Divider {
             shown,
             room: f32::INFINITY,
             offset: 0.,
+            rest: false,
         }
     }
 
@@ -84,6 +86,14 @@ impl Divider {
     /// is only held by the limits.
     pub fn room(mut self, room: f32) -> Divider {
         self.room = room;
+        self
+    }
+
+    /// Draws a [`REST_WIDTH`] line in the border colour at rest, on the first pixel past the strip
+    /// (inside the pane's neighbour), for a pane that has no border of its own on this edge. It
+    /// takes no layout width and gives way to the hover and held lines.
+    pub fn resting_line(mut self) -> Divider {
+        self.rest = true;
         self
     }
 
@@ -104,6 +114,7 @@ impl RenderOnce for Divider {
             shown,
             room,
             offset,
+            rest,
         } = self;
         let key = spec.key;
         let held = sizes.read(cx).dragging() == Some(key);
@@ -140,8 +151,26 @@ impl RenderOnce for Divider {
             .w(px(LINE_WIDTH))
             .group_hover(id, |style| style.bg(hover_line()))
             .when(held, |line| line.bg(held_line()));
+        // The resting line lies just past the strip's inner edge, over the whole height, and is
+        // not drawn while the hover or held line shows.
+        let rest = rest.then(|| {
+            let mark = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .w(px(REST_WIDTH))
+                .debug_selector(move || format!("{id}-rest-line"))
+                .bg(rest_line())
+                .group_hover(id, |style| style.bg(gpui::transparent_black()))
+                .when(held, |mark| mark.bg(gpui::transparent_black()));
+            match side {
+                Side::Left => mark.left(px(HANDLE_WIDTH)),
+                Side::Right => mark.right(px(HANDLE_WIDTH)),
+            }
+        });
         strip
             .child(line)
+            .children(rest)
             .on_drag(DividerDrag(key), move |_, _, _, cx| {
                 started.update(cx, |sizes, cx| sizes.begin_drag(key, cx));
                 cx.new(|_| EmptyView)
