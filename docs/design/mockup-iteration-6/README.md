@@ -150,24 +150,29 @@ bodies reads as a lane.
   about 2 pt from the strip's right edge.
 - **C: an S-curve, about 8 pt, head at 30°.** It leaves along the line, then bends out. At 100 %
   its lower bend merges with the line.
-- **D: a straight stub, about 7 pt, head at 30°.** This is the shortest body that keeps a 30° head
-  off the line. It reads more like a peg than a body.
+- **D: a quarter arc, about 6 pt, head at 30°.** This is the shortest of the three lengths (6, 8
+  and 10 pt). The head is 1.4 pt clear of the line. At 100 % the head nearly touches the line, and
+  the body is hard to see.
 - **E: as A, with the body dashed (2 on, 1.5 off), the stash line style.**
 - **F: as A, with the head at 45°.**
-- **G: as A, with the head due right (90°),** for comparison. Its body is only about 4 pt.
+- **G: a level stub of about 3 pt, head due right (90°),** for comparison. Its tongue ends about
+  1.7 pt from the strip's right edge.
 - **H: a level stub on whole pixels, about 7 pt, head at 30°.** This is the snapping trick: the body
   runs level on whole pixels and turns into the chin only in its last point.
 
-A 4 pt body cannot be drawn with a head at 30°. The head reaches about 6 pt to the left of its
-middle, so its middle must be about 10 pt from the line's middle before it clears the line.
+How short can the body be at 30°? The head reaches about 6 pt to the left of its middle. Measured
+on the drawing, the head first clears the line with a body of about 5 pt, by 0.4 pt. A 4 pt body
+makes the head touch the line, so 6 pt (D) is the shortest length that still shows a gap at 100 %.
 
 Which survive at 100 % (see the zoom):
 
-- **G survives whole.** Its head is a quarter turn, so it is as crisp as 2b A. Its short body is
-  level.
+- **G survives whole.** Its head is a quarter turn, so it is as crisp as 2b A, and its body is
+  level on whole pixels. But its tongue nearly reaches the strip's edge, and at 3 pt the body reads
+  more as a neck than as a body.
 - **H keeps a crisp body,** but its head smears exactly as 2b D does.
-- **A, B, D and F** have bodies that step a pixel at a time, which is acceptable, but their heads
+- **A, B and F** have bodies that step a pixel at a time, which is acceptable, but their heads
   smear like 2b D. In F the eyes merge with the outline.
+- **D** smears the same way, and its short body almost disappears between the line and the head.
 - **C** loses its lower bend in the grey line.
 - **E is worse than a solid body.** At 100 % the dashes break into two or three loose dots that no
   longer read as a body.
@@ -179,7 +184,7 @@ in the head. Snapping helps only where a stroke is level or upright (H's body, G
 The one complete fix at 30° would be a hand-hinted shape for 100 %, drawn pixel by pixel. The
 product does not do that for any shape today.
 
-At 200 % every variant reads, and A, B, D and H look almost alike.
+At 200 % every variant reads, and A, B and H look almost alike.
 
 ### 2d. Stash heads in the full graph (third round)
 
@@ -206,7 +211,8 @@ bends into the body.
   maintainer's pick.
 
 The mixed panels (4 and 6) look restless. The rule cannot mean much with this layout: a new lane
-takes the lowest free lane, so the lane to the left of a stash is almost always in use. "Away from
+takes the leftmost free lane (a stash is a branch tip; `gitmedussa-core/src/layout/mod.rs:15`), so
+the lane to the left of a stash is almost always in use. "Away from
 the nearest lane" therefore turns nearly every head right, and only the tie rule makes a mix.
 Turned left, the 30° tongue points at the lanes that are already busy.
 
@@ -309,7 +315,7 @@ Variants:
     rounded `div` (`graph/view/narrow.rs:392`), 12 pt (`narrow.rs:39`), centred on the line
     (`narrow.rs:411`). The tiny snake needs a painted shape (a canvas, as `stash_marker` in
     `graph/stash_head.rs:269`) in a box that starts at the line and reaches 17.6 pt right of its
-    middle for A (19.6 for B, 21.3 for G). The strip is 44 pt wide (`narrow.rs:27`) with the line's
+    middle for A (19.6 for B, 20.3 for G). The strip is 44 pt wide (`narrow.rs:27`) with the line's
     middle at 22, so A leaves about 4 pt and B about 2 pt. The lines above and below already meet at
     the row's middle (`narrow.rs:198`), so they can run on through the row.
 13. **The tiny snake does not fit the full graph's stash box.** `stash_box` is symmetric about the
@@ -319,8 +325,9 @@ Variants:
     axis, past the 15 pt half-lane, into the neighbouring lane's half (12 pt short of its line). The
     stash lane's line must also start at the body's root, about 6 pt below the row's middle, not at
     the middle.
-14. **A mixed rule needs the neighbouring lanes of the row,** which the row model has. With the
-    lowest-free-lane layout, though, the rule mostly falls back to its tie-break (see 2d).
+14. **A mixed rule needs the neighbouring lanes of the row,** which the row model has. A branch tip
+    takes the leftmost free lane (`gitmedussa-core/src/layout/mod.rs:15`), so the rule mostly falls
+    back to its tie-break (see 2d).
 15. **Not covered by the decisions, and drawn as a guess or left out:**
     - what a solo does to the rows of other branches in the left panel (the second panel);
     - whether hiding and soloing at once is possible, and what the graph shows then (not drawn);
