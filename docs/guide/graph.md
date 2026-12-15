@@ -170,7 +170,7 @@ window sizes; on a Mac's high-resolution screen one point is two pixels). The ce
 is the window's width minus the set widths of the branches panel and the details panel, counted as
 if both were open. That is why collapsing a panel never switches the layout.
 
-In the default window of 1,280 points, with the panels at their default widths of 240 and 380
-points, the centre is 660 points, so the graph is compact. A branches panel of 180 points and a
-details panel of 280 points leave 820 points, enough for the wide layout. The widths of every
+In the default window of 1,280 points, with the panels at their default widths of 210 and 330
+points, the centre is 740 points, so the graph is wide. A branches panel of 300 points and a
+details panel of 400 points leave 580 points, which is compact. The widths of every
 panel and column are in [Panels and layout](panels-and-layout.md#reference-sizes).
