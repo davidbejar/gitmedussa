@@ -147,18 +147,19 @@ impl Chosen {
     }
 }
 
-/// The widths after a double-click on `divider`, in the layout `mode`: the columns the divider
-/// moves go back to their defaults. The graph column goes back to being chosen from the history,
-/// not to a width. Every other width stays as it was.
+/// The widths after a double-click on `divider`, in the layout `mode`: the column to the left of
+/// the divider goes back to its default (the graph column to being chosen from the history, not
+/// to a width). Every other width stays as it was. The message column has no width of its own, so
+/// its divider (`MessageRight`) puts nothing back, and the SHA column, which has no divider on
+/// its right, cannot be put back from an edge.
 pub fn reset(chosen: &Chosen, divider: Divider, mode: Mode) -> Chosen {
     let mut out = *chosen;
     match (divider, mode) {
-        (Divider::LabelsGraph, _) => (out.labels, out.graph) = (None, None),
+        (Divider::LabelsGraph, _) => out.labels = None,
         (Divider::GraphMessage, _) => out.graph = None,
-        (Divider::MessageRight, Mode::Wide) => out.author = None,
-        (Divider::MessageRight, Mode::Compact) => out.meta = None,
-        (Divider::AuthorDate, Mode::Wide) => (out.author, out.date) = (None, None),
-        (Divider::DateSha, Mode::Wide) => (out.date, out.sha) = (None, None),
+        (Divider::MessageRight, _) => {}
+        (Divider::AuthorDate, Mode::Wide) => out.author = None,
+        (Divider::DateSha, Mode::Wide) => out.date = None,
         // The layout has no such divider.
         (Divider::AuthorDate | Divider::DateSha, Mode::Compact) => {}
     }
