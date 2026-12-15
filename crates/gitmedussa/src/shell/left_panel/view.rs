@@ -494,17 +494,34 @@ impl PanelView {
                     .full_name
                     .as_ref()
                     .is_some_and(|name| self.hidden_remote.contains(name)),
+                // Nothing hidden (the usual case): no group is looked into, and nothing is built.
                 RowKind::RemoteGroup => {
-                    let branches = self.remote_branches(&row.label);
-                    !branches.is_empty()
-                        && branches
-                            .iter()
-                            .all(|branch| self.hidden_remote.contains(&branch.name))
+                    !self.hidden_remote.is_empty() && self.remote_all_hidden(&row.label)
                 }
                 _ => false,
             }
         }));
         self.hidden_rows = flags;
+    }
+
+    /// True when the remote `name` has branches and every one is hidden. Builds nothing.
+    fn remote_all_hidden(&self, name: &str) -> bool {
+        let Some(group) = self.model.remotes.iter().find(|group| group.name == name) else {
+            return false;
+        };
+        let mut branches = group
+            .tree
+            .nodes()
+            .iter()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Ref(entry) => Some(&entry.full_name),
+                NodeKind::Folder(_) => None,
+            });
+        let mut any = false;
+        branches.all(|branch| {
+            any = true;
+            self.hidden_remote.contains(branch)
+        }) && any
     }
 
     /// The branches of the remote `name`, from the model (a folded or filtered group has no rows

@@ -20,10 +20,7 @@ fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef 
 
 /// Main (checked out, commit 0) reaches 0 to 4 and 6; feature/a (commit 5) alone reaches 5.
 fn open_hiding(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
-    let mut events = history_from(
-        &[&[1], &[2], &[3], &[4], &[6], &[6], &[7], &[]],
-        false,
-    );
+    let mut events = history_from(&[&[1], &[2], &[3], &[4], &[6], &[6], &[7], &[]], false);
     events.push(LoadEvent::RefsKnown(vec![
         git_ref(RefKind::LocalBranch, "main", 0, true),
         git_ref(RefKind::LocalBranch, "feature/a", 5, false),

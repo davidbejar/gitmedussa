@@ -340,11 +340,7 @@ impl GraphView {
                                         .flex()
                                         .items_center()
                                         .child(labels_cell(
-                                            row,
-                                            &text,
-                                            lane_color,
-                                            labels_w,
-                                            &view,
+                                            row, &text, lane_color, labels_w, &view,
                                         )),
                                 )
                             })
