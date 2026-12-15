@@ -7,6 +7,7 @@ pub(crate) mod file_diff;
 mod geometry;
 mod ignored_reads;
 mod paint;
+pub(crate) mod peeks;
 mod record_at_rest;
 mod refreshing;
 mod rowtext;
