@@ -578,6 +578,18 @@ impl PanelView {
         self.hover
     }
 
+    /// A right-click on the branch row `ix`: asks the window for the menu.
+    pub(super) fn menu_requested(
+        &mut self,
+        ix: usize,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(branch) = self.rows.get(ix).and_then(Self::branch_of) {
+            cx.emit(crate::shell::branch_visibility::BranchMenuRequested { position, branch });
+        }
+    }
+
     /// A click on the eye of row `ix`: hide the branch, or show it when it is hidden; a remote's
     /// row does the same for all its branches.
     pub(super) fn eye_clicked(&mut self, ix: usize, cx: &mut Context<Self>) {

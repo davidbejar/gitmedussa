@@ -14,7 +14,8 @@ use crate::theme;
 use gitmedussa_core::panel::{AheadBehind, PanelRow, RowKind, Section};
 use gpui::{
     div, prelude::*, px, rgba, uniform_list, AnyElement, ClickEvent, Context, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
+    SharedString, Styled, Window,
 };
 use std::ops::Range;
 
@@ -241,6 +242,15 @@ impl PanelView {
                     .cursor_pointer()
                     .hover(|style| style.bg(hover()))
                     .tooltip(text_tip(full))
+                    .when(Self::branch_of(row).is_some(), |line| {
+                        line.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                window.prevent_default();
+                                this.menu_requested(ix, event.position, cx)
+                            }),
+                        )
+                    })
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         this.row_clicked(ix, event, cx)
                     }))

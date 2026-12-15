@@ -5,6 +5,7 @@
 
 use crate::graph::GraphView;
 use crate::overlay::menu::MenuItem;
+use crate::shell::left_panel::icons::Icon;
 use gitmedussa_core::GitRef;
 use gpui::{App, Entity, Pixels, Point};
 
@@ -50,19 +51,36 @@ pub(crate) fn apply(graph: &Entity<GraphView>, command: &BranchCommand, cx: &mut
 
 /// The items of the right-click menu on a branch: "Hide" ("Show" when `hidden`), "Solo" and
 /// "Show all", each with its icon. "Show all" works only while something (`any_hidden`) is.
-pub fn menu_items(_hidden: bool, _any_hidden: bool) -> Vec<MenuItem> {
-    Vec::new()
+pub fn menu_items(hidden: bool, any_hidden: bool) -> Vec<MenuItem> {
+    let (hide_or_show, icon) = if hidden {
+        ("Show", Icon::Eye)
+    } else {
+        ("Hide", Icon::EyeClosed)
+    };
+    vec![
+        MenuItem::new(hide_or_show).icon(icon),
+        MenuItem::new("Solo").icon(Icon::Solo),
+        MenuItem::new("Show all")
+            .icon(Icon::Eye)
+            .separated()
+            .enabled(any_hidden),
+    ]
 }
 
 /// What choosing item `index` of [`menu_items`] does to `branch`.
-pub fn menu_command(_index: usize, _branch: &GitRef, _hidden: bool) -> Option<BranchCommand> {
-    None
+pub fn menu_command(index: usize, branch: &GitRef, hidden: bool) -> Option<BranchCommand> {
+    match index {
+        0 if hidden => Some(BranchCommand::Show(branch.clone())),
+        0 => Some(BranchCommand::Hide(branch.clone())),
+        1 => Some(BranchCommand::Solo(branch.clone())),
+        2 => Some(BranchCommand::ShowAll),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::left_panel::icons::Icon;
     use gitmedussa_core::{ObjectId, RefKind};
 
     fn branch() -> GitRef {

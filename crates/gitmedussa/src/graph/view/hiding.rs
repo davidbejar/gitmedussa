@@ -35,6 +35,7 @@ use gpui::{Context, EventEmitter};
 pub struct VisibilityChanged;
 
 impl EventEmitter<VisibilityChanged> for GraphView {}
+impl EventEmitter<crate::shell::branch_visibility::BranchMenuRequested> for GraphView {}
 
 /// Where the view stood before the rows shown may change, by table row, which a change of the
 /// rows shown does not move.
@@ -99,6 +100,26 @@ impl GraphView {
                 .map(|(kind, name)| (kind, name.to_string()))
                 .collect()
         })
+    }
+
+    /// A right-click on the label of the branch `name` (of `kind`) at `position`: asks for the
+    /// menu of Hide, Solo and Show all. Nothing for a ref that is no branch or is not listed.
+    pub(crate) fn request_branch_menu(
+        &mut self,
+        kind: gitmedussa_core::RefKind,
+        name: &str,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(branch) = self
+            .refs()
+            .iter()
+            .find(|r| r.kind == kind && r.name == name && HiddenRefs::can_hide(r))
+            .cloned()
+        else {
+            return;
+        };
+        cx.emit(crate::shell::branch_visibility::BranchMenuRequested { position, branch });
     }
 
     /// Shows the branch `branch` again. True when it was hidden.

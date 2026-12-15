@@ -7,7 +7,7 @@ use super::view::{PanelEvent, PanelView};
 use crate::graph::{GraphEvent, GraphView, SelectionChanged, VisibilityChanged};
 use crate::main_window::MainView;
 use crate::page::PageId;
-use crate::shell::branch_visibility::{self, BranchCommand};
+use crate::shell::branch_visibility::{self, BranchCommand, BranchMenuRequested};
 use gitmedussa_core::{panel::PanelEntry, ObjectId, Stash};
 use gpui::{Context, Entity, Focusable, Subscription, Window};
 
@@ -111,6 +111,21 @@ pub(crate) fn connect_panel(
             branch_visibility::apply(&hide_graph, command, cx)
         }),
     );
+    // A right-click on a branch row of the panel or a branch label of the graph opens the menu.
+    subscriptions.push(cx.subscribe_in(
+        panel,
+        window,
+        move |main, _, request: &BranchMenuRequested, window, cx| {
+            main.open_branch_menu(id, request.clone(), window, cx)
+        },
+    ));
+    subscriptions.push(cx.subscribe_in(
+        graph,
+        window,
+        move |main, _, request: &BranchMenuRequested, window, cx| {
+            main.open_branch_menu(id, request.clone(), window, cx)
+        },
+    ));
     // The selected commit is marked in the panel.
     let target = panel.clone();
     subscriptions.push(
