@@ -320,6 +320,33 @@ mod tests {
     }
 
     #[test]
+    fn a_stash_whose_parent_is_in_another_lane_joins_its_elbow_to_the_root_of_the_body() {
+        // The elbow leaves the lane at the middle of the row, above the root of the snake's body
+        // (`stash_top`): a short piece of the stash's own lane must bridge the two.
+        let edges = [Edge {
+            from_lane: 0,
+            to_lane: 1,
+            kind: EdgeKind::FromNode,
+            color: 0,
+        }];
+        let stash_top = 22.;
+        for scale in SCALES {
+            let mut ops = Vec::new();
+            row_ops_from(&row(0, &edges), scale, 1000., Some(stash_top), |op| {
+                ops.push(op)
+            });
+            let axis = vertical_line(0, 0., 1., false, scale).x;
+            let bridge = ops.iter().any(|op| {
+                matches!(op, Op::Line { rect, .. }
+                    if (rect.x - axis).abs() < 0.001
+                        && rect.y <= ROW_H / 2.
+                        && rect.y + rect.h >= stash_top + 1.)
+            });
+            assert!(bridge, "scale {scale}: {ops:?}");
+        }
+    }
+
+    #[test]
     fn lanes_are_30_pixels_apart_and_the_first_centre_is_21() {
         assert_eq!(lane_center(0), 21.);
         assert_eq!(lane_center(1), 51.);
