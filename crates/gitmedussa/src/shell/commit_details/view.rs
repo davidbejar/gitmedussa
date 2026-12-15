@@ -350,6 +350,15 @@ impl CommitDetailsPanel {
                     .truncate()
                     .child(header.author.clone()),
             ))
+            .children(self.co_authors_text.clone().map(|text| {
+                grid_row(
+                    "Co-authors",
+                    div()
+                        .debug_selector(|| "details-co-authors".into())
+                        .truncate()
+                        .child(text),
+                )
+            }))
             .child(grid_row(
                 "Date",
                 div()
