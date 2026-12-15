@@ -432,7 +432,7 @@ samples a step) and gives median, min and max (the worst is the max):
 | Show all, after the hide | `show_all_after_hide_ms` (and `show_all_after_hide_call_ms`) | just before `GraphView::show_all` | the same |
 | Solo a branch | `solo_ms` (and `solo_call_ms`) | just before `GraphView::solo(branch)` | the same |
 | Show all, after the solo | `show_all_after_solo_ms` (and `show_all_after_solo_call_ms`) | just before `GraphView::show_all` | the same |
-| Idle memory while branches are hidden | the `idle` sample of the launch | | the physical footprint from `/usr/bin/footprint` and the resident size from `ps`, read from outside 25 s after launch, with the branch soloed (every other local and remote-tracking branch hidden) and nothing happening |
+| Idle memory while branches are hidden | the `idle` sample of the launch | | the physical footprint from `/usr/bin/footprint` and the resident size from `ps`, read from outside 33 s after launch, with the branch soloed (every other local and remote-tracking branch hidden) and nothing happening |
 
 The four steps run in that order in each repetition (hide, show all, solo, show all), each followed by a rest of 50 ms so that the next
 starts from a quiet window. The clock is `std::time::Instant`. The frame is "presented with the new rows" in the sense of the other
@@ -444,12 +444,12 @@ at 120 Hz) plus the frame's own draw; the call alone is recorded beside it for t
 runs.
 
 **The memory figure.** After the repetitions the branch is soloed once more, the window waits for the frame, and is idle for
-`--seconds` (30). The result says when the stretch began (`hide_idle_started_ms`, from the first statement of `main`, after the load,
-the choice of the branch, an estimated 10 s on the dataset (about 800 hide and show calls), and the repetitions, an estimated 2 s), and the analysis counts a memory sample only if it
+`--seconds` (40). The result says when the stretch began (`hide_idle_started_ms`, from the first statement of `main`, after the load,
+the choice of the branch, an estimated 5 to 8 s on the dataset (about 800 hide and show calls, of which the 400 hides cost about 10 to 15 ms each: the engine's index and layout of 100,000 rows measured at about 2.6 and 7 ms in release), and the repetitions, an estimated 2 s), and the analysis counts a memory sample only if it
 lies inside the stretch with one second of room at each end, as for the history figure; a sample outside it is listed ("Not counted") and
 the times still count. It also records the rows shown (`hide_idle_rows_shown`, against `hide_rows_total`) and how many branches were
 hidden (`hide_idle_hidden_branches`), so the figure can be read. The window-buffer (IOSurface) memory of the same sample is in the table of
-window buffers, group "Idle, a branch soloed". If the choice of the branch takes more than about 21 s, the sample at 25 s falls before the stretch: the summary then says that the memory
+window buffers, group "Idle, a branch soloed". The idle stretch is 40 s and the sample is read at 33 s. If the choice of the branch and the repetitions take more than about 31 s, the sample falls before the stretch: the summary then says that the memory
 sample was taken before the idle stretch began, and `HIDE_SECONDS` and `HIDE_SAMPLE` in `bench-mac.sh` are to be raised. The choice of the branch
 happens before the idle stretch in the same process, so its
 transient allocations are part of what the memory figure includes; whether they raise it is not known until a run (the allocator on this
@@ -624,8 +624,8 @@ automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view`
 measurements of the automatic refresh"), recorded and not gated too, and then, from iteration 4, 3 `search`, 3
 `idle-tabs` and 10 `first-rows-restored` launches (see "Search, tabs and restored tabs"), recorded and not gated as well, and then,
 from iteration 5, 3 `history` launches of 30 s on the dataset's long file (see "File history and blame"), recorded and not gated, an estimated
-3 minutes more, and then, from iteration 6, 3 `hide-solo` launches of 30 s on the dataset (see "Hide, solo and show all"), recorded and not
-gated, an estimated 2 minutes more.
+3 minutes more, and then, from iteration 6, 3 `hide-solo` launches of 40 s on the dataset (see "Hide, solo and show all"), recorded and not
+gated, an estimated 3 minutes more.
 
 Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see
 "The refs dataset"), `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),

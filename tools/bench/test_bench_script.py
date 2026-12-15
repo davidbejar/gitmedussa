@@ -189,8 +189,8 @@ class Script(unittest.TestCase):
                       GROWTH_END="285", AHEAD_RUNS="3", CPU_RUNS="2", CPU_SECONDS="50", CPU_START="12", CPU_END="42",
                       CHANGE_COPY="/w/c", DATASET_NAME="synthetic-100k", SEARCH_RUNS="3", TABS_RUNS="3", TABS_SECONDS="35",
                       TABS_SAMPLE="30", TAB_B="/w/b", TAB_C="/w/c2", RESTORED_RUNS="10", DIFF_RUNS="1", DIFF_ARGS="",
-                      HISTORY_RUNS="3", HISTORY_SECONDS="30", HISTORY_SAMPLE="25", HIDE_RUNS="3", HIDE_SECONDS="30",
-                      HIDE_SAMPLE="25")
+                      HISTORY_RUNS="3", HISTORY_SECONDS="30", HISTORY_SAMPLE="25", HIDE_RUNS="3", HIDE_SECONDS="40",
+                      HIDE_SAMPLE="33")
         values.update(env)
         done = subprocess.run(["bash", "-c", body + "\nplan_main"], capture_output=True, text=True, env=values)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -229,7 +229,7 @@ class Script(unittest.TestCase):
 
     def test_the_hide_solo_launch_is_planned_last_on_the_dataset_with_its_idle_sample(self):
         lines = self.plan_run()
-        self.assertEqual(lines[-1], "hide-solo|hide-solo|--repo /data/set --dataset synthetic-100k --seconds 30|3|70|idle:25")
+        self.assertEqual(lines[-1], "hide-solo|hide-solo|--repo /data/set --dataset synthetic-100k --seconds 40|3|80|idle:33")
 
     def test_the_hide_solo_launch_does_not_need_the_long_file(self):
         lines = self.plan_run(DS_LONG="")
@@ -246,8 +246,8 @@ class Script(unittest.TestCase):
 
     def test_the_memory_sample_of_the_hide_solo_launch_is_inside_its_idle_stretch(self):
         body = text()
-        self.assertIn("HIDE_RUNS=3; HIDE_SECONDS=30; HIDE_SAMPLE=25", body)
-        self.assertIn("HIDE_RUNS=1; HIDE_SECONDS=20; HIDE_SAMPLE=16", body)
+        self.assertIn("HIDE_RUNS=3; HIDE_SECONDS=40; HIDE_SAMPLE=33", body)
+        self.assertIn("HIDE_RUNS=1; HIDE_SECONDS=30; HIDE_SAMPLE=24", body)
 
     def test_the_hide_solo_launch_is_planned_under_the_recorded_plan_not_the_gate_plan(self):
         body = text()

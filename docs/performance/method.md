@@ -108,7 +108,7 @@ In order, for a full run on the 100,000-commit data set (`plan_main` in `bench-m
 | 3, 2, 1 | ahead and behind counts; idle processor with the watcher on (50 s); change on disk to the view | recorded |
 | 3, 3, 1 discarded then 10 | search; idle with three tabs (35 s); first rows with three restored tabs | recorded |
 | 3 | file history and blame of the long file (30 s) | recorded |
-| 3 | hide, solo and show all of one branch (5 repetitions after 1 discarded), then idle with a branch soloed (30 s) | recorded |
+| 3 | hide, solo and show all of one branch (5 repetitions after 1 discarded), then idle with a branch soloed (40 s) | recorded |
 
 The 0.5.1 run took 20 minutes from the start of the script to the end of the last launch (00:04 to
 00:24 UTC on 2026-12-13, `machine.json`), build and data set check included; the launches
@@ -134,7 +134,7 @@ application measures it itself in its bench mode; "script" means the script read
 | Idle with three tabs | script | `footprint`, 30 s after launch | Three full histories open as tabs, the first shown | Two more copies of the data set are loaded first, so idle starts later. |
 | History and blame | product | `std::time::Instant` | From the request to open the history, or the File side, to the end of the frame that shows the point | The first blame result includes a 200 ms wait the product always makes before it starts a blame. |
 | Hide, solo and show all | product | `std::time::Instant` | From just before the call (`hide`, `solo`, `show_all`) to the end of the next frame presented with the new rows, and the call alone | The frame is up to 8.3 ms at 120 Hz. Few rows leave the graph on this data set, so it is the cost of working out the rows shown again. |
-| Idle with a branch soloed | script | `footprint`, 25 s after launch | The window with one branch soloed (every other branch hidden), nothing happening | Read inside the idle stretch, which starts after the choice of the branch and the repetitions. |
+| Idle with a branch soloed | script | `footprint`, 33 s after launch | The window with one branch soloed (every other branch hidden), nothing happening | Read inside the idle stretch, which starts after the choice of the branch and the repetitions. |
 | Lane-colour lookup of the blamed commits | product | `std::time::Instant` | One full `GraphView::lane_colours_of` call over every distinct blamed commit, after the blame is complete and the idle stretch is over | One call in each of the three history launches. |
 | Window buffers | script | `footprint -f bytes <pid>` with categories, the `IOSurface` row | The memory of the window's drawables | Recorded beside the idle footprint, never gated. |
 

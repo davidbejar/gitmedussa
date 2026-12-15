@@ -348,7 +348,7 @@ if [ $QUICK -eq 1 ]; then
   AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
   SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12; RESTORED_RUNS=2
   HISTORY_RUNS=1; HISTORY_SECONDS=20; HISTORY_SAMPLE=16
-  HIDE_RUNS=1; HIDE_SECONDS=20; HIDE_SAMPLE=16
+  HIDE_RUNS=1; HIDE_SECONDS=30; HIDE_SAMPLE=24
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
@@ -358,9 +358,12 @@ else
   # launch on the dataset; the analysis checks that the sample was inside the stretch), so 25 s of 30 s.
   HISTORY_RUNS=3; HISTORY_SECONDS=30; HISTORY_SAMPLE=25
   # The hide-solo launch: idle starts after the load, the choice of the branch (every local branch hidden and shown
-  # once, an estimated 10 s on the dataset, not yet measured) and the repetitions (an estimated 2 s); the analysis checks
-  # that the sample was inside the stretch. If it says the sample was taken before the stretch began, raise these two.
-  HIDE_RUNS=3; HIDE_SECONDS=30; HIDE_SAMPLE=25
+  # once: about 400 hides at about 10 to 15 ms, so 5 to 8 s; the engine's cost was measured with visible_bench in
+  # release at 2.6 ms for the index and 7 ms for the layout of 100,000 rows, the view's part not) and the repetitions
+  # (about 2 s), so the start is expected near 10 to 14 s. The sample at 33 s of 40 s leaves about 19 s of room; the
+  # analysis checks that the sample was inside the stretch. If it says the sample was taken before the stretch began,
+  # raise these two.
+  HIDE_RUNS=3; HIDE_SECONDS=40; HIDE_SAMPLE=33
 fi
 CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
