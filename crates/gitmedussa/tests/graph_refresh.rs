@@ -772,3 +772,26 @@ fn a_shift_click_after_a_rebuild_starts_from_the_selected_commit_at_its_new_row(
         several(8, 5, 4)
     );
 }
+
+#[gpui::test]
+fn a_click_on_a_frozen_row_wins_over_the_selection_of_several_from_before(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    t.click_row(152, false);
+    t.click_row(155, true);
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(155, 152, 2)
+    );
+    let tx = freeze_at_150_without_rest(&mut t);
+    let row = t.cx.debug_bounds("graph-row-154").expect("a frozen row");
+    t.cx.simulate_click(row.center(), gpui::Modifiers::none());
+    t.cx.run_until_parked();
+    send_rest(&tx);
+    t.cx.run_until_parked();
+    // Old row 154 of the chain 3.. is commit 157, now at row 157.
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        Some(Selection::Commit(157))
+    );
+}
