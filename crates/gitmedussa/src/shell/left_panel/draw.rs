@@ -54,6 +54,7 @@ impl Render for PanelView {
                     .pb(px(8.))
                     .child(self.input()),
             )
+            .children(self.hidden_row(cx))
             .child(
                 div()
                     .debug_selector(|| "lp-list".into())
@@ -72,6 +73,45 @@ impl Render for PanelView {
 }
 
 impl PanelView {
+    /// The thin row under the filter box while something is hidden: how many, and "Show all".
+    fn hidden_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let note = self.hidden_note()?;
+        Some(
+            div()
+                .debug_selector(|| "lp-hidden-note".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .h(px(24.))
+                .pl(px(14.))
+                .pr(px(super::FILTER_END))
+                .text_size(px(11.5))
+                .text_color(theme::muted())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(note)),
+                )
+                .child(
+                    div()
+                        .id("lp-show-all")
+                        .debug_selector(|| "lp-show-all".into())
+                        .flex_none()
+                        .text_color(theme::accent())
+                        .cursor_pointer()
+                        .hover(|style| style.underline())
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.emit(crate::shell::branch_visibility::BranchCommand::ShowAll)
+                        }))
+                        .child("Show all"),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The eye at the right end of row `ix`: open on the hovered row of a shown branch, closed
     /// and always there on a hidden one; `None` for every other row.
     fn eye(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
