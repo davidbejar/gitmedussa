@@ -76,20 +76,21 @@ pub enum Jump {
 }
 
 /// The key that selects the first row of the graph besides Home: Cmd+Up on macOS, Ctrl+Home
-/// elsewhere (DES-0139).
-const FIRST_ROW_KEY: &str = if cfg!(target_os = "macos") {
+/// elsewhere (DES-0139). A function of the platform so that a test can read both.
+const fn first_row_key(mac: bool) -> &'static str {
+    let _ = mac;
     "cmd-up"
-} else {
-    "ctrl-home"
-};
+}
 
 /// The key that selects the last row of the graph besides End: Cmd+Down on macOS, Ctrl+End
 /// elsewhere (DES-0139).
-const LAST_ROW_KEY: &str = if cfg!(target_os = "macos") {
+const fn last_row_key(mac: bool) -> &'static str {
+    let _ = mac;
     "cmd-down"
-} else {
-    "ctrl-end"
-};
+}
+
+const FIRST_ROW_KEY: &str = first_row_key(cfg!(target_os = "macos"));
+const LAST_ROW_KEY: &str = last_row_key(cfg!(target_os = "macos"));
 
 /// Binds the keys of the graph view: up and down move the selection, and Escape closes the diff
 /// beside the one-column graph or, in the full graph, clears the selection. Call once at start-up
@@ -2238,5 +2239,31 @@ mod sha_cell_tests {
         let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
         assert_eq!(narrow.size.width, px(30.));
         assert_eq!(narrow.size.height, one.size.height, "{narrow:?} {one:?}");
+    }
+}
+
+#[cfg(test)]
+mod row_key_tests {
+    use super::{first_row_key, last_row_key};
+    use gpui::Keystroke;
+
+    #[test]
+    fn the_first_and_last_row_keys_are_cmd_up_and_down_on_a_mac_and_ctrl_home_and_end_elsewhere() {
+        assert_eq!(first_row_key(true), "cmd-up");
+        assert_eq!(last_row_key(true), "cmd-down");
+        assert_eq!(first_row_key(false), "ctrl-home");
+        assert_eq!(last_row_key(false), "ctrl-end");
+    }
+
+    #[test]
+    fn every_platform_spelling_parses_and_none_repeats_a_plain_key() {
+        for mac in [true, false] {
+            for key in [first_row_key(mac), last_row_key(mac)] {
+                let stroke = Keystroke::parse(key).unwrap_or_else(|e| panic!("{key}: {e}"));
+                assert!(stroke.modifiers.modified(), "{key} has a modifier");
+                assert_ne!(stroke.key, "home");
+                assert_ne!(stroke.key, "end");
+            }
+        }
     }
 }
