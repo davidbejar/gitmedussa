@@ -26,7 +26,13 @@ Built in iteration 6 (version 0.6.0); the design was decided in the interview of
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0). The shared part is `crates/gitmedussa/src/shell/file_list.rs`; the window's part is `crates/gitmedussa/src/main_window/file_list_keys.rs`:
+
+- The three panels that list files (the commit details, which also shows a comparison; the stash; the uncommitted changes with its three lists) implement `FileList` and give the element of their list `file_list::attach`: key context `FileList`, a focus handle (`files_focus`), and the actions Up, Down, J, K (`PreviousFile`, `NextFile`) and Enter (`OpenFile`). A move marks the file (the mark is the panel's selected file) and keeps it in view; it opens nothing by itself. The uncommitted panel's three lists are one sequence (Staged, Unstaged, Untracked); directory rows, an untracked folder and the "and N more" notes are passed over.
+- A move or an open tells the window with `FileListUsed`. The window remembers the list (for the diff's Left key) and, when the mark moved and a diff is open, opens the marked file: the diff follows.
+- A click on a file row opens its diff as before and then gives its list the keyboard (`keep_keys`, after the effects of the click have run). Enter does the same: the list keeps the keys. A press anywhere else in the panel still gives the keys to the open diff or the graph, as before.
+- Right and Tab give the keys to the open diff, Left in the list gives them to the graph (the diff stays open), Escape in the list closes the open diff and gives the keys to the graph (its Escape then clears the selection), and Left in the diff gives the keys back to the list that opened it. These are one action with data, `HandOver(To)`, handled once by the window.
+- A list that has the keys while the right panel is collapsed gives them to the diff or the graph at the next draw, so that the window's keys keep working.
 
 ## Related
 

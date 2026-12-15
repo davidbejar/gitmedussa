@@ -153,3 +153,41 @@ fn a_click_in_the_panel_outside_the_list_still_gives_the_keys_to_the_diff(cx: &m
     click(cx, "details-layout-tree");
     assert!(diff_has_keys(&rig, cx));
 }
+
+#[gpui::test]
+fn the_files_of_a_comparison_are_moved_through_and_opened_the_same_way(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    let at = cx.debug_bounds("graph-row-5").unwrap().center();
+    let secondary = cx.update(|_, app| gpui::Modifiers::secondary_key(app));
+    cx.simulate_click(at, secondary);
+    cx.run_until_parked();
+    let (generation, _) = rig.log().compares.borrow()[0];
+    rig.details_reply(
+        cx,
+        generation,
+        gitmedussa_core::DetailsReply::FilesFinal(files(true)),
+    );
+    give_list_the_keys(&rig, cx);
+    cx.simulate_keystrokes("j");
+    assert_eq!(rig.selected_file(cx), Some(0));
+    cx.simulate_keystrokes("j enter");
+    assert_eq!(path_asked_last(&rig), b"src/new.rs");
+    assert_eq!(rig.log().last_file().1.commit, oid(2), "the newest end");
+    cx.simulate_keystrokes("k");
+    assert_eq!(path_asked_last(&rig), b"src/lib.rs");
+    assert!(list_has_keys(&rig, cx));
+}
+
+#[gpui::test]
+fn the_tree_layout_passes_over_directory_rows(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-layout-tree");
+    give_list_the_keys(&rig, cx);
+    // Rows: src/, lib.rs, new.rs.
+    cx.simulate_keystrokes("j");
+    assert_eq!(rig.selected_file(cx), Some(0));
+    cx.simulate_keystrokes("j");
+    assert_eq!(rig.selected_file(cx), Some(1));
+}
