@@ -192,6 +192,14 @@ pub struct GraphView {
     /// The row a press has just ended the selection of: the second press of the same double click
     /// is ignored instead of selecting it again.
     ended_by_press: Option<Selection>,
+    /// The commit rows of a selection of two or more (see [`picked`]); empty otherwise, so the
+    /// check of a drawn row costs nothing more than before while one row or none is selected.
+    picked: picked::RowSet,
+    /// The commit row a Shift-click selects from: the last commit plainly clicked, Cmd-clicked or
+    /// moved to by the keys.
+    anchor: Option<RowIndex>,
+    /// The commit row last clicked, with or without a modifier: Up and Down go on from it.
+    last_clicked: Option<RowIndex>,
     /// A reused buffer for the one-row layout window of a summary.
     summary_window: RowWindow,
     first_rows_hooks: Vec<Hook>,
@@ -271,6 +279,9 @@ impl GraphView {
             focus: cx.focus_handle(),
             selected: None,
             ended_by_press: None,
+            picked: picked::RowSet::default(),
+            anchor: None,
+            last_clicked: None,
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
             narrow: false,
@@ -357,6 +368,7 @@ impl GraphView {
         self.scrollbar = Rc::default();
         self.texts.clear();
         self.selected = None;
+        self.forget_picked();
         self.uncommitted = None;
         self.head = None;
         self.place = None;
@@ -629,7 +641,7 @@ impl GraphView {
 
     /// Whether commit row `row` is selected, alone or among several.
     pub fn is_row_selected(&self, row: RowIndex) -> bool {
-        self.selected == Some(Selection::Commit(row))
+        row_selected(self.selected, &self.picked, row)
     }
 
     /// The refs of the open repository as the loader reported them (the left panel reads its
@@ -936,6 +948,12 @@ impl GraphView {
             frozen.selected = None;
         }
         self.drop_wanted();
+        self.picked.clear();
+        let row = match selection {
+            Selection::Commit(row) => Some(row),
+            _ => None,
+        };
+        (self.anchor, self.last_clicked) = (row, row);
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         if let Some(window) = window {
@@ -957,6 +975,7 @@ impl GraphView {
         }
         self.drop_wanted();
         self.selected = None;
+        self.forget_picked();
         cx.emit(SelectionChanged(None));
         cx.notify();
     }
@@ -966,15 +985,38 @@ impl GraphView {
     /// graph it closes the diff beside it first (as Escape does). The second press of a double
     /// click on that row is ignored, so the double click ends the selection once. Any other row is
     /// selected.
+    ///
+    /// With Cmd (Ctrl on Windows) the press adds the commit to the selection or takes it out;
+    /// with Shift it selects the commit rows from the anchor to it. Either counts every press of
+    /// a run of clicks, and the uncommitted row never joins: a Shift range to it ends at the first
+    /// commit row, a Cmd press on it does nothing.
     fn press_row(
         &mut self,
         selection: Selection,
         click_count: usize,
-        _modifiers: Modifiers,
+        modifiers: Modifiers,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let ended = self.ended_by_press.take();
+        if modifiers.shift || modifiers.secondary(cx) {
+            let row = match selection {
+                Selection::Commit(row) => Some(row),
+                Selection::Wip if modifiers.shift && self.row_count() > 0 => Some(0),
+                _ => None,
+            };
+            match (row, self.anchor) {
+                (Some(row), Some(anchor)) if modifiers.shift => self.pick_range(anchor, row, cx),
+                (Some(row), _) if !modifiers.shift => self.toggle_row(row, cx),
+                (None, _) => {}
+                _ => {
+                    self.select(selection, window, cx);
+                    return;
+                }
+            }
+            window.focus(&self.focus, cx);
+            return;
+        }
         if click_count > 1 && ended == Some(selection) {
             return;
         }
@@ -1004,7 +1046,7 @@ impl GraphView {
         let current = self.selected.map(|selection| match selection {
             Selection::Wip => 0,
             Selection::Commit(row) => map.index_of(row),
-            Selection::Several(_) => 0,
+            Selection::Several(_) => self.last_clicked.map_or(0, |row| map.index_of(row)),
         });
         let next = match current {
             None => 0,
@@ -1015,6 +1057,12 @@ impl GraphView {
             Item::Commit(row) => Selection::Commit(row),
         };
         self.drop_wanted();
+        self.picked.clear();
+        let row = match selection {
+            Selection::Commit(row) => Some(row),
+            _ => None,
+        };
+        (self.anchor, self.last_clicked) = (row, row);
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
@@ -1022,6 +1070,64 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// A Cmd-press on commit `row`: it joins the selection, or leaves it when it was in it. The
+    /// uncommitted row, when selected, leaves it.
+    fn toggle_row(&mut self, row: RowIndex, cx: &mut Context<Self>) {
+        let mut set = std::mem::take(&mut self.picked);
+        if let Some(Selection::Commit(only)) = self.selected {
+            set.insert(only);
+        }
+        if set.contains(row) {
+            set.remove(row);
+        } else {
+            set.insert(row);
+        }
+        (self.anchor, self.last_clicked) = (Some(row), Some(row));
+        self.take_picked(set, cx);
+    }
+
+    /// A Shift-press on commit `row`: the selection becomes the commit rows from `anchor` to it.
+    /// One range, whatever its length.
+    fn pick_range(&mut self, anchor: RowIndex, row: RowIndex, cx: &mut Context<Self>) {
+        let mut set = std::mem::take(&mut self.picked);
+        set.clear();
+        set.insert_range(anchor.min(row)..anchor.max(row) + 1);
+        self.last_clicked = Some(row);
+        self.take_picked(set, cx);
+    }
+
+    /// Makes the commit rows of `set` the selection: none, one commit, or a comparison of its two
+    /// ends; emits [`SelectionChanged`] when that differs from before.
+    fn take_picked(&mut self, mut set: picked::RowSet, cx: &mut Context<Self>) {
+        self.drop_wanted();
+        let selection = match (set.first(), set.last()) {
+            (Some(newest), Some(oldest)) if set.len() > 1 => Some(Selection::Several(Comparison {
+                oldest,
+                newest,
+                count: set.len() as u32,
+            })),
+            (Some(only), _) => Some(Selection::Commit(only)),
+            _ => None,
+        };
+        if !matches!(selection, Some(Selection::Several(_))) {
+            set.clear();
+        }
+        self.picked = set;
+        let changed = self.selected != selection;
+        self.selected = selection;
+        if changed {
+            cx.emit(SelectionChanged(selection));
+        }
+        cx.notify();
+    }
+
+    /// Forgets the rows of a selection of several, and where a Shift-click would start.
+    fn forget_picked(&mut self) {
+        self.picked.clear();
+        self.anchor = None;
+        self.last_clicked = None;
     }
 
     /// The user chose a row: a commit still wanted from before a rebuild is no longer looked
@@ -1126,7 +1232,7 @@ impl GraphView {
                             };
                             let selected = match &self.frozen {
                                 Some(frozen) => frozen.selected == Some(row),
-                                None => self.selected == Some(Selection::Commit(row)),
+                                None => row_selected(self.selected, &self.picked, row),
                             };
                             let mark = if searching {
                                 let mark = self.search.mark(store, row);
@@ -1181,6 +1287,12 @@ impl GraphView {
         }
         elements
     }
+}
+
+/// Whether commit row `row` is selected, alone (`selected`) or among several (`picked`, empty
+/// otherwise, so that a single selection costs one comparison as before).
+fn row_selected(selected: Option<Selection>, picked: &picked::RowSet, row: RowIndex) -> bool {
+    selected == Some(Selection::Commit(row)) || picked.contains(row)
 }
 
 /// The text of commit row `row`: from the frozen copy while there is one (`None` outside it),

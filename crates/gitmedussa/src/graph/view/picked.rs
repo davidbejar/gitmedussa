@@ -30,6 +30,7 @@ impl RowSet {
     }
 
     /// Whether the set has no row.
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }
@@ -86,6 +87,7 @@ impl RowSet {
     }
 
     /// The ranges, sorted, disjoint and not touching.
+    #[cfg(test)]
     pub(crate) fn ranges(&self) -> &[Range<RowIndex>] {
         &self.ranges
     }
@@ -95,10 +97,11 @@ impl RowSet {
 mod tests {
     use super::RowSet;
 
-    fn set(ranges: &[std::ops::Range<u32>]) -> RowSet {
+    /// A set of the ranges `(start, end)`, end excluded, added in that order.
+    fn set(ranges: &[(u32, u32)]) -> RowSet {
         let mut s = RowSet::default();
-        for r in ranges {
-            s.insert_range(r.clone());
+        for &(start, end) in ranges {
+            s.insert_range(start..end);
         }
         s
     }
@@ -126,7 +129,7 @@ mod tests {
 
     #[test]
     fn a_range_of_fifty_thousand_rows_is_one_entry() {
-        let s = set(&[10..50_010]);
+        let s = set(&[(10, 50_010)]);
         assert_eq!(s.ranges().len(), 1);
         assert_eq!(s.len(), 50_000);
         assert!(s.contains(10) && s.contains(50_009));
@@ -135,17 +138,17 @@ mod tests {
 
     #[test]
     fn touching_and_overlapping_ranges_merge() {
-        let s = set(&[5..10, 10..12, 20..25, 8..21, 30..31]);
+        let s = set(&[(5, 10), (10, 12), (20, 25), (8, 21), (30, 31)]);
         assert_eq!(s.ranges(), &[5..25, 30..31]);
         assert_eq!(s.len(), 21);
-        let s = set(&[4..5, 6..7, 5..6]);
-        assert_eq!(s.ranges(), &[4..7]);
+        let s = set(&[(4, 5), (6, 7), (5, 6)]);
+        assert_eq!((s.ranges().len(), s.ranges()[0].clone()), (1, 4..7));
         assert_eq!(s.len(), 3);
     }
 
     #[test]
     fn removing_a_row_splits_its_range_and_keeps_the_count() {
-        let mut s = set(&[5..10]);
+        let mut s = set(&[(5, 10)]);
         s.remove(7);
         assert_eq!(s.ranges(), &[5..7, 8..10]);
         assert_eq!(s.len(), 4);
