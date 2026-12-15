@@ -20,8 +20,8 @@ use super::stash_head;
 use super::summary::{CommitSummary, ParentLink};
 use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
-    drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
-    UncommittedPlace, UncommittedSummary, ROW_LABEL,
+    drawn_place, link_of_commit_row, row_parts, CountKind, HeadPos, Link, UncommittedPlace,
+    UncommittedSummary, ROW_LABEL,
 };
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
@@ -826,7 +826,7 @@ impl GraphView {
 
     /// The lanes the graph column has to show: the widest row, and, apart, the lanes up to the
     /// uncommitted row's column once `HEAD`'s row is placed. That column lets the column grow
-    /// past the history's own cap, to a cap of its own (`GRAPH_MARKER_MAX`).
+    /// to the graph column's automatic cap (`GRAPH_AUTO_MAX`).
     ///
     /// While `HEAD` is not loaded the snake's column is the widest row loaded so far; it counts
     /// among the history's lanes, so the graph is not widened and narrowed again as batches come
@@ -1043,8 +1043,8 @@ impl GraphView {
         let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);
         let pending = place.is_some_and(|place| place.pending);
-        // The exact column when it fits the cell as it is now, else the last visible lane.
-        let drawn = place.map(|place| drawn_place(&place, visible_lanes(plan.graph)));
+        // The snake and its tail are in their real lane; the cell clips what lies beyond it.
+        let drawn = place.map(|place| drawn_place(&place));
         let link_x = drawn.map_or(0., |drawn| lane_center(drawn.marker));
         let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let snake_bottom = bottom_y(scale);
@@ -1430,9 +1430,7 @@ fn wip_row(
 ) -> gpui::Div {
     let graph_w = plan.graph;
     let head = place.and_then(|place| place.head);
-    let lane = place.map_or(0, |place| {
-        drawn_place(&place, visible_lanes(plan.graph)).marker
-    });
+    let lane = place.map_or(0, |place| drawn_place(&place).marker);
     let linked = place.is_some_and(|place| place.head.is_some() || place.pending);
     let color: gpui::Rgba = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
     let snake = snake_head(lane_center(lane), scale);

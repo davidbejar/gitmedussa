@@ -6,14 +6,18 @@ use super::geometry::natural_width;
 pub const LABEL_W: f32 = 184.;
 /// The narrowest the graph column may be dragged to.
 pub const GRAPH_MIN: f32 = 72.;
-/// The widest the graph column grows by itself (a wider history is clipped, or dragged wider).
-pub const GRAPH_AUTO_MAX: f32 = 240.;
-/// The widest the graph column may be dragged to.
+/// The widest the graph column grows by itself, for the history's lanes and the uncommitted
+/// row's snake lane alike: eleven lanes fully visible. A lane further right is drawn in its
+/// real place and clipped; dragging the column's edge wider reveals it.
+pub const GRAPH_AUTO_MAX: f32 = 360.;
+/// The widest the graph column may be dragged to for a narrow history; see [`graph_max`].
 pub const GRAPH_MAX: f32 = 720.;
-/// The widest the graph column grows by itself to show the lane of the uncommitted row's snake
-/// (a column of at most eleven fully visible lanes). A snake lane further right than this does
-/// not fit: it is drawn on the last visible lane instead, see `drawn_place`.
-pub const GRAPH_MARKER_MAX: f32 = 360.;
+/// The widest the graph column may be dragged to for a history `lanes` lanes wide: [`GRAPH_MAX`],
+/// or the width that shows every lane when that is more.
+pub fn graph_max(lanes: impl Into<Lanes>) -> f32 {
+    let lanes = lanes.into();
+    GRAPH_MAX.max(natural_width(lanes.history.max(lanes.marker)))
+}
 /// The width of the author column.
 pub const AUTHOR_W: f32 = 132.;
 /// The width of the date column.
@@ -202,13 +206,14 @@ pub fn budget(centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
 pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
     let lanes = lanes.into();
     let auto_graph = auto_graph_width(lanes);
+    let most = graph_max(lanes);
     let labels_wanted = chosen
         .labels
         .map_or(LABEL_W, |w| w.clamp(LABEL_MIN, LABEL_MAX));
     if is_wide(layout.min(centre)) {
         let graph_wanted = chosen
             .graph
-            .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, GRAPH_MAX));
+            .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, most));
         // Labels, graph, author, date, SHA: the widths wanted and the least each keeps.
         let mut width = [
             labels_wanted,
@@ -254,7 +259,7 @@ pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Cho
     // A graph column the drag fixed while the centre was short of room may be below GRAPH_MIN.
     let graph_wanted = chosen
         .graph
-        .map_or(auto_graph, |w| w.clamp(GRAPH_FLOOR, GRAPH_MAX));
+        .map_or(auto_graph, |w| w.clamp(GRAPH_FLOOR, most));
     let (mut labels, mut graph) = (labels_wanted, graph_wanted);
     if labels + graph > room {
         labels = (room - graph).max(LABEL_MIN);
@@ -299,7 +304,6 @@ fn split(total: f32, pos: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     pos.min(hi).max(lo)
 }
 
-const GRAPH_LIMITS: (f32, f32) = (GRAPH_MIN, GRAPH_MAX);
 const MESSAGE_LIMITS: (f32, f32) = (MESSAGE_MIN, f32::INFINITY);
 
 /// The widths after the user drags `divider` to `x` (from the left edge of the centre), in a
@@ -318,6 +322,7 @@ pub fn drag(
     x: f32,
 ) -> Chosen {
     let lanes = lanes.into();
+    let graph_limits = (GRAPH_MIN, graph_max(lanes));
     let Some(at) = budget.divider_x(divider) else {
         return *chosen;
     };
@@ -339,8 +344,8 @@ pub fn drag(
     }
     // The start of the left column, the widths of the two, and their limits.
     let (start, left, right, left_limits, right_limits) = match divider {
-        Divider::LabelsGraph => (0., b.labels, b.graph, (LABEL_MIN, LABEL_MAX), GRAPH_LIMITS),
-        Divider::GraphMessage => (b.labels, b.graph, b.message, GRAPH_LIMITS, MESSAGE_LIMITS),
+        Divider::LabelsGraph => (0., b.labels, b.graph, (LABEL_MIN, LABEL_MAX), graph_limits),
+        Divider::GraphMessage => (b.labels, b.graph, b.message, graph_limits, MESSAGE_LIMITS),
         Divider::MessageRight if wide => (
             b.labels + b.graph,
             b.message,
@@ -384,16 +389,12 @@ pub fn drag(
     out
 }
 
-/// The width of the graph column before the user drags it: the width the lanes loaded so far
-/// need, between [`GRAPH_MIN`] and [`GRAPH_AUTO_MAX`]; and, when it is wider than that, the width
-/// that shows the snake's lane, at most [`GRAPH_MARKER_MAX`].
+/// The width of the graph column before the user drags it: the width that shows the lanes loaded
+/// so far and the snake's lane (whichever is wider), between [`GRAPH_MIN`] and
+/// [`GRAPH_AUTO_MAX`].
 pub fn auto_graph_width(lanes: impl Into<Lanes>) -> f32 {
     let lanes = lanes.into();
-    let history = natural_width(lanes.history).clamp(GRAPH_MIN, GRAPH_AUTO_MAX);
-    if lanes.marker == 0 {
-        return history;
-    }
-    history.max(natural_width(lanes.marker).min(GRAPH_MARKER_MAX))
+    natural_width(lanes.history.max(lanes.marker)).clamp(GRAPH_MIN, GRAPH_AUTO_MAX)
 }
 
 /// The widest a label chip is.
@@ -472,8 +473,12 @@ mod tests {
             "one lane is narrower than the minimum"
         );
         assert_eq!(auto_graph_width(5), 2. * 6. + 5. * 30.);
-        assert_eq!(auto_graph_width(85), GRAPH_AUTO_MAX);
-        assert_eq!(auto_graph_width(u32::MAX), GRAPH_AUTO_MAX);
+        // The history's own lanes grow the column to 360 points, as the snake's lane does.
+        assert_eq!(auto_graph_width(9), 2. * 6. + 9. * 30.);
+        assert_eq!(auto_graph_width(11), 342.);
+        assert_eq!(auto_graph_width(12), 360.);
+        assert_eq!(auto_graph_width(85), 360.);
+        assert_eq!(auto_graph_width(u32::MAX), 360.);
         assert_eq!(auto_graph_width(0), GRAPH_MIN);
     }
 
@@ -610,13 +615,27 @@ mod tests {
     }
 
     #[test]
+    fn the_default_window_opens_wide_and_cuts_a_wide_historys_graph_to_fit() {
+        // 1,280 with panels of 210 and 330 leaves a centre of 740, over the threshold of 734.
+        let b = budget(740., 85, &none());
+        assert_eq!(b.mode, Mode::Wide);
+        // The graph gives way first (360 wanted): the labels keep their 184, the message its 160.
+        assert_eq!((b.labels, b.message), (LABEL_W, MESSAGE_MIN));
+        assert_eq!(b.graph, 740. - 14. - 184. - 160. - 132. - 104. - 68.);
+        assert!(b.graph < GRAPH_AUTO_MAX);
+    }
+
+    #[test]
     fn a_wide_history_takes_room_from_the_labels_before_the_graph() {
-        // 85 lanes want 240; labels 184 + 240 do not fit next to 160 + 108 + 14 in 660.
+        // 85 lanes want 360; labels 184 + 360 do not fit next to 160 + 108 + 14 in 660: the
+        // labels shrink to their minimum, then the graph gives up what is still missing.
         let b = budget(660., 85, &none());
         assert_eq!(b.mode, Mode::Compact);
-        assert_eq!(b.graph, 240.);
-        assert_eq!(b.labels, 660. - 14. - 108. - 160. - 240.);
-        assert_eq!(b.message, 160.);
+        assert_eq!((b.labels, b.graph, b.message), (40., 338., 160.));
+        // In 700 the graph keeps its 360 and the labels keep what is left after it.
+        let b = budget(700., 85, &none());
+        assert_eq!(b.mode, Mode::Compact);
+        assert_eq!((b.labels, b.graph, b.message), (58., 360., 160.));
     }
 
     #[test]
@@ -643,7 +662,10 @@ mod tests {
                     assert!((sum(&b) - centre as f32).abs() < 0.01, "{why}");
                     assert!(b.message >= MESSAGE_MIN, "{why}");
                     assert!(b.labels >= LABEL_MIN && b.labels <= LABEL_W, "{why}");
-                    assert!(b.graph >= GRAPH_FLOOR && b.graph <= GRAPH_MAX, "{why}");
+                    assert!(
+                        b.graph >= GRAPH_FLOOR && b.graph <= graph_max(lanes),
+                        "{why}"
+                    );
                     if b.mode == Mode::Wide {
                         assert!(b.graph >= GRAPH_MIN && b.labels == LABEL_W, "{why}");
                     }
@@ -691,13 +713,16 @@ mod tests {
         assert_eq!((open.mode, shut.mode), (Mode::Compact, Mode::Compact));
         assert_eq!((open.labels, shut.labels), (LABEL_W, LABEL_W));
         assert_eq!(shut.message - open.message, 352.);
-        // A wide history (the graph at its automatic 240): open, the labels were cut to 138;
-        // collapsed they grow back to their 184, and the message takes the other 306.
+        // A wide history (the graph at its automatic 360, cut to 338 in 660): open, the labels
+        // were cut to 40; collapsed they grow back to their 184, and the message takes the rest.
         let open = budget_in(660., 660., 40, &none());
         let shut = budget_in(660., 1012., 40, &none());
-        assert_eq!((open.graph, shut.graph), (GRAPH_AUTO_MAX, GRAPH_AUTO_MAX));
-        assert_eq!((open.labels, shut.labels), (138., LABEL_W));
-        assert_eq!(shut.message - open.message, 306.);
+        assert_eq!((open.graph, shut.graph), (338., GRAPH_AUTO_MAX));
+        assert_eq!((open.labels, shut.labels), (40., LABEL_W));
+        assert_eq!(
+            shut.message - open.message,
+            1012. - 660. - (184. - 40.) - (360. - 338.)
+        );
     }
 
     #[test]
@@ -857,7 +882,7 @@ mod tests {
                             "{why}"
                         );
                         assert!(
-                            budget.graph >= GRAPH_FLOOR && budget.graph <= GRAPH_MAX,
+                            budget.graph >= GRAPH_FLOOR && budget.graph <= graph_max(lanes),
                             "{why}"
                         );
                         if budget.mode == Mode::Wide {
@@ -1056,20 +1081,20 @@ mod tests {
 
     #[test]
     fn a_column_squeezed_by_a_short_centre_is_fixed_where_it_is_when_another_divider_drags() {
-        // 85 lanes want a graph of 240; in 660 the labels give way to 660 - 14 - 108 - 160 - 240.
+        // 85 lanes want a graph of 360; in 660 the labels give way to their 40, and the graph to 338.
         let b = budget(660., 85, &none());
-        assert_eq!((b.labels, b.graph, b.message), (138., 240., 160.));
+        assert_eq!((b.labels, b.graph, b.message), (40., 338., 160.));
         let x = b.divider_x(Divider::MessageRight).unwrap();
         let chosen = drag(&none(), &b, 85, Divider::MessageRight, x + 20.);
         let after = budget(660., 85, &chosen);
         assert_eq!(
             (after.labels, after.graph, after.message, after.meta),
-            (138., 240., 180., 88.),
+            (40., 338., 180., 88.),
             "only the message and the date column changed"
         );
         // The squeezed labels keep their width in a wider centre, where they would have grown.
         let wider = budget(900., 85, &chosen);
-        assert_eq!(wider.labels, 138.);
+        assert_eq!(wider.labels, 40.);
         assert_eq!(budget(900., 85, &none()).labels, LABEL_W);
     }
 
@@ -1079,16 +1104,17 @@ mod tests {
 
     #[test]
     fn the_graph_column_grows_to_show_the_snakes_lane_up_to_360_points() {
-        // A wide history is capped at 240; the snake's lane 7 (8 lanes) needs 6 + 8 * 30 + 6.
-        assert_eq!(auto_graph_width(lanes(85, 8)), 252.);
-        assert_eq!(auto_graph_width(lanes(85, 11)), 342.);
-        // Past twelve lanes the old limit stands.
-        assert_eq!(auto_graph_width(lanes(85, 30)), GRAPH_MARKER_MAX);
-        assert_eq!(GRAPH_MARKER_MAX, 360.);
-        assert_eq!(auto_graph_width(lanes(85, u32::MAX)), GRAPH_MARKER_MAX);
-        // Without a marker, or with one that already fits, nothing changes.
-        assert_eq!(auto_graph_width(lanes(85, 0)), GRAPH_AUTO_MAX);
-        assert_eq!(auto_graph_width(lanes(85, 5)), GRAPH_AUTO_MAX);
+        // The snake's lane 7 (8 lanes) needs 6 + 8 * 30 + 6; a narrow history grows to it.
+        assert_eq!(auto_graph_width(lanes(3, 8)), 252.);
+        assert_eq!(auto_graph_width(lanes(3, 11)), 342.);
+        // Past twelve lanes the cap of 360 stands, for the snake and the history alike.
+        assert_eq!(auto_graph_width(lanes(3, 30)), 360.);
+        assert_eq!(auto_graph_width(lanes(85, 30)), 360.);
+        assert_eq!(auto_graph_width(lanes(85, u32::MAX)), 360.);
+        // Without a marker, or with one that already fits, the history's own width stands.
+        assert_eq!(auto_graph_width(lanes(85, 0)), 360.);
+        assert_eq!(auto_graph_width(lanes(85, 5)), 360.);
+        assert_eq!(auto_graph_width(lanes(9, 5)), 6. * 2. + 9. * 30.);
         assert_eq!(auto_graph_width(lanes(1, 0)), GRAPH_MIN);
         assert_eq!(auto_graph_width(lanes(2, 3)), 2. * 6. + 3. * 30.);
         // A history wider than the marker's lane keeps its own width.
@@ -1098,16 +1124,18 @@ mod tests {
 
     #[test]
     fn the_budget_gives_the_graph_the_snakes_lane_and_a_dragged_width_still_wins() {
-        let b = budget(1400., lanes(85, 8), &none());
+        let b = budget(1400., lanes(3, 8), &none());
         assert_eq!(
             (b.graph, b.message),
             (252., 1400. - 14. - 184. - 252. - 304.)
         );
         assert_eq!(budget(1400., lanes(85, 30), &none()).graph, 360.);
-        assert_eq!(budget(1400., lanes(85, 0), &none()).graph, 240.);
+        assert_eq!(budget(1400., lanes(85, 0), &none()).graph, 360.);
         assert_eq!(budget(1400., lanes(85, 30), &graph(300.)).graph, 300.);
         assert_eq!(budget(1400., lanes(85, 30), &graph(100.)).graph, 100.);
-        assert_eq!(budget(1400., lanes(85, 30), &graph(9000.)).graph, GRAPH_MAX);
+        // A dragged width goes as far as every lane needs (85 lanes: 2562), when the centre
+        // has the room: 1400 - 14 - 184 - 304 - 160 = 738 here.
+        assert_eq!(budget(1400., lanes(85, 30), &graph(9000.)).graph, 738.);
     }
 
     #[test]
@@ -1143,12 +1171,13 @@ mod tests {
                         assert!((sum(&b) - centre as f32).abs() < 0.01, "{why}");
                         assert!(b.message >= MESSAGE_MIN, "{why}");
                         assert!(b.labels >= LABEL_MIN && b.labels <= LABEL_W, "{why}");
-                        assert!(b.graph >= GRAPH_FLOOR && b.graph <= GRAPH_MAX, "{why}");
+                        let most = graph_max(lanes(history, marker));
+                        assert!(b.graph >= GRAPH_FLOOR && b.graph <= most, "{why}");
                         if b.mode == Mode::Wide {
                             assert!(b.graph >= GRAPH_MIN && b.labels == LABEL_W, "{why}");
                         }
                         if chosen.graph.is_none() {
-                            assert!(b.graph <= GRAPH_MARKER_MAX, "{why}");
+                            assert!(b.graph <= GRAPH_AUTO_MAX, "{why}");
                         }
                     }
                 }
@@ -1167,17 +1196,53 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_of_360_points_shows_the_snakes_lane_for_eleven_lanes_and_not_for_twelve() {
-        use super::super::uncommitted::visible_lanes;
-        for marker in 1..=11 {
-            let width = auto_graph_width(lanes(85, marker));
+    fn the_cap_of_360_points_shows_eleven_lanes_fully_and_not_twelve() {
+        use super::super::geometry::natural_width;
+        for lanes in 1..=11 {
+            let width = auto_graph_width(lanes);
             assert!(
-                u32::from(visible_lanes(width)) >= marker,
-                "{marker} lanes are visible in {width} points"
+                width >= natural_width(lanes) || width == GRAPH_MIN,
+                "{lanes}"
             );
         }
-        let width = auto_graph_width(lanes(85, 12));
-        assert_eq!(visible_lanes(width), 11, "lane 11 does not fit in {width}");
+        assert!(natural_width(11) <= GRAPH_AUTO_MAX);
+        assert!(
+            natural_width(12) > GRAPH_AUTO_MAX,
+            "twelve lanes need 372 points"
+        );
+    }
+
+    // ---- the graph column may be dragged as wide as the lanes need -----------------------------
+
+    #[test]
+    fn the_graph_column_may_be_dragged_wide_enough_for_every_lane_of_the_history() {
+        use super::super::geometry::natural_width;
+        // A history that fits the old limit keeps it.
+        assert_eq!(graph_max(1), GRAPH_MAX);
+        assert_eq!(graph_max(23), GRAPH_MAX);
+        // A wider one shows every lane: 6 + 85 * 30 + 6 points for 85 lanes.
+        assert_eq!(graph_max(85), natural_width(85));
+        assert_eq!(graph_max(lanes(3, 100)), natural_width(100));
+        assert_eq!(graph_max(lanes(100, 3)), natural_width(100));
+    }
+
+    #[test]
+    fn a_dragged_graph_edge_reveals_the_lanes_beyond_720_points_as_far_as_the_centre_allows() {
+        // 85 lanes, a wide centre of 3000: 3000 - 14 - 184 - 304 - 160 = 2338 is what the graph
+        // may take, more than the 720 of a narrow history.
+        let b = budget(3000., 85, &none());
+        assert_eq!(b.graph, 360.);
+        let x = b.divider_x(Divider::GraphMessage).unwrap();
+        let chosen = drag(&none(), &b, 85, Divider::GraphMessage, x + 2000.);
+        let after = budget(3000., 85, &chosen);
+        assert_eq!((after.graph, after.message), (2338., 160.));
+        // A history of three lanes stays limited to 720 wherever the edge goes.
+        let b = budget(3000., 3, &none());
+        let x = b.divider_x(Divider::GraphMessage).unwrap();
+        let chosen = drag(&none(), &b, 3, Divider::GraphMessage, x + 2000.);
+        assert_eq!(budget(3000., 3, &chosen).graph, GRAPH_MAX);
+        // The minimum does not change.
+        assert_eq!(budget(3000., 85, &graph(10.)).graph, GRAPH_MIN);
     }
 
     // ---- the double-click on a divider and the defaults ----------------------------------------
