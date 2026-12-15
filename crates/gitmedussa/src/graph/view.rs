@@ -72,7 +72,9 @@ pub struct GraphEvent;
 
 /// Emitted whenever the selected row changes: by a click, by the keys, or by
 /// [`GraphView::select_commit_row`]. Not emitted when the selection is set to what it was. The
-/// owner of the commit details panel listens to it. A reload or [`GraphView::stop`] drops the
+/// owner of the commit details panel listens to it. With several commits selected it carries
+/// [`Selection::Several`]: the two ends and the count, which change with every commit added or
+/// taken out (a listener that compares the ends' commits can tell a change of the count alone). A reload or [`GraphView::stop`] drops the
 /// selection without emitting it: whoever does that resets what depends on it itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SelectionChanged(pub Option<Selection>);

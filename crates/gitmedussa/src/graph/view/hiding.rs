@@ -13,6 +13,9 @@
 //!   [`RefreshEvent::RowsMoved`] tells whoever holds rows of it (the details panel, its row and
 //!   its parents' rows, which move even when its own row does not); one that is hidden is
 //!   deselected, with [`SelectionChanged`]`(None)`;
+//! - a selection of several keeps its commits that stay shown, at their new rows, and loses those
+//!   that are hidden; fewer than two left is one commit or none ([`SelectionChanged`] when it
+//!   changed);
 //! - the anchor row (the selected commit when it is on screen, else the top row; the row at the
 //!   scroll position when no frame was drawn since the rows last changed) keeps its place on
 //!   screen when it stays shown; when it is hidden, the first shown row after it (or, failing
