@@ -675,3 +675,76 @@ fn a_rebuild_that_fails_before_the_selected_commit_says_nothing_gone_and_keeps_i
         "the same commit, not a new selection"
     );
 }
+
+// ---- a selection of several commits ------------------------------------------------------------
+
+impl Shown<'_> {
+    fn click_row(&mut self, row: u32, cmd: bool) {
+        let at = self
+            .cx
+            .debug_bounds(leak(format!("graph-row-{row}")))
+            .expect("the row is drawn")
+            .center();
+        let m = if cmd {
+            self.cx.update(|_, cx| gpui::Modifiers::secondary_key(cx))
+        } else {
+            gpui::Modifiers::none()
+        };
+        self.cx.simulate_click(at, m);
+        self.cx.run_until_parked();
+    }
+
+    fn picked(&mut self, rows: std::ops::Range<u32>) -> Vec<u32> {
+        self.graph.read_with(self.cx, |g, _| {
+            rows.filter(|&r| g.is_row_selected(r)).collect()
+        })
+    }
+}
+
+fn several(oldest: u32, newest: u32, count: u32) -> Option<Selection> {
+    Some(Selection::Several(gitmedussa::Comparison {
+        oldest,
+        newest,
+        count,
+    }))
+}
+
+#[gpui::test]
+fn a_rebuild_keeps_a_selection_of_several_by_its_commits(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    // Commits 5, 10 and 7.
+    t.click_row(2, false);
+    t.click_row(7, true);
+    t.click_row(4, true);
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(7, 2, 3)
+    );
+    let (_tx, s) = session(load(0, 300, 64, main_at(0)));
+    assert!(t.check(s));
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(10, 5, 3)
+    );
+    assert_eq!(t.picked(0..300), vec![5, 7, 10]);
+    assert_eq!(
+        t.selections.borrow().last().copied(),
+        Some(several(10, 5, 3))
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_drops_the_commits_of_a_selection_that_are_gone(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    // Commits 3, 5 and 7; `reset --hard HEAD~1` takes commit 3 away.
+    t.click_row(0, false);
+    t.click_row(2, true);
+    t.click_row(4, true);
+    let (_tx, s) = session(load(4, 300, 64, main_at(4)));
+    t.check(s);
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(3, 1, 2)
+    );
+    assert_eq!(t.picked(0..296), vec![1, 3]);
+}
