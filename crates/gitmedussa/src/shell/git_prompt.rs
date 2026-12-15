@@ -45,6 +45,13 @@ impl GitSilence {
                 true
             }
             SilenceEvent::Silent { .. } => false,
+            // The co-author reader of the graph's tooltip is a refresh to the watchdog, so that
+            // it is stopped without asking the user; it is no refresh to the user, and a hover
+            // that finds Git silent says nothing. The event carries only the command, so the
+            // stop of any other refresh read of this exact command is not noted either: that is
+            // a re-read of a working file's diff, which shows its own error (see the report of
+            // package 6 of iteration 6).
+            SilenceEvent::RefreshStopped { command } if command == HOVER_READ_COMMAND => false,
             SilenceEvent::RefreshStopped { .. } => {
                 let changed = self.note.is_none();
                 self.note = Some(SharedString::new_static(REFRESH_STOPPED_NOTE));
