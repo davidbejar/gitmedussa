@@ -22,6 +22,7 @@
 //!   [`MAX_COMMIT_READ`] bytes of the object, so a commit object of 100 MB is never in memory.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use crate::oid::ObjectId;
 
@@ -81,6 +82,27 @@ pub struct CommitObject {
     /// True when bytes could not be decoded and were replaced (invalid UTF-8, or a message in an
     /// encoding that is not decoded).
     pub lossy: bool,
+}
+
+/// Someone a `Co-authored-by: Name <email>` trailer names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoAuthor {
+    /// The name: the value before its `<`, trimmed. When the trailer gives only `<email>`, the
+    /// email, so that a name is always there to show.
+    pub name: String,
+    /// The address between `<` and `>`; `None` when the trailer gives none, or an empty one.
+    pub email: Option<String>,
+}
+
+/// The co-authors of a commit, as its message's final trailer block names them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoAuthors {
+    /// The message was read whole: whoever its `Co-authored-by` trailers name (often nobody), in
+    /// their order, each once.
+    Known(Vec<CoAuthor>),
+    /// The message was cut ([`CommitObject::truncated`]): its real final trailer block may be
+    /// in the part that was not read, so nobody is named rather than a guess.
+    MessageTruncated,
 }
 
 impl CommitObject {
@@ -166,6 +188,48 @@ impl CommitObject {
         commit
     }
 
+    /// The people the message's `Co-authored-by` trailers name. See [`CoAuthors`].
+    ///
+    /// Only the final trailer block counts, found as Git finds it for `git log
+    /// --format=%(trailers)` (`trailer.c`): the last paragraph of the body, after trailing comment
+    /// lines and an old `Conflicts:` list are set aside, if all its lines are trailers, or if Git
+    /// wrote one of them (`Signed-off-by: `, `(cherry picked from commit `) and at least a quarter
+    /// are trailers. A line starting with a space, a tab or a carriage return continues the
+    /// trailer before it; a comment line ends it. Blank means ASCII white space only, as for Git.
+    /// A scissors line (`# ---…--- >8 ---…---`) and what follows it are set aside. The subject
+    /// never holds trailers. The key is read without regard to case, with optional spaces before
+    /// the colon. Not read: trailer keys and separators a repository configures (`trailer.*`,
+    /// `core.commentChar`), and the `---` patch divider, which Git does not apply to commit
+    /// messages either. Where this reading differs from Git's on purpose: `\r\n` is read as `\n`
+    /// before anything else (so a `Conflicts:\r\n` list is set aside too), and the spaces at the
+    /// end of a folded line become one space.
+    ///
+    /// A co-author named again (the same name, or the same email in any case) is kept once,
+    /// where it first appears.
+    pub fn co_authors(&self) -> CoAuthors {
+        if self.truncated {
+            return CoAuthors::MessageTruncated;
+        }
+        // The names and the emails (in lower case) named so far: a look-up each, so that a
+        // message of thousands of trailers costs time in proportion to its length.
+        let mut names: HashSet<String> = HashSet::new();
+        let mut emails: HashSet<String> = HashSet::new();
+        let mut people: Vec<CoAuthor> = Vec::new();
+        for value in trailer_values(&self.body, CO_AUTHORED_BY) {
+            let Some(person) = co_author(&value) else {
+                continue;
+            };
+            let email = person.email.as_deref().map(str::to_ascii_lowercase);
+            if names.contains(&person.name) || email.as_ref().is_some_and(|e| emails.contains(e)) {
+                continue;
+            }
+            names.insert(person.name.clone());
+            emails.extend(email);
+            people.push(person);
+        }
+        CoAuthors::Known(people)
+    }
+
     /// The bytes of heap memory this value holds, for a cache that is bounded by size.
     pub fn heap_bytes(&self) -> usize {
         let signature = |s: &Option<Signature>| {
@@ -182,6 +246,188 @@ impl CommitObject {
                 _ => 0,
             }
     }
+}
+
+/// The trailer key of a co-author.
+const CO_AUTHORED_BY: &str = "Co-authored-by";
+
+/// The starts of the lines Git itself writes into a trailer block (`git_generated_prefixes` in
+/// Git's `trailer.c`).
+const GIT_GENERATED_PREFIXES: [&str; 2] = ["Signed-off-by: ", "(cherry picked from commit "];
+
+fn is_comment(line: &str) -> bool {
+    line.starts_with('#')
+}
+
+/// Git's `isspace`, which knows only ASCII white space (a line has no `\n`).
+fn is_git_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r')
+}
+
+/// A line that continues the trailer before it.
+fn starts_with_space(line: &str) -> bool {
+    line.bytes().next().is_some_and(is_git_space)
+}
+
+/// An empty line or one of white space only, as Git's `is_blank_line` sees it: a line of a
+/// no-break space is not blank.
+fn is_git_blank(line: &str) -> bool {
+    line.bytes().all(is_git_space)
+}
+
+/// The line from which `git commit` cuts a message (Git's `cut_line`, after the comment
+/// character): it and everything after it are no part of the message.
+const SCISSORS: &str = "# ------------------------ >8 ------------------------";
+
+/// Where the separator of a trailer line is: a token of letters, digits and `-`, optional spaces,
+/// then `:` (Git's `find_separator`). `None` for any other line.
+fn trailer_separator(line: &str) -> Option<usize> {
+    let mut whitespace = false;
+    for (at, byte) in line.bytes().enumerate() {
+        if byte == b':' {
+            return Some(at);
+        }
+        if !whitespace && (byte.is_ascii_alphanumeric() || byte == b'-') {
+            continue;
+        }
+        if at != 0 && (byte == b' ' || byte == b'\t') {
+            whitespace = true;
+            continue;
+        }
+        break;
+    }
+    None
+}
+
+/// How many lines at the end of the body Git sets aside before it looks for trailers: trailing
+/// comment and empty lines and an old `Conflicts:` list (Git's `ignored_log_message_bytes`).
+fn ignored_tail(lines: &[&str]) -> usize {
+    let mut start: Option<usize> = None;
+    let mut in_conflicts = false;
+    for (at, line) in lines.iter().enumerate() {
+        if is_comment(line) || line.is_empty() {
+            start.get_or_insert(at);
+        } else if *line == "Conflicts:" {
+            in_conflicts = true;
+            start.get_or_insert(at);
+        } else if in_conflicts && line.starts_with('\t') {
+            // A path of the conflicts list.
+        } else if start.is_some() {
+            start = None;
+            in_conflicts = false;
+        }
+    }
+    start.map_or(0, |start| lines.len() - start)
+}
+
+/// The lines of the final trailer block of `body` (a message without its subject), as Git's
+/// `find_trailer_block_start` finds it; empty when there is none. Lines from a scissors line on
+/// are set aside first (Git's `wt_status_locate_end`).
+fn final_trailer_block<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
+    let cut = lines
+        .iter()
+        .position(|line| *line == SCISSORS)
+        .unwrap_or(lines.len());
+    let end = cut - ignored_tail(&lines[..cut]);
+    let (mut only_spaces, mut recognized) = (true, false);
+    let (mut trailers, mut others, mut continuations) = (0usize, 0usize, 0usize);
+    let mut at = end;
+    let start = loop {
+        // The top of the body stands for the blank line after the subject.
+        let Some(line) = at.checked_sub(1).map(|before| lines[before]) else {
+            if only_spaces {
+                return &[];
+            }
+            others += continuations;
+            break 0;
+        };
+        at -= 1;
+        if is_comment(line) {
+            others += continuations;
+            continuations = 0;
+            continue;
+        }
+        if is_git_blank(line) {
+            if only_spaces {
+                continue;
+            }
+            others += continuations;
+            break at + 1;
+        }
+        only_spaces = false;
+        if GIT_GENERATED_PREFIXES.iter().any(|p| line.starts_with(p)) {
+            trailers += 1;
+            continuations = 0;
+            recognized = true;
+        } else if trailer_separator(line).is_some_and(|s| s >= 1) && !starts_with_space(line) {
+            trailers += 1;
+            continuations = 0;
+        } else if starts_with_space(line) {
+            continuations += 1;
+        } else {
+            others += 1 + continuations;
+            continuations = 0;
+        }
+    };
+    let is_block = (recognized && trailers * 3 >= others) || (trailers > 0 && others == 0);
+    if is_block {
+        &lines[start..end]
+    } else {
+        &[]
+    }
+}
+
+/// The values of the trailers keyed `key` (in any case) in the final trailer block of `body`,
+/// unfolded and trimmed, in order.
+fn trailer_values(body: &str, key: &str) -> Vec<String> {
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = body.split('\n').collect();
+    let mut values = Vec::new();
+    // The value of the item being read, if it is one of `key`.
+    let mut current: Option<String> = None;
+    for line in final_trailer_block(&lines) {
+        // A comment line, like any line that is not a trailer, ends the trailer before it.
+        if starts_with_space(line) {
+            if let Some(value) = &mut current {
+                value.truncate(value.trim_end().len());
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+            continue;
+        }
+        if let Some(value) = current.take() {
+            values.push(value.trim().to_string());
+        }
+        current = trailer_separator(line)
+            .filter(|&s| s >= 1 && line[..s].trim_end().eq_ignore_ascii_case(key))
+            .map(|s| line[s + 1..].trim().to_string());
+    }
+    if let Some(value) = current {
+        values.push(value.trim().to_string());
+    }
+    values
+}
+
+/// `Name <email>`, `Name` or `<email>`; `None` when there is nothing to name. An empty address
+/// (`Name <>`) is no address.
+fn co_author(value: &str) -> Option<CoAuthor> {
+    let value = value.trim();
+    let bracketed = value
+        .rfind('>')
+        .and_then(|close| value[..close].rfind('<').map(|open| (open, close)));
+    let (name, email) = match bracketed {
+        Some((open, close)) => (value[..open].trim(), value[open + 1..close].trim()),
+        None => (value, ""),
+    };
+    let email = (!email.is_empty()).then(|| email.to_string());
+    let name = match (name.is_empty(), &email) {
+        (false, _) => name.to_string(),
+        (true, Some(email)) => email.clone(),
+        (true, None) => return None,
+    };
+    Some(CoAuthor { name, email })
 }
 
 fn strip_cr(line: &[u8]) -> &[u8] {
@@ -583,6 +829,240 @@ mod tests {
         let c = CommitObject::parse(&object(IDENTITIES, "Subject\n\nBody"), true);
         assert!(c.truncated);
         assert_eq!(c.body, "Body");
+    }
+
+    // ---- co-authors ------------------------------------------------------------------------
+
+    fn with_body(body: &str) -> CommitObject {
+        CommitObject {
+            subject: "Subject".into(),
+            body: body.into(),
+            ..CommitObject::default()
+        }
+    }
+
+    fn person(name: &str, email: Option<&str>) -> CoAuthor {
+        CoAuthor {
+            name: name.into(),
+            email: email.map(Into::into),
+        }
+    }
+
+    fn known(body: &str) -> Vec<CoAuthor> {
+        match with_body(body).co_authors() {
+            CoAuthors::Known(people) => people,
+            CoAuthors::MessageTruncated => panic!("not truncated"),
+        }
+    }
+
+    #[test]
+    fn a_body_of_trailers_names_its_co_authors_in_order() {
+        assert_eq!(
+            known("Co-authored-by: Ada Lovelace <ada@example.org>\nCo-authored-by: Grace Hopper <grace@example.org>"),
+            [
+                person("Ada Lovelace", Some("ada@example.org")),
+                person("Grace Hopper", Some("grace@example.org")),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_key_is_read_without_regard_to_case_or_space_before_the_colon() {
+        assert_eq!(
+            known("co-authored-by: A <a@x>\nCO-AUTHORED-BY: B <b@x>\nCo-Authored-By : C <c@x>\nCo-authored-by:D <d@x>"),
+            [
+                person("A", Some("a@x")),
+                person("B", Some("b@x")),
+                person("C", Some("c@x")),
+                person("D", Some("d@x")),
+            ]
+        );
+    }
+
+    /// `Name <>` gives no address: an empty email is no email.
+    #[test]
+    fn a_trailer_without_an_email_still_names_someone() {
+        assert_eq!(
+            known(
+                "Co-authored-by: Ada Lovelace\nCo-authored-by: <only@mail>\nCo-authored-by: Bea <>"
+            ),
+            [
+                person("Ada Lovelace", None),
+                person("only@mail", Some("only@mail")),
+                person("Bea", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicates_are_named_once_where_they_first_appear() {
+        assert_eq!(
+            known(
+                "Co-authored-by: Ada <ada@x>\nCo-authored-by: Bob <bob@x>\n\
+                 Co-authored-by: Ada <ada@x>\nCo-authored-by: Ada L. <ADA@X>\n\
+                 Co-authored-by: Bob\nCo-authored-by: Cy"
+            ),
+            [
+                person("Ada", Some("ada@x")),
+                person("Bob", Some("bob@x")),
+                person("Cy", None)
+            ]
+        );
+    }
+
+    #[test]
+    fn other_trailers_are_not_co_authors() {
+        assert_eq!(
+            known("Signed-off-by: S <s@x>\nReviewed-by: R <r@x>\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))]
+        );
+    }
+
+    #[test]
+    fn only_the_final_paragraph_can_hold_trailers() {
+        assert_eq!(
+            known("Co-authored-by: Early <e@x>\n\nSome closing words."),
+            []
+        );
+        assert_eq!(
+            known("Co-authored-by: Early <e@x>\n\nCo-authored-by: Late <l@x>"),
+            [person("Late", Some("l@x"))]
+        );
+    }
+
+    #[test]
+    fn a_final_paragraph_with_prose_is_no_trailer_block_unless_git_wrote_part_of_it() {
+        assert_eq!(known("Some words\nCo-authored-by: C <c@x>"), []);
+        // A Git-made trailer and at least a quarter of the lines trailers: a trailer block.
+        assert_eq!(
+            known("Some words\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))]
+        );
+        assert_eq!(
+            known("w1\nw2\nw3\nw4\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))],
+            "two trailers and four other lines: 2 x 3 >= 4"
+        );
+        assert_eq!(
+            known("w1\nw2\nw3\nw4\nw5\nw6\nw7\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>"),
+            [],
+            "two trailers and seven other lines"
+        );
+        assert_eq!(
+            known("Prose\n(cherry picked from commit 1234)\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))]
+        );
+    }
+
+    #[test]
+    fn a_folded_trailer_is_unfolded() {
+        assert_eq!(
+            known("Co-authored-by: Ada\n  Lovelace <ada@x>\nCo-authored-by: B <b@x>"),
+            [
+                person("Ada Lovelace", Some("ada@x")),
+                person("B", Some("b@x"))
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_that_are_not_trailers_name_nobody() {
+        assert_eq!(known("Co-authored-by Ada <a@x>"), []);
+        assert_eq!(known("Co authored-by: Ada <a@x>"), []);
+        assert_eq!(known(" Co-authored-by: Ada <a@x>"), []);
+        assert_eq!(known("Co-authored-by:"), []);
+        assert_eq!(known("Co-authored-by:   "), []);
+    }
+
+    #[test]
+    fn no_body_means_no_co_authors_and_the_subject_never_holds_trailers() {
+        let commit = CommitObject {
+            subject: "Co-authored-by: A <a@x>".into(),
+            ..CommitObject::default()
+        };
+        assert_eq!(commit.co_authors(), CoAuthors::Known(Vec::new()));
+        assert_eq!(known(""), []);
+    }
+
+    #[test]
+    fn a_truncated_message_says_so_instead_of_guessing() {
+        let commit = CommitObject {
+            truncated: true,
+            ..with_body("Co-authored-by: A <a@x>")
+        };
+        assert_eq!(commit.co_authors(), CoAuthors::MessageTruncated);
+    }
+
+    /// Git's own reading of the final trailer block: `git log
+    /// --format=%(trailers:key=Co-authored-by,valueonly,unfold)`, against the parse of the same
+    /// commit object.
+    #[test]
+    fn the_trailer_block_is_the_one_git_finds() {
+        use crate::test_support::{git, TempDir};
+        let dir = TempDir::new("co-authors-git");
+        let root = dir.path().join("r");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, ["init", "-q"]);
+        let messages = [
+            "S\n\nCo-authored-by: A <a@x>\nCo-authored-by: B\n",
+            "S\n\nCo-authored-by: Early <e@x>\n\nClosing words.\n",
+            "S\n\nWords\nCo-authored-by: C <c@x>\n",
+            "S\n\nWords\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>\n",
+            "S\n\nw1\nw2\nw3\nw4\nw5\nw6\nw7\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>\n",
+            "S\n\nw\n(cherry picked from commit 1234)\nCo-authored-by: C <c@x>\n",
+            "S\n\nCo-authored-by: Ada\n  Lovelace <ada@x>\nco-AUTHORED-by : B <b@x>\n",
+            "S\n\nCo-authored-by Ada <a@x>\n",
+            "S\n\nBody\n\nCo-authored-by: A <a@x>\n# a comment\nCo-authored-by: B <b@x>\n# end\n",
+            "S\n\nCo-authored-by: A <a@x>\n\nConflicts:\n\tfile.txt\n",
+            "Co-authored-by: Subject <s@x>\n",
+            "S\nCo-authored-by: Same paragraph <s@x>\n",
+            // Git's blank lines and continuations know only ASCII white space: a line of a
+            // no-break space is prose, a line starting with a carriage return continues.
+            "S\n\nCo-authored-by: Early <e@x>\n\u{a0}\nCo-authored-by: Late <l@x>\n",
+            "S\n\nCo-authored-by: A\n\rB <b@x>\n",
+            // A comment line ends the trailer before it: what follows does not continue it.
+            "S\n\nSigned-off-by: S <s@x>\nCo-authored-by: A\n# c\n  B <b@x>\n",
+            // Everything from the scissors line on is set aside, as `git commit` would cut it.
+            "S\n\nCo-authored-by: A\n# ------------------------ >8 ------------------------\nfoo\n",
+        ];
+        for message in messages {
+            let file = dir.path().join("message.txt");
+            std::fs::write(&file, message).unwrap();
+            let file = file.to_str().unwrap();
+            git(
+                &root,
+                [
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "--cleanup=verbatim",
+                    "-F",
+                    file,
+                ],
+            );
+            let object = git(&root, ["cat-file", "commit", "HEAD"]);
+            let parsed = CommitObject::parse(object.as_bytes(), false);
+            let ours: Vec<String> = match parsed.co_authors() {
+                CoAuthors::Known(people) => people
+                    .iter()
+                    .map(|p| match &p.email {
+                        Some(email) => format!("{} <{email}>", p.name),
+                        None => p.name.clone(),
+                    })
+                    .collect(),
+                CoAuthors::MessageTruncated => panic!("not truncated"),
+            };
+            let theirs = git(
+                &root,
+                [
+                    "log",
+                    "-1",
+                    "--format=%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x0a)",
+                ],
+            );
+            let theirs: Vec<&str> = theirs.lines().filter(|l| !l.is_empty()).collect();
+            assert_eq!(ours, theirs, "{message:?}");
+        }
     }
 
     #[test]
