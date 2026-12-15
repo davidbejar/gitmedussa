@@ -39,9 +39,8 @@ pub(crate) fn jump_to_commit(
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    let unplaced = graph.update(cx, |graph, cx| {
-        !graph.select_commit_id(commit, window, cx) && graph.stash_is_unplaced(commit)
-    });
+    let selected = main.show_commit_in_graph(id, commit, window, cx);
+    let unplaced = !selected && graph.read(cx).stash_is_unplaced(commit);
     if let Some(page) = main.page_mut(id) {
         page.set_unplaced_stash(unplaced.then_some(*commit), cx);
     }

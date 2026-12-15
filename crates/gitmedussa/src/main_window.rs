@@ -3,6 +3,7 @@
 mod about_slot;
 mod file_menu_slot;
 mod finder_slot;
+mod hidden_dialog_slot;
 mod history_entry;
 mod history_file_view;
 mod history_search;
@@ -411,6 +412,7 @@ pub struct MainView {
     history: history_slot::HistorySlot,
     /// The About dialog, while it is open.
     about: about_slot::AboutSlot,
+    hidden_dialog: hidden_dialog_slot::HiddenDialogSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
     search: SearchBox,
     /// The recent repositories (see [`MainView::recent_repositories`]); kept with or without a
@@ -473,6 +475,7 @@ impl MainView {
             file_menu: file_menu_slot::FileMenuSlot::new(),
             history: history_slot::HistorySlot::new(),
             about: about_slot::AboutSlot::default(),
+            hidden_dialog: hidden_dialog_slot::HiddenDialogSlot::default(),
             search: SearchBox::new(cx),
             recents,
             link: None,
@@ -1692,12 +1695,14 @@ impl Render for MainView {
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
         let about = self.about_layer(window, cx);
+        let hidden_dialog = self.hidden_dialog_layer(window, cx);
         let file_menu = self.file_menu_layer(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
         if finder.is_none()
             && about.is_none()
+            && hidden_dialog.is_none()
             && file_menu.is_none()
             && window.focused(cx).is_none()
         {
@@ -1716,6 +1721,7 @@ impl Render for MainView {
             .child(shell)
             .children(finder)
             .children(about)
+            .children(hidden_dialog)
             .children(file_menu)
     }
 }
