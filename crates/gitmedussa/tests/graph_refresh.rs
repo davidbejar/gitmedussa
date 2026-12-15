@@ -952,3 +952,22 @@ fn a_cmd_click_on_a_frozen_row_keeps_the_selection_of_several(cx: &mut TestAppCo
 fn a_shift_click_on_a_frozen_row_keeps_the_selection_of_several(cx: &mut TestAppContext) {
     assert_eq!(modified_click_on_a_frozen_row(cx, true), several(158, 155, 2));
 }
+
+#[gpui::test]
+fn a_rebuild_that_drops_every_commit_of_a_selection_of_several_says_nothing_is_selected(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 3, 300);
+    // Commits 3 and 4; `reset --hard HEAD~2` takes both away.
+    t.click_row(0, false);
+    t.click_row(1, true);
+    t.selections.borrow_mut().clear();
+    let (_tx, s) = session(load(5, 300, 64, main_at(5)));
+    assert!(t.check(s));
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.selection()), None);
+    assert_eq!(
+        t.selections.borrow().last().copied(),
+        Some(None),
+        "the details panel is told"
+    );
+}
