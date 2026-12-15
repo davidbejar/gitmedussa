@@ -234,6 +234,8 @@ impl GraphView {
         if versions == standing.versions {
             return;
         }
+        // The labels drawn change with the hidden set, even when the rows do not.
+        self.texts.clear();
         if versions.1 != standing.versions.1 {
             self.rows_reshown(standing, cx);
         }
@@ -243,23 +245,24 @@ impl GraphView {
 
     /// The rows shown changed: every row index the view holds is taken again from its commit.
     fn rows_reshown(&mut self, standing: Standing, cx: &mut Context<Self>) {
-        self.texts.clear();
+        self.search.restart();
+        if self.wanted.is_some() {
+            self.wanted_from = 0;
+        }
+        // A frozen graph draws the old rows (their lanes, their uncommitted row) until the thaw;
+        // only where its commits are in the new rows is looked for again.
+        if let Some(frozen) = self.frozen.as_mut() {
+            frozen.search_again();
+            return;
+        }
         {
             let mut painted = self.painted.borrow_mut();
             painted.window.clear();
             painted.first = 0;
         }
-        self.search.restart();
         self.marks.clear();
         self.head = None;
         self.place = None;
-        if self.wanted.is_some() {
-            self.wanted_from = 0;
-        }
-        if let Some(frozen) = self.frozen.as_mut() {
-            frozen.search_again();
-            return;
-        }
         let Some(session) = self.session.as_ref() else {
             return;
         };
