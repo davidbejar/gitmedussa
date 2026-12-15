@@ -370,6 +370,7 @@ impl GraphView {
         self.rebuilding = false;
         self.refs_base = 0;
         self.wanted = None;
+        self.wanted_several = None;
         self.wanted_from = 0;
         self.summary_stale = false;
         if let Some(mut session) = self.session.take() {
