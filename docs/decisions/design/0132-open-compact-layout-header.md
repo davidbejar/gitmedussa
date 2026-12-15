@@ -26,7 +26,7 @@ The compact layout gets resting marks, not a header: the divider lines of [DES-0
 
 ## As built
 
-Not built yet. In 0.5.1 the compact layout has neither header nor mark.
+Built in iteration 6 (version 0.6.0), with [DES-0133](0133-open-divider-look.md): the compact layout has no header, and its column edges show the resting line of 1 point in the border colour over the rows, like the wide layout's edges. The line turns green under the pointer and while dragged. Tests: `tests/graph_edges.rs`. The line's look is pixel painting, which the test platform cannot observe.
 
 ## Related
 

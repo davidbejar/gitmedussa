@@ -30,7 +30,7 @@ The co-authors are not part of the history that is loaded.
 
 Built in iteration 6 (version 0.6.0), package 6.
 
-- The tooltip over an avatar shows "Author: name" at once, and "Co-authors: a, b" (names only, comma
+- The tooltip over an avatar shows "Author: name" after the 500 ms delay, and "Co-authors: a, b" (names only, comma
   separated) under it when the commit has co-authors. The co-authors are read after the tooltip shows,
   through the core's `PeekReader`, and never loaded with the history. An answer for a commit that is no
   longer hovered is dropped. A message the reader cut short, an absent answer and an error show the author

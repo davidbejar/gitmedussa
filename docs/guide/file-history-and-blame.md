@@ -14,6 +14,7 @@ History and blame open only from a list of changed files in the details panel. T
 that the selected commit did not change, first select a commit that changed it. There is no list
 of all the files of a commit, and gitMedussa's finder (the box over the window that jumps to a branch, a file, a repository or a command; not the macOS Finder) does not open histories.
 
+<!-- picture: replace history-blame.png: the blame gutter at its 248-point default, with bands in the graph lane colours (grey for commits without a lane) and the gutter's 1-point line at rest -->
 <figure markdown="span">
   ![The file history screen with the list of commits on the left and the file with its blame gutter on the right](../assets/screens/history-blame.png)
   <figcaption>The file history: every commit that changed the file, and who wrote each line.</figcaption>
@@ -30,8 +31,9 @@ There are four ways, all from a file listed in the details panel:
 | Right-click the file, then **File history** | The Diff view |
 | Right-click the file, then **File blame** | The File view, with blame on |
 
-The clock icon is shown on the files of a commit and on the **Staged** and **Unstaged** lists of
-the uncommitted changes. Stash files and new files (untracked, or staged but not in the checked-out commit) have
+The clock icon is shown on the files of a commit, of a comparison of several commits and on the
+**Staged** and **Unstaged** lists of the uncommitted changes. For a comparison's file, the history
+starts at the newest selected commit. Stash files and new files (untracked, or staged but not in the checked-out commit) have
 no history.
 
 The screen's header says **File history** and the file's path, with a close button (**✕**) at the
@@ -76,6 +78,7 @@ The File view scrolls with **Up**, **Down**, **Page Up**, **Page Down**, **Home*
 
 ## See who wrote a line
 
+<!-- picture: replace blame-gutter.png: the gutter at 248 points, each band in the colour of its commit's graph lane, grey where the commit has no lane -->
 <figure markdown="span">
   ![The blame gutter beside the file: for each block of lines the author's initials and name, the age, the short hash and a coloured band, then the line numbers](../assets/screens/blame-gutter.png)
   <figcaption>The blame gutter: who changed each block of lines, how long ago, and in which commit.</figcaption>
@@ -131,7 +134,9 @@ they came from.
 
 - **Escape** (when the list or the File view has the keyboard) or the **✕** in the header returns
   to the graph exactly as you left it.
-- **Show in graph** closes the file history and selects the commit in the graph.
+- **Show in graph** closes the file history and selects the commit in the graph. When only
+  hidden branches lead to that commit, gitMedussa asks first
+  ([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)).
 - Putting the caret in the **Search commits** box (**Cmd+F** (macOS) or **Ctrl+F** (Windows), or
   a click) also closes it.
 

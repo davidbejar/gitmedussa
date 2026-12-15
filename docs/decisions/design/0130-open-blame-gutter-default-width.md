@@ -26,7 +26,7 @@ Yes: the default width of the blame gutter becomes 248 points. This amends the d
 
 ## As built
 
-Not built yet. In 0.5.1 the default is 216.
+Built in iteration 6 (version 0.6.0): the default width of the blame gutter is 248 points (`crates/gitmedussa/src/history/file_view/gutter.rs`); the limits of 140 and 400 are unchanged. Its tests are in the same file. The blame bands take the colour of the commit's lane in the graph (grey for a commit with no lane), see [DES-0115](0115-open-blame-colours-by-commit.md).
 
 ## Related
 

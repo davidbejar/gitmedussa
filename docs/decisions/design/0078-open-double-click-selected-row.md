@@ -26,7 +26,7 @@ A double click on the selected row clears the selection once: the second press i
 
 ## As built
 
-Not changed yet. The two readings in the record's text differ about what the second press does today; whether 0.5.1 already ignores it was not checked when this decision was recorded, and iteration 6 builds or confirms the rule.
+Built in iteration 6 (version 0.6.0), in `GraphView::press_row` (`crates/gitmedussa/src/graph/view.rs`). The first press on the selected row ends the selection (in the full graph it clears it, in the one-column graph it closes the diff first and keeps the row selected) and remembers the row in `ended_by_press`; a second press of the same double click on that row is ignored, so the selection ends once. A double click on any other row selects it. Tests: `tests/right_panel_collapse.rs` (`a_double_click_on_the_selected_row_clears_the_selection_once`, `a_double_click_on_a_row_leaves_it_selected`) and `tests/graph_multi_select.rs`.
 
 ## Related
 

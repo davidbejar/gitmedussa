@@ -26,7 +26,7 @@ A double click on a graph edge resets only the column to its left. The orchestra
 
 ## As built
 
-Not built yet. In 0.5.1 a double click resets every column the edge moves.
+Built in iteration 6 (version 0.6.0), in `crates/gitmedussa/src/graph/view/edges.rs` and `graph/columns.rs`. A double click on a graph column edge puts back only the column on its left: the labels, the lanes (back to the width chosen from the history), the author or the date (the wide layout), and nothing for the edge after the message, which has no width of its own. The SHA column has no edge on its right, so no edge resets it; the compact layout's date column is in the same case. A double click whose press began on another edge resets nothing. Tests: `tests/graph_edges.rs`.
 
 ## Related
 

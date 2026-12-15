@@ -7,6 +7,7 @@ marks commits in the graph, and gitMedussa's finder, one box over the window for
 
 ## Find a commit
 
+<!-- picture: replace search.png: the same search at the 0.6.0 defaults (panels of 210 and 330 points, divider lines between the columns) -->
 <figure markdown="span">
   ![The Search commits box with the query "wind", the counter 2/145 and two arrows, the matching commits highlighted in the graph with the second match selected and its details open on the right](../assets/screens/search.png)
   <figcaption>Search marks the matching commits and keeps the rest of the graph in view.</figcaption>
@@ -26,7 +27,8 @@ into the box, its text is selected, so typing replaces it. With no repository op
 greyed out.
 
 The graph is not filtered: matching rows are highlighted, the others are dimmed, and every row stays
-where it was.
+where it was. While branches are hidden, the search looks only at the commits the graph shows
+([Hide and solo branches](hide-and-solo.md#search-and-hidden-branches)).
 
 ### What a search looks at
 
@@ -89,7 +91,7 @@ every match.
 
 | Group | What it lists | What **Enter** does |
 |---|---|---|
-| **BRANCHES** | Local branches (**Local branch**, or **Checked-out branch**), remote branches (**Remote branch**), tags (**Tag**), stashes (**Stash**) and a detached `HEAD` (**Detached HEAD**) | Scrolls the graph to its commit and selects it |
+| **BRANCHES** | Local branches (**Local branch**, or **Checked-out branch**), remote branches (**Remote branch**), tags (**Tag**), stashes (**Stash**) and a detached `HEAD` (**Detached HEAD**) | Scrolls the graph to its commit and selects it. For a commit that only hidden branches reach, it asks first ([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)) |
 | **COMMANDS** | Everything the window can do, listed below | Runs the command |
 | **FILES** | The changed files of what is selected now: a commit, a stash, or the staged, unstaged and untracked files of the uncommitted changes. At most 5,000. The second line says the change (**Modified**) or the list (**Staged**) | Opens that file's diff |
 | **REPOSITORIES** | The open tabs (**Open tab · path**) and the recent repositories (**Recent · path**), with your home folder written as `~` | Switches to the tab, or opens the recent repository in a new tab |
@@ -150,7 +152,8 @@ Commands without a key:
 | **Ignore whitespace in diffs** / **Stop ignoring whitespace in diffs** | Compare lines without their whitespace | Always |
 | **Show changed files as a path list** | One row for each file | Always |
 | **Show changed files as a tree** | A row for each folder, then its files | Always |
-| **Copy the commit hash** | The full hash of the selected commit | A commit is selected (not a stash or the uncommitted changes) |
+| **Copy the commit hash** | The full hash of the selected commit | One commit is selected (not several, a stash or the uncommitted changes) |
+| **Show all branches** | Bring back the branches hidden in the graph ([Hide and solo branches](hide-and-solo.md)) | Some branches are hidden; otherwise it is listed last, greyed out |
 | **About gitMedussa** | The version of the program and its web page | Always |
 
 The diff and file-layout commands work even with no repository open: they set the choice for the
@@ -159,7 +162,7 @@ whole application, and it is remembered.
 ### Commands that are greyed out
 
 These twelve commands are listed, greyed out, and cannot run. They would change a repository, and
-gitMedussa 0.5.1 only reads repositories. They show what is planned; see
+gitMedussa 0.6.0 only reads repositories. They show what is planned; see
 [What is not there yet](limits.md).
 
 | Command | What it will do |

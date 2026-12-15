@@ -31,8 +31,9 @@ The labels of a commit are listed on hover.
 Built in iteration 6 (version 0.6.0), package 6.
 
 - Hovering the "+N" chip (the full graph's labels column, and the one-column graph's labels column once
-  the edge has been dragged open) shows, after the usual delay, a tooltip "Labels:" with all the labels of
-  the commit drawn as chips, in the look of the graph's own (the `chip` function of
+  the edge has been dragged open) shows, after the usual delay, a tooltip with all the labels of
+  the commit drawn as chips, one under the other and with no caption (in the one-column graph the same
+  tooltip also holds the author line and the co-authors, as an avatar's does), in the look of the graph's own (the `chip` function of
   `crates/gitmedussa/src/graph/view.rs`, shared with the row's chips).
 - Labels of hidden branches are not listed.
 - The chip's place is worked out from geometry (`graph/hover_zone.rs`: `more_chip_span`, `on_chips`), so the

@@ -35,7 +35,7 @@ Narrower default panels: 210 points for the left panel and 330 for the details p
 
 ## As built
 
-Not built yet. In 0.5.1 the defaults are 240 and 380.
+Built in iteration 6 (version 0.6.0): the default width of the branches panel is 210 points and of the details panel 330 (`crates/gitmedussa/src/shell/panels.rs`, `LEFT_DEFAULT` and `RIGHT_DEFAULT`); the minimums (180 and 280) and maximums (480 and 640) stand. In the default window of 1,280 points the centre is 740 points, which is at least the 734 of the wide layout, so the graph opens wide. Tests: the unit tests of `panels.rs`, `tests/left_divider.rs`, `tests/right_divider.rs` and `tests/divider_sizes.rs`.
 
 ## Related
 

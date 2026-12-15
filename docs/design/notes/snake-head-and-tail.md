@@ -2,6 +2,11 @@
 
 This page is an as-built note: how a design decision was built, in the words written at the time. It was moved here whole from the former design decisions file (`docs/design/decisions.md`) on 2026-12-13. The decisions themselves are in the [design decision records](../../decisions/design/index.md). It covers the snake head and tail of the uncommitted-changes row, from the iteration 3 table: the row "Work-in-progress node, snake head and tail (rework)", dated 2026-12-10, given here whole. Records this note serves: [DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](../../decisions/design/0071-wip-snake-head-and-tail.md), [DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](../../decisions/design/0072-snake-tail-follows-head-lane.md), [DES-0073: The graph column grows up to 360 points to show the snake's lane](../../decisions/design/0073-graph-grows-to-360-for-snake.md), [DES-0074: Should the graph grow to 372 points so that a twelfth snake lane shows fully?](../../decisions/design/0074-open-twelfth-snake-lane.md), [DES-0070: The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day)](../../decisions/design/0070-wip-snake-head-first.md).
 
+!!! note "Changed since this was written"
+    Three statements below no longer describe the application from 0.6.0 (iteration 6): the stash
+    markers, the 240-point cap and the snake fallback. The text is kept as it was written; what
+    changed is in [Changed in 0.6.0](#changed-in-060-2026-12-15) at the end of this page.
+
 ## Work-in-progress node, snake head and tail (rework) (2026-12-10)
 
 The maintainer judged the first version on screen: "I think it doesn't look too much alike" to the logo. After two sheets of variants (mock-up sheets made for the decision, not kept in the repository) the decisions, verbatim. Tongue colour: "The lane's colour, as in the logo (Recommended)". After sheet 1: "The best tongue is H, the best head is A, but I think the bottom of the head, the part that connects to the body looks weird on that oval finish, instead should have some other shape, maybe much less oval, or maybe convex or not sure, give me more designs preserving the tongue of H and the head size of A." and "Or maybe the head of A, but with a body like in B, but it is not a neck, it is the whole tail, and it goes until the node/circle of the last commit." After sheet 2: head shape "As in J", tail "Banded, tapering (Recommended)" (thick at the head, about 7 points, thin at the commit, about 2 points, in solid segments with small gaps; keeps the "not committed yet" meaning and stays light), priority "Balanced (Recommended)".
@@ -39,3 +44,20 @@ As built: the automatic graph width is the larger of the history's own width (ca
 What gives way when the graph grows by up to 120 points, as the budget decides: in the wide layout the message column shrinks first, down to its 160 points, and only then is the graph cut back (at a centre of 1000 points the message goes from 258 to 160 and the graph is cut from 360 to 338; the labels and the columns on the right keep theirs); in the compact layout the labels column shrinks first, down to 40 points (at 660 points from 138 to 40, which hides most branch chips), then the graph, to 36 points; the message column never goes below 160 points in either layout.
 
 While `HEAD`'s commit is not loaded, the snake's lane does not widen the graph (the width is what it was before: the lanes loaded so far, at most 240, with the snake's column counted among them); once `HEAD`'s row is in, the graph grows to show the exact column once.
+
+## Changed in 0.6.0 (2026-12-15)
+
+Added in iteration 6; the text above is unchanged.
+
+- **Stash markers.** Stash rows no longer have dashed circles, nor the outlined snake head of
+  [DES-0112](../../decisions/design/0112-stash-rows-lesser-snake-head.md) on its own: in both graphs
+  a stash is marked by a tiny snake, a quarter-arc body that leaves the lane sideways and ends in
+  that head, turned 30 degrees ([DES-0155](../../decisions/design/0155-stash-marker-tiny-snake.md)).
+  The one-column graph's dashed square is gone.
+- **The graph column's width.** The automatic width is no longer capped at 240 points for the
+  history and 360 for the snake's lane: every lane, history and snake alike, grows the column to at
+  most 360 points (eleven lanes), and a lane further right is drawn in its real place and clipped
+  behind the message column until the column's edge is dragged
+  ([DES-0074](../../decisions/design/0074-open-twelfth-snake-lane.md), `GRAPH_AUTO_MAX` in
+  `graph/columns.rs`).
+- **The fallback** of working choice (7), the snake drawn on the last visible lane, is gone with it.

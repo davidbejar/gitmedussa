@@ -28,7 +28,12 @@ The user is never taken to a commit that is not on the screen without being told
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0), in `crates/gitmedussa/src/main_window/hidden_dialog_slot.rs`.
+
+- A jump that the graph cannot make because hidden branches keep the commit out of the rows opens a modal card titled "This commit is hidden", with the text "Only branches you have hidden lead to it. Show all branches to go to it." and two buttons, "Keep hidden" and "Show all". The jumps are those of the finder and the branches panel (`jump_to_commit`) and "Show in graph" on the file history screen. A click on a hidden branch's own row does nothing and opens no dialog. A jump to a shown commit opens none either.
+- "Keep hidden", Escape and a click outside the card close the dialog and change nothing. "Show all" shows every branch and then selects the commit.
+- Only one dialog is open at a time. Opening it closes the finder and the file menu; the About card replaces it (as "Keep hidden"); switching tabs or closing the tab drops it.
+- The text and layout beyond the two answers are the writer's reading, not the maintainer's words. The look of the card is pixel painting, which the test platform cannot observe; its parts and what a click on them does are tested in `tests/hide_solo_window.rs`.
 
 ## Related
 
