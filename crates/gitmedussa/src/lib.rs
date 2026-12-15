@@ -46,7 +46,7 @@ pub use graph::{
     real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
     LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, RowMark, Selection,
     SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
-    STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
+    VisibilityChanged, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};
 pub use history::file_view::controls::BlameControls;

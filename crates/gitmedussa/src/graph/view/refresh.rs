@@ -60,7 +60,7 @@ impl Frozen {
     }
 
     /// Looks for the frozen commits among the rows of `store` loaded since the last search.
-    fn search(&mut self, store: &gitmedussa_core::CommitTable) {
+    fn search(&mut self, store: &impl CommitRows) {
         let end = store.row_count();
         for row in self.searched..end {
             if let Some(commit) = store.commit(row) {
@@ -70,6 +70,13 @@ impl Frozen {
             }
         }
         self.searched = end;
+    }
+
+    /// Forgets where the frozen commits were found: the rows of the new graph changed (branches
+    /// were hidden or shown).
+    pub(super) fn search_again(&mut self) {
+        self.found.fill(None);
+        self.searched = 0;
     }
 
     /// The anchor, else the frozen commit nearest to it that was found: its index in `ids` and
@@ -156,6 +163,8 @@ impl GraphView {
 
     /// Puts new refs on the rows shown.
     fn put_refs(&mut self, refs: Vec<GitRef>, stashes: Vec<Stash>, cx: &mut Context<Self>) {
+        // New refs can drop a hidden branch that was deleted, or move the rows shown.
+        let standing = self.standing();
         let Some(session) = self.session.as_mut() else {
             return;
         };
@@ -181,6 +190,9 @@ impl GraphView {
         }
         self.refs_seen = session.refs_version();
         self.texts.clear();
+        if let Some(standing) = standing {
+            self.after_shown_change(standing, cx);
+        }
         cx.emit(GraphEvent);
         cx.notify();
     }
@@ -192,9 +204,13 @@ impl GraphView {
         self.checking = None;
         self.check_task = None;
         self.drain_task = None;
+        let mut hidden_before = None;
         if let Some(mut old) = self.session.take() {
+            // The hidden branches stay hidden in the new graph of the same repository.
+            session.set_hidden(old.hidden().clone());
+            hidden_before = Some(old.hidden().clone());
             let kept = match self.selected {
-                Some(Selection::Commit(row)) => old.store().commit(row).map(|c| (row, c.id)),
+                Some(Selection::Commit(row)) => old.rows().commit(row).map(|c| (row, c.id)),
                 _ => None,
             };
             self.frozen = self.freeze(&mut old, kept.map(|(row, _)| row));
@@ -217,10 +233,15 @@ impl GraphView {
         self.refs_seen = session.refs_version();
         self.stashes_seen = session.stashes_version();
         self.stashes_epoch += 1;
+        // The new load's refs may have dropped a deleted branch from the hidden set.
+        let hidden_changed = hidden_before.is_some_and(|before| &before != session.hidden());
         self.session = Some(session);
         self.after_drain(cx);
         if self.session.as_ref().is_some_and(Session::is_open) {
             self.spawn_drain(cx);
+        }
+        if hidden_changed {
+            cx.emit(super::VisibilityChanged);
         }
         cx.emit(GraphEvent);
         cx.notify();
@@ -233,7 +254,7 @@ impl GraphView {
             (painted.first, painted.window.len() as RowIndex)
         };
         let now = super::unix_now();
-        let store = old.store();
+        let store = old.rows();
         let mut ids = Vec::with_capacity(n as usize);
         let mut texts = Vec::with_capacity(n as usize);
         for row in first..first + n {
@@ -275,11 +296,13 @@ impl GraphView {
         };
         let open = session.is_open();
         if let Some(frozen) = self.frozen.as_mut() {
-            frozen.search(session.store());
-            let loaded = session.store().row_count();
+            frozen.search(&session.rows());
+            let loaded = session.rows().row_count();
             let ready = frozen.found[frozen.anchor]
                 .is_some_and(|row| row + frozen.ids.len() as RowIndex <= loaded);
-            if ready || !open {
+            // While branches are hidden, the rows shown are known only with the refs.
+            let shown_known = session.refs_known() || session.hidden().is_empty();
+            if (ready && shown_known) || !open {
                 self.thaw(cx);
             }
         }
@@ -333,7 +356,7 @@ impl GraphView {
         let (Some(wanted), Some(session)) = (self.wanted, self.session.as_ref()) else {
             return;
         };
-        let store = session.store();
+        let store = session.rows();
         let end = store.row_count();
         let found = (self.wanted_from..end)
             .find(|&row| store.commit(row).is_some_and(|c| c.id == wanted.id));
@@ -360,7 +383,7 @@ impl GraphView {
             None if !open => {
                 self.wanted = None;
                 self.summary_stale = false;
-                self.selected = head_row(store).map(Selection::Commit);
+                self.selected = head_row(&store).map(Selection::Commit);
                 cx.emit(SelectionChanged(self.selected));
                 if wanted.kept {
                     cx.emit(RefreshEvent::SelectedGone);
@@ -426,8 +449,8 @@ impl GraphView {
     }
 }
 
-/// The row of `HEAD`'s commit in `store`, when it is loaded.
-fn head_row(store: &gitmedussa_core::CommitTable) -> Option<RowIndex> {
+/// The row of `HEAD`'s commit among the rows shown, when it is loaded.
+fn head_row(store: &gitmedussa_core::ShownRows<'_>) -> Option<RowIndex> {
     let head = store
         .refs()
         .iter()

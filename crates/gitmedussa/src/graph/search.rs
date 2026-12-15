@@ -3,8 +3,11 @@
 //! The engine is [`gitmedussa_core::CommitSearch`]. This part keeps the text the box held, drives
 //! the engine in slices (one per frame, only while it is behind), and answers the questions the
 //! view asks while it plans a frame: how a row is marked, and what the count says.
+//!
+//! The view's rows are the rows shown ([`ShownRows`]); the engine searches only those and keeps
+//! its results by table row, so a row is turned into a table row and back here.
 
-use gitmedussa_core::{CommitSearch, CommitTable, RowIndex};
+use gitmedussa_core::{CommitSearch, RowIndex, ShownRows};
 use gpui::SharedString;
 use std::time::Duration;
 
@@ -57,8 +60,8 @@ pub(crate) struct GraphSearch {
     engine: CommitSearch,
     /// The text of the box as the user typed it (the engine keeps it trimmed and cut).
     text: SharedString,
-    /// The table the engine last looked at: results about another table are not read.
-    table: u64,
+    /// The rows the engine last looked at (their identity): results about other rows are not read.
+    table: (u64, u64),
     /// How many slices ran (a seam for tests and for the benchmark).
     advances: u32,
     /// A row budget for a slice instead of the time budget; tests only.
@@ -90,15 +93,16 @@ impl GraphSearch {
         self.engine.is_active()
     }
 
-    /// Whether `table` has rows the search has not looked at (false with no query).
-    pub(crate) fn is_behind(&self, table: &CommitTable) -> bool {
-        !self.engine.is_caught_up(table)
+    /// Whether `rows` has rows the search has not looked at (false with no query).
+    pub(crate) fn is_behind<'a>(&self, rows: impl Into<ShownRows<'a>>) -> bool {
+        !self.engine.is_caught_up(rows)
     }
 
     /// Looks at some more rows of `table`: one slice, which is what one frame spends. True when it
     /// is still behind, so that another frame is due. Does nothing, and counts nothing, when it
     /// has caught up or there is no query.
-    pub(crate) fn advance(&mut self, table: &CommitTable) -> bool {
+    pub(crate) fn advance<'a>(&mut self, rows: impl Into<ShownRows<'a>>) -> bool {
+        let table = rows.into();
         if self.engine.is_caught_up(table) {
             return false;
         }
@@ -107,17 +111,21 @@ impl GraphSearch {
             Some(rows) => self.engine.advance(table, rows),
             None => self.engine.advance_within(table, SLICE),
         };
-        self.table = table.id();
+        self.table = table.identity();
         !self.engine.is_caught_up(table)
     }
 
-    /// How `row` of `table` is marked. A row the search has not looked at, or any row of a table
-    /// the search has not looked at yet, is plain.
-    pub(crate) fn mark(&self, table: &CommitTable, row: RowIndex) -> RowMark {
-        if !self.engine.is_active() || self.table != table.id() || row >= self.engine.scanned_rows()
+    /// How `row` of `rows` is marked. A row the search has not looked at, or any row of rows the
+    /// search has not looked at yet, is plain.
+    pub(crate) fn mark<'a>(&self, rows: impl Into<ShownRows<'a>>, row: RowIndex) -> RowMark {
+        let rows = rows.into();
+        let table_row = rows.table_row(row);
+        if !self.engine.is_active()
+            || self.table != rows.identity()
+            || table_row.is_none_or(|row| row >= self.engine.scanned_rows())
         {
             RowMark::Plain
-        } else if self.engine.is_match(row) {
+        } else if table_row.is_some_and(|row| self.engine.is_match(row)) {
             RowMark::Match
         } else {
             RowMark::Dim
@@ -132,21 +140,28 @@ impl GraphSearch {
     /// The match to go to from `from` (the selected row, if any): the one after it, or before
     /// it when `back`, wrapping. With no row to start from: the first match, or the last when
     /// `back`.
-    pub(crate) fn step(&self, from: Option<RowIndex>, back: bool) -> Option<RowIndex> {
-        match (from, back) {
+    pub(crate) fn step(
+        &self,
+        rows: ShownRows<'_>,
+        from: Option<RowIndex>,
+        back: bool,
+    ) -> Option<RowIndex> {
+        let from = from.and_then(|row| rows.table_row(row));
+        let found = match (from, back) {
             (Some(row), false) => self.engine.next_match(row),
             (Some(row), true) => self.engine.prev_match(row),
             (None, false) => self.engine.nth_match(0),
             (None, true) => self
                 .engine
                 .nth_match(self.engine.match_count().checked_sub(1)?),
-        }
+        };
+        rows.shown_row(found?)
     }
 
     /// The count the toolbar shows, remade only when what it says changes.
     pub(crate) fn count(
         &mut self,
-        table: &CommitTable,
+        rows: ShownRows<'_>,
         selected: Option<RowIndex>,
         loading: bool,
         short: bool,
@@ -154,11 +169,13 @@ impl GraphSearch {
         if !self.engine.is_active() {
             return None;
         }
-        let ordinal = selected.and_then(|row| self.engine.ordinal(row));
+        let ordinal = selected
+            .and_then(|row| rows.table_row(row))
+            .and_then(|row| self.engine.ordinal(row));
         let key = (
             self.engine.match_count(),
             ordinal,
-            self.engine.is_caught_up(table),
+            self.engine.is_caught_up(rows),
             loading,
             short,
         );
@@ -172,7 +189,7 @@ impl GraphSearch {
     /// Starts the results again with the same query (the view's table went away).
     pub(crate) fn restart(&mut self) {
         self.engine.restart();
-        self.table = 0;
+        self.table = (0, 0);
         self.shown = None;
     }
 
@@ -286,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_search_with_no_query_has_no_marks_and_no_engine_work() {
-        let table = CommitTable::new();
+        let table = gitmedussa_core::CommitTable::new();
         let mut search = GraphSearch::default();
         assert!(!search.set_text("   "), "blank is no query");
         assert_eq!(search.mark(&table, 0), RowMark::Plain);
