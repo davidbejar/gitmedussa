@@ -6,7 +6,8 @@
 //! what a release does are done by one canvas for all the strips ([`edges_layer`]), laid over the
 //! view: it puts a hitbox on every strip, paints the line of the edge under the pointer (`LINE_WIDTH`
 //! pixels wide, in the middle of the 6 px strip, over the full height of the view: the accent
-//! colour at 60 %; at full opacity while the edge is dragged; nothing at rest), and registers one
+//! colour at 60 %; at full opacity while the edge is dragged; at rest a one-pixel mark in the border colour,
+//! on the pixel left of the edge), and registers one
 //! mouse listener for the view (and two more: one that asks for a frame when the pointer enters or
 //! leaves an edge, which nothing else would, and one that notes which strip a press was on). The
 //! release listener ends a drag on a release anywhere, and puts the columns back on a double-click
@@ -27,7 +28,8 @@ use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode
 // The look and the width of a strip are the shared divider's (`shell/divider/handle.rs`): one source
 // for the line under the pointer, its two colours and the strip it sits in.
 use crate::shell::divider::{
-    held_line, hover_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
+    held_line, hover_line, rest_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
+    REST_WIDTH as REST_W,
 };
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
@@ -122,6 +124,17 @@ pub(super) fn edges_layer(
                 } else if under == Some(*divider) {
                     hover_line()
                 } else {
+                    // At rest: the resting mark, one pixel wide in the border colour on the pixel
+                    // left of the edge (the strip is centred on the edge), over the full height
+                    // of the view. It takes no layout width, and one quad serves all the rows.
+                    let mark = Bounds::new(
+                        point(
+                            hitbox.bounds.left() + px(HANDLE_W / 2. - REST_W),
+                            view.top(),
+                        ),
+                        size(px(REST_W), view.size.height),
+                    );
+                    window.paint_quad(fill(mark, rest_line()));
                     continue;
                 };
                 let line = Bounds::new(

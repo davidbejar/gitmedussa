@@ -100,7 +100,7 @@ fn a_double_click_puts_the_width_back_to_the_default_and_saves_it(cx: &mut TestA
     assert!(width(rig.cx, "left-panel") > px(300.));
     let at = handle(rig.cx);
     double_click(rig.cx, at);
-    assert_eq!(width(rig.cx, "left-panel"), px(240.));
+    assert_eq!(width(rig.cx, "left-panel"), px(210.));
     assert_eq!(writes(&count), 1, "the pause comes first");
     pass_the_pause(&mut rig);
     assert_eq!(writes(&count), 2);
@@ -165,16 +165,16 @@ fn with_the_right_panel_open_a_narrow_window_leaves_the_left_panel_only_its_mini
     let rig = open_start(cx, false, StartState::Welcome);
     rig.main
         .update(rig.cx, |m, cx| m.set_right_panel_open(true, cx));
-    rig.cx.simulate_resize(size(px(900.), px(600.)));
+    rig.cx.simulate_resize(size(px(840.), px(600.)));
     rig.cx.run_until_parked();
-    // 900 - 360 - 380 leaves 160, under the minimum: a drag gives the minimum, and never
+    // 840 - 360 - 330 leaves 150, under the minimum: a drag gives the minimum, and never
     // squeezes the right panel's saved width.
     let from = handle(rig.cx);
-    press_and_move(rig.cx, from, &[point(px(850.), from.y)]);
-    release(rig.cx, point(px(850.), from.y));
+    press_and_move(rig.cx, from, &[point(px(800.), from.y)]);
+    release(rig.cx, point(px(800.), from.y));
     assert_eq!(width(rig.cx, "left-panel"), px(180.));
     let right = rig.main.read_with(rig.cx, |m, cx| m.right_panel_width(cx));
-    assert_eq!(right, px(380.));
+    assert_eq!(right, px(330.));
 }
 
 #[gpui::test]

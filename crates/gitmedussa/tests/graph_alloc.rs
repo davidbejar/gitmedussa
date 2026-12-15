@@ -56,7 +56,9 @@ fn allocations(f: impl FnOnce()) -> u64 {
 }
 
 const WIDE: (f32, f32) = (1800., 900.);
-const COMPACT: (f32, f32) = (1280., 800.);
+/// 1200 less the default panels (210 and 330) leaves a centre of 660, under the 734 that six
+/// columns need.
+const COMPACT: (f32, f32) = (1200., 800.);
 
 fn open_graph(
     cx: &mut TestAppContext,
