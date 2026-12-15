@@ -12,17 +12,31 @@ pub const CHIP_H: f32 = 20.;
 
 /// The list index of the row that `y` falls on, where `y` is the distance from the top of the
 /// list and `scroll_top` how far the list is scrolled (zero or more). `None` above the list.
+///
+/// Returns the index and how far down that row the point is.
 pub fn row_at(y: f32, scroll_top: f32) -> Option<(usize, f32)> {
-    let _ = (y, scroll_top);
-    None
+    if !(y >= 0.) {
+        return None;
+    }
+    let content = y + scroll_top.max(0.);
+    let index = (content / ROW_H) as usize;
+    Some((index, content - index as f32 * ROW_H))
 }
 
 /// Where the "+N" chip sits in a labels cell `cell_w` wide that holds labels of these `widths`:
 /// its left and right edge from the cell's left. `None` when every label is drawn, so there is
 /// no chip.
 pub fn more_chip_span(widths: &[f32], cell_w: f32) -> Option<(f32, f32)> {
-    let _ = (widths, cell_w, fit_labels, CHIP_GAP, MORE_W);
-    None
+    let fit = fit_labels(widths, cell_w - 2. * LABELS_PAD);
+    if fit.hidden == 0 {
+        return None;
+    }
+    let last = fit.shown - 1;
+    let mut left = LABELS_PAD;
+    for (i, &width) in widths[..fit.shown].iter().enumerate() {
+        left += if i == last { width.min(fit.last_max) } else { width } + CHIP_GAP;
+    }
+    Some((left, left + MORE_W))
 }
 
 /// Whether `y`, from the top of a row, is on the chips (which are centred in the row).
