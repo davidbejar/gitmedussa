@@ -477,11 +477,7 @@ impl PanelView {
     /// What the row under the filter box says while something is hidden: "1 branch hidden",
     /// "3 branches hidden"; `None` while nothing is.
     pub fn hidden_note(&self) -> Option<String> {
-        match self.hidden_count() {
-            0 => None,
-            1 => Some("1 branch hidden".to_string()),
-            n => Some(format!("{n} branches hidden")),
-        }
+        crate::shell::branch_visibility::hidden_text(self.hidden_count())
     }
 
     /// Takes the flags of the rows again from the hidden set.

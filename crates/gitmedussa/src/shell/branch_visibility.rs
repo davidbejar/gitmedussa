@@ -51,8 +51,12 @@ pub(crate) fn apply(graph: &Entity<GraphView>, command: &BranchCommand, cx: &mut
 
 /// What the panel and the status bar say while `count` branches are hidden: "1 branch hidden",
 /// "3 branches hidden"; `None` while none is.
-pub fn hidden_text(_count: usize) -> Option<String> {
-    None
+pub fn hidden_text(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 branch hidden".to_string()),
+        n => Some(format!("{n} branches hidden")),
+    }
 }
 
 /// The items of the right-click menu on a branch: "Hide" ("Show" when `hidden`), "Solo" and

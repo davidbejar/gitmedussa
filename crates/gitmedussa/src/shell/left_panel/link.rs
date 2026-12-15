@@ -100,6 +100,8 @@ pub(crate) fn connect_panel(
     let target = panel.clone();
     subscriptions.push(
         cx.subscribe(graph, move |_, graph, _: &VisibilityChanged, cx| {
+            // The status bar counts the hidden branches too: the window draws it again.
+            cx.notify();
             let hidden = graph.read(cx).hidden_branches();
             target.update(cx, |panel, cx| panel.set_hidden(&hidden, cx));
         }),

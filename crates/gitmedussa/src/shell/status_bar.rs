@@ -1,6 +1,7 @@
 //! The status bar: the repository, the branch, the commit count and the zoom.
 
 use super::dimmed;
+use super::left_panel::icons::{icon, Icon};
 use crate::theme;
 use gpui::{
     div, px, AnyElement, App, ClickEvent, InteractiveElement, IntoElement, ParentElement,
@@ -56,7 +57,6 @@ pub fn status_bar(
     hidden: Option<SharedString>,
     incomplete: Option<AnyElement>,
 ) -> impl IntoElement {
-    let _ = &hidden;
     div()
         .debug_selector(|| "status-bar".into())
         .flex()
@@ -96,6 +96,27 @@ pub fn status_bar(
                     div()
                         .debug_selector(move || format!("status-note-text:{text}"))
                         .child(note),
+                )
+        }))
+        .children(hidden.map(|text| {
+            // The note is in the text colour: hiding is a choice, not a warning.
+            let said = text.clone();
+            div()
+                .debug_selector(|| "status-hidden".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .debug_selector(|| "status-hidden-icon".into())
+                        .flex_none()
+                        .child(icon(Icon::EyeClosed, 14., 1.8, theme::text())),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("status-hidden-text:{said}"))
+                        .child(text),
                 )
         }))
         .children(incomplete)
