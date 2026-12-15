@@ -1,0 +1,151 @@
+//! The bands of the blame gutter take the colour of the commit's lane in the graph: the lane the
+//! graph draws the commit's row in, followed through hiding, showing and a graph that loads late.
+//! A commit with no lane (not loaded, hidden, unreachable) gets the neutral grey band.
+
+mod file_view_common;
+
+use file_view_common::*;
+use gitmedussa::{GraphView, ViewKind};
+use gitmedussa_core::{CommitBatch, GitRef, LoadEvent};
+use gpui::{Entity, VisualTestContext};
+
+/// The lane colours of the graph, by colour index.
+const PALETTE: [u32; 8] = [
+    0x2bc4e0, 0x4c8dff, 0xa56bff, 0xf062b5, 0xff5d5d, 0xff9a3d, 0xf2c94c, 0x4cd964,
+];
+/// The band of a commit without a lane.
+const GREY: u32 = 0x9aa3b2;
+
+/// A feature branch beside main:
+/// commit 0 feature, commit 1 main, commit 2 the feature's first commit, 3 base, 4 root.
+const FORK: &[&[u32]] = &[&[2], &[3], &[3], &[4], &[]];
+
+fn feature() -> GitRef {
+    branch("feature", 0, false)
+}
+
+fn fork_events() -> Vec<LoadEvent<CommitBatch>> {
+    let mut events = history_from(FORK, false);
+    events.push(LoadEvent::RefsKnown(vec![
+        feature(),
+        branch("main", 1, true),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 5,
+        stashes_unresolved: false,
+    });
+    events
+}
+
+/// The screen on the fork's graph, the File side shown, 15 lines blamed: lines 0 to 4 on commit 0,
+/// 5 to 9 on commit 1, 10 to 14 on commit 99, which the graph does not have.
+fn blamed(
+    cx: &mut gpui::TestAppContext,
+    events: Vec<LoadEvent<CommitBatch>>,
+) -> (Fv, &mut VisualTestContext) {
+    let (rig, cx) = open_with(cx, events);
+    let history_calls = arm(&rig, cx);
+    let files = arm_files(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 2, ViewKind::File);
+    let view = rig
+        .main
+        .read_with(cx, |main, _| main.history_file_view())
+        .expect("the File view is registered");
+    send_log(&history_calls, cx, HistoryMessage::Rows(rows(2, 3)));
+    let fv = Fv {
+        rig,
+        history,
+        view,
+        history_calls,
+        files,
+    };
+    fv.view.update(cx, |v, cx| {
+        v.record_painted(true);
+        cx.notify()
+    });
+    answer(&fv.files, cx, numbered_text(15));
+    fv.view.update(cx, |v, cx| v.set_blame(true, cx));
+    cx.run_until_parked();
+    let mut feed = Feed::default();
+    send_blame(&fv.files, cx, feed.commit(0, "Ada", "a.rs", &[(0, 5)]));
+    send_blame(&fv.files, cx, feed.commit(1, "Bob", "a.rs", &[(5, 5)]));
+    send_blame(&fv.files, cx, feed.commit(99, "Cy", "a.rs", &[(10, 5)]));
+    (fv, cx)
+}
+
+/// The bands of lines 0, 5 and 10, as the last frame drew them.
+fn bands(fv: &Fv, cx: &mut VisualTestContext) -> [Option<u32>; 3] {
+    fv.view.read_with(cx, |v, _| {
+        let at = |line: u32| {
+            v.painted()
+                .iter()
+                .find(|l| l.line == line)
+                .and_then(|l| l.band)
+        };
+        [at(0), at(5), at(10)]
+    })
+}
+
+/// The colour the graph gives commit `n`'s row.
+fn lane_of(graph: &Entity<GraphView>, cx: &mut VisualTestContext, row: u32) -> u32 {
+    let colour = graph.update(cx, |g, _| g.commit_summary(row).expect("a row").lane_color);
+    PALETTE[usize::from(colour) % PALETTE.len()]
+}
+
+#[gpui::test]
+fn a_band_has_the_colour_of_its_commits_lane_and_a_commit_without_a_lane_is_grey(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (fv, cx) = blamed(cx, fork_events());
+    let graph = fv.rig.graph.clone();
+    let (feature_lane, main_lane) = (lane_of(&graph, cx, 0), lane_of(&graph, cx, 1));
+    assert_ne!(feature_lane, main_lane, "two lanes, two colours");
+    assert_eq!(
+        bands(&fv, cx),
+        [Some(feature_lane), Some(main_lane), Some(GREY)]
+    );
+}
+
+#[gpui::test]
+fn hiding_a_branch_greys_its_commits_and_showing_it_again_brings_the_colour_back(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (fv, cx) = blamed(cx, fork_events());
+    let graph = fv.rig.graph.clone();
+    let (feature_lane, main_lane) = (lane_of(&graph, cx, 0), lane_of(&graph, cx, 1));
+    graph.update(cx, |g, cx| g.hide(&feature(), cx));
+    cx.run_until_parked();
+    let [first, second, _] = bands(&fv, cx);
+    assert_eq!(first, Some(GREY), "commit 0 left the graph");
+    assert_eq!(
+        second,
+        Some(lane_of(&graph, cx, 0)),
+        "main's lane as the graph shows it now"
+    );
+    graph.update(cx, |g, cx| g.unhide(&feature(), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        bands(&fv, cx),
+        [Some(feature_lane), Some(main_lane), Some(GREY)]
+    );
+}
+
+#[gpui::test]
+fn bands_are_grey_while_the_graph_loads_and_take_their_colour_when_the_commits_arrive(
+    cx: &mut gpui::TestAppContext,
+) {
+    // The graph is open but has no commit yet.
+    let opened = vec![fork_events().remove(0)];
+    let (fv, cx) = blamed(cx, opened);
+    assert_eq!(bands(&fv, cx), [Some(GREY), Some(GREY), Some(GREY)]);
+    for event in fork_events().into_iter().skip(1) {
+        fv.rig.loads.unbounded_send(event).unwrap();
+    }
+    cx.run_until_parked();
+    let graph = fv.rig.graph.clone();
+    let (feature_lane, main_lane) = (lane_of(&graph, cx, 0), lane_of(&graph, cx, 1));
+    assert_eq!(
+        bands(&fv, cx),
+        [Some(feature_lane), Some(main_lane), Some(GREY)]
+    );
+}
