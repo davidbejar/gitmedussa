@@ -44,11 +44,30 @@ These work when the graph has the keyboard (click a row to give it the keyboard)
 
 | What it does | macOS and Windows |
 |---|---|
-| Select the row above or below | **Up**, **Down** |
-| Close the open diff; pressed again, clear the selection | **Escape** |
+| Select the row above or below (with several commits selected: go back to one) | **Up**, **Down** |
+| Close the open diff; pressed again, clear the selection (all of it, when several are selected) | **Escape** |
 
-The graph has no Page Up, Page Down, Home or End keys. Scroll with the mouse wheel, the trackpad or
-the scroll bar.
+<!-- verify against build: p5 -->
+| What it does | macOS | Windows |
+|---|---|---|
+| Select the row below or above | **J**, **K** | **J**, **K** |
+| Select the first commit | **Cmd+Up**, **Home** | **Ctrl+Home**, **Home** |
+| Select the last commit | **Cmd+Down**, **End** | **Ctrl+End**, **End** |
+| Move the selection a page | **Page Down**, **Page Up** | **Page Down**, **Page Up** |
+
+## In a file list of the details panel
+
+<!-- verify against build: p5 -->
+These work in the file lists of a commit, a stash, the uncommitted changes and a comparison, once
+you click in the list.
+
+| What it does | macOS and Windows |
+|---|---|
+| Select the file below or above | **Down**, **Up**, **J**, **K** |
+| Open the selected file's diff; the list keeps the keys | **Enter** |
+| Hand the keys to the open diff | **Right**, **Tab** |
+| Take the keys back from the diff | **Left** |
+| Give the keys back to the graph | **Left**, **Escape** |
 
 ## In a diff
 
@@ -88,7 +107,9 @@ In the File view and in the Diff view (when it has the keyboard):
 | Run the selected entry | **Enter** |
 | Close the finder | **Escape** |
 
-## In the right-click menu of a file
+## In a right-click menu
+
+The same keys work in the menu of a file and in the menu of a branch.
 
 | What it does | macOS and Windows |
 |---|---|
@@ -96,7 +117,12 @@ In the File view and in the Diff view (when it has the keyboard):
 | Choose the item | **Enter** |
 | Close the menu | **Escape** |
 
-The menu opens only with a right-click: no key opens it.
+A menu opens only with a right-click: no key opens it.
+
+## In the hidden-commit dialog
+
+**Escape** closes it and keeps the branches hidden, as **Keep hidden** does
+([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)).
 
 ## In a text box
 
@@ -123,7 +149,12 @@ In the finder, **Escape** closes the finder at once, whatever is typed.
 | Action | What it does |
 |---|---|
 | Middle-click a tab | Closes the tab |
-| Click the selected row of the graph | Clears the selection; with a diff open, closes the diff first and keeps the row selected |
+| Click the selected row of the graph | Clears the selection; with a diff open, closes the diff first and keeps the row selected. A double-click does this once |
+| Cmd-click (macOS) or Ctrl-click (Windows) a row of the graph | Adds the commit to the selection, or takes it out; two or more are compared ([The commit graph](graph.md#select-several-commits-and-compare-them)) |
+| Shift-click a row of the graph | Selects every commit from the selected one to it |
+| Right-click a branch in the branches panel, or a branch label in the graph | Opens the menu with **Hide** (or **Show**), **Solo** and **Show all** ([Hide and solo branches](hide-and-solo.md)) |
+| Click the eye at the right of a branch row in the branches panel | Hides the branch in the graph, or shows it again |
 | Right-click a file in the details panel | Opens the menu with **File history**, **File blame** and **Copy file path** |
-| Double-click a divider | Puts it back to its default size ([Panels and layout](panels-and-layout.md)) |
+| Double-click a divider | Puts it back to its default size; between two of the graph's columns, the column on its left ([Panels and layout](panels-and-layout.md)) |
+| Drag the right edge of the one-column graph beside a diff | Opens a labels column on the left of the lanes ([The commit graph](graph.md#the-one-column-graph-beside-a-diff)) |
 | Click a **Branches** or **Details** strip | Opens that panel |

@@ -32,6 +32,7 @@ is missing today is in [What is not there yet](limits.md).
 
 ## The window at a glance
 
+<!-- picture: replace overview-callouts.png: the window on the demo repository at the 0.6.0 defaults (panels of 210 and 330 points, the wide layout with its header, the tiny stash snakes and the divider lines), with the same six numbered callouts -->
 <figure markdown="span">
   ![The gitMedussa window with its tab bar, toolbar, branches panel, commit graph, collapsed details panel and status bar, numbered 1 to 6](../assets/screens/overview-callouts.png)
   <figcaption>The main window: (1) tabs, (2) toolbar and search, (3) branches panel, (4) commit graph, (5) details panel, here collapsed into its strip, (6) status bar.</figcaption>
@@ -43,7 +44,7 @@ is missing today is in [What is not there yet](limits.md).
 | 2 | **Toolbar** | The repository and branch you are on, the **Refresh** button and the **Search commits** box. |
 | 3 | **Branches panel** (left) | Your local branches, remote branches, stashes and tags. A click jumps to the commit. |
 | 4 | **Commit graph** (centre) | The whole history, one row per commit, with coloured lines for the branches. See [The commit graph](graph.md). |
-| 5 | **Details panel** (right) | What the selected commit, stash or set of uncommitted changes contains. Until you select a commit it is folded to a narrow strip, as in the picture. Click a file there to see its diff. See [Commit details and diffs](commit-details-and-diff.md). |
+| 5 | **Details panel** (right) | What the selected commit, stash or set of uncommitted changes contains, or the comparison of several selected commits. Until you select a commit it is folded to a narrow strip, as in the picture. Click a file there to see its diff. See [Commit details and diffs](commit-details-and-diff.md). |
 | 6 | **Status bar** | The repository's folder, the branch, how many commits are loaded, and short notes. |
 
 The interface is dark; there is no light theme.
@@ -169,6 +170,10 @@ To use it:
   opened, **LOCAL** is open and the other sections are folded. What you fold is remembered for
   each repository.
 - **Type in Filter** to keep only the names that contain your text (ignoring case).
+- **Hide a branch** in the graph with the eye that appears at the right of its row under the
+  pointer, or right-click it for **Hide**, **Solo** and **Show all**. A hidden branch's row is
+  dimmed, and a thin row under **Filter** counts the hidden branches and offers **Show all**. See
+  [Hide and solo branches](hide-and-solo.md).
 - **Hide the whole panel** with the side-bar button at the right of the **Filter** row, or with
   **Cmd+B** (macOS) or **Ctrl+B** (Windows). See [Panels and layout](panels-and-layout.md).
 
@@ -181,7 +186,9 @@ The status bar shows, from left to right:
 - the commits loaded: **Loading commits…**, then a count such as **900 commits loaded…** while the
   history comes in, and the same count without the dots once all of it has arrived;
 - a note when there is something to say, such as
-  **Automatic refresh is off for this repository. Use Refresh.**
+  **Automatic refresh is off for this repository. Use Refresh.**;
+- while branches are hidden in the graph, a closed eye and how many, such as
+  **2 branches hidden**.
 
 The **100%** at the right end is greyed out: zooming is not built.
 

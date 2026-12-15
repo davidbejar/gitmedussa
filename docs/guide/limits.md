@@ -31,13 +31,19 @@ will be reached through your existing Git credentials and SSH keys, with no acco
 
 ## Reading and finding
 
-- The graph cannot be filtered to one branch; **Search commits** highlights matches but does not
-  hide the other rows.
+- Branches can be hidden or soloed ([Hide and solo branches](hide-and-solo.md)), but tags and
+  stashes cannot, and the commits a tag or the checked-out commit reaches always stay. Which
+  branches are hidden is not remembered when gitMedussa starts again.
+- **Search commits** highlights matches but does not hide the other rows.
 - The search does not look in the body of commit messages.
 - Lanes are not packed tightly, so the graph can be wider than it needs to be, and messages can be
   cut short while there is empty space beside the graph. Both are open points for after
-  milestone 1.
-- There is no right-click menu on commits, branches, tags or tabs, and nothing can be dragged.
+  milestone 1. The graph column grows by itself to eleven lanes; lanes further right are cut off
+  until you drag the column wider.
+- There is no right-click menu on commits, tags or tabs, and nothing can be dragged. The only
+  right-click menus are on branches (**Hide**, **Solo**, **Show all**) and on changed files.
+- A comparison of several commits is always from the oldest to the newest end; the
+  **Uncommitted changes** row cannot be one of them.
 - Two tabs with the same folder name look the same on the tab bar (hover over a tab for its
   path).
 - You cannot drag a folder onto the window to open it.

@@ -96,6 +96,7 @@ nav:
       - guide/install.md
       - guide/tour.md
       - guide/graph.md
+      - guide/hide-and-solo.md
       - guide/commit-details-and-diff.md
       - guide/file-history-and-blame.md
       - guide/search-and-finder.md
