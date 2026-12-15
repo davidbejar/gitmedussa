@@ -13,7 +13,7 @@ use crate::theme;
 use gitmedussa_core::ObjectId;
 use gpui::{
     div, prelude::FluentBuilder as _, px, Context, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window,
+    ParentElement, StatefulInteractiveElement, Styled, Window,
 };
 
 /// What the window keeps for the dialog.
