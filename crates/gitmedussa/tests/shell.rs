@@ -424,16 +424,16 @@ fn drag(cx: &mut VisualTestContext, from: gpui::Point<Pixels>, to: gpui::Point<P
 fn the_panels_start_at_the_mockup_widths(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, StartState::Welcome);
     view.read_with(cx, |view, cx| {
-        assert_eq!(view.left_panel_width(cx), px(240.));
-        assert_eq!(view.right_panel_width(cx), px(380.));
+        assert_eq!(view.left_panel_width(cx), px(210.));
+        assert_eq!(view.right_panel_width(cx), px(330.));
     });
-    assert_eq!(bounds(cx, "left-panel").size.width, px(240.));
-    assert_eq!(bounds(cx, "right-panel").size.width, px(380.));
+    assert_eq!(bounds(cx, "left-panel").size.width, px(210.));
+    assert_eq!(bounds(cx, "right-panel").size.width, px(330.));
     // The centre takes the rest.
     let total = window_width(cx);
     assert_eq!(
         bounds(cx, "centre-slot").size.width,
-        total - px(240.) - px(380.)
+        total - px(210.) - px(330.)
     );
 }
 

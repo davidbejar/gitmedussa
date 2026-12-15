@@ -103,6 +103,14 @@ fn the_default_window_is_compact_with_a_message_column_and_one_date_column(
 }
 
 #[gpui::test]
+fn the_default_window_opens_in_the_wide_layout(cx: &mut TestAppContext) {
+    // 1280 less the default panels (210 and 330) leaves 740, past the 734 six columns need.
+    let (_view, cx) = open_graph(cx, (1280., 800.));
+    assert_eq!(w(bounds(cx, "centre-slot")), 740.);
+    assert!(cx.debug_bounds("graph-header").is_some());
+}
+
+#[gpui::test]
 fn the_list_starts_at_the_top_of_the_centre_when_there_is_no_header(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, (1280., 800.));
     let slot = bounds(cx, "centre-slot");
