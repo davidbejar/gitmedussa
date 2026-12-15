@@ -161,7 +161,12 @@ impl PanelView {
             .h(px(ROW_H))
             .pr(px(10.))
             .when(dim, |row| row.opacity(0.55))
-            .on_hover(cx.listener(move |this, over: &bool, _, cx| this.set_hover(ix, *over, cx)));
+            // Only the rows that can carry an eye follow the pointer.
+            .when(self.has_eye(ix), |row| {
+                row.on_hover(
+                    cx.listener(move |this, over: &bool, _, cx| this.set_hover(ix, *over, cx)),
+                )
+            });
         match row.kind {
             RowKind::Section(section) => base
                 .pl(px(8.))
