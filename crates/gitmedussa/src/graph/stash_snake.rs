@@ -10,9 +10,15 @@
 //! every stash row.
 
 use super::geometry::{device, Rect, LINE_W};
-use super::stash_head::{build_shape, StashShape, P};
+use super::stash_head::{build_shape, line, paint_stash, StashShape, P};
 use gitmedussa_core::Edge;
+use gpui::{
+    canvas, div, point, px, Bounds, Div, InteractiveElement, LineCap, ParentElement, Pixels, Rgba,
+    Styled, Window,
+};
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 /// The side a head leans to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +74,7 @@ pub fn turn(lane: u16, edges: &[Edge], stash_no: u32) -> Side {
         // The lane on the right is nearer: lean left.
         Ordering::Greater => Side::Left,
         Ordering::Less => Side::Right,
-        Ordering::Equal if stash_no % 2 == 0 => Side::Left,
+        Ordering::Equal if stash_no.is_multiple_of(2) => Side::Left,
         Ordering::Equal => Side::Right,
     }
 }
@@ -243,6 +249,86 @@ pub fn tiny_box(axis_x: f32, shape: &TinyShape, scale: f32) -> TinyBox {
         rect,
         axis: axis_x - rect.x,
     }
+}
+
+thread_local! {
+    static SHAPES: RefCell<Option<(u32, [Rc<TinyShape>; 2])>> = const { RefCell::new(None) };
+}
+
+/// The shape at `scale` leaning to `side`, built once and shared by every stash row.
+pub fn tiny_for(scale: f32, side: Side) -> Rc<TinyShape> {
+    SHAPES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let both = match &*cache {
+            Some((bits, both)) if *bits == scale.to_bits() => both,
+            _ => {
+                let both = [
+                    Rc::new(build_tiny(scale, Side::Left)),
+                    Rc::new(build_tiny(scale, Side::Right)),
+                ];
+                &cache.insert((scale.to_bits(), both)).1
+            }
+        };
+        Rc::clone(&both[usize::from(side == Side::Right)])
+    })
+}
+
+/// The marker box of a stash: the tiny snake in the lane colour `color`, in a box at its place
+/// in the row. `node` names the box and `head` the element inside it, for the tests. The shape of
+/// the paths is not observable on the test platform (the standing exception for painting).
+pub fn tiny_marker(
+    shape: Rc<TinyShape>,
+    place: TinyBox,
+    color: Rgba,
+    node: impl FnOnce() -> String + 'static,
+    head: impl FnOnce() -> String + 'static,
+) -> Div {
+    let rect = place.rect;
+    div()
+        .debug_selector(node)
+        .absolute()
+        .left(px(rect.x))
+        .top(px(rect.y))
+        .w(px(rect.w))
+        .h(px(rect.h))
+        .child(
+            div().debug_selector(head).size_full().child(
+                canvas(
+                    |_, _, _| (),
+                    move |cell, (), window, _| paint_tiny(&shape, place, cell, color, window),
+                )
+                .size_full(),
+            ),
+        )
+}
+
+/// Paints the snake into `cell`, the box at `place`: the body, then the head over its end. Not
+/// covered by a test (the standing exception for painting: GPUI's test platform cannot read
+/// paths back); what the paths are made from is [`TinyShape`], which the tests cover.
+fn paint_tiny(
+    shape: &TinyShape,
+    place: TinyBox,
+    cell: Bounds<Pixels>,
+    color: Rgba,
+    window: &mut Window,
+) {
+    let at = |(x, y): P| {
+        point(
+            cell.left() + px(place.axis + x),
+            cell.top() + px(y - place.rect.y),
+        )
+    };
+    if let Some((first, rest)) = shape.body.split_first() {
+        let mut body = line(shape.body_w, LineCap::Butt);
+        body.move_to(at(*first));
+        for p in rest {
+            body.line_to(at(*p));
+        }
+        if let Ok(path) = body.build() {
+            window.paint_path(path, color);
+        }
+    }
+    paint_stash(&shape.head, (place.axis, place.rect.y), cell, color, window);
 }
 
 #[cfg(test)]
@@ -490,6 +576,18 @@ mod tests {
             );
             assert!((15. ..=19.).contains(&far), "{scale}: far {far}");
         }
+    }
+
+    #[test]
+    fn one_shape_is_shared_per_scale_and_side() {
+        let a = tiny_for(1.5, Side::Right);
+        assert!(Rc::ptr_eq(&a, &tiny_for(1.5, Side::Right)));
+        assert_eq!(*a, build_tiny(1.5, Side::Right));
+        let l = tiny_for(1.5, Side::Left);
+        assert_eq!(*l, build_tiny(1.5, Side::Left));
+        assert!(!Rc::ptr_eq(&a, &l));
+        assert_eq!(tiny_for(2., Side::Left).side, Side::Left);
+        assert_eq!(*tiny_for(2., Side::Right), build_tiny(2., Side::Right));
     }
 
     #[test]

@@ -90,7 +90,20 @@ pub(super) fn device(value: f32, scale: f32) -> i32 {
 
 /// Calls `emit` for everything `row` needs, in the layout's paint order (its edges in order).
 /// Lanes that start at or beyond `width` are skipped: the cell clips them anyway.
-pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, mut emit: impl FnMut(Op)) {
+#[cfg(test)]
+pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, emit: impl FnMut(Op)) {
+    row_ops_from(row, scale, width, None, emit);
+}
+
+/// [`row_ops`] for a stash row, whose own lane line starts at the row-local y `stash_top` (the
+/// root of the tiny snake's body) instead of the middle of the row.
+pub fn row_ops_from(
+    row: &GraphRow<'_>,
+    scale: f32,
+    width: f32,
+    stash_top: Option<f32>,
+    mut emit: impl FnMut(Op),
+) {
     let mid = ROW_H / 2.;
     for edge in row.edges {
         let straight = edge.from_lane == edge.to_lane;
@@ -98,7 +111,7 @@ pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, mut emit: impl FnMut(
             let (top, bottom, overlap) = match edge.kind {
                 EdgeKind::Through => (0., ROW_H, true),
                 EdgeKind::ToNode => (0., mid, false),
-                EdgeKind::FromNode => (mid, ROW_H, true),
+                EdgeKind::FromNode => (stash_top.unwrap_or(mid), ROW_H, true),
             };
             let rect = vertical_line(edge.from_lane, top, bottom, overlap, scale);
             if rect.x < width {

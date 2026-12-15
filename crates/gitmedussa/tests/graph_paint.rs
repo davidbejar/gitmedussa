@@ -152,10 +152,10 @@ fn a_stash_rows_lane_line_starts_at_the_root_of_its_snake_below_the_middle(
     let (all, _) = quads(cx);
     let mine = lane_quads(&all, stash_cell);
     let (x, y) = (f32::from(stash_cell.left()), f32::from(stash_cell.top()));
-    // The stash is on lane 1, whose line is centred 50 points from the cell's left edge.
+    // The stash is on lane 1, whose line (2 points wide) starts 50 points from the cell's left edge.
     let lines: Vec<&Q> = mine
         .iter()
-        .filter(|q| q.w < 3. && q.h > 4. && near(q.x, x + 49.))
+        .filter(|q| q.w < 3. && q.h > 4. && near(q.x, x + 50.))
         .collect();
     assert_eq!(lines.len(), 1, "one line out of the stash: {mine:?}");
     assert!(

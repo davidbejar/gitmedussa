@@ -101,8 +101,12 @@ fn a_stash_with_a_busy_lane_beside_it_leans_away_from_it_to_the_right(cx: &mut T
 }
 
 #[gpui::test]
-fn a_lone_stash_n_even_leans_left_and_n_odd_leans_right(cx: &mut TestAppContext) {
+fn a_lone_stash_with_n_even_leans_left(cx: &mut TestAppContext) {
     leans(reach(cx, with_stash(), 1, 0), false);
+}
+
+#[gpui::test]
+fn a_lone_stash_with_n_odd_leans_right(cx: &mut TestAppContext) {
     let mut odd = history_from(&[&[1], &[2], &[3], &[]], true);
     odd.push(LoadEvent::StashesKnown(vec![stash(
         1,

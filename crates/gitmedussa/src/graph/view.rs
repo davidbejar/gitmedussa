@@ -16,7 +16,7 @@ use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::search::{GraphSearch, RowMark};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
-use super::stash_head;
+use super::stash_snake::{self, Side};
 use super::summary::{CommitSummary, ParentLink};
 use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
@@ -1094,6 +1094,13 @@ impl GraphView {
                                         lane: r.node_lane,
                                         color: r.node_color,
                                         merge: r.is_merge,
+                                        // Only a stash row leans, and it is the only one that
+                                        // needs its neighbours.
+                                        turn: if text.is_stash {
+                                            stash_snake::turn(r.node_lane, r.edges, text.stash_no)
+                                        } else {
+                                            Side::Right
+                                        },
                                     })
                             };
                             let selected = match &self.frozen {
@@ -1519,10 +1526,9 @@ struct Node {
     lane: u16,
     color: u8,
     merge: bool,
+    /// The side the head of a stash's snake leans to.
+    turn: Side,
 }
-
-/// The width of the box of a stash row's snake head, for deciding whether it reaches the column.
-const STASH_MARK: f32 = 14.;
 
 /// What a commit row is made from.
 struct CommitRow<'a> {
@@ -1571,18 +1577,21 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .as_ref()
         .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
-    // A stash is a lesser snake head in the lane colour, built from the shape shared by all
-    // stash rows at this scale.
+    // A stash is a tiny snake in the lane colour leaning out of its lane, built from the shape
+    // shared by all stash rows at this scale and side. It is drawn when its box reaches into the
+    // column; the column clips what lies beyond.
     let stash_mark = p
         .node
         .as_ref()
-        .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
+        .filter(|_| text.is_stash)
         .map(|n| {
-            let shape = stash_head::shape_for(p.scale);
+            let shape = stash_snake::tiny_for(p.scale, n.turn);
             let line = vertical_line(n.lane, 0., ROW_H, false, p.scale);
-            let place = stash_head::stash_box(line.x + line.w / 2., &shape, p.scale);
+            let place = stash_snake::tiny_box(line.x + line.w / 2., &shape, p.scale);
             (shape, place)
-        });
+        })
+        .filter(|(_, place)| place.rect.x < graph_w);
+    let stash_top = stash_mark.as_ref().map(|(shape, _)| shape.line_top);
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -1618,6 +1627,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                                 row,
                                 graph_w,
                                 labelled,
+                                stash_top,
                                 bounds,
                                 window,
                             )
@@ -1653,7 +1663,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     ))
                 })
                 .when_some(stash_mark, |cell, (shape, place)| {
-                    cell.child(stash_head::stash_marker(
+                    cell.child(stash_snake::tiny_marker(
                         shape,
                         place,
                         lane_color.into(),
