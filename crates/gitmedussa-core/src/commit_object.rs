@@ -193,11 +193,15 @@ impl CommitObject {
     /// --format=%(trailers)` (`trailer.c`): the last paragraph of the body, after trailing comment
     /// lines and an old `Conflicts:` list are set aside, if all its lines are trailers, or if Git
     /// wrote one of them (`Signed-off-by: `, `(cherry picked from commit `) and at least a quarter
-    /// are trailers. A line starting with a space or a tab continues the line before it. The
-    /// subject never holds trailers. The key is read without regard to case, with optional
-    /// spaces before the colon. Not read: trailer keys and separators a repository configures
-    /// (`trailer.*`), and the `---` patch divider, which Git does not apply to commit messages
-    /// either.
+    /// are trailers. A line starting with a space, a tab or a carriage return continues the
+    /// trailer before it; a comment line ends it. Blank means ASCII white space only, as for Git.
+    /// A scissors line (`# ---…--- >8 ---…---`) and what follows it are set aside. The subject
+    /// never holds trailers. The key is read without regard to case, with optional spaces before
+    /// the colon. Not read: trailer keys and separators a repository configures (`trailer.*`,
+    /// `core.commentChar`), and the `---` patch divider, which Git does not apply to commit
+    /// messages either. Where this reading differs from Git's on purpose: `\r\n` is read as `\n`
+    /// before anything else (so a `Conflicts:\r\n` list is set aside too), and the spaces at the
+    /// end of a folded line become one space.
     ///
     /// A co-author named again (the same name, or the same email in any case) is kept once,
     /// where it first appears.
@@ -253,9 +257,25 @@ fn is_comment(line: &str) -> bool {
     line.starts_with('#')
 }
 
-fn starts_with_space(line: &str) -> bool {
-    line.starts_with([' ', '\t'])
+/// Git's `isspace`, which knows only ASCII white space (a line has no `\n`).
+fn is_git_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r')
 }
+
+/// A line that continues the trailer before it.
+fn starts_with_space(line: &str) -> bool {
+    line.bytes().next().is_some_and(is_git_space)
+}
+
+/// An empty line or one of white space only, as Git's `is_blank_line` sees it: a line of a
+/// no-break space is not blank.
+fn is_git_blank(line: &str) -> bool {
+    line.bytes().all(is_git_space)
+}
+
+/// The line from which `git commit` cuts a message (Git's `cut_line`, after the comment
+/// character): it and everything after it are no part of the message.
+const SCISSORS: &str = "# ------------------------ >8 ------------------------";
 
 /// Where the separator of a trailer line is: a token of letters, digits and `-`, optional spaces,
 /// then `:` (Git's `find_separator`). `None` for any other line.
@@ -299,9 +319,14 @@ fn ignored_tail(lines: &[&str]) -> usize {
 }
 
 /// The lines of the final trailer block of `body` (a message without its subject), as Git's
-/// `find_trailer_block_start` finds it; empty when there is none.
+/// `find_trailer_block_start` finds it; empty when there is none. Lines from a scissors line on
+/// are set aside first (Git's `wt_status_locate_end`).
 fn final_trailer_block<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
-    let end = lines.len() - ignored_tail(lines);
+    let cut = lines
+        .iter()
+        .position(|line| *line == SCISSORS)
+        .unwrap_or(lines.len());
+    let end = cut - ignored_tail(&lines[..cut]);
     let (mut only_spaces, mut recognized) = (true, false);
     let (mut trailers, mut others, mut continuations) = (0usize, 0usize, 0usize);
     let mut at = end;
@@ -320,7 +345,7 @@ fn final_trailer_block<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
             continuations = 0;
             continue;
         }
-        if is_blank(line) {
+        if is_git_blank(line) {
             if only_spaces {
                 continue;
             }
@@ -361,9 +386,7 @@ fn trailer_values(body: &str, key: &str) -> Vec<String> {
     // The value of the item being read, if it is one of `key`.
     let mut current: Option<String> = None;
     for line in final_trailer_block(&lines) {
-        if is_comment(line) {
-            continue;
-        }
+        // A comment line, like any line that is not a trailer, ends the trailer before it.
         if starts_with_space(line) {
             if let Some(value) = &mut current {
                 value.truncate(value.trim_end().len());
