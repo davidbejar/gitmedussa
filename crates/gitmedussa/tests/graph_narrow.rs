@@ -177,7 +177,7 @@ fn the_tiny_snake_leans_right_out_of_the_line_and_stays_inside_the_strip(cx: &mu
     let axis = f32::from(strip.left()) + 22.;
     let near = f32::from(snake.left()) - axis;
     let far = f32::from(snake.right()) - axis;
-    assert!((-0.5..=2.5).contains(&near), "starts at the line: {near}");
+    assert!((-1.5..=0.5).contains(&near), "starts at the line: {near}");
     assert!(
         (15. ..=19.5).contains(&far),
         "reaches about 18 points: {far}"

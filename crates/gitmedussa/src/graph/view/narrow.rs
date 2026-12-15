@@ -15,6 +15,7 @@ use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::search::RowMark;
 use crate::graph::snake::{bottom_y, snake_head, snake_marker};
+use crate::graph::stash_snake::{tiny_box, tiny_for, tiny_marker, Side};
 use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len};
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::theme;
@@ -32,11 +33,10 @@ const MID: f32 = ROW_H / 2.;
 /// The lane colour of the tail and the snake head of the work-tree row (the mockup's head
 /// colour).
 const HEAD_LANE: u8 = 2;
-/// The size of a commit node, a merge dot and a stash square. The work-tree row has a snake head
-/// instead, see [`crate::graph::snake`].
+/// The size of a commit node and a merge dot. The work-tree row has a snake head instead, see
+/// [`crate::graph::snake`], and a stash a tiny snake, see [`crate::graph::stash_snake`].
 const COMMIT_D: f32 = 22.;
 const MERGE_D: f32 = 10.;
-const STASH_D: f32 = 12.;
 /// The ring of the background colour around a node, on each side.
 const HALO: f32 = 2.;
 
@@ -45,7 +45,6 @@ const HALO: f32 = 2.;
 enum Kind {
     Commit,
     Merge,
-    Stash,
 }
 
 impl GraphView {
@@ -181,13 +180,7 @@ impl GraphView {
                             };
                             let (color, merge) = lane.unwrap_or((0, false));
                             let stash = text.is_stash;
-                            let kind = if stash {
-                                Kind::Stash
-                            } else if merge {
-                                Kind::Merge
-                            } else {
-                                Kind::Commit
-                            };
+                            let kind = if merge { Kind::Merge } else { Kind::Commit };
                             // The tail from the uncommitted row runs down to `HEAD`'s row.
                             let link = link_of_commit_row(row, head_row, pending);
                             let row_top = row_distance(index, bottom_y(scale));
@@ -235,13 +228,12 @@ impl GraphView {
                                         .bg(selected_background()),
                                 )
                             })
-                            .child(node(
-                                kind,
-                                lane_color,
-                                Some(&text),
-                                Name::Row(row),
-                                Some(row),
-                            ));
+                            .child(if stash {
+                                // The line runs on through the row: the stash branches off it.
+                                stash_marker(row, lane_color, scale)
+                            } else {
+                                node(kind, lane_color, Some(&text), Name::Row(row), Some(row))
+                            });
                             element
                                 .id(("narrow-row", row as usize))
                                 .on_mouse_down(
@@ -372,7 +364,6 @@ fn node(
     let d = match kind {
         Kind::Commit => COMMIT_D,
         Kind::Merge => MERGE_D,
-        Kind::Stash => STASH_D,
     };
     let halo = d + 2. * HALO;
     let inner_selector =
@@ -388,12 +379,6 @@ fn node(
             .debug_selector(inner_selector("merge"))
             .rounded_full()
             .bg(color)
-            .into_any_element(),
-        Kind::Stash => ring
-            .debug_selector(inner_selector("stash"))
-            .rounded(px(3.))
-            .border_dashed()
-            .bg(theme::centre())
             .into_any_element(),
         Kind::Commit => {
             let disc = text.map(|t| initials_disc(&t.initials, t.avatar, d - 7., 8.));
@@ -417,4 +402,18 @@ fn node(
         .rounded_full()
         .bg(theme::centre())
         .child(inner)
+}
+
+/// The marker of a stash row: the tiny snake of [`crate::graph::stash_snake`], leaning right out
+/// of the line, in the lane colour. The line runs on through the row.
+fn stash_marker(row: RowIndex, color: Hsla, scale: f32) -> gpui::Div {
+    let shape = tiny_for(scale, Side::Right);
+    let place = tiny_box(LINE_X + 1., &shape, scale);
+    tiny_marker(
+        shape,
+        place,
+        color.into(),
+        move || format!("narrow-row-{row}-stash"),
+        move || format!("narrow-row-{row}-stash-head"),
+    )
 }
