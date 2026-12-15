@@ -181,11 +181,16 @@ function stashHead(o) {
   let s = `<polygon points="${P(path.slice(0, -1))}" fill="${bg}"/>`;
   if (o.solid) s += `<polygon points="${P(path.slice(0, -1))}" fill="none" stroke="${c}" stroke-width="${sw}"/>`;
   else {
-    const crown = slice(path, cum, len - cheek, len).concat(slice(path, cum, 0, cheek).slice(1));
+    // jawCentre: where along the outline the middle of the dashed jaw is, as a share of its
+    // length from the top (0.5 = the chin, as built; 0.25 = the right side).
+    const off = ((o.jawCentre ?? 0.5) - 0.5) * len;
+    const path2 = path.concat(path.slice(1)), cum2 = cum.concat(cum.slice(1).map((x) => x + len));
+    const piece = (a, b) => { const a2 = (((a + off) % len) + len) % len; return slice(path2, cum2, a2, a2 + (b - a)); };
+    const crown = piece(len - cheek, len + cheek);
     s += `<polyline points="${P(crown)}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`;
     for (let i = 0; i < n; i++) {
       const a = cheek + i * (dash + gap), b = i === n - 1 ? len - cheek : a + dash;
-      s += `<polyline points="${P(slice(path, cum, a, b))}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+      s += `<polyline points="${P(piece(a, b))}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`;
     }
   }
   if (o.tongue !== false) {
@@ -199,7 +204,30 @@ function stashHead(o) {
     const e = o.eye ?? [2.1 * f, 6.3 * f, 1.0 * f];
     s += `<circle cx="${-e[0]}" cy="${top + e[1]}" r="${e[2]}" fill="${c}"/><circle cx="${e[0]}" cy="${top + e[1]}" r="${e[2]}" fill="${c}"/>`;
   }
+  if (o.rotate) s = `<g transform="rotate(${o.rotate} 0 ${top + h / 2})">${s}</g>`;
   return s;
+}
+
+// A stash head turned by `rotate` degrees (clockwise) about its middle, and where a 2 pt lane
+// line on its axis must stop above it and may start below it so that it touches the outline
+// and nothing else (the tongue included).
+function turnedHead(o) {
+  const h = o.h ?? 12, bottom = o.bottom, top = bottom - h, cy = top + h / 2, sw = 2;
+  const k = (h - sw) / 12, path = flatten(shieldCurves(k), 24);
+  const th = ((o.rotate || 0) * Math.PI) / 180, cs = Math.cos(th), sn = Math.sin(th);
+  const rot = ([x, y]) => [x * cs - (y - cy) * sn, cy + x * sn + (y - cy) * cs];
+  const outline = path.map(([x, y]) => rot([x, top + sw / 2 + y]));
+  const ts = o.tongueScale ?? 1;
+  const tongue = o.tongue === false ? [] : [[0, top + 0.3 * ts], [0, top - 1.91 * ts], [-1.09 * ts, top - 3.27 * ts], [1.09 * ts, top - 3.27 * ts]].map(rot);
+  // Sample the outline's edges densely and keep what lies over the line (|x| <= 1 + 0.5).
+  const near = [];
+  const add = (a, b, pad) => { for (let t = 0; t <= 1; t += 0.05) { const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t; if (Math.abs(x) <= 1.5 + pad) near.push([y, pad]); } };
+  for (let i = 1; i < outline.length; i++) add(outline[i - 1], outline[i], sw / 2);
+  if (tongue.length) { add(tongue[0], tongue[1], 0.6); add(tongue[1], tongue[2], 0.6); add(tongue[1], tongue[3], 0.6); }
+  const ys = near.map(([y, pad]) => [y - pad, y + pad]);
+  const upEnd = Math.floor(Math.min(...ys.map((v) => v[0]), cy));
+  const downStart = Math.ceil(Math.max(...ys.map((v) => v[1]), cy));
+  return { svg: stashHead(o), upEnd, downStart };
 }
 
 // ---------------------------------------------------------------- small elements
@@ -230,6 +258,10 @@ const chipW = (name) => Math.min(CHIP_MAX, Math.round(name.length * CHAR_W + CHI
 const ICON = {
   branch: '<circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2V16.8M18 9.2C18 14.2 12 13.6 6.8 17.4"/>',
   folder: '<path d="M3.5 7Q3.5 5.5 5 5.5H9.2L11.2 7.5H19Q20.5 7.5 20.5 9V17.5Q20.5 19 19 19H5Q3.5 19 3.5 17.5Z"/>',
+  // The "window with a side bar" glyphs of the collapse controls (shell/left_panel/icons.rs
+  // SIDEBAR_LEFT and SIDEBAR_RIGHT, drawn 16 pt with a 1.8 line by shell/panel_strip.rs control).
+  sidebarLeft: '<path d="M5.5 4.5L18.5 4.5Q21 4.5 21 7L21 17Q21 19.5 18.5 19.5L5.5 19.5Q3 19.5 3 17L3 7Q3 4.5 5.5 4.5Z M8.5 4.5L8.5 19.5"/>',
+  sidebarRight: '<path d="M18.5 4.5L5.5 4.5Q3 4.5 3 7L3 17Q3 19.5 5.5 19.5L18.5 19.5Q21 19.5 21 17L21 7Q21 4.5 18.5 4.5Z M15.5 4.5L15.5 19.5"/>',
   chevDown: '<path d="M6 9L12 15L18 9"/>', chevRight: '<path d="M9 6L15 12L9 18"/>', chevLeft: '<path d="M15 6L9 12L15 18"/>',
   local: '<path d="M5 15V6.5Q5 5 6.5 5H17.5Q19 5 19 6.5V15Z M2.5 18.5H21.5"/>',
   cloud: '<path d="M7.5 18.5H17C19.5 18.5 21.5 16.8 21.5 14.5C21.5 12.4 19.8 10.7 17.6 10.55C17.2 7.9 14.8 6 12 6C9 6 6.6 8.3 6.1 11.4C4 11.6 2.4 13.2 2.4 15C2.4 17 4.5 18.5 7.5 18.5Z"/>',
@@ -275,23 +307,39 @@ function titleBar(w) {
   const dot = (x, c) => `<div class="abs" style="left:${x}px;top:8px;width:12px;height:12px;border-radius:50%;background:${c}"></div>`;
   return `<div class="abs" style="left:0;top:0;width:${w}px;height:28px;background:#2a2b2f;border-bottom:1px solid #111">${dot(12, "#ff5f57")}${dot(32, "#febc2e")}${dot(52, "#28c840")}<div class="abs" style="left:78px;top:6px;font-size:13px;font-weight:600;color:#c9ccd2">gitMedussa</div></div>`;
 }
-// The tab bar (shell/tab_bar.rs): 40 high, tabs 34 high, 13 pt.
+// The tab bar (shell/tab_bar.rs): 40 high, 8 pt sides, tabs 34 high at the bottom with an 8 pt
+// top radius; the title 13 pt semibold from 14 pt in, the close box 22 pt with 8 pt each side; the
+// "+" box 28 pt, 4 pt after the tabs and 3 pt above the bottom.
 function tabBar(w, top) {
+  const tabW = Math.max(100, Math.min(240, 14 + 72 + 4 + 22 + 16));
   return `<div class="abs" style="left:0;top:${top}px;width:${w}px;height:40px;background:${T.background}">
-    <div class="abs" style="left:8px;top:6px;height:34px;width:150px;background:${T.toolbar};border-top:1px solid ${T.border};border-radius:7px 7px 0 0;display:flex;align-items:center;padding:0 12px;font-size:13px;font-weight:600;justify-content:space-between">demo-repo <span style="color:${T.muted};font-weight:400">✕</span></div>
-    <div class="abs" style="left:166px;top:9px;width:28px;height:28px;color:${T.muted};font-size:16px;display:flex;align-items:center;justify-content:center">+</div></div>`;
+    <div class="abs" style="left:8px;top:6px;height:34px;width:${tabW}px;background:${T.toolbar};border-top:1px solid ${T.border};border-radius:8px 8px 0 0;display:flex;align-items:center">
+      <div style="flex:1;padding-left:14px;padding-right:4px;font-size:13px;font-weight:600;white-space:nowrap">demo-repo</div>
+      <div style="width:22px;height:22px;margin:0 8px;border-radius:6px;color:${T.muted};display:flex;align-items:center;justify-content:center;font-size:14px">×</div></div>
+    <div class="abs" style="left:${8 + tabW + 2 + 4}px;top:9px;width:28px;height:28px;border-radius:7px;color:${T.muted};font-size:16px;display:flex;align-items:center;justify-content:center">+</div></div>`;
 }
-// The toolbar (shell/toolbar.rs): 60 high, buttons 54 x 46, glyph 17, label 11; the write
-// buttons are drawn disabled (0.42).
+// The toolbar (shell/toolbar.rs): 60 high, 12 pt sides, three groups 12 pt apart. Left: the
+// branch switcher, dimmed. Middle: the tool buttons (54 x 46, glyph 17, label 11, all dimmed),
+// 4 pt apart, with a 1 x 26 rule (6 pt each side) after Redo and after Push. Right: Refresh, the
+// search box (240 x 32) and the "…" button (36 x 36), 8 pt apart.
 function toolbar(w, top) {
-  const btn = (x, g, l, on) => `<div class="abs" style="left:${x}px;top:7px;width:54px;height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;opacity:${on ? 1 : 0.42};color:${on ? T.text : T.muted}"><div style="font-size:17px;line-height:18px">${g}</div><div style="font-size:11px">${l}</div></div>`;
-  const c = Math.round(w / 2) - 260;
+  const D = 0.42;
+  const btn = (x, g, l, on) => `<div class="abs" style="left:${x}px;top:7px;width:54px;height:46px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;opacity:${on ? 1 : D}"><div style="font-size:17px;line-height:18px">${g}</div><div style="font-size:11px">${l}</div></div>`;
+  const mid = 7 * 54 + 8 * 4 + 2 * 13, side = (w - 24 - 24 - mid) / 2;
+  let x = Math.round(12 + side + 12);
+  let m = "";
+  for (const it of [["←", "Undo"], ["→", "Redo"], "|", ["↓", "Pull"], ["↑", "Push"], "|", ["+", "Branch"], ["‹", "Stash"], ["›", "Pop"]]) {
+    if (it === "|") { m += `<div class="abs" style="left:${x + 6}px;top:17px;width:1px;height:26px;background:${T.border}"></div>`; x += 13 + 4; continue; }
+    m += btn(x, it[0], it[1]); x += 54 + 4;
+  }
+  const more = w - 12 - 36, search = more - 8 - 240, refresh = search - 8 - 54;
   return `<div class="abs" style="left:0;top:${top}px;width:${w}px;height:60px;background:${T.toolbar};border-bottom:1px solid ${T.border}">
-    <div class="abs" style="left:12px;top:16px;width:28px;height:28px;border-radius:7px;background:${T.chip};color:${T.accent};display:flex;align-items:center;justify-content:center;font-size:15px">+</div>
-    <div class="abs" style="left:50px;top:13px;font-size:11px;color:${T.muted}">demo-repo</div><div class="abs" style="left:50px;top:28px;font-size:14px;font-weight:600">main</div>
-    ${btn(c, "←", "Undo")}${btn(c + 54, "→", "Redo")}${btn(c + 124, "↓", "Pull")}${btn(c + 178, "↑", "Push")}${btn(c + 248, "+", "Branch")}${btn(c + 302, "‹", "Stash")}${btn(c + 356, "›", "Pop")}${btn(w - 360, "↻", "Refresh", true)}
-    <div class="abs" style="left:${w - 292}px;top:14px;width:240px;height:32px;border-radius:7px;border:1px solid ${T.border};background:${T.background};display:flex;align-items:center;gap:8px;padding:0 10px;color:${T.muted};font-size:12.5px">${icon("search", 14, 2, T.muted)}Search commits</div>
-    <div class="abs" style="left:${w - 40}px;top:20px;color:${T.muted};font-size:14px">···</div></div>`;
+    <div class="abs" style="left:12px;top:8px;height:44px;padding:0 10px;display:flex;align-items:center;gap:10px;opacity:${D}">
+      <div style="width:28px;height:28px;border-radius:7px;background:${T.chip};color:${T.accent};display:flex;align-items:center;justify-content:center;font-size:15px">+</div>
+      <div><div style="font-size:11px;color:${T.muted}">demo-repo</div><div style="font-size:13px;font-weight:600">main</div></div></div>
+    ${m}${btn(refresh, "↻", "Refresh", true)}
+    <div class="abs" style="left:${search}px;top:14px;width:240px;height:32px;border-radius:8px;border:1px solid ${T.border};background:${T.background};display:flex;align-items:center;gap:8px;padding:0 10px;color:${T.muted};font-size:12.5px">${icon("search", 14, 2, T.muted)}Search commits</div>
+    <div class="abs" style="left:${more}px;top:12px;width:36px;height:36px;border-radius:8px;opacity:${D};display:flex;align-items:center;justify-content:center;font-size:16px">…</div></div>`;
 }
 // The status bar (shell/status_bar.rs): 26 high, 11.5 pt, muted, gap 16.
 function statusBar(w, top, extra = "") {
@@ -334,7 +382,7 @@ function leftPanel(w, h, state = {}) {
   let out = `<div class="abs" style="left:0;top:0;width:${w}px;height:${h}px;background:${T.leftPanel};border-right:1px solid ${T.border};overflow:hidden">`;
   out += `<div class="abs" style="left:10px;top:10px;width:${filterW}px;height:30px;border-radius:7px;border:1px solid ${T.border};background:${T.background};display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px;color:${T.muted}">${icon("filter", 14, 2, T.muted)}Filter</div>`;
   if (showAll) out += `<div class="abs" style="left:${10 + filterW + 8}px;top:10px;height:30px;display:flex;align-items:center;font-size:12px;font-weight:500;color:${T.accent}">Show all</div>`;
-  out += `<div class="abs" style="left:${w - 30}px;top:15px;width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center">${icon("chevLeft", 16, 1.8, T.muted)}</div>`;
+  out += `<div class="abs" style="left:${w - 30}px;top:15px;width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center">${icon("sidebarLeft", 16, 1.8, T.muted)}</div>`;
   let y = 48;
   PANEL_ROWS.forEach((r, ix) => {
     const [kind, depth, label, x = {}] = r;
@@ -435,7 +483,7 @@ function graphView(opts) {
     s += `<div class="abs" style="left:${p.labels + nx}px;top:0;right:0;height:34px;background:${rgba(lane, 0.075)}"></div>`;
     s += labelsCell(c.labels, lane, p.labels);
     s += `<div class="abs" style="left:${p.labels}px;top:0;width:${p.graph}px;height:34px;overflow:hidden"><svg class="abs" width="${p.graph}" height="34" style="left:0;top:0">${rowLines(r, p.graph, !!(c.labels && c.labels.length))}</svg>`;
-    if (c.stash) s += `<svg class="abs" width="${p.graph}" height="34" style="left:0;top:0"><g transform="translate(${nx},0)">${stashHead({ bottom: 23, colour: lane, scale: opts.scale || 1 })}</g></svg>`;
+    if (c.stash) s += `<svg class="abs" width="${p.graph}" height="34" style="left:0;top:0"><g transform="translate(${nx},0)">${stashHead({ bottom: 23, colour: lane, scale: opts.scale || 1, ...(opts.stashForm || {}) })}</g></svg>`;
     else if (r.merge) s += `<div class="abs" style="left:${nx - 7.5}px;top:${9.5}px;width:15px;height:15px;border-radius:50%;background:${T.centre};display:flex;align-items:center;justify-content:center"><div style="width:10px;height:10px;border-radius:50%;background:${lane}"></div></div>`;
     else s += avatarNode(c.who, lane, nx - 13, 4);
     s += `</div>`;
@@ -479,7 +527,7 @@ function detailsPanel(w, h, opts = {}) {
   s += `<div class="abs" style="left:0;top:0;width:${w}px;height:44px;border-bottom:1px solid ${T.border};display:flex;align-items:center;justify-content:space-between;padding-left:16px;padding-right:40px">
     <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:${T.muted}">Commit</span><span style="padding:2px 7px;border-radius:5px;background:${T.leftPanel};border:1px solid ${T.border};font-family:var(--mono);font-size:12px">${c.sha}</span></div>
     <span style="font-size:12px;color:${T.muted}">${c.d}</span></div>
-    <div class="abs" style="left:${w - 30}px;top:12px;width:20px;height:20px;display:flex;align-items:center;justify-content:center">${icon("chevRight", 16, 1.8, T.muted)}</div>`;
+    <div class="abs" style="left:${w - 28}px;top:12px;width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center">${icon("sidebarRight", 16, 1.8, T.muted)}</div>`;
   let y = 44;
   if (opts.labelsRow) { s += opts.labelsRow(y); y += opts.labelsRowH; }
   s += `<div class="abs" style="left:16px;top:${y + 16}px;display:flex;align-items:center;gap:12px">
@@ -668,8 +716,8 @@ function contextMenu(items, x, y) {
   let s = `<div class="abs" style="left:${x}px;top:${y}px;min-width:200px;padding:5px;background:${T.chip};border:1px solid ${T.inputBorder};border-radius:8px;box-shadow:0 10px 15px -3px rgba(0,0,0,.35),0 4px 6px -4px rgba(0,0,0,.35)">`;
   for (const it of items) {
     if (it === "-") { s += `<div style="height:1px;margin:4px 6px;background:${T.inputBorder}"></div>`; continue; }
-    const [label, state] = it;
-    s += `<div style="height:28px;padding:0 10px;border-radius:5px;display:flex;align-items:center;font-size:13px;white-space:nowrap;color:${state === "off" ? T.muted : T.text};${state === "hi" ? `background:${rgba(T.accent, 0.18)}` : ""}">${label}</div>`;
+    const [label, state, icon] = it; // icon: HTML drawn at the left of the text, or nothing
+    s += `<div style="height:28px;padding:0 10px;border-radius:5px;display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap;color:${state === "off" ? T.muted : T.text};${state === "hi" ? `background:${rgba(T.accent, 0.18)}` : ""}">${icon ? `<span style="display:flex;${state === "off" ? "opacity:.6" : ""}">${icon}</span>` : ""}${label}</div>`;
   }
   return s + `</div>`;
 }

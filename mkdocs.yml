@@ -15,6 +15,8 @@ exclude_docs: |
   assets/screens/README.md
   # The mockups load web fonts from another host; the site makes no request to a third party.
   design/mockup/*.html
+  # The iteration 6 mockup pages are the sources of their pictures; the README shows the pictures.
+  design/mockup-iteration-6/*.html
 
 theme:
   name: material
@@ -492,6 +494,7 @@ nav:
       - Design decisions: design/decisions.md
       - Logo: design/logo/README.md
       - Mockups: design/mockup/README.md
+      - Mockups for iteration 6: design/mockup-iteration-6/README.md
       - Benchmarks: benchmarks/README.md
       - Research:
           - research/desktop-git-client-stack-options.md

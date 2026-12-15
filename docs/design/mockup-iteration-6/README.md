@@ -6,6 +6,13 @@ can be answered by its letter. The variant listed first is the author's recommen
 reason is given in one line. The open questions at the end are questions for the maintainer. They
 are not decisions.
 
+**Second round (2026-12-15).** The maintainer chose 1(b) variant A (the full-strength line), icon
+style B (stroked, a closed eye for hidden) and tooltip style A (avatars and label chips). These are
+fixed in every picture from now on. In the right-click menu, "Hide", "Solo" and "Show all" each
+show their icon at the left of the text. The window pictures now show the existing collapse
+controls, the tab bar and the toolbar as the code draws them. Picture 2b is new: the full D2 head,
+turned to the right, for the one-column graph.
+
 ## How they are drawn
 
 Every picture is an HTML page in this folder. All the pages use `mockup.css` (the theme colours)
@@ -51,14 +58,27 @@ pointer it shows a 2-point accent line at 60 %, and while it is dragged a solid 
 
 Variants for (b) only:
 
-- **A: a full-height line in the border colour (recommended).** At 100 % the line is quiet but
-  findable, and at half strength (B) it nearly disappears against the rows (see the zoom).
-- **B: the same line at half strength.**
+- **A: a full-height line in the border colour. Chosen by the maintainer.**
+- **B: the same line at half strength.** Not chosen; kept for the record.
 
 The small green markers above the window pictures are not part of the window. They only point at
 the dividers.
 
-### 2. A small D2 stash head for the one-column graph
+The window pictures keep every control that is there today, drawn from the code:
+
+- **The collapse controls.** The left panel's is at the right end of the filter row, 10 pt from
+  the panel's edge (`shell/left_panel/mod.rs:121-123`). The details panel's is at the right end of
+  its 44 pt header, 8 pt from the edge (`shell/right_panel.rs:284-286`). Both are a 20 pt box with
+  the 16 pt "window with a side bar" glyph (`shell/panel_strip.rs`, `SIDEBAR_LEFT` and
+  `SIDEBAR_RIGHT` in `shell/left_panel/icons.rs`). The first round drew chevrons there, which was
+  wrong.
+- **The tab bar** (`shell/tab_bar.rs`): the tab with its close box and the "+" box.
+- **The toolbar** (`shell/toolbar.rs`): the dimmed branch switcher and the dimmed tool buttons with
+  the two rules between their groups, then Refresh, the search box and the dimmed "…" button.
+- **The status bar** (`shell/status_bar.rs`): the folder, the branch, the commit count and the zoom
+  "100%".
+
+### 2. A small D2 stash head for the one-column graph (first round; the maintainer chose the full D2, see 2b)
 
 [`png/2-stash-head-100.png`](png/2-stash-head-100.png),
 [`png/2-stash-head-200.png`](png/2-stash-head-200.png),
@@ -75,12 +95,43 @@ D2 as built, and as a vector at 800 %.
 - **C: small (10 pt), eyes and tongue.** At 100 % the eyes merge into the outline (see the zoom).
 - **D: small (10 pt), outline only.** It is the crown and the dashed jaw alone.
 
+### 2b. The full D2 head, turned to the right (second round)
+
+[`png/2b-stash-turned-100.png`](png/2b-stash-turned-100.png),
+[`png/2b-stash-turned-200.png`](png/2b-stash-turned-200.png),
+[`png/2b-stash-turned-100-zoom500.png`](png/2b-stash-turned-100-zoom500.png)
+
+The maintainer wants the full D2 head (12 pt) in the one-column graph, but turned to look right or
+to the upper right, so that its tongue does not run into the strip's line. Each variant turns the
+whole head about its middle. Each is shown in the strip with the line above and below and the open
+diff beside it, next to today's dashed square and the upright D2. The sheet also shows each head in
+the full graph's stash row, in case one shape should serve both graphs, and as a vector at 800 %.
+The line above and below stops 2 pt from the head, as the 2 pt halo stops it at the other nodes.
+
+- **A: due right (90°), with the dashed jaw turned to face down (recommended).** A quarter turn
+  keeps every stroke on whole pixels, so it is as crisp at 100 % as the upright head. The solid
+  crown stays on top, and the dashes face the line below, as the jaw faces the line upright.
+- **B: due right (90°), jaw unchanged.** It is crisp at 100 %, but the dashes face left, away from
+  the line, and the solid crown runs down the right side.
+- **C: north-east (45°).**
+- **D: a slight lean (30°).**
+- **E: a strong lean (60°).**
+- **F: 45° with the tongue at three quarters of its length.**
+
+Which survive at 100 % (see the zoom): A and B do, with the outline, the three dashes, the eyes and
+the tongue each on their own pixels. C to F do not survive well. At any angle that is not a quarter
+turn, the 2 pt outline and its dashes smear across pixel edges, the eyes merge with the outline,
+and the tongue becomes two or three grey pixels. At 200 % all of them read.
+
+None of the turned heads touches the line or the diff. The tongue reaches at most about 10 pt right
+of the line's middle (at 90°), and the strip's border is 21 pt away.
+
 ### 3. Hiding and soloing a branch
 
 | Picture | Files |
 |---|---|
 | The icons (eye, crossed eye, solo) at 400 % and at real size (14 pt) in left panel rows, in three styles | [`png/3a-icons-100.png`](png/3a-icons-100.png), [`png/3a-icons-200.png`](png/3a-icons-200.png), [`png/3a-icons-100-zoom600.png`](png/3a-icons-100-zoom600.png) |
-| The left panel, the right-click menus, the details panel and the status bar, in icon style A | [`png/3b-places-100.png`](png/3b-places-100.png), [`png/3b-places-200.png`](png/3b-places-200.png) |
+| The left panel, the right-click menus (each item with its icon at the left of the text), the details panel and the status bar, in icon style B (chosen) | [`png/3b-places-100.png`](png/3b-places-100.png), [`png/3b-places-200.png`](png/3b-places-200.png) |
 
 The places sheet has the following parts:
 
@@ -96,12 +147,13 @@ The places sheet has the following parts:
   The second label is drawn hidden.
 - **The status bar** saying "2 branches hidden", and a proposed line for a solo.
 
-Icon styles (the page takes `?style=B` or `?style=C` to draw the places sheet in another style):
+Icon styles (the places sheet takes `?style=A` or `?style=C` to be drawn in another style):
 
-- **A: stroked on the left panel's 24-point grid (recommended).** It matches the panel's existing
-  icons and is the crossed eye the decision names.
-- **B: a closed eye for hidden, a viewfinder for solo.** It reads well at 100 %, but its hidden
-  icon is not a crossed eye.
+- **A: stroked on the left panel's 24-point grid.** It matches the panel's existing icons and is
+  the crossed eye the decision names. Not chosen.
+- **B: a closed eye for hidden, a viewfinder for solo. Chosen by the maintainer.** It reads well
+  at 100 %. In the menu, "Hide" carries the closed eye, "Solo" the viewfinder and "Show all" the
+  open eye.
 - **C: solid shapes.** They are heavier than everything else in the panel.
 
 ### 4. Tooltips
@@ -120,9 +172,8 @@ Each sheet has four parts:
 
 Variants:
 
-- **A: small initials avatars and the graph's own label chips inside today's tooltip box
-  (recommended).** Each name carries exactly its label colour, and each person matches an avatar
-  in the graph.
+- **A: small initials avatars and the graph's own label chips inside today's tooltip box. Chosen
+  by the maintainer.**
 - **B: plain text lines** ("Author: …", "Co-authors: …", and a colour swatch before each label).
 
 ## What did not fit the real layout (open questions for the maintainer)
@@ -165,7 +216,12 @@ Variants:
 10. **The status bar's lasting notes are orange today** (`shell/status_bar.rs:91`, the modified
     colour). Hiding a branch is not a warning, so "2 branches hidden" is drawn in the text colour
     with the crossed eye. This is a proposal.
-11. **Not covered by the decisions, and drawn as a guess or left out:**
+11. **A turned head loses the product's pixel snapping.** The built head snaps its bottom, its
+    outline and its tongue to whole device pixels upright (`graph/stash_head.rs`). A quarter turn
+    (2b A and B) keeps that, but any other angle cannot, which is why C to F blur at 100 %. The
+    turned shape would also need its own box and halo in the strip, and the jaw moved in A is a
+    new rule for where the dashes go.
+12. **Not covered by the decisions, and drawn as a guess or left out:**
     - what a solo does to the rows of other branches in the left panel (the second panel);
     - whether hiding and soloing at once is possible, and what the graph shows then (not drawn);
     - what the right-click menu offers on a tag's label, since tags cannot be hidden;
