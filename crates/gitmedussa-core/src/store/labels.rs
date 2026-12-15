@@ -15,7 +15,7 @@ use crate::refs::GitRef;
 
 /// An object id is already a hash: use its first eight bytes.
 #[derive(Default)]
-pub(super) struct IdHasher(u64);
+pub struct IdHasher(u64);
 
 impl Hasher for IdHasher {
     fn finish(&self) -> u64 {
@@ -32,6 +32,10 @@ impl Hasher for IdHasher {
         // The length prefix of the id's byte array: not part of the hash.
     }
 }
+
+/// A set of commit ids that hashes by the id's own bytes: a scan of 100,000 rows does not hash
+/// 20 bytes per row.
+pub type IdSet = std::collections::HashSet<ObjectId, BuildHasherDefault<IdHasher>>;
 
 /// Where the labels of one commit are in `Labels::refs`.
 #[derive(Clone, Copy, Debug)]

@@ -24,7 +24,7 @@
 //! | `diff.word`, `diff.ignore_whitespace`, `diff.whole_file` | `on` or `off` |
 //! | `details.layout` | `path` or `tree` |
 //! | `uncommitted.layout`, `stash.layout` | `tree`; written only when it is `tree` |
-//! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
+//! | `columns.<name>` (labels, graph, author, date, sha, meta, narrow) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
 //! | `layout.history_list`, `layout.blame_gutter` | a width in pixels; absent for "the default" |
 //! | `panel.details_collapsed` | `on` or `off`: the right panel is collapsed |
@@ -171,6 +171,7 @@ impl Settings {
             ("columns.date", columns.date),
             ("columns.sha", columns.sha),
             ("columns.meta", columns.meta),
+            ("columns.narrow", columns.narrow),
         ] {
             if let Some(width) = width {
                 let _ = writeln!(out, "{key} = {width}");
@@ -453,6 +454,7 @@ impl Reader {
             "columns.date" => width(value).map(|w| view.columns.date = Some(w)),
             "columns.sha" => width(value).map(|w| view.columns.sha = Some(w)),
             "columns.meta" => width(value).map(|w| view.columns.meta = Some(w)),
+            "columns.narrow" => width(value).map(|w| view.columns.narrow = Some(w)),
             "panel.details_collapsed" => flag(value).map(|on| view.layout.right_collapsed = on),
             "layout.left_collapsed" => flag(value).map(|on| view.layout.left_collapsed = on),
             other => match LayoutKey::ALL.into_iter().find(|key| key.key() == other) {
@@ -586,6 +588,7 @@ mod tests {
             columns: ColumnWidths {
                 labels: Some(200.),
                 graph: Some(300.5),
+                narrow: Some(180.),
                 ..ColumnWidths::default()
             },
             ..ViewSettings::default()
@@ -623,6 +626,7 @@ diff.whole_file = off
 details.layout = tree
 columns.labels = 200
 columns.graph = 300.5
+columns.narrow = 180
 panel.left = 260
 panel.details_collapsed = on
 

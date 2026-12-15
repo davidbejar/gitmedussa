@@ -56,6 +56,8 @@
 //!   write; after each reply the process writes a `replied` file.
 //! - `cat-flood`: writes 8 MiB on stderr while answering requests.
 //! - `cat-size-mismatch`: `--batch-check` reports every blob 5 bytes larger than `--batch` sends.
+//! - `die-once`: the first `cat-file` (no `died-once` file yet) reads a request, prints `fatal:
+//!   died once` and exits 128 without answering; every later one is the real `git`'s.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -299,6 +301,13 @@ fn main() {
             let _ = f.write_all(
                 format!("cat-file {} {}\n", std::process::id(), args.join(" ")).as_bytes(),
             );
+        }
+        if mode == "die-once" && !beside("died-once").exists() {
+            let _ = std::fs::write(beside("died-once"), "1");
+            let mut request = String::new();
+            let _ = std::io::stdin().read_line(&mut request);
+            eprintln!("fatal: died once");
+            exit(128);
         }
         if mode.starts_with("cat-") {
             let first = lines_param_first(&param);

@@ -14,6 +14,7 @@ pub mod body;
 pub mod controls;
 pub mod gutter;
 pub mod index;
+pub mod lanes;
 pub mod pin;
 pub mod points;
 pub mod source;

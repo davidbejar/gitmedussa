@@ -294,6 +294,7 @@ pub struct FileView {
     moved: bool,
     copied: bool,
     gutter: Option<BlameModel>,
+    lanes: super::lanes::Lanes,
     run: Option<Run>,
     run_counter: u64,
     state: State,
@@ -384,6 +385,7 @@ impl FileView {
             moved: false,
             copied: false,
             gutter: None,
+            lanes: super::lanes::Lanes::default(),
             run: None,
             run_counter: 0,
             state: State::Off,
@@ -625,6 +627,7 @@ impl FileView {
                 {
                     return;
                 }
+                self.lanes.commits_arrived();
                 if let Some(Err(error)) = self.gutter.as_mut().map(|model| model.apply(batch)) {
                     self.stop_run();
                     self.state = State::Failed(error_text(&error).body.into());
@@ -899,6 +902,48 @@ impl FileView {
             options: key.options,
         };
         self.source.borrow_mut().start_blame(job, self.out.clone());
+    }
+
+    /// Gives the view where the lane colours of the bands come from (the graph), or takes it
+    /// away. The bands are grey until the graph answers.
+    pub fn set_lane_lookup(
+        &mut self,
+        lookup: Option<super::lanes::LaneLookup>,
+        cx: &mut Context<Self>,
+    ) {
+        self.lanes.set_lookup(lookup);
+        cx.notify();
+    }
+
+    /// The graph's rows changed (a load, a rebuild, hide, solo, show): the bands are coloured
+    /// again at the next frame.
+    pub fn graph_changed(&mut self, cx: &mut Context<Self>) {
+        self.lanes.graph_changed();
+        cx.notify();
+    }
+
+    /// The graph said its rows changed: see [`Lanes::graph_event`](super::lanes::Lanes::graph_event).
+    pub fn graph_event(
+        &mut self,
+        generation: u32,
+        rows: u32,
+        loading: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lanes.graph_event(generation, rows, loading) {
+            cx.notify();
+        }
+    }
+
+    /// Brings the lane colours up to date, if blame results or the graph changed since the last
+    /// frame: at most once per frame, from the start of the frame.
+    pub(super) fn refresh_lanes(&mut self, cx: &mut Context<Self>) {
+        self.lanes.refresh(self.gutter.as_ref(), cx);
+    }
+
+    /// The colour of the band of commit `id`: its lane in the graph, or grey.
+    pub(super) fn band_of(&self, id: &ObjectId) -> u32 {
+        self.lanes.band(id)
     }
 
     /// The blame as it is shown.

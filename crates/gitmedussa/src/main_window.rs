@@ -13,7 +13,7 @@ mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
-use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
+use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters};
 use crate::overlay::bind_overlay_keys;
 use crate::overlay::menu_view::bind_menu_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
@@ -1431,16 +1431,11 @@ impl Render for MainView {
         } else if let Some((diff, _)) = current.and_then(|page| page.diff.as_ref()) {
             match current.and_then(|page| page.centre.as_ref()) {
                 // The one-column graph beside the diff: a fixed strip, the diff takes the rest.
+                // The graph has the width the user dragged its edge to (see `graph::view::narrow`).
                 Some(graph) => div()
                     .flex()
                     .size_full()
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(NARROW_W))
-                            .h_full()
-                            .child(graph.clone()),
-                    )
+                    .child(graph.clone())
                     .child(div().flex_1().min_w_0().h_full().child(diff.clone()))
                     .into_any_element(),
                 None => diff.clone().into_any_element(),

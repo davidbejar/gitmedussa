@@ -206,7 +206,7 @@ impl GraphView {
     /// The pointer was released, or a reset is done: the drag is over, a width that is the
     /// default is kept as nothing, and if a width changed one [`ColumnsSettled`] is sent.
     pub(super) fn settle_columns(&mut self, cx: &mut Context<Self>) {
-        let was_held = self.held.take().is_some();
+        let was_held = self.held.take().is_some() | std::mem::take(&mut self.narrow_held);
         // What the widths were before the change began: a drag that ends where it started, or a
         // reset of what was never dragged, is no change.
         let before = self.columns_before.take();
