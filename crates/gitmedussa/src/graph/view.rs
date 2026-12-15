@@ -172,6 +172,9 @@ pub struct GraphView {
     painted: Rc<RefCell<PaintedRows>>,
     focus: FocusHandle,
     selected: Option<Selection>,
+    /// The row a press has just ended the selection of: the second press of the same double click
+    /// is ignored instead of selecting it again.
+    ended_by_press: Option<Selection>,
     /// A reused buffer for the one-row layout window of a summary.
     summary_window: RowWindow,
     first_rows_hooks: Vec<Hook>,
@@ -250,6 +253,7 @@ impl GraphView {
             painted: Rc::default(),
             focus: cx.focus_handle(),
             selected: None,
+            ended_by_press: None,
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
             narrow: false,
@@ -928,8 +932,9 @@ impl GraphView {
 
     /// A press on the row of `selection`, the `click_count`th of a run of clicks. The selected
     /// row's first press ends the selection: in the full graph it clears it, in the one-column
-    /// graph it closes the diff beside it first (as Escape does). A double click keeps the row
-    /// selected. Any other row is selected.
+    /// graph it closes the diff beside it first (as Escape does). The second press of a double
+    /// click on that row is ignored, so the double click ends the selection once. Any other row is
+    /// selected.
     fn press_row(
         &mut self,
         selection: Selection,
@@ -937,12 +942,18 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let ended = self.ended_by_press.take();
+        if click_count > 1 && ended == Some(selection) {
+            return;
+        }
         if self.selected != Some(selection) || click_count > 1 {
             self.select(selection, window, cx);
         } else if self.narrow {
+            self.ended_by_press = Some(selection);
             window.focus(&self.focus, cx);
             cx.emit(DiffCloseRequested);
         } else {
+            self.ended_by_press = Some(selection);
             self.clear_selection(window, cx);
         }
     }
