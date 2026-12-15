@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "scenario": "startup",
+  "product_version": "0.6.0",
+  "status": "ok",
+  "dataset": null,
+  "commits": null,
+  "first_frame_ms": 208.270,
+  "since_launch_ms": 215.653,
+  "main_start_after_launch_ms": 7.383,
+  "refresh_hz": 120.000
+}
