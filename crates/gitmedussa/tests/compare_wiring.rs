@@ -394,3 +394,16 @@ fn the_same_ends_with_another_count_before_the_first_answer_keep_waiting_for_tha
     assert_eq!(count, Some(3));
     assert!(none, "the first answer is the one shown");
 }
+
+#[gpui::test]
+fn a_comparison_shows_no_label_chips(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, forked());
+    // Commit 0 carries `main`: its chips are shown.
+    click(cx, "graph-row-0");
+    assert!(drawn(cx, "details-labels"), "one commit shows its chips");
+    // With commit 1 (`feature`) added, the panel compares two commits: no chips, of either end.
+    cmd_click(cx, "graph-row-1");
+    assert!(shown_comparison(&rig, cx).is_some());
+    assert!(!drawn(cx, "details-labels"));
+    assert!(rig.panel.read_with(cx, |p, _| p.labels().is_empty()));
+}
