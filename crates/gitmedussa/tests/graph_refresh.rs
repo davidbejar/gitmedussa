@@ -748,3 +748,27 @@ fn a_rebuild_drops_the_commits_of_a_selection_that_are_gone(cx: &mut TestAppCont
     );
     assert_eq!(t.picked(0..296), vec![1, 3]);
 }
+
+#[gpui::test]
+fn a_shift_click_after_a_rebuild_starts_from_the_selected_commit_at_its_new_row(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 3, 300);
+    t.click_row(2, false);
+    let (_tx, s) = session(load(0, 300, 64, main_at(0)));
+    assert!(t.check(s));
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        Some(Selection::Commit(5))
+    );
+    let at =
+        t.cx.debug_bounds(leak("graph-row-8".to_string()))
+            .expect("drawn")
+            .center();
+    t.cx.simulate_click(at, gpui::Modifiers::shift());
+    t.cx.run_until_parked();
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(8, 5, 4)
+    );
+}
