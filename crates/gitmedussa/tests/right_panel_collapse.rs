@@ -652,6 +652,21 @@ fn a_double_click_on_a_row_leaves_it_selected(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_double_click_on_the_selected_row_clears_the_selection_once(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    assert!(is_open(&rig, cx));
+    // The first press clears; the second press of the same double click is ignored.
+    double_click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+    // A later single click selects as usual.
+    click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    assert!(is_open(&rig, cx));
+}
+
+#[gpui::test]
 fn in_the_one_column_graph_a_click_on_the_selected_row_closes_the_diff_first(
     cx: &mut TestAppContext,
 ) {
