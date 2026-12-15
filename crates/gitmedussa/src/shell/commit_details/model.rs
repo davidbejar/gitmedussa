@@ -66,6 +66,17 @@ pub struct Compared {
     pub ends: Part<Box<CompareEnds>>,
 }
 
+/// The note under the header of a comparison when an end is a stash row that saved untracked
+/// files, which a comparison of the stash commit's tree does not include.
+pub const STASH_UNTRACKED_NOTE: &str = "Untracked files of the stash are not compared.";
+
+impl Compared {
+    /// "Comparing 3 commits".
+    pub fn heading(&self) -> String {
+        String::new()
+    }
+}
+
 /// The selected commit as the panel shows it.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -117,6 +128,13 @@ impl Shown {
             })),
             ..Shown::new(newest, generation)
         }
+    }
+
+    /// [`STASH_UNTRACKED_NOTE`] when this is a comparison with an end that is a stash row (the
+    /// graph's flag, not the third parent, which an octopus merge has too) and that end, as the
+    /// worker read it, saved untracked files; `None` otherwise.
+    pub fn stash_note(&self) -> Option<&'static str> {
+        None
     }
 
     /// Takes in one reply of the worker. True when something changed. A reply of another
@@ -372,6 +390,66 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn end(id: ObjectId, third_parent: Option<ObjectId>) -> gitmedussa_core::CompareEnd {
+        gitmedussa_core::CompareEnd {
+            id,
+            author: None,
+            subject: String::new(),
+            third_parent,
+        }
+    }
+
+    fn with_ends(
+        newest_stash: bool,
+        oldest_stash: bool,
+        newest_third: bool,
+        oldest_third: bool,
+    ) -> Shown {
+        let newest = CommitSummary {
+            is_stash: newest_stash,
+            ..summary()
+        };
+        let older = CommitSummary {
+            is_stash: oldest_stash,
+            ..oldest()
+        };
+        let third = |on: bool| on.then(|| ObjectId::from_bytes([1; 20]));
+        let mut shown = Shown::compare(newest.clone(), older.clone(), 2, 7);
+        shown.apply(event(
+            7,
+            DetailsReply::Ends(Box::new(gitmedussa_core::CompareEnds {
+                oldest: Ok(end(older.id, third(oldest_third))),
+                newest: Ok(end(newest.id, third(newest_third))),
+            })),
+        ));
+        shown
+    }
+
+    #[test]
+    fn the_heading_counts_the_selected_commits() {
+        let shown = Shown::compare(summary(), oldest(), 3, 7);
+        let compared = shown.comparison.as_ref().expect("a comparison");
+        assert_eq!(compared.heading(), "Comparing 3 commits");
+    }
+
+    #[test]
+    fn the_stash_note_shows_only_for_a_stash_end_with_untracked_files() {
+        assert_eq!(
+            with_ends(true, false, true, false).stash_note(),
+            Some(STASH_UNTRACKED_NOTE)
+        );
+        assert_eq!(
+            with_ends(false, true, false, true).stash_note(),
+            Some(STASH_UNTRACKED_NOTE)
+        );
+        // A stash without untracked files, and an octopus merge (a third parent, no stash).
+        assert_eq!(with_ends(true, true, false, false).stash_note(), None);
+        assert_eq!(with_ends(false, false, true, true).stash_note(), None);
+        // Before the ends are read, and for one commit: nothing.
+        assert_eq!(Shown::compare(summary(), oldest(), 2, 7).stash_note(), None);
+        assert_eq!(Shown::new(summary(), 7).stash_note(), None);
     }
 
     #[test]
