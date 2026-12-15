@@ -37,11 +37,11 @@ pub(crate) use uncommitted::{
     link_of_commit_row, operation_notice, row_parts, CountKind, ROW_LABEL,
 };
 pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
+pub(crate) use view::SharedColumns;
 pub use view::{
     bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
     VisibilityChanged,
 };
-pub(crate) use view::{SharedColumns, NARROW_W};
 pub use wiring::{
     open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
     open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,

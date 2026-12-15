@@ -523,6 +523,18 @@ use gpui::{point, px, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixe
 /// The widest the column can be dragged: the strip and a labels column 300 points wide.
 const NARROW_MAX: f32 = 344.;
 
+/// Commit 1 carries the branch `feature/x`.
+fn with_a_branch() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let mut events = history_from(&[&[1], &[2], &[3], &[4], &[]], true);
+    events.push(LoadEvent::RefsKnown(vec![GitRef {
+        kind: RefKind::LocalBranch,
+        name: "feature/x".into(),
+        target: oid(1),
+        is_checked_out: false,
+    }]));
+    events
+}
+
 fn edge_at(cx: &mut VisualTestContext) -> Point<Pixels> {
     let edge = cx
         .debug_bounds("graph-narrow-edge")
@@ -553,7 +565,7 @@ fn saved_narrow(rig: &Rig, cx: &mut VisualTestContext) -> Option<f32> {
 
 #[gpui::test]
 fn at_rest_the_one_column_graph_has_an_edge_and_no_labels_column(cx: &mut TestAppContext) {
-    let (rig, cx) = open_with(cx, with_a_stash());
+    let (rig, cx) = open_with(cx, with_a_branch());
     open_diff(&rig, cx);
     let narrow = cx.debug_bounds("graph-narrow").unwrap();
     let edge = cx.debug_bounds("graph-narrow-edge").expect("the edge");
@@ -567,7 +579,7 @@ fn at_rest_the_one_column_graph_has_an_edge_and_no_labels_column(cx: &mut TestAp
 fn dragging_the_edge_widens_the_graph_shows_the_labels_column_and_saves_the_width(
     cx: &mut TestAppContext,
 ) {
-    let (rig, cx) = open_with(cx, with_a_stash());
+    let (rig, cx) = open_with(cx, with_a_branch());
     open_diff(&rig, cx);
     let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
     drag_edge(cx, left + 200.);
@@ -581,12 +593,12 @@ fn dragging_the_edge_widens_the_graph_shows_the_labels_column_and_saves_the_widt
     assert_eq!(diff.origin.x, narrow.right(), "the diff takes the rest");
     let labels = cx
         .debug_bounds("graph-row-1-labels")
-        .expect("the labels column of the stash row");
+        .expect("the labels column of the row");
     assert!((f32::from(labels.size.width) - (narrow_width(cx) - NARROW_W)).abs() < 1.5);
     assert!(labels.left() >= narrow.left() + px(NARROW_W - 2.));
     assert!(
-        present(cx, "narrow-row-1-stash"),
-        "the snake is still there"
+        present(cx, "narrow-row-1-avatar"),
+        "the node is still there"
     );
     let saved = saved_narrow(&rig, cx).expect("the width is saved");
     assert!((saved - 200.).abs() < 1.5, "{saved}");
@@ -606,7 +618,7 @@ fn the_edge_stops_at_the_strip_and_at_its_widest(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_double_click_on_the_edge_puts_the_strip_back(cx: &mut TestAppContext) {
-    let (rig, cx) = open_with(cx, with_a_stash());
+    let (rig, cx) = open_with(cx, with_a_branch());
     open_diff(&rig, cx);
     let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
     drag_edge(cx, left + 200.);

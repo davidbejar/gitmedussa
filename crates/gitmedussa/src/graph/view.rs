@@ -43,7 +43,6 @@ pub use hiding::VisibilityChanged;
 mod narrow;
 mod refresh;
 mod searching;
-pub(crate) use narrow::NARROW_W;
 
 /// The column widths the user chose by dragging, kept by the window and shared by the graph
 /// views of its repositories: they are one choice for the whole window, not one per repository.

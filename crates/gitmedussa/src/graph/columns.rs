@@ -150,7 +150,7 @@ impl Chosen {
             date: apart(self.date, DATE_W),
             sha: apart(self.sha, SHA_W),
             meta: apart(self.meta, META_W),
-            narrow: self.narrow,
+            narrow: apart(self.narrow, NARROW_W),
         }
     }
 }
@@ -162,19 +162,27 @@ pub const NARROW_MAX: f32 = 344.;
 
 /// The width of the one-column graph beside an open diff: the strip and, when the user has dragged
 /// its edge, the labels column to its right.
-pub fn narrow_width(_chosen: &Chosen) -> f32 {
-    NARROW_W
+pub fn narrow_width(chosen: &Chosen) -> f32 {
+    chosen
+        .narrow
+        .map_or(NARROW_W, |w| w.clamp(NARROW_W, NARROW_MAX))
 }
 
 /// The widths after the edge of the one-column graph is dragged to `x` from its left edge, cut to
 /// the limits of the strip.
-pub fn drag_narrow(chosen: &Chosen, _x: f32) -> Chosen {
-    *chosen
+pub fn drag_narrow(chosen: &Chosen, x: f32) -> Chosen {
+    Chosen {
+        narrow: Some(x.clamp(NARROW_W, NARROW_MAX)),
+        ..*chosen
+    }
 }
 
 /// The widths after a double-click on the edge of the one-column graph: it goes back to the strip.
 pub fn reset_narrow(chosen: &Chosen) -> Chosen {
-    *chosen
+    Chosen {
+        narrow: None,
+        ..*chosen
+    }
 }
 
 /// The widths after a double-click on `divider`, in the layout `mode`: the column to the left of

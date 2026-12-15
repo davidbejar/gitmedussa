@@ -8,9 +8,10 @@
 //! drawn. A row is as high as a row of the full graph, so one scroll position serves both.
 
 use super::{
-    initials_disc, searched, selected_background, CloseOpenDiff, DiffCloseRequested, GraphView,
-    Selection, KEY_CONTEXT,
+    initials_disc, labels_cell, searched, selected_background, CloseOpenDiff, DiffCloseRequested,
+    GraphView, Selection, KEY_CONTEXT,
 };
+use crate::graph::columns::{drag_narrow, narrow_width, reset_narrow};
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::search::RowMark;
@@ -18,9 +19,15 @@ use crate::graph::snake::{bottom_y, snake_head, snake_marker};
 use crate::graph::stash_snake::{tiny_box, tiny_for, tiny_marker, Side};
 use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len};
 use crate::graph::uncommitted::link_of_commit_row;
+use crate::shell::divider::{
+    held_line, hover_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
+};
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
-use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Hsla, MouseButton, Window};
+use gpui::{
+    div, prelude::*, px, uniform_list, AnyElement, Context, DragMoveEvent, EmptyView, Hsla,
+    MouseButton, MouseDownEvent, MouseUpEvent, Window,
+};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -33,6 +40,39 @@ const MID: f32 = ROW_H / 2.;
 /// The lane colour of the tail and the snake head of the work-tree row (the mockup's head
 /// colour).
 const HEAD_LANE: u8 = 2;
+/// The payload of a drag of the edge of the one-column graph.
+#[derive(Clone, Copy)]
+pub(super) struct NarrowDrag;
+
+/// The strip along the right edge of the graph that grabs it: the resize cursor, a line in the
+/// accent colour under the pointer and while it is held, and a double-click that puts the strip
+/// back. The border of the graph is the line at rest.
+fn edge(cx: &mut Context<GraphView>) -> impl IntoElement {
+    div()
+        .id("graph-narrow-edge")
+        .debug_selector(|| "graph-narrow-edge".into())
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(HANDLE_W))
+        .border_r(px(LINE_W))
+        .border_color(gpui::transparent_black())
+        .hover(|style| style.border_color(hover_line()))
+        .active(|style| style.border_color(held_line()))
+        .cursor_col_resize()
+        .block_mouse_except_scroll()
+        .on_drag(NarrowDrag, |_, _, _, cx| cx.new(|_| EmptyView))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                if event.click_count == 2 {
+                    this.reset_narrow_edge(cx);
+                }
+            }),
+        )
+}
+
 /// The size of a commit node and a merge dot. The work-tree row has a snake head instead, see
 /// [`crate::graph::snake`], and a stash a tiny snake, see [`crate::graph::stash_snake`].
 const COMMIT_D: f32 = 22.;
@@ -75,7 +115,10 @@ impl GraphView {
         .size_full();
         div()
             .debug_selector(|| "graph-narrow".into())
-            .size_full()
+            .relative()
+            .flex_none()
+            .h_full()
+            .w(px(narrow_width(&self.chosen.get())))
             .flex()
             .flex_col()
             .pt(px(4.))
@@ -84,6 +127,19 @@ impl GraphView {
             .border_color(theme::border())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<NarrowDrag>, _window, cx| {
+                    this.drag_narrow(f32::from(event.event.position.x - event.bounds.left()), cx)
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _window, cx| this.settle_columns(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _window, cx| this.settle_columns(cx)),
+            )
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(
@@ -96,6 +152,30 @@ impl GraphView {
                 },
             ))
             .child(div().flex_1().min_h_0().child(list))
+            .child(edge(cx))
+    }
+
+    /// The edge of the strip was dragged to `x` from the left of the view: the labels column takes
+    /// what the strip does not. The width is saved when the pointer is released.
+    pub(super) fn drag_narrow(&mut self, x: f32, cx: &mut Context<Self>) {
+        let before = self.chosen.get();
+        let after = drag_narrow(&before, x);
+        if after != before {
+            self.columns_before.get_or_insert(before);
+            self.chosen.set(after);
+            cx.notify();
+        }
+    }
+
+    /// A double-click on the edge: the graph goes back to the strip, and the change is saved.
+    fn reset_narrow_edge(&mut self, cx: &mut Context<Self>) {
+        let before = self.chosen.get();
+        let after = reset_narrow(&before);
+        if after != before {
+            self.columns_before.get_or_insert(before);
+            self.chosen.set(after);
+        }
+        self.settle_columns(cx);
     }
 
     /// The rows of the strip for `range` (list indices). Fills the shared lane buffer for the
@@ -121,6 +201,8 @@ impl GraphView {
         let searching = self.frozen.is_none() && self.search.is_active();
         self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
+        // The room the labels column has right of the strip (its border takes a point).
+        let labels_w = narrow_width(&self.chosen.get()) - NARROW_W - 1.;
         let place = self.place.filter(|_| map.has_wip);
         let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);
@@ -226,6 +308,18 @@ impl GraphView {
                                         .absolute()
                                         .size_full()
                                         .bg(selected_background()),
+                                )
+                            })
+                            .when(labels_w > 0. && !text.labels.is_empty(), |r| {
+                                r.child(
+                                    div()
+                                        .absolute()
+                                        .left(px(NARROW_W))
+                                        .top_0()
+                                        .h(px(ROW_H))
+                                        .flex()
+                                        .items_center()
+                                        .child(labels_cell(row, &text, lane_color, labels_w)),
                                 )
                             })
                             .child(if stash {
