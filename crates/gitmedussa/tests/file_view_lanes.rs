@@ -207,3 +207,27 @@ fn the_lookup_of_two_thousand_commits_in_a_hundred_thousand_costs_a_few_millisec
     );
     assert_eq!(found.len(), wanted.len());
 }
+
+#[gpui::test]
+fn a_rebuilt_graph_recolours_the_bands_to_what_it_shows_now(cx: &mut gpui::TestAppContext) {
+    let (fv, cx) = blamed(cx, fork_events());
+    let graph = fv.rig.graph.clone();
+    let main_before = lane_of(&graph, cx, 1);
+    // The refresh finds a straight history: commits 0 and 1 are now on one lane.
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut events = history_from(&[&[1], &[2], &[]], false);
+    events.push(LoadEvent::RefsKnown(vec![branch("main", 0, true)]));
+    events.push(LoadEvent::Finished {
+        total: 3,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    graph.update(cx, |g, cx| g.rebuild(session, cx));
+    cx.run_until_parked();
+    let (first, second) = (lane_of(&graph, cx, 0), lane_of(&graph, cx, 1));
+    assert_eq!(first, second, "one lane now");
+    assert_ne!(second, main_before, "the old colour of commit 1 is gone");
+    assert_eq!(bands(&fv, cx), [Some(first), Some(second), Some(GREY)]);
+}

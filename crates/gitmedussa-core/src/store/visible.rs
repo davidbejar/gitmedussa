@@ -615,7 +615,11 @@ mod tests {
         let wanted: std::collections::HashSet<ObjectId> =
             [oid(0), oid(1), oid(3), oid(77)].into_iter().collect();
         let all = ShownRows::from(&t).rows_of_commits(&wanted);
-        assert_eq!(all, [(0, oid(0)), (1, oid(1)), (3, oid(3))], "77 is not loaded");
+        assert_eq!(
+            all,
+            [(0, oid(0)), (1, oid(1)), (3, oid(3))],
+            "77 is not loaded"
+        );
         let index = VisibleRows::build(&t, &hiding(&[&feature]));
         let shown = ShownRows::new(&t, Some(&index));
         // Hidden: rows 0 (feature) and 2; the shown rows are commits 1, 3, 4.
