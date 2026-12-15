@@ -688,7 +688,7 @@ impl GraphView {
             lane_color: 0,
             scanned_rows: row + 1,
         };
-        locate_parents(store, &mut summary);
+        locate_parents(&store, &mut summary);
         layout.fill_window(row..row + 1, &mut self.summary_window);
         summary.lane_color = self.summary_window.get(0).map_or(0, |r| r.node_color);
         Some(summary)
@@ -1144,7 +1144,7 @@ fn row_text(
 
 /// Looks for the parents of `summary` that have no row yet among the rows loaded since its last
 /// search, and records how far it looked. True when it found one.
-fn locate_parents(store: &gitmedussa_core::CommitTable, summary: &mut CommitSummary) -> bool {
+fn locate_parents(store: &impl CommitRows, summary: &mut CommitSummary) -> bool {
     let end = store.row_count();
     let mut missing = summary.parents.iter().filter(|p| p.row.is_none()).count();
     let mut found = false;

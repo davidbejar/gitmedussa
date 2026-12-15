@@ -7,7 +7,7 @@ use gitmedussa_core::refresh::{HistoryCheck, Step};
 use gitmedussa_core::{
     start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
     HiddenRefs, LaneLayout, LoadEvent, LoadHandle, LoadOptions, ObjectId, RefKind, RepositoryInfo,
-    ShownRows, Stash,
+    ShownRows, Stash, VisibleRows,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -99,6 +99,28 @@ fn stash_ref(stash: &Stash) -> GitRef {
     }
 }
 
+/// The rows shown while branches are hidden, and their own lane layout.
+struct Shown {
+    index: VisibleRows,
+    layout: LaneLayout,
+}
+
+impl Shown {
+    /// Lays out the shown rows `rows` (shown rows) of `store`.
+    fn push(&mut self, store: &CommitTable, rows: std::ops::Range<gitmedussa_core::RowIndex>) {
+        for row in rows {
+            let commit = self
+                .index
+                .table_row(row)
+                .and_then(|table_row| store.commit(table_row));
+            if let Some(commit) = commit {
+                let pushed = self.layout.push_commit(commit.id, commit.parents);
+                debug_assert_eq!(pushed, row, "the layout and the index agree on the row");
+            }
+        }
+    }
+}
+
 /// Everything of one load. See the module documentation.
 pub struct Session {
     handle: Option<LoadHandle>,
@@ -125,6 +147,10 @@ pub struct Session {
     refs_known: bool,
     /// The branches hidden in this load's graph.
     hidden: HiddenRefs,
+    hidden_version: u32,
+    /// The rows shown and their layout, while branches are hidden and the refs are known.
+    shown: Option<Shown>,
+    shown_epoch: u32,
 }
 
 impl Session {
@@ -172,6 +198,9 @@ impl Session {
                 stashes_version: 0,
                 refs_known: false,
                 hidden: HiddenRefs::new(),
+                hidden_version: 0,
+                shown: None,
+                shown_epoch: 0,
             },
         )
     }
@@ -374,6 +403,10 @@ impl Session {
                         debug_assert_eq!(pushed, row, "the layout and the store agree on the row");
                     }
                 }
+                if let Some(shown) = self.shown.as_mut() {
+                    let added = shown.index.extend(&self.store);
+                    shown.push(&self.store, added);
+                }
             }
             LoadEvent::RefsKnown(mut refs) => {
                 self.head = head_text(&refs);
@@ -381,6 +414,7 @@ impl Session {
                 self.store.set_refs(refs);
                 self.refs_version += 1;
                 self.refs_known = true;
+                self.refs_changed();
             }
             LoadEvent::StashesKnown(stashes) => {
                 self.stashes = stashes;
@@ -397,6 +431,7 @@ impl Session {
                 // Before the refs, nothing is drawn from them yet: their own event counts.
                 if self.refs_known {
                     self.refs_version += 1;
+                    self.refs_changed();
                 }
             }
             LoadEvent::Finished {
@@ -420,7 +455,7 @@ impl Session {
     /// The rows the graph shows: the store's own, or, while branches are hidden, the shown ones.
     /// Rows of the graph (the selection, the scroll position, the search marks) are these rows.
     pub fn rows(&self) -> ShownRows<'_> {
-        ShownRows::from(&self.store)
+        ShownRows::new(&self.store, self.shown.as_ref().map(|shown| &shown.index))
     }
 
     /// The branches hidden.
@@ -430,34 +465,73 @@ impl Session {
 
     /// Hides the branches of `hidden`, and only those. Branches not among the refs (once they are
     /// known) are dropped from it. True when the hidden set changed.
-    pub fn set_hidden(&mut self, hidden: HiddenRefs) -> bool {
-        let changed = hidden != self.hidden;
+    pub fn set_hidden(&mut self, mut hidden: HiddenRefs) -> bool {
+        if self.refs_known {
+            hidden.retain_listed(self.store.refs());
+        }
+        if hidden == self.hidden {
+            return false;
+        }
         self.hidden = hidden;
-        changed
+        self.hidden_version += 1;
+        self.reindex();
+        true
+    }
+
+    /// The refs changed: the hidden branches that are gone drop out, and the shown rows are
+    /// worked out again.
+    fn refs_changed(&mut self) {
+        if self.hidden.retain_listed(self.store.refs()) {
+            self.hidden_version += 1;
+        }
+        self.reindex();
+    }
+
+    /// Works out the shown rows again from the store, its refs and the hidden set: none (the
+    /// store's own rows) when nothing is hidden or the refs are not known yet.
+    fn reindex(&mut self) {
+        let had = self.shown.is_some();
+        self.shown = (self.refs_known && !self.hidden.is_empty()).then(|| {
+            let mut shown = Shown {
+                index: VisibleRows::build(&self.store, &self.hidden),
+                layout: LaneLayout::new(),
+            };
+            shown.push(&self.store, 0..shown.index.len());
+            shown
+        });
+        if had || self.shown.is_some() {
+            self.shown_epoch += 1;
+        }
     }
 
     /// True when the commit `id` is loaded and shown.
     pub fn is_commit_visible(&self, id: &ObjectId) -> bool {
-        self.store.row_of_commit(id).is_some()
+        self.store
+            .row_of_commit(id)
+            .is_some_and(|row| self.shown.as_ref().is_none_or(|s| s.index.contains(row)))
     }
 
     /// True when the commit `id` is loaded and hidden (only hidden branches reach it).
     pub fn is_commit_hidden(&self, id: &ObjectId) -> bool {
-        let _ = id;
-        false
+        let Some(shown) = self.shown.as_ref() else {
+            return false;
+        };
+        self.store
+            .row_of_commit(id)
+            .is_some_and(|row| !shown.index.contains(row))
     }
 
     /// A number that changes whenever the shown rows are worked out again (branches hidden or
     /// shown, refs that move while branches are hidden): rows of the graph from before mean other
     /// commits now. Rows appended by the load do not change it.
     pub fn shown_epoch(&self) -> u32 {
-        0
+        self.shown_epoch
     }
 
     /// A number that changes whenever the hidden set changes, also when a deleted branch drops
     /// out of it.
     pub fn hidden_version(&self) -> u32 {
-        0
+        self.hidden_version
     }
 
     /// The refs the loader reported, as the store holds them. Empty before `RefsKnown`.
@@ -465,19 +539,33 @@ impl Session {
         self.store.refs()
     }
 
-    /// The layout of the rows loaded so far (filling a window needs `&mut`).
+    /// The layout of the rows shown (filling a window needs `&mut`): of every row loaded so far,
+    /// or, while branches are hidden, of the shown rows alone, so that no lane is left empty
+    /// where a hidden branch was.
     pub fn layout(&mut self) -> &mut LaneLayout {
-        &mut self.layout
+        match self.shown.as_mut() {
+            Some(shown) => &mut shown.layout,
+            None => &mut self.layout,
+        }
     }
 
-    /// The widest row of the layout so far, in lanes.
+    /// The widest row of the layout shown so far, in lanes.
     pub fn max_width(&self) -> u32 {
-        self.layout.max_width()
+        match self.shown.as_ref() {
+            Some(shown) => shown.layout.max_width(),
+            None => self.layout.max_width(),
+        }
     }
 
-    /// The store and the layout together, for reading both at once.
-    pub fn parts(&mut self) -> (&CommitTable, &mut LaneLayout) {
-        (&self.store, &mut self.layout)
+    /// The rows shown and their layout together, for reading both at once.
+    pub fn parts(&mut self) -> (ShownRows<'_>, &mut LaneLayout) {
+        match self.shown.as_mut() {
+            Some(shown) => (
+                ShownRows::new(&self.store, Some(&shown.index)),
+                &mut shown.layout,
+            ),
+            None => (ShownRows::from(&self.store), &mut self.layout),
+        }
     }
 
     /// What the loader said about the repository, once it has.
