@@ -4,6 +4,8 @@
 
 use gitmedussa_core::{EdgeKind, GraphLayout, ObjectId, RowWindow};
 
+pub mod hidden;
+
 /// A small xorshift64* generator: deterministic for a seed, good enough for test data.
 pub struct Rng(u64);
 
