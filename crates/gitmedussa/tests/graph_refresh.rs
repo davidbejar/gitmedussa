@@ -945,12 +945,18 @@ fn modified_click_on_a_frozen_row(cx: &mut TestAppContext, shift: bool) -> Optio
 // their new rows.
 #[gpui::test]
 fn a_cmd_click_on_a_frozen_row_keeps_the_selection_of_several(cx: &mut TestAppContext) {
-    assert_eq!(modified_click_on_a_frozen_row(cx, false), several(158, 155, 2));
+    assert_eq!(
+        modified_click_on_a_frozen_row(cx, false),
+        several(158, 155, 2)
+    );
 }
 
 #[gpui::test]
 fn a_shift_click_on_a_frozen_row_keeps_the_selection_of_several(cx: &mut TestAppContext) {
-    assert_eq!(modified_click_on_a_frozen_row(cx, true), several(158, 155, 2));
+    assert_eq!(
+        modified_click_on_a_frozen_row(cx, true),
+        several(158, 155, 2)
+    );
 }
 
 #[gpui::test]

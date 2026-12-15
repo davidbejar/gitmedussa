@@ -210,7 +210,11 @@ mod tests {
     /// both ends, and keeps its ranges sorted, disjoint, not touching and not empty.
     fn agrees(s: &RowSet, model: &BTreeSet<u32>, top: u32, step: &str) {
         for row in 0..top {
-            assert_eq!(s.contains(row), model.contains(&row), "row {row} after {step}");
+            assert_eq!(
+                s.contains(row),
+                model.contains(&row),
+                "row {row} after {step}"
+            );
         }
         assert_eq!(s.len(), model.len() as u64, "the count after {step}");
         assert_eq!(s.is_empty(), model.is_empty(), "empty after {step}");

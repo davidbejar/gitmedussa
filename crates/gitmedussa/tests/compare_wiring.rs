@@ -287,7 +287,10 @@ fn a_file_of_a_comparison_is_read_from_the_blobs_its_list_gives(cx: &mut TestApp
     // The added file: nothing on the old side.
     click(cx, "details-row-1");
     let request = rig.log().last_file().1;
-    assert_eq!((request.old_blob, request.new_blob), (None, Some(blob('3'))));
+    assert_eq!(
+        (request.old_blob, request.new_blob),
+        (None, Some(blob('3')))
+    );
 }
 
 #[gpui::test]
@@ -305,7 +308,9 @@ fn with_the_labels_column_open_every_selected_row_is_washed_across_the_whole_wid
     click(cx, "details-row-0");
     rig.answer(cx, text("a\nb\n", "a\nB\n"));
     // The edge of the one-column graph dragged 200 px to the right: a labels column opens.
-    let narrow = cx.debug_bounds("graph-narrow").expect("the one-column graph");
+    let narrow = cx
+        .debug_bounds("graph-narrow")
+        .expect("the one-column graph");
     let edge = cx.debug_bounds("graph-narrow-edge").expect("its edge");
     let from = point(edge.center().x, edge.center().y);
     let to = point(narrow.left() + px(200.), from.y);
@@ -316,7 +321,9 @@ fn with_the_labels_column_open_every_selected_row_is_washed_across_the_whole_wid
     cx.simulate_mouse_move(to, MouseButton::Left, none);
     cx.simulate_mouse_up(to, MouseButton::Left, none);
     cx.run_until_parked();
-    let narrow = cx.debug_bounds("graph-narrow").expect("the one-column graph");
+    let narrow = cx
+        .debug_bounds("graph-narrow")
+        .expect("the one-column graph");
     assert!(
         narrow.size.width > px(150.),
         "the graph is wider: {narrow:?}"

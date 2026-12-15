@@ -695,7 +695,11 @@ fn file_history_of_a_comparison_starts_at_its_newest_end(cx: &mut TestAppContext
     assert!(!history.read_with(cx, |h, _| h.blame_wanted()));
     let calls = calls.borrow();
     assert_eq!(calls.logs[0].0.path, b"src/lib.rs");
-    assert_eq!(calls.logs[0].0.start, oid(2), "the newest end, not commit 5");
+    assert_eq!(
+        calls.logs[0].0.start,
+        oid(2),
+        "the newest end, not commit 5"
+    );
 }
 
 #[gpui::test]
@@ -708,7 +712,11 @@ fn file_blame_of_a_comparison_starts_at_its_newest_end(cx: &mut TestAppContext) 
     assert!(history.read_with(cx, |h, _| h.blame_wanted()));
     let calls = calls.borrow();
     assert_eq!(calls.logs[0].0.path, b"src/new.rs");
-    assert_eq!(calls.logs[0].0.start, oid(2), "the newest end, not commit 5");
+    assert_eq!(
+        calls.logs[0].0.start,
+        oid(2),
+        "the newest end, not commit 5"
+    );
 }
 
 #[gpui::test]
@@ -724,5 +732,9 @@ fn the_history_icon_of_a_comparison_file_starts_at_its_newest_end(cx: &mut TestA
     assert!(history(&rig, cx).is_some(), "the history is open");
     let calls = calls.borrow();
     assert_eq!(calls.logs[0].0.path, b"src/lib.rs");
-    assert_eq!(calls.logs[0].0.start, oid(2), "the newest end, not commit 5");
+    assert_eq!(
+        calls.logs[0].0.start,
+        oid(2),
+        "the newest end, not commit 5"
+    );
 }

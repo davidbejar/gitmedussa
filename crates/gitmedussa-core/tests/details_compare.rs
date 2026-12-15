@@ -506,7 +506,12 @@ fn a_request_for_a_commit_supersedes_a_comparison_in_progress_and_the_other_way_
 fn blob_at(root: &Path, revision: &str, path: &str) -> Option<ObjectId> {
     let out = std::process::Command::new(system_git())
         .current_dir(root)
-        .args(["rev-parse", "--verify", "--quiet", &format!("{revision}:{path}")])
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{revision}:{path}"),
+        ])
         .output()
         .expect("git runs");
     out.status
@@ -523,7 +528,9 @@ fn every_file_of_a_comparison_goes_from_the_oldest_ends_blob_to_the_newest_ends(
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap();
     git(&root, ["init", "-q"]);
-    let long: String = (1..=40).map(|i| format!("line {i} of the moved file\n")).collect();
+    let long: String = (1..=40)
+        .map(|i| format!("line {i} of the moved file\n"))
+        .collect();
     write(&root, "kept.txt", "one\n");
     write(&root, "gone.txt", "bye\n");
     write(&root, "old name.txt", &long);
