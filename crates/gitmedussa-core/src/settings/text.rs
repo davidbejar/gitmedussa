@@ -586,6 +586,7 @@ mod tests {
             columns: ColumnWidths {
                 labels: Some(200.),
                 graph: Some(300.5),
+                narrow: Some(180.),
                 ..ColumnWidths::default()
             },
             ..ViewSettings::default()
@@ -623,6 +624,7 @@ diff.whole_file = off
 details.layout = tree
 columns.labels = 200
 columns.graph = 300.5
+columns.narrow = 180
 panel.left = 260
 panel.details_collapsed = on
 

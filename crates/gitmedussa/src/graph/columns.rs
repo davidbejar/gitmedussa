@@ -115,6 +115,9 @@ pub struct Chosen {
     pub sha: Option<f32>,
     /// The date column of the compact layout.
     pub meta: Option<f32>,
+    /// The one-column graph beside an open diff: its whole width, the strip and the labels
+    /// column to its right.
+    pub narrow: Option<f32>,
 }
 
 /// The dividers between two columns. The message column is the one that takes what the others
@@ -147,6 +150,7 @@ impl Chosen {
             date: apart(self.date, DATE_W),
             sha: apart(self.sha, SHA_W),
             meta: apart(self.meta, META_W),
+            narrow: self.narrow,
         }
     }
 }
@@ -744,6 +748,7 @@ mod tests {
             date: Some(90.),
             sha: Some(80.),
             meta: Some(130.),
+            narrow: None,
         }
     }
 
@@ -768,6 +773,7 @@ mod tests {
             date: Some(1.),
             sha: Some(1.),
             meta: Some(1.),
+            narrow: None,
         };
         let b = budget(1800., 1, &low);
         assert_eq!(
@@ -781,6 +787,7 @@ mod tests {
             date: Some(1e6),
             sha: Some(1e6),
             meta: Some(1e6),
+            narrow: None,
         };
         let b = budget(6000., 1, &high);
         assert_eq!(
@@ -872,6 +879,7 @@ mod tests {
                             date: *a,
                             sha: *b,
                             meta: *a,
+                            narrow: None,
                         };
                         let budget = budget(centre as f32, lanes, &chosen);
                         let why = format!("{centre} {lanes} {chosen:?} {budget:?}");
@@ -1263,6 +1271,7 @@ mod tests {
             date: Some(90.),
             sha: Some(80.),
             meta: Some(120.),
+            narrow: None,
         }
     }
 
@@ -1365,6 +1374,7 @@ mod tests {
             date: Some(DATE_W),
             sha: Some(SHA_W),
             meta: Some(META_W),
+            narrow: None,
         };
         assert_eq!(
             at_default.without_defaults(),
