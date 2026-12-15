@@ -515,3 +515,131 @@ fn closing_the_repository_and_opening_one_again_gets_the_full_graph(cx: &mut Tes
     let graph = rig.main.read_with(cx, |m, _| m.graph().unwrap());
     assert!(!graph.read_with(cx, |g, _| g.is_narrow()));
 }
+
+// ---- the edge that reveals the labels column --------------------------------------------------
+
+use gpui::{point, px, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point};
+
+/// The widest the column can be dragged: the strip and a labels column 300 points wide.
+const NARROW_MAX: f32 = 344.;
+
+fn edge_at(cx: &mut VisualTestContext) -> Point<Pixels> {
+    let edge = cx
+        .debug_bounds("graph-narrow-edge")
+        .expect("the edge is drawn");
+    point(edge.center().x, cx.debug_bounds(row(3)).unwrap().center().y)
+}
+
+/// Presses on the edge and drags it to `to_x` (from the window's left), then releases there.
+fn drag_edge(cx: &mut VisualTestContext, to_x: f32) {
+    let from = edge_at(cx);
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(from, None, none);
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    cx.simulate_mouse_move(from + point(px(4.), px(0.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(px(to_x), from.y), MouseButton::Left, none);
+    cx.simulate_mouse_up(point(px(to_x), from.y), MouseButton::Left, none);
+    cx.run_until_parked();
+}
+
+fn narrow_width(cx: &mut VisualTestContext) -> f32 {
+    f32::from(cx.debug_bounds("graph-narrow").unwrap().size.width)
+}
+
+fn saved_narrow(rig: &Rig, cx: &mut VisualTestContext) -> Option<f32> {
+    rig.main
+        .read_with(cx, |m, cx| m.settings_snapshot(cx).view.columns.narrow)
+}
+
+#[gpui::test]
+fn at_rest_the_one_column_graph_has_an_edge_and_no_labels_column(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let narrow = cx.debug_bounds("graph-narrow").unwrap();
+    let edge = cx.debug_bounds("graph-narrow-edge").expect("the edge");
+    assert!(edge.right() <= narrow.right() && edge.left() >= narrow.right() - px(8.));
+    assert_eq!(narrow_width(cx), NARROW_W);
+    assert!(!present(cx, "graph-row-1-labels"));
+    assert_eq!(saved_narrow(&rig, cx), None);
+}
+
+#[gpui::test]
+fn dragging_the_edge_widens_the_graph_shows_the_labels_column_and_saves_the_width(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 200.);
+    assert!(
+        (narrow_width(cx) - 200.).abs() < 1.5,
+        "{}",
+        narrow_width(cx)
+    );
+    let narrow = cx.debug_bounds("graph-narrow").unwrap();
+    let diff = cx.debug_bounds("diff-view").expect("the diff");
+    assert_eq!(diff.origin.x, narrow.right(), "the diff takes the rest");
+    let labels = cx
+        .debug_bounds("graph-row-1-labels")
+        .expect("the labels column of the stash row");
+    assert!((f32::from(labels.size.width) - (narrow_width(cx) - NARROW_W)).abs() < 1.5);
+    assert!(labels.left() >= narrow.left() + px(NARROW_W - 2.));
+    assert!(
+        present(cx, "narrow-row-1-stash"),
+        "the snake is still there"
+    );
+    let saved = saved_narrow(&rig, cx).expect("the width is saved");
+    assert!((saved - 200.).abs() < 1.5, "{saved}");
+}
+
+#[gpui::test]
+fn the_edge_stops_at_the_strip_and_at_its_widest(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 3000.);
+    assert_eq!(narrow_width(cx), NARROW_MAX);
+    drag_edge(cx, left - 100.);
+    assert_eq!(narrow_width(cx), NARROW_W);
+    assert_eq!(saved_narrow(&rig, cx), None, "the strip is the default");
+}
+
+#[gpui::test]
+fn a_double_click_on_the_edge_puts_the_strip_back(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 200.);
+    let at = edge_at(cx);
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    cx.run_until_parked();
+    assert_eq!(narrow_width(cx), NARROW_W);
+    assert!(!present(cx, "graph-row-1-labels"));
+    assert_eq!(saved_narrow(&rig, cx), None);
+}
+
+#[gpui::test]
+fn the_width_stays_when_the_diff_is_closed_and_opened_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 180.);
+    click(cx, "diff-close");
+    assert!(!present(cx, "graph-narrow"));
+    click(cx, "details-row-0");
+    assert!(rig.has_diff(cx));
+    assert!((narrow_width(cx) - 180.).abs() < 1.5);
+}

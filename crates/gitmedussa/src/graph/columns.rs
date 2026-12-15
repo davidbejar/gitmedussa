@@ -155,6 +155,28 @@ impl Chosen {
     }
 }
 
+/// The width of the one-column graph at rest: the strip, with no labels column.
+pub const NARROW_W: f32 = 44.;
+/// The widest the one-column graph can be dragged: the strip and a labels column 300 points wide.
+pub const NARROW_MAX: f32 = 344.;
+
+/// The width of the one-column graph beside an open diff: the strip and, when the user has dragged
+/// its edge, the labels column to its right.
+pub fn narrow_width(_chosen: &Chosen) -> f32 {
+    NARROW_W
+}
+
+/// The widths after the edge of the one-column graph is dragged to `x` from its left edge, cut to
+/// the limits of the strip.
+pub fn drag_narrow(chosen: &Chosen, _x: f32) -> Chosen {
+    *chosen
+}
+
+/// The widths after a double-click on the edge of the one-column graph: it goes back to the strip.
+pub fn reset_narrow(chosen: &Chosen) -> Chosen {
+    *chosen
+}
+
 /// The widths after a double-click on `divider`, in the layout `mode`: the column to the left of
 /// the divider goes back to its default (the graph column to being chosen from the history, not
 /// to a width). Every other width stays as it was. The message column has no width of its own, so
@@ -1404,5 +1426,48 @@ mod tests {
             ..none()
         };
         assert_eq!(drawn.without_defaults(), drawn);
+    }
+
+    #[test]
+    fn the_one_column_graph_is_the_strip_unless_its_edge_was_dragged() {
+        assert_eq!(narrow_width(&Chosen::default()), NARROW_W);
+        let wide = |w| Chosen {
+            narrow: Some(w),
+            ..Chosen::default()
+        };
+        assert_eq!(narrow_width(&wide(190.)), 190.);
+        assert_eq!(narrow_width(&wide(10.)), NARROW_W);
+        assert_eq!(narrow_width(&wide(1e6)), NARROW_MAX);
+    }
+
+    #[test]
+    fn dragging_the_narrow_edge_sets_its_width_within_the_limits_and_touches_nothing_else() {
+        let before = Chosen {
+            labels: Some(210.),
+            ..Chosen::default()
+        };
+        let after = drag_narrow(&before, 200.);
+        assert_eq!(after.narrow, Some(200.));
+        assert_eq!(after.labels, Some(210.));
+        assert_eq!(drag_narrow(&before, -50.).narrow, Some(NARROW_W));
+        assert_eq!(drag_narrow(&before, 1e6).narrow, Some(NARROW_MAX));
+    }
+
+    #[test]
+    fn a_narrow_width_that_is_the_strip_is_saved_as_nothing_and_a_reset_puts_it_back() {
+        let at_rest = Chosen {
+            narrow: Some(NARROW_W + 0.004),
+            ..Chosen::default()
+        };
+        assert_eq!(at_rest.without_defaults().narrow, None);
+        let dragged = Chosen {
+            narrow: Some(150.),
+            labels: Some(210.),
+            ..Chosen::default()
+        };
+        assert_eq!(dragged.without_defaults().narrow, Some(150.));
+        let reset = reset_narrow(&dragged);
+        assert_eq!(reset.narrow, None);
+        assert_eq!(reset.labels, Some(210.));
     }
 }

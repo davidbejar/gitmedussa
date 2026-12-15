@@ -25,7 +25,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 /// The width of the strip, border included (the mockup's 44 px).
-pub const NARROW_W: f32 = 44.;
+pub use crate::graph::columns::NARROW_W;
 /// The x of the line down the strip, row-local (the mockup's `left: 21px`).
 const LINE_X: f32 = 21.;
 /// The y where the upper line ends and the lower one starts: the middle of the row.
