@@ -8,13 +8,13 @@ use super::body::{NUM_W, TEXT_PAD_L};
 use crate::shell::divider::{model, Limits, Pane, Spec};
 use gitmedussa_core::settings::LayoutKey;
 
-/// The gutter's divider: default 216 (the width it always had), between 140 and 400. Working
+/// The gutter's divider: default 248 (it was 216 until 0.6.0), between 140 and 400. Working
 /// choices of fix round 0.5.1: 140 still shows an avatar, a few letters of the author and the
 /// short hash; 400 shows the longest author names whole.
 pub const BLAME_GUTTER: Spec = Spec {
     key: LayoutKey::BlameGutter,
     limits: Limits {
-        default: 216.,
+        default: 248.,
         min: 140.,
         max: 400.,
     },

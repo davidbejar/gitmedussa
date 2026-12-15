@@ -440,7 +440,7 @@ fn an_entry_cuts_the_author_first_then_hides_the_age_and_keeps_the_avatar_and_th
 ) {
     let (fv, cx, _) = blaming(cx, 100);
     let mut authors = Vec::new();
-    for w in [140., 180., 248., 300., 400.] {
+    for w in [140., 180., 207., 300., 400.] {
         with_gutter(&fv, cx, w);
         assert!(drawn(cx, "file-gutter-avatar-0"), "avatar at {w}");
         assert!(drawn(cx, "file-gutter-short-0"), "hash at {w}");
