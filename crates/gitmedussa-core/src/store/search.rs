@@ -8,6 +8,7 @@ use crate::store::batch::{CommitBatch, NO_AUTHOR};
 use crate::store::matchset::MatchSet;
 use crate::store::needle::Needle;
 use crate::store::table::CommitTable;
+use crate::store::visible::ShownRows;
 
 /// Rows [`CommitSearch::advance_within`] looks at between two looks at the clock.
 const STEP_ROWS: usize = 512;
@@ -204,7 +205,9 @@ impl CommitSearch {
     /// tested counts as one row of the budget). A budget of 0 does nothing. A call is also kept
     /// to about 32 KB of subject and author text, unless one subject or author is longer: it is
     /// looked at whole.
-    pub fn advance(&mut self, table: &CommitTable, max_rows: usize) -> Advance {
+    pub fn advance<'a>(&mut self, rows: impl Into<ShownRows<'a>>, max_rows: usize) -> Advance {
+        let rows = rows.into();
+        let table = rows.table();
         let mut done = Advance::default();
         let CommitSearch {
             needle: Some(needle),
@@ -266,7 +269,12 @@ impl CommitSearch {
     /// takes time linear in that text, never in the length of the query times the text. A step
     /// took 2 to 70 microseconds on ordinary history and at most about 1 ms on hostile text of
     /// the same size (see "Commit search" in `crates/README.md`).
-    pub fn advance_within(&mut self, table: &CommitTable, budget: Duration) -> Advance {
+    pub fn advance_within<'a>(
+        &mut self,
+        rows: impl Into<ShownRows<'a>>,
+        budget: Duration,
+    ) -> Advance {
+        let table = rows.into();
         let started = Instant::now();
         let mut total = Advance::default();
         loop {
@@ -280,7 +288,8 @@ impl CommitSearch {
 
     /// True when every row of `table` has been looked at, or there is no query. Rows appended to
     /// the table later make it false again.
-    pub fn is_caught_up(&self, table: &CommitTable) -> bool {
+    pub fn is_caught_up<'a>(&self, rows: impl Into<ShownRows<'a>>) -> bool {
+        let table = rows.into().table();
         self.needle.is_none() || (self.table == table.id() && self.scanned >= table.row_count())
     }
 

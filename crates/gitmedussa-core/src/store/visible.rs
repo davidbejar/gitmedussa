@@ -881,6 +881,45 @@ mod tests {
     }
 
     #[test]
+    fn a_search_of_the_shown_rows_finds_only_shown_commits() {
+        use crate::store::search::CommitSearch;
+        let feature = local("feature", 0);
+        let t = table(FORK, vec![feature.clone(), checked_out("main", 1)]);
+        let index = VisibleRows::build(&t, &hiding(&[&feature]));
+        let rows = ShownRows::new(&t, Some(&index));
+        let mut search = CommitSearch::new();
+        search.set_query("commit");
+        // First over the whole table: every row matches.
+        while !search.is_caught_up(&t) {
+            search.advance(&t, 2);
+        }
+        assert_eq!(search.match_count(), 5);
+        // The shown rows are other rows: the search starts again on them, in table rows.
+        assert!(!search.is_caught_up(rows));
+        while !search.is_caught_up(rows) {
+            search.advance(rows, 2);
+        }
+        assert_eq!(search.match_count(), 3);
+        assert!(!search.is_match(0) && !search.is_match(2), "hidden rows");
+        assert!(search.is_match(1) && search.is_match(3) && search.is_match(4));
+        assert_eq!(search.next_match(1), Some(3));
+        assert_eq!(
+            search.prev_match(1),
+            Some(4),
+            "wrapping past the hidden rows"
+        );
+        assert_eq!(search.nth_match(1), Some(3));
+        assert_eq!(search.ordinal(3), Some(2));
+        assert_eq!(search.ordinal(2), None);
+        // The time-budgeted slices take the shown rows too.
+        let mut timed = CommitSearch::new();
+        timed.set_query("commit 2");
+        timed.advance_within(rows, std::time::Duration::from_millis(5));
+        assert!(timed.is_caught_up(rows));
+        assert_eq!(timed.match_count(), 0, "commit 2 is hidden");
+    }
+
+    #[test]
     fn indexes_tell_themselves_apart() {
         let t = table(FORK, vec![local("feature", 0)]);
         let hidden = hiding(&[&local("feature", 0)]);
