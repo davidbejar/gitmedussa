@@ -398,7 +398,11 @@ fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppCont
     });
     assert!(run(cx, window, "pick 0").unwrap_err().contains("two"));
     assert!(run(cx, window, "pick 0 99").is_err());
+    assert!(run(cx, window, "state")
+        .unwrap()
+        .contains("picked=0 hidden=0 narrow=false"));
     assert!(run(cx, window, "pick 0 2").is_ok());
+    assert!(run(cx, window, "state").unwrap().contains("picked=2 "));
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
     let selection = graph.read_with(cx, |g, _| g.selection());
     assert!(
@@ -431,6 +435,7 @@ fn a_branch_is_hidden_by_name_and_shown_again(cx: &mut TestAppContext) {
         graph.read_with(cx, |g, _| g.refs().iter().any(|r| r.name == "feature/two"))
     });
     assert!(run(cx, window, "hide feature/one feature/two").is_ok());
+    assert!(run(cx, window, "state").unwrap().contains("hidden=2 "));
     assert_eq!(graph.read_with(cx, |g, _| g.hidden_count()), 2);
     // Hiding what is hidden already, or what is not a branch, is an error.
     assert!(run(cx, window, "hide feature/one").is_err());
@@ -456,11 +461,20 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
     });
     let width = |cx: &mut VisualTestContext| cx.debug_bounds("graph-narrow").unwrap().size.width;
     assert_eq!(f32::from(width(cx)), 44.0);
+    assert!(run(cx, window, "state").unwrap().contains("narrow=true"));
     assert!(run(cx, window, "narrow-edge 190").is_ok());
     assert_eq!(f32::from(width(cx)), 190.0);
     assert!(run(cx, window, "narrow-edge 120 190").is_ok());
     assert_eq!(f32::from(width(cx)), 120.0);
     assert!(run(cx, window, "narrow-edge x").is_err());
+    // With the left panel collapsed to its strip the graph starts at the strip's edge, and the
+    // edge is found there.
+    assert!(run(cx, window, "narrow-edge 44 120").is_ok());
+    assert!(run(cx, window, "left off").is_ok());
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().origin.x);
+    assert_eq!(left, scenes::STRIP_W);
+    assert!(run(cx, window, "narrow-edge 160").is_ok());
+    assert_eq!(f32::from(width(cx)), 160.0);
     let _ = std::fs::remove_dir_all(&folder);
 }
 

@@ -32,9 +32,9 @@
 //! | `narrow-edge WIDTH [FROM]` | drags the right edge of the one-column graph (a diff is open) from where it stands (FROM points wide, 44 at rest) until the graph is WIDTH points wide: its labels column shows chips |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
-//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done) |
+//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph) |
 
-use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, ViewKind};
+use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selection, ViewKind};
 use gitmedussa_core::{ObjectId, RefKind};
 use gpui::AppContext as _;
 use gpui::{
@@ -275,7 +275,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "pick" => {
             let rows = rest
                 .split_whitespace()
-                .map(|row| number(row))
+                .map(number)
                 .collect::<Result<Vec<u32>, String>>()?;
             if rows.len() < 2 {
                 return Err("pick needs two or more rows".to_string());
@@ -693,8 +693,16 @@ pub fn apply(
                 let blame = main
                     .history_file_view()
                     .map_or("none".to_string(), |view| format!("{:?}", view.read(cx).blame_status()));
+                let (picked, hidden, narrow) = main.graph().map_or((0, 0, false), |graph| {
+                    let graph = graph.read(cx);
+                    let picked = match graph.selection() {
+                        Some(Selection::Several(comparison)) => comparison.count,
+                        _ => 0,
+                    };
+                    (picked, graph.hidden_count(), graph.is_narrow())
+                });
                 Ok(format!(
-                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={}",
+                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={} picked={} hidden={} narrow={}",
                     main.load_finished(),
                     main.commits_loaded(),
                     main.has_diff(),
@@ -708,6 +716,9 @@ pub fn apply(
                     blame.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("none"),
                     main.left_panel_open(cx),
                     main.tabs().len(),
+                    picked,
+                    hidden,
+                    narrow,
                 ))
             })
             .map_err(gone)?,
@@ -720,12 +731,24 @@ pub fn apply(
 /// real window's layout on the test platform (`tests/screenshot_scenes.rs` checks it against the
 /// drawn rows), so a change of the layout that moves the rows fails that test.
 pub const LIST_TOP: f32 = 130.0;
+/// The width of the left panel's strip, which is all that is left of it when it is collapsed: the
+/// graph starts there.
+pub const STRIP_W: f32 = 28.0;
 /// How far inside a row's left edge the rig clicks: on the row, away from the chips and the avatar.
 pub const ROW_CLICK_X: f32 = 120.0;
 /// The height of a row of the graph (`graph::geometry::ROW_H`, which the library does not export).
 pub const ROW_H: f32 = 34.0;
 /// The edge of the one-column graph is 6 points wide and inside its right end: press 3 points in.
 const EDGE_GRAB: f32 = 4.0;
+
+/// The x of the left edge of the graph: the left panel's width, or its strip when it is collapsed.
+fn graph_left(main: &MainView, cx: &App) -> f32 {
+    if main.left_panel_open(cx) {
+        f32::from(main.left_panel_width(cx))
+    } else {
+        STRIP_W
+    }
+}
 
 fn modifiers_of(secondary: bool, shift: bool, cx: &App) -> Modifiers {
     let mut modifiers = if secondary {
@@ -777,7 +800,7 @@ fn pick_rows(rows: &[u32], window: WindowHandle<MainView>, cx: &mut App) -> Resu
             let graph = main.graph().ok_or("no repository is shown")?;
             let graph = graph.read(cx);
             Ok::<_, String>((
-                f32::from(main.left_panel_width(cx)),
+                graph_left(main, cx),
                 usize::from(graph.has_wip_row()),
                 graph.scroll_top(),
                 graph.row_count(),
@@ -824,7 +847,7 @@ fn drag_narrow_edge(
         .update(cx, |main, _, cx| {
             let graph = main.graph().ok_or("no repository is shown")?;
             let graph = graph.read(cx);
-            Ok::<_, String>((f32::from(main.left_panel_width(cx)), graph.is_narrow()))
+            Ok::<_, String>((graph_left(main, cx), graph.is_narrow()))
         })
         .map_err(|_| "the window is closed".to_string())??;
     if !narrow {
