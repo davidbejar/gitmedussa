@@ -1010,7 +1010,13 @@ impl GraphView {
                 Selection::Wip if modifiers.shift && self.row_count() > 0 => Some(0),
                 _ => None,
             };
-            match (row, self.anchor) {
+            // One selected commit is the anchor wherever it now is: a rebuild, a hide and the
+            // uncommitted row's going move it without a click.
+            let anchor = match self.selected {
+                Some(Selection::Commit(only)) => Some(only),
+                _ => self.anchor,
+            };
+            match (row, anchor) {
                 (Some(row), Some(anchor)) if modifiers.shift => self.pick_range(anchor, row, cx),
                 (Some(row), _) if !modifiers.shift => self.toggle_row(row, cx),
                 (None, _) => {}
