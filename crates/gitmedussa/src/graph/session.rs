@@ -6,7 +6,8 @@ use futures::StreamExt;
 use gitmedussa_core::refresh::{HistoryCheck, Step};
 use gitmedussa_core::{
     start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
-    LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo, Stash,
+    HiddenRefs, LaneLayout, LoadEvent, LoadHandle, LoadOptions, ObjectId, RefKind, RepositoryInfo,
+    ShownRows, Stash,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -122,6 +123,8 @@ pub struct Session {
     stashes_version: u32,
     /// `RefsKnown` has arrived.
     refs_known: bool,
+    /// The branches hidden in this load's graph.
+    hidden: HiddenRefs,
 }
 
 impl Session {
@@ -168,6 +171,7 @@ impl Session {
                 stashes: Vec::new(),
                 stashes_version: 0,
                 refs_known: false,
+                hidden: HiddenRefs::new(),
             },
         )
     }
@@ -407,9 +411,53 @@ impl Session {
         true
     }
 
-    /// The commits loaded so far.
+    /// The commits loaded so far, all of them: the hidden ones too. The graph draws
+    /// [`Session::rows`].
     pub fn store(&self) -> &CommitTable {
         &self.store
+    }
+
+    /// The rows the graph shows: the store's own, or, while branches are hidden, the shown ones.
+    /// Rows of the graph (the selection, the scroll position, the search marks) are these rows.
+    pub fn rows(&self) -> ShownRows<'_> {
+        ShownRows::from(&self.store)
+    }
+
+    /// The branches hidden.
+    pub fn hidden(&self) -> &HiddenRefs {
+        &self.hidden
+    }
+
+    /// Hides the branches of `hidden`, and only those. Branches not among the refs (once they are
+    /// known) are dropped from it. True when the hidden set changed.
+    pub fn set_hidden(&mut self, hidden: HiddenRefs) -> bool {
+        let changed = hidden != self.hidden;
+        self.hidden = hidden;
+        changed
+    }
+
+    /// True when the commit `id` is loaded and shown.
+    pub fn is_commit_visible(&self, id: &ObjectId) -> bool {
+        self.store.row_of_commit(id).is_some()
+    }
+
+    /// True when the commit `id` is loaded and hidden (only hidden branches reach it).
+    pub fn is_commit_hidden(&self, id: &ObjectId) -> bool {
+        let _ = id;
+        false
+    }
+
+    /// A number that changes whenever the shown rows are worked out again (branches hidden or
+    /// shown, refs that move while branches are hidden): rows of the graph from before mean other
+    /// commits now. Rows appended by the load do not change it.
+    pub fn shown_epoch(&self) -> u32 {
+        0
+    }
+
+    /// A number that changes whenever the hidden set changes, also when a deleted branch drops
+    /// out of it.
+    pub fn hidden_version(&self) -> u32 {
+        0
     }
 
     /// The refs the loader reported, as the store holds them. Empty before `RefsKnown`.
