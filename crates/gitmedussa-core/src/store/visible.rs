@@ -342,6 +342,15 @@ impl VisibleRows {
             .unwrap_or_default()
     }
 
+    /// Takes over `other`, an index of the same table built later (new refs), when it shows the
+    /// same rows: its labels and its hidden set come over, and this index keeps its identity, so
+    /// that what was worked out on its rows (the layout, the search) stays good. False, and
+    /// nothing changed, when the rows differ.
+    pub fn adopt(&mut self, other: VisibleRows) -> bool {
+        let _ = other;
+        false
+    }
+
     /// The heap bytes held (allocated).
     pub fn heap_bytes(&self) -> usize {
         self.rows.capacity() * size_of::<RowIndex>()
@@ -917,6 +926,32 @@ mod tests {
         timed.advance_within(rows, std::time::Duration::from_millis(5));
         assert!(timed.is_caught_up(rows));
         assert_eq!(timed.match_count(), 0, "commit 2 is hidden");
+    }
+
+    #[test]
+    fn an_index_of_the_same_rows_hands_over_its_labels_and_keeps_the_identity() {
+        let feature = local("feature", 0);
+        let hidden = hiding(&[&feature]);
+        let before = table(FORK, vec![feature.clone(), checked_out("main", 1)]);
+        let mut index = VisibleRows::build(&before, &hidden);
+        let id = index.id();
+        // A tag on a shown commit: the same rows, other labels.
+        let after = table(
+            FORK,
+            vec![feature.clone(), checked_out("main", 1), tag("v1", 3)],
+        );
+        assert!(index.adopt(VisibleRows::build(&after, &hidden)));
+        assert_eq!(index.id(), id);
+        assert_eq!(shown(&index), [1, 3, 4]);
+        assert_eq!(names(index.labels(1)), ["v1"]);
+        // A tag on a hidden commit: other rows, nothing handed over.
+        let other = table(
+            FORK,
+            vec![feature.clone(), checked_out("main", 1), tag("v1", 2)],
+        );
+        assert!(!index.adopt(VisibleRows::build(&other, &hidden)));
+        assert_eq!(index.id(), id);
+        assert_eq!(shown(&index), [1, 3, 4]);
     }
 
     #[test]

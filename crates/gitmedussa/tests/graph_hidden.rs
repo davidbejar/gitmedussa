@@ -312,6 +312,38 @@ fn a_selected_commit_that_stays_shown_stays_selected_at_its_new_row(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_selected_commit_whose_parents_move_tells_the_details_panel(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    // Commit 0 stays at row 0; its parent, commit 2, moves from row 2 to row 1.
+    t.select(0);
+    assert!(t.hide(&feature()));
+    assert_eq!(t.selection(), Some(Selection::Commit(0)));
+    assert_eq!(*t.refresh.borrow(), [RefreshEvent::RowsMoved]);
+    let parent = |t: &mut Shown<'_>| {
+        t.graph
+            .update(t.cx, |g, _| g.commit_summary(0))
+            .and_then(|summary| summary.parents[0].row)
+    };
+    assert_eq!(parent(&mut t), Some(shown_row(2)));
+    t.refresh.borrow_mut().clear();
+    assert!(t.show_all());
+    assert_eq!(*t.refresh.borrow(), [RefreshEvent::RowsMoved]);
+    assert_eq!(parent(&mut t), Some(2));
+}
+
+#[gpui::test]
+fn two_changes_between_two_frames_keep_the_top_row(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    t.scroll_to(100);
+    t.graph.update(t.cx, |g, cx| {
+        assert!(g.hide(&feature(), cx));
+        assert!(g.show_all(cx));
+    });
+    t.settle();
+    assert_eq!(t.top(), 100. * ROW_H);
+}
+
+#[gpui::test]
 fn a_selected_commit_that_is_hidden_is_deselected(cx: &mut TestAppContext) {
     let mut t = show(cx);
     t.select(5);
@@ -505,6 +537,36 @@ fn a_rebuild_keeps_the_hidden_branches(cx: &mut TestAppContext) {
     assert_eq!(t.rows(), total - HIDDEN_ROWS);
     assert_eq!(t.selected_id(), Some(oid(60)));
     assert_eq!(t.selection(), Some(Selection::Commit(shown_row(60))));
+}
+
+#[gpui::test]
+fn a_rebuild_whose_refs_come_late_stays_frozen_until_they_come(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    assert!(t.hide(&feature()));
+    t.select(shown_row(60));
+    let top = t.top();
+    // The loader sends the batches and the refs in either order: here the batches first.
+    let total = TOTAL - 1;
+    let (tx, s) = session(commits(0, total));
+    t.graph.update(t.cx, |g, cx| g.rebuild(s, cx));
+    t.settle();
+    assert!(
+        t.graph.read_with(t.cx, |g, _| g.is_frozen()),
+        "without the refs the rows shown are not known"
+    );
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![main_branch(), feature()]))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total,
+        stashes_unresolved: false,
+    })
+    .unwrap();
+    t.settle();
+    assert!(!t.graph.read_with(t.cx, |g, _| g.is_frozen()));
+    assert_eq!(t.rows(), total - HIDDEN_ROWS);
+    assert_eq!(t.selected_id(), Some(oid(60)));
+    assert_eq!(t.selection(), Some(Selection::Commit(shown_row(60))));
+    assert_eq!(t.top(), top);
 }
 
 #[gpui::test]

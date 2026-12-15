@@ -197,6 +197,25 @@ fn refs_that_move_while_a_branch_is_hidden_move_the_shown_rows() {
 }
 
 #[test]
+fn refs_that_leave_the_shown_rows_as_they_are_keep_them() {
+    let mut session = fork_session();
+    session.set_hidden(hiding(&[feature()]));
+    let epoch = session.shown_epoch();
+    // A tag on a shown commit, the base: the rows stay, a label comes.
+    let mut refs = fork_refs();
+    refs.push(GitRef {
+        kind: gitmedussa_core::RefKind::Tag,
+        name: "v1".into(),
+        target: oid(3),
+        is_checked_out: false,
+    });
+    session.set_refs(refs);
+    assert_eq!(shown_ids(&session), [oid(1), oid(3), oid(4)]);
+    assert_eq!(session.shown_epoch(), epoch);
+    assert_eq!(session.rows().labels(1)[0].name, "v1");
+}
+
+#[test]
 fn labels_of_hidden_branches_are_not_on_the_rows() {
     let mut session = fork_session();
     session.set_hidden(hiding(&[branch("main", 1, true)]));
