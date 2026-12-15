@@ -8,7 +8,7 @@ Iteration 6 (the first further feature iteration of milestone 1; version 0.6.0) 
 
 **Demo.** Select two commits in the graph and see one diff from the older to the newer. Hide a branch, or solo it, and see the graph shrink, then bring everything back with "Show all". Hover an avatar and read the author and the co-authors. Move through the graph with J and K and the first and last keys, and through the files of a commit with the arrow keys.
 
-**Go.** Not given when this page was written (2026-12-15). The interview is finished and the work packages have been explained; the iteration starts only on the maintainer's explicit go. It will run on the branch `iteration/6-<name>`, cut from main, with work branches `it6/<name>`, each in its own worktree. The version is 0.6.0, in the workspace `Cargo.toml` only; a release follows only on the maintainer's word. The mockups, drawn before any code, are in [the iteration 6 mockups](../../design/mockup-iteration-6/README.md).
+**Go.** Given on 2026-12-15, with the words "go, I will need you to pause at 8pm." The interview was finished and the work packages had been explained. The iteration paused at 20:00 and resumed at 23:03, when the maintainer said "continue". It ran on the branch `iteration/6-selection-hide-solo`, cut from main, with work branches `it6/<name>`, each in its own worktree. The version is 0.6.0, in the workspace `Cargo.toml` only; a release follows only on the maintainer's word. The mockups, drawn before any code, are in [the iteration 6 mockups](../../design/mockup-iteration-6/README.md).
 
 **The split.** On 2026-12-15 the maintainer split the further feature iterations into two ([ADR-0127](../../decisions/adr/0127-number-the-second-further-feature-iteration-0-7-0.md)). Iteration 6, version 0.6.0, holds the graph work and all the building that follows from the design records settled that day, the blame changes included. The second, version 0.7.0, holds: view all files, the diff tab width, copy a selection, zoom, the window's size and position, "Open file" and "Show in Finder", and the "Uncommitted changes" row as the newest end of a multi-selection (pairs and consecutive runs).
 
@@ -47,7 +47,7 @@ Iteration 6 (the first further feature iteration of milestone 1; version 0.6.0) 
 
 ## Iteration 6 outcome
 
-Written on 2026-12-16. The iteration is built and waits for the maintainer's merge; the pull request is not opened by this page. The work ran on the branch `iteration/6-selection-hide-solo`, cut from `main` at `ce21d58`, and was built on small branches `it6/<name>`, each reviewed by a second subagent and merged into the iteration branch by a Haiku subagent. The tip at the benchmark is `0db89f31`. The merge commits below are the first-parent merges of the branch, read from `git log --first-parent ce21d58..0db89f31`. Version 0.6.0 is in the workspace `Cargo.toml`. Nothing is merged into `main`, tagged or released: the maintainer does that, and only on his word. The guide's pictures were **not** taken (see "Not done").
+Written on 2026-12-16. The iteration is built and waits for the maintainer's merge; the pull request is not opened by this page. The work ran on the branch `iteration/6-selection-hide-solo`, cut from `main` at `ce21d58`, and was built on small branches `it6/<name>`, each reviewed by a second subagent and merged into the iteration branch by a Haiku subagent. The tip at the benchmark is `0db89f31`. The merge commits below are the first-parent merges of the branch, read from `git log --first-parent ce21d58..0db89f31`. Version 0.6.0 is in the workspace `Cargo.toml`. Nothing is merged into `main`, tagged or released: the maintainer does that, and only on his word. The guide's pictures were **not** taken (see "Not done"). **One flag for the maintainer:** the scroll frame times are worse than in 0.5.1 (see "Frame timing: flagged" below).
 
 **What was built.** The packages, in the order they were merged. "Author / reviewer" is the model of each, from the commits' `Co-Authored-By` lines and the packages' reports.
 
@@ -64,7 +64,7 @@ Written on 2026-12-16. The iteration is built and waits for the maintainer's mer
 | 3 | Selecting several commits and the diff from the oldest to the newest. Five defects fixed in review (selection across a rebuild, a click on a frozen row, a stale anchor, a late answer, the new repository inheriting a selection) | Opus / Opus | `1e08769` |
 | 5 | Keys: J and K, first and last row, page keys, and the keys of the three file lists | Sonnet / Sonnet | `0861a87` |
 | 6 | Hover tooltips for authors, co-authors and labels, and the Co-authors line of the details panel | Sonnet / Sonnet | `c237da8` |
-| 11 (text) | The user guide, the README and the records "As built" for 0.6.0 | Opus / Sonnet | `754b1c2` |
+| 11 (text) | The user guide, the README and the records "As built" for 0.6.0 | Opus (one commit by Sonnet) / Sonnet | `754b1c2` |
 | 12 | The benchmark records hide, solo, show all, the memory while branches are hidden and the blame lane lookup | Sonnet / Sonnet | `0db89f3` |
 
 Package 11b, the guide's pictures, is not merged (see below). The counts of defects and fixes in the table are those the packages' authors and reviewers reported to the main agent; they are not counted again from the history. The full test suite passed at every review; it ran 4,623 passed at package 3's review, and the later runs passed in full. The CI of the iteration branch passed on its last merge.
@@ -83,7 +83,7 @@ What the user gets:
 |---|---|---|---|
 | First rows drawn, warm start | under 350 ms | median 229 ms, worst of 10 launches 273 ms: PASS | median 217.5, worst 242 |
 | Idle memory | under 120 MB | median 79.3 MB, worst of 3 runs 79.4 MB: PASS | median 78.4, worst 79.2 |
-| Memory growth after five minutes of scrolling | under 10% | 1.0 % (104.6 MB to 105.7 MB): PASS | recorded in its summary |
+| Memory growth after five minutes of scrolling | under 10% | 1.0 % (104.6 MB to 105.7 MB): PASS | 0.8 % (107.0 MB to 107.8 MB) |
 
 Against 0.5.1: the first-rows median is 11.8 ms slower (+5.4 %), the idle memory on the dataset is 0.9 MB higher (+1.2 %). The empty window to first frame is 208.5 ms (0.5.1: 200.4 ms) and the empty window's idle footprint 61.4 MB (61.3 MB).
 
@@ -104,11 +104,33 @@ Recorded, not gated (decision of the interview of 2026-12-15), three launches of
 
 State plainly: **a hide or a solo call takes about 30 ms in the window, against about 10 ms measured for the engine alone in a test.** At 120 Hz one click costs three to five frames (the frame is 8.3 ms). This is flagged for the maintainer; it is not a gate, and it was not looked into. On this dataset a hide removes 35 rows of 100,000 (0.035 %) and a solo 913 (0.913 %), because most commits are reached by `HEAD` or by a tag, which stay shown: the figures are the cost of working out the rows shown again, not of drawing many fewer rows. The blamed commits of the long file are all on the trunk, so the lane lookup is measured on the easy case; a blame spread over many side branches is not measured.
 
-Other recorded figures, with the figures of iteration 5 where the pattern has them (iteration 5 in brackets): search for a common word settled in a median of 202.2 ms (187.1); three tabs idle used a median of 106.8 MB (106.8), of which one run on the high window-buffer level read 122.9 MB; first rows with restored tabs were 238.7 ms (256.5); the file history on the long file: first entry 49.5 ms (51.0), full list 388.4 ms (382.5), text 51.7 ms (51.7), first blame result 342.7 ms (333.8), complete blame 1,242.6 ms (1,219.1), idle memory with the history open 100.3 MB on the high level (103.3, also on the high level); change on disk to the view 347.2 ms. The scroll frame median stayed at 8.3 ms, p95 10.6 ms (iteration 5: 12.5; 0.5.1: 8.5), p99 14.6 ms (16.6; 10.8).
+Other recorded figures, with the figures of iteration 5 where the pattern has them (iteration 5 in brackets): search for a common word settled in a median of 202.2 ms (187.1); three tabs idle used a median of 106.8 MB (106.8), of which one run on the high window-buffer level read 122.9 MB; first rows with restored tabs were 238.7 ms (256.5); the file history on the long file: first entry 49.5 ms (51.0), full list 388.4 ms (382.5), text 51.7 ms (51.7), first blame result 342.7 ms (333.8), complete blame 1,242.6 ms (1,219.1), idle memory with the history open 100.3 MB on the high level (103.3, also on the high level); change on disk to the view 347.2 ms. The scroll frame median stayed at 8.3 ms; p95 and p99 are in "Frame timing: flagged" below.
 
-Read honestly from the comparison table of the summary:
+#### Frame timing: flagged for the maintainer
 
-- The single scroll launch's first rows were 248.5 ms against 210.7 ms in 0.5.1 (+17.9 %), and its frame p95 and p99 are higher than in 0.5.1 (10.6 against 8.5 ms, 14.6 against 10.8 ms). That is one launch and not a gate; it was not repeated. The ten gated first-rows launches moved by +5.4 % only. The run was made on a machine with a load average of 3.6 at the start, not an idle one.
+The process says a clear drop in frame timing from the previous iteration is flagged in the report. **This is that flag.** While scrolling the 100,000-commit history, the frames are slower than in 0.5.1 at the 95th and 99th percentile. It is not a gate and it fails nothing. All figures are from the summaries, one scroll launch each (about 35,000 frames), milliseconds per frame, 120 Hz (one frame is 8.33 ms).
+
+| Scroll frame timing | Iteration 5 (0.5.0) | Fix round 0.5.1 | Iteration 6 (0.6.0) | 0.6.0 against 0.5.1 |
+|---|---|---|---|---|
+| Frames measured | 34,777 | 35,849 | 35,456 | |
+| Median | 8.3 | 8.3 | 8.3 | same |
+| p95 | 12.5 | 8.5 | 10.6 | +2.1 (+24.6 %) |
+| p99 | 16.6 | 10.8 | 14.6 | +3.8 (+35.0 %) |
+| Worst frame | 33.4 | 47.4 | 33.2 | better |
+| Frames over 8.33 ms | 53.8 % | 55.8 % | 51.9 % | 3.9 points fewer |
+| Frames over 16.67 ms | 0.8 % | 0.1 % | 0.4 % | four times as many |
+| First rows of the scroll launch | 280.6 | 210.7 | 248.5 | +37.8 (+17.9 %) |
+
+Read plainly: the median is unchanged and the share of frames over 8.33 ms is lower. But the slow end moved the wrong way: p95 and p99 rose and frames over 16.67 ms (two missed frames at 120 Hz) went from 0.1 % to 0.4 %. 0.6.0 sits between 0.5.0 and 0.5.1: better than iteration 5, worse than the fix round. The scroll launch's first rows (a single launch, not the ten gated ones) were 37.8 ms slower than in 0.5.1, though 32.1 ms faster than in iteration 5.
+
+- It is **one launch** per result. It was not repeated in the official run.
+- The discarded, unofficial run the same night (see above) showed the same p95 and p99, 10.6 and 14.6 ms (the main agent's account; that run is not in the repository). Two runs agree, so the drop is probably real and not noise.
+- Its cause has **not been looked for.** Nothing was profiled and no change was tried.
+- Candidates only, not findings. This iteration added to what the graph does for each frame or row: the per-row check of whether a row is in the multi-selection; the mouse-move and mouse-exit listeners of the tooltip in the graph's measuring canvas (`graph/view/hover.rs`), and the edge-drag listeners (`graph/view/edges.rs`); the right-click handlers on branch label chips; the `ShownRows` adapter between the table and the visible-rows index, used on every row read; the dimming of hidden rows; the blame lane lookup is not on this path (it runs when blame arrives).
+- The ten gated first-rows launches moved by +5.4 % only, and the load average at the start of this run (3.6) was lower than at 0.5.1 (5.9) and iteration 5 (5.8), so a busy machine is not an obvious explanation.
+
+Other readings of the summary:
+
 - The idle memory with branches hidden is about 3 MB above the plain idle run (82.2 against 79.3 MB). It was read on the low window-buffer level, as the idle runs were.
 
 **Windows.** Nothing of this iteration was tried on Windows beyond CI. CI (`.github/workflows/ci.yml`) builds, runs the format, clippy and test checks and builds the release for macOS on Apple Silicon, Windows x64 and Windows ARM64; it passed on the iteration branch. It cannot see how anything looks or feels. The Windows-only keys Ctrl+Home and Ctrl+End are only parse-tested.
@@ -132,6 +154,7 @@ The maintainer has answered none of these, except that solo "just hides all the 
 *Hide and solo*
 
 - A hide or solo call takes about 30 ms in the window: accept, or look for the difference from the engine's 10 ms? (see the benchmark)
+- The scroll frame times are worse than in 0.5.1 (p95 10.6 against 8.5 ms, p99 14.6 against 10.8 ms; see "Frame timing: flagged"): look for the cause before the release, or accept? Meanwhile: nothing was looked at.
 - In the finder only "Show all branches" exists (Hide and Solo need a branch to act on).
 - Menu icons are muted (the mockup tints Solo green); the label chips sit above the id and parents grid; a partly hidden remote's eye shows open and hides the rest.
 - While the hidden-commit dialog is open the finder keys are ignored and About closes it as "Keep hidden".
@@ -191,4 +214,4 @@ Disclosed by the authors and reviewers.
 
 ### Process notes
 
-The iteration was paused at 20:00 on 2026-12-15 at the maintainer's request and resumed at 23:03. The disk filled at 18:42, from the build folders of fifteen worktrees: two packages stopped for minutes and nothing was lost; build folders are now deleted as each package finishes. The first briefs did not say where `cargo` is.
+The iteration was paused at 20:00 on 2026-12-15 at the maintainer's request and resumed at 23:03, when the maintainer said "continue". The disk filled at 18:42, from the build folders of fifteen worktrees: two packages stopped for minutes and nothing was lost; build folders are now deleted as each package finishes. The first briefs did not say where `cargo` is.
