@@ -327,6 +327,51 @@ fn escape_keeps_the_branches_hidden(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_click_outside_the_card_keeps_the_branches_hidden(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert!(dialog(&rig, cx).is_some());
+    cx.simulate_click(gpui::point(gpui::px(6.), gpui::px(6.)), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.selected_commit_id()), None);
+}
+
+#[gpui::test]
+fn the_keys_that_open_the_finder_do_nothing_behind_the_dialog(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert!(dialog(&rig, cx).is_some());
+    cx.simulate_keystrokes("secondary-p");
+    cx.run_until_parked();
+    assert!(
+        rig.main.read_with(cx, |m, _| m.finder_view().is_none()),
+        "no finder opens behind the dialog"
+    );
+    assert!(dialog(&rig, cx).is_some(), "the dialog stays");
+    cx.simulate_keystrokes("secondary-shift-p");
+    cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.finder_view().is_none()));
+    assert!(dialog(&rig, cx).is_some());
+}
+
+#[gpui::test]
+fn the_about_action_replaces_the_dialog_and_keeps_the_branches_hidden(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert!(dialog(&rig, cx).is_some());
+    cx.update(|window, cx| window.dispatch_action(Box::new(gitmedussa::About), cx));
+    cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.about_card().is_some()));
+    assert_eq!(dialog(&rig, cx), None, "one dialog at a time");
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+}
+
+#[gpui::test]
 fn a_jump_to_a_shown_commit_opens_no_dialog(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     hide_feature(&rig, cx);
