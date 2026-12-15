@@ -152,6 +152,17 @@ pub fn row_ops_from(
                         emit(line(horizontal_line(from_x + dir * ELBOW, to_x, scale)));
                     }
                     EdgeKind::FromNode => {
+                        // A stash's elbow leaves the lane at the middle of the row, above the
+                        // root of the snake's body: a short piece of the lane joins the two.
+                        if let Some(top) = stash_top {
+                            emit(line(vertical_line(
+                                edge.from_lane,
+                                mid - LINE_W / 2.,
+                                top + LINE_W,
+                                false,
+                                scale,
+                            )));
+                        }
                         // Along the middle from the node, bend, then down the new lane.
                         emit(line(horizontal_line(from_x, to_x - dir * ELBOW, scale)));
                         emit(Op::Curve {
