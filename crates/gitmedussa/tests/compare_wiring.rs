@@ -137,3 +137,26 @@ fn back_to_one_commit_asks_for_its_details_as_before(cx: &mut TestAppContext) {
     );
     assert_eq!(shown_comparison(&rig, cx), None);
 }
+
+#[gpui::test]
+fn a_file_of_a_comparison_opens_at_the_newest_end_compared_with_the_oldest(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let (generation, _) = compares(&rig)[0];
+    let selected = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = selected.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&rig.panel, move |_, e: &gitmedussa::FileSelected, _| {
+            seen.borrow_mut().push((e.commit, e.first_parent));
+        })
+        .detach();
+    });
+    rig.details_reply(cx, generation, DetailsReply::Ends(ends()));
+    rig.details_reply(cx, generation, DetailsReply::FilesFinal(files(true)));
+    click(cx, "details-row-0");
+    assert_eq!(selected.borrow().clone(), vec![(oid(2), Some(oid(5)))]);
+    assert_eq!(rig.log().last_file().1.commit, oid(2));
+}
