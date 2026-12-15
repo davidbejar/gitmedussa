@@ -160,3 +160,18 @@ fn a_file_of_a_comparison_opens_at_the_newest_end_compared_with_the_oldest(
     assert_eq!(selected.borrow().clone(), vec![(oid(2), Some(oid(5)))]);
     assert_eq!(rig.log().last_file().1.commit, oid(2));
 }
+
+#[gpui::test]
+fn every_selected_commit_is_washed_in_the_one_column_graph(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let (generation, _) = compares(&rig)[0];
+    rig.details_reply(cx, generation, DetailsReply::FilesFinal(files(true)));
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\nb\n", "a\nB\n"));
+    assert!(rig.has_diff(cx));
+    assert!(cx.debug_bounds("narrow-row-2-selected").is_some());
+    assert!(cx.debug_bounds("narrow-row-5-selected").is_some());
+    assert!(cx.debug_bounds("narrow-row-3-selected").is_none());
+}
