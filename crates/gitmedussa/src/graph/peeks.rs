@@ -114,6 +114,7 @@ impl Peeks {
     }
 
     /// The commit `who` wants, if any.
+    #[cfg(test)]
     pub fn wanted(&self, who: Asker) -> Option<ObjectId> {
         match who {
             Asker::Hover => self.hover,
@@ -122,6 +123,7 @@ impl Peeks {
     }
 
     /// True while a request has been sent and not answered.
+    #[cfg(test)]
     pub fn in_flight(&self) -> bool {
         self.flight.is_some()
     }
