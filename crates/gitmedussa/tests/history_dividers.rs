@@ -12,7 +12,7 @@ use file_view_common::*;
 use gitmedussa::{HistoryView, ViewKind, SAVE_PAUSE};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
-use gpui::{point, px, size, Pixels, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Hsla, Modifiers, Pixels, TestAppContext, VisualTestContext};
 use session_common::{counting_writer, writes, TempDir};
 use std::time::Duration;
 
@@ -285,6 +285,71 @@ fn blaming(cx: &mut TestAppContext, lines: u32) -> (Fv, &mut VisualTestContext, 
         feed.commit(29, "Ada Lovelace", "a.rs", &[(0, lines)]),
     );
     (fv, cx, feed)
+}
+
+/// The painted 1 px quads in the border colour (`#2e333c`) that are as high as the gutter's
+/// strip, as (left, top, height) in points.
+fn border_lines(cx: &mut VisualTestContext) -> Vec<(f32, f32, f32)> {
+    let colour = Hsla::from(gpui::rgb(0x2e333c));
+    let strip_h = f32::from(cx.debug_bounds(GUTTER_STRIP).expect("the strip").size.height);
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                q.background.as_solid().is_some_and(|c| {
+                    (c.h - colour.h).abs() < 0.01
+                        && (c.s - colour.s).abs() < 0.01
+                        && (c.l - colour.l).abs() < 0.01
+                })
+            })
+            .map(|q| {
+                let b = q.bounds;
+                (
+                    b.origin.x.0 / scale,
+                    b.size.width.0 / scale,
+                    b.origin.y.0 / scale,
+                    b.size.height.0 / scale,
+                )
+            })
+            .filter(|(_, w, _, h)| (w - 1.).abs() < 0.01 && (h - strip_h).abs() < 0.6)
+            .map(|(l, _, t, h)| (l, t, h))
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn the_gutter_edge_shows_a_one_px_line_at_rest_and_the_accent_line_under_the_pointer(
+    cx: &mut TestAppContext,
+) {
+    let (_fv, cx, _) = blaming(cx, 100);
+    let gutter = cx.debug_bounds(GUTTER).unwrap();
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(point(px(2.), px(2.)), None, none);
+    cx.run_until_parked();
+    // On the first pixel after the gutter's colour band, which the strip covers.
+    let lines = border_lines(cx);
+    assert!(
+        lines
+            .iter()
+            .any(|(left, ..)| (left - f32::from(gutter.right())).abs() < 0.01),
+        "{lines:?} against the gutter's right edge {:?}",
+        gutter.right()
+    );
+    // It takes no layout width: the gutter keeps its width.
+    assert_eq!(width(cx, GUTTER), 248.);
+    // Under the pointer the accent line takes its place.
+    let strip = centre(cx, GUTTER_STRIP);
+    cx.simulate_mouse_move(strip, None, none);
+    cx.run_until_parked();
+    let lines = border_lines(cx);
+    assert!(
+        !lines
+            .iter()
+            .any(|(left, ..)| (left - f32::from(gutter.right())).abs() < 0.01),
+        "{lines:?}"
+    );
 }
 
 #[gpui::test]
