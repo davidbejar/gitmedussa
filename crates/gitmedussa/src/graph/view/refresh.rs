@@ -470,7 +470,8 @@ impl GraphView {
     }
 
     /// A press on commit row `row`, the `click_count`th of a run of clicks: see `press_row`; on
-    /// a frozen row it selects its commit once loaded.
+    /// a frozen row a plain press selects its commit once loaded, and a Cmd- or Shift-press does
+    /// nothing.
     pub(super) fn click_commit(
         &mut self,
         row: RowIndex,
@@ -479,8 +480,15 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(frozen) = self.frozen.as_mut() else {
+        if self.frozen.is_none() {
             self.press_row(Selection::Commit(row), click_count, modifiers, window, cx);
+            return;
+        }
+        // A Cmd- or Shift-click on a picture of the old rows changes nothing: the rows it would
+        // add are not loaded yet, and the selection it would add to is kept by commit.
+        let modified = modifiers.shift || modifiers.secondary(cx);
+        let Some(frozen) = self.frozen.as_mut().filter(|_| !modified) else {
+            window.focus(&self.focus, cx);
             return;
         };
         if let Some(id) = frozen.id(row) {
