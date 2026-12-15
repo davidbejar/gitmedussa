@@ -25,7 +25,9 @@
 //!   process ([`ObjectReader`] starts one by itself after a failure); if that fails too, the
 //!   answer is absent, and the next request starts afresh. A missing object, or one that is not
 //!   a commit, is absent at once. A `git` that goes silent is stopped by the watchdog as a
-//!   refresh's would be ([`RunOrigin::Refresh`]): a hover never asks the user anything.
+//!   refresh's would be ([`RunOrigin::Refresh`]): a hover never asks the user anything. That
+//!   holds for the reads only: the runs of the opener itself are watched under the origin of
+//!   the [`Git`](crate::Git) it uses (see [`PeekReader::new`]).
 //! - **Closing.** Dropping the [`PeekReader`] sets a flag, cancels the read in flight and wakes
 //!   the thread: it never waits. The thread then drops its reader (which closes its `cat-file`,
 //!   up to 200 ms there) and, last, the sink: a receiver whose channel disconnects knows the
@@ -129,6 +131,12 @@ impl PeekReader {
     /// A reader that opens its repository with `open` on its own thread (called again by the next
     /// request if it failed) and sends every answer to `sink`, which returns `false` when nobody
     /// listens any more. Starts nothing: the thread starts with the first request.
+    ///
+    /// The reader makes the repository `open` returns run as a refresh, but the runs `open`
+    /// makes itself are watched under the origin of its own [`Git`](crate::Git), and a drop of
+    /// the reader cannot stop them. So that a hover never asks the user anything, `open` should
+    /// use a `git` already checked (not [`Git::start`](crate::Git::start), whose `git --version`
+    /// is always the user's) with [`Git::with_origin`](crate::Git::with_origin)`(RunOrigin::Refresh)`.
     pub fn new(
         open: impl FnMut() -> Result<Repository> + Send + 'static,
         sink: impl FnMut(PeekEvent) -> bool + Send + 'static,
