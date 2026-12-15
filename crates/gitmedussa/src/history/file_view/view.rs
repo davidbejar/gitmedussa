@@ -922,6 +922,19 @@ impl FileView {
         cx.notify();
     }
 
+    /// The graph said its rows changed: see [`Lanes::graph_event`](super::lanes::Lanes::graph_event).
+    pub fn graph_event(
+        &mut self,
+        generation: u32,
+        rows: u32,
+        loading: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lanes.graph_event(generation, rows, loading) {
+            cx.notify();
+        }
+    }
+
     /// Brings the lane colours up to date, if blame results or the graph changed since the last
     /// frame: at most once per frame, from the start of the frame.
     pub(super) fn refresh_lanes(&mut self, cx: &mut Context<Self>) {

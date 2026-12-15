@@ -85,7 +85,7 @@ pub use stash::{
     STASH_FILES_CAP,
 };
 pub use store::{
-    Advance, CommitBatch, CommitBatchBuilder, CommitSearch, CommitTable, HiddenRefs,
+    Advance, CommitBatch, CommitBatchBuilder, CommitSearch, CommitTable, HiddenRefs, IdSet,
     LoadComparison, ShownRows, VisibleRows,
 };
 pub use version::{GitVersion, ParseVersionError};

@@ -13,14 +13,14 @@
 //! map, one entry per distinct blamed commit, and nothing proportional to the lines.
 
 use gitmedussa_core::blame::BlameModel;
-use gitmedussa_core::ObjectId;
+use gitmedussa_core::{IdSet, ObjectId};
 use gpui::App;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Asks the graph for the lane colours (`0xRRGGBB`) of some commits; a commit without a lane is
 /// not in the answer.
-pub type LaneLookup = Rc<dyn Fn(&HashSet<ObjectId>, &mut App) -> HashMap<ObjectId, u32>>;
+pub type LaneLookup = Rc<dyn Fn(&IdSet, &mut App) -> HashMap<ObjectId, u32>>;
 
 /// The band of a commit that has no lane: not in the loaded graph, hidden, or reached by no ref.
 pub const NO_LANE_BAND: u32 = 0x9aa3b2;
@@ -35,6 +35,14 @@ pub struct Lanes {
     new_commits: bool,
     /// The graph changed since the last refresh: every colour is asked for again.
     graph_changed: bool,
+    /// Rows were appended and some commit had no lane: those are asked for again.
+    retry: bool,
+    /// Some blamed commit has no lane yet.
+    unresolved: bool,
+    /// The graph's `generation` as last seen.
+    generation: u32,
+    /// The rows the graph had when it was last asked.
+    asked_rows: u32,
 }
 
 impl Lanes {
@@ -54,6 +62,29 @@ impl Lanes {
         self.graph_changed = true;
     }
 
+    /// The graph said its rows changed (a `GraphEvent`): `generation` counts the loads that
+    /// replaced the rows, `rows` is how many there are, `loading` whether more may come. A new
+    /// generation asks for everything again. Rows that are only appended cannot change the lane of
+    /// a row above them, so then only the commits without a lane are asked for, and only when
+    /// the load is over or the rows grew by a quarter (at least 1,000): each ask is one pass over
+    /// the table, and a load makes a great many events. True when a refresh is due.
+    pub fn graph_event(&mut self, generation: u32, rows: u32, loading: bool) -> bool {
+        if generation != self.generation {
+            self.generation = generation;
+            self.graph_changed = true;
+            self.asked_rows = rows;
+            return true;
+        }
+        if self.unresolved && rows > self.asked_rows {
+            let step = (self.asked_rows / 4).max(1000);
+            if !loading || rows >= self.asked_rows + step {
+                self.retry = true;
+                self.asked_rows = rows;
+            }
+        }
+        self.retry
+    }
+
     /// The band of `id`: its lane's colour, or grey.
     pub fn band(&self, id: &ObjectId) -> u32 {
         self.colours
@@ -65,7 +96,7 @@ impl Lanes {
 
     /// Brings the map up to date with `model` and the graph, if anything changed.
     pub fn refresh(&mut self, model: Option<&BlameModel>, cx: &mut App) {
-        if !(self.new_commits || self.graph_changed) {
+        if !(self.new_commits || self.graph_changed || self.retry) {
             return;
         }
         let Some(model) = model else {
@@ -82,13 +113,16 @@ impl Lanes {
         let mut old = std::mem::take(&mut self.colours);
         if self.graph_changed {
             old.clear();
+        } else if self.retry {
+            old.retain(|_, colour| colour.is_some());
         }
+        self.retry = false;
         self.new_commits = false;
         self.graph_changed = false;
         let ids: Vec<ObjectId> = (0..model.commit_count() as u32)
             .filter_map(|i| model.commit(i).map(|c| c.id))
             .collect();
-        let missing: HashSet<ObjectId> = ids
+        let missing: IdSet = ids
             .iter()
             .filter(|id| !old.contains_key(*id))
             .copied()
@@ -108,5 +142,6 @@ impl Lanes {
                 (id, colour)
             })
             .collect();
+        self.unresolved = self.colours.values().any(Option::is_none);
     }
 }

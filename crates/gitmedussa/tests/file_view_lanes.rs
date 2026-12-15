@@ -304,8 +304,7 @@ fn the_lookup_of_two_thousand_commits_in_a_hundred_thousand_costs_a_few_millisec
     cx: &mut gpui::TestAppContext,
 ) {
     let (rig, cx) = open_with(cx, chain(100_000, 100_000));
-    let wanted: std::collections::HashSet<gitmedussa_core::ObjectId> =
-        (0..2_040).map(|n| oid(n * 49)).collect();
+    let wanted: gitmedussa_core::IdSet = (0..2_040).map(|n| oid(n * 49)).collect();
     let started = std::time::Instant::now();
     let found = rig
         .graph

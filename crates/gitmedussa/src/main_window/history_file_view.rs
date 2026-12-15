@@ -120,10 +120,21 @@ fn lane_colours(
     });
     view.update(cx, |view, cx| view.set_lane_lookup(Some(lookup), cx));
     let weak = view.downgrade();
-    let on_rows = cx.subscribe(graph, move |_, _, _: &GraphEvent, cx| {
-        if let Some(view) = weak.upgrade() {
-            view.update(cx, |view, cx| view.graph_changed(cx));
-        }
+    // Only the rows' count and generation are read here; the table is not scanned.
+    view.update(cx, |view, cx| {
+        let graph = graph.read(cx);
+        let (generation, rows, loading) =
+            (graph.generation(), graph.row_count(), graph.is_loading());
+        view.graph_event(generation, rows, loading, cx);
+    });
+    let on_rows = cx.subscribe(graph, move |_, graph, _: &GraphEvent, cx| {
+        let Some(view) = weak.upgrade() else { return };
+        let graph = graph.read(cx);
+        let (generation, rows, loading) =
+            (graph.generation(), graph.row_count(), graph.is_loading());
+        view.update(cx, |view, cx| {
+            view.graph_event(generation, rows, loading, cx)
+        });
     });
     let weak = view.downgrade();
     let on_visibility = cx.subscribe(graph, move |_, _, _: &VisibilityChanged, cx| {

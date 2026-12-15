@@ -22,6 +22,7 @@
 mod batch;
 mod compare;
 mod labels;
+pub use labels::IdSet;
 mod matchset;
 mod needle;
 mod search;
