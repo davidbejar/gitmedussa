@@ -141,6 +141,26 @@ fn the_eye_shows_on_the_hovered_branch_row_only(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_eye_stays_under_a_still_pointer_while_the_rows_are_made_again(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    hover(&rig, cx, "main");
+    assert!(eye(&rig, cx, "main").is_some());
+    // A refresh with the same refs, and a refresh with one more tag: the rows are flattened
+    // again, the row under the pointer is the same row, and the pointer has not moved.
+    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    cx.run_until_parked();
+    assert!(
+        eye(&rig, cx, "main").is_some(),
+        "the eye does not vanish under the pointer"
+    );
+    let mut more = refs();
+    more.push(git_ref(RefKind::Tag, "v2.0", 6, false));
+    rig.view.update(cx, |v, cx| v.set_refs(&more, cx));
+    cx.run_until_parked();
+    assert!(eye(&rig, cx, "main").is_some());
+}
+
+#[gpui::test]
 fn tags_stashes_and_sections_get_no_eye(cx: &mut TestAppContext) {
     let (rig, cx) = loaded(cx);
     for label in ["v1.0", "WIP", "LOCAL", "feature"] {
