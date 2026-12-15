@@ -48,7 +48,7 @@ pub(crate) fn to_settings(live: &Live) -> ViewSettings {
             date: columns.date,
             sha: columns.sha,
             meta: columns.meta,
-            narrow: None,
+            narrow: columns.narrow,
         },
         layout: live.layout,
     }
@@ -82,7 +82,7 @@ pub(crate) fn from_settings(view: &ViewSettings) -> Live {
             date: columns.date,
             sha: columns.sha,
             meta: columns.meta,
-            narrow: None,
+            narrow: columns.narrow,
         },
         layout: view.layout,
     }
