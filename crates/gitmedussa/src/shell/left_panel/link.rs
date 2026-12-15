@@ -4,9 +4,10 @@
 //! the filter box gives the keyboard back to the graph.
 
 use super::view::{PanelEvent, PanelView};
-use crate::graph::{GraphEvent, GraphView, SelectionChanged};
+use crate::graph::{GraphEvent, GraphView, SelectionChanged, VisibilityChanged};
 use crate::main_window::MainView;
 use crate::page::PageId;
+use crate::shell::branch_visibility::{self, BranchCommand};
 use gitmedussa_core::{panel::PanelEntry, ObjectId, Stash};
 use gpui::{Context, Entity, Focusable, Subscription, Window};
 
@@ -95,6 +96,21 @@ pub(crate) fn connect_panel(
         let entries = stash_entries(graph.stashes());
         target.update(cx, |panel, cx| panel.set_stashes(entries, cx));
     }));
+    // The branches the graph hides are drawn dimmed in the panel.
+    let target = panel.clone();
+    subscriptions.push(
+        cx.subscribe(graph, move |_, graph, _: &VisibilityChanged, cx| {
+            let hidden = graph.read(cx).hidden_branches();
+            target.update(cx, |panel, cx| panel.set_hidden(&hidden, cx));
+        }),
+    );
+    // The eye of a row hides or shows its branch in the graph.
+    let hide_graph = graph.clone();
+    subscriptions.push(
+        cx.subscribe(panel, move |_, _, command: &BranchCommand, cx| {
+            branch_visibility::apply(&hide_graph, command, cx)
+        }),
+    );
     // The selected commit is marked in the panel.
     let target = panel.clone();
     subscriptions.push(

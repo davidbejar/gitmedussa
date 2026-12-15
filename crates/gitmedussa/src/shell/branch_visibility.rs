@@ -3,8 +3,9 @@
 //! [`BranchCommand`], and a right-click asks for the menu with [`BranchMenuRequested`]. The window
 //! applies a command to the graph of the page ([`crate::graph::GraphView::hide`] and the rest).
 
+use crate::graph::GraphView;
 use gitmedussa_core::GitRef;
-use gpui::{Pixels, Point};
+use gpui::{App, Entity, Pixels, Point};
 
 /// A change of which branches the graph shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,4 +31,18 @@ pub struct BranchMenuRequested {
     pub position: Point<Pixels>,
     /// The branch it was on.
     pub branch: GitRef,
+}
+
+/// Applies `command` to `graph`.
+pub(crate) fn apply(graph: &Entity<GraphView>, command: &BranchCommand, cx: &mut App) {
+    graph.update(cx, |graph, cx| {
+        match command {
+            BranchCommand::Hide(branch) => graph.hide(branch, cx),
+            BranchCommand::Show(branch) => graph.unhide(branch, cx),
+            BranchCommand::HideAll(branches) => graph.hide_all(branches, cx),
+            BranchCommand::ShowAllOf(branches) => graph.unhide_all(branches, cx),
+            BranchCommand::Solo(branch) => graph.solo(branch, cx),
+            BranchCommand::ShowAll => graph.show_all(cx),
+        };
+    });
 }
