@@ -251,3 +251,55 @@ fn a_remote_row_hides_all_its_branches_and_shows_them_when_all_are_hidden(cx: &m
         Some(BranchCommand::ShowAllOf(all)) if all.len() == 2
     ));
 }
+
+#[gpui::test]
+fn a_row_under_the_filter_box_counts_the_hidden_branches_and_offers_show_all(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = loaded(cx);
+    assert!(
+        cx.debug_bounds("lp-hidden-note").is_none(),
+        "nothing is hidden"
+    );
+    assert_eq!(rig.view.read_with(cx, |v, _| v.hidden_note()), None);
+    let filter = cx.debug_bounds("lp-filter").expect("the filter box");
+    rig.view.update(cx, |v, cx| {
+        v.set_hidden(&hidden(&[(RefKind::LocalBranch, "main")]), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.hidden_note()).as_deref(),
+        Some("1 branch hidden")
+    );
+    let note = cx.debug_bounds("lp-hidden-note").expect("the row is drawn");
+    assert_eq!(
+        cx.debug_bounds("lp-filter"),
+        Some(filter),
+        "the box keeps its place"
+    );
+    let show_all = cx.debug_bounds("lp-show-all").expect("the link");
+    assert!(show_all.right() <= note.right() && show_all.left() > note.center().x);
+    assert!(note.top() >= filter.bottom());
+    rig.view.update(cx, |v, cx| {
+        v.set_hidden(
+            &hidden(&[
+                (RefKind::LocalBranch, "main"),
+                (RefKind::RemoteBranch, "origin/dev"),
+            ]),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.hidden_note()).as_deref(),
+        Some("2 branches hidden")
+    );
+    let at = cx.debug_bounds("lp-show-all").expect("the link").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(*rig.commands.borrow(), [BranchCommand::ShowAll]);
+    rig.view.update(cx, |v, cx| v.set_hidden(&[], cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("lp-hidden-note").is_none());
+    assert_eq!(cx.debug_bounds("lp-filter"), Some(filter));
+}

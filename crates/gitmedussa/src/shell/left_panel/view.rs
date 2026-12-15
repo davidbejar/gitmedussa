@@ -474,6 +474,12 @@ impl PanelView {
         self.hidden_local.len() + self.hidden_remote.len()
     }
 
+    /// What the row under the filter box says while something is hidden: "1 branch hidden",
+    /// "3 branches hidden"; `None` while nothing is.
+    pub fn hidden_note(&self) -> Option<String> {
+        None
+    }
+
     /// Takes the flags of the rows again from the hidden set.
     fn flag_hidden_rows(&mut self) {
         let mut flags = std::mem::take(&mut self.hidden_rows);
