@@ -11,7 +11,7 @@ use super::{
     initials_disc, labels_cell, searched, selected_background, CloseOpenDiff, DiffCloseRequested,
     GraphView, Selection, KEY_CONTEXT,
 };
-use crate::graph::columns::{drag_narrow, narrow_width, reset_narrow};
+use crate::graph::columns::{drag_narrow, narrow_shown, reset_narrow};
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::search::RowMark;
@@ -118,7 +118,10 @@ impl GraphView {
             .relative()
             .flex_none()
             .h_full()
-            .w(px(narrow_width(&self.chosen.get())))
+            .w(px(narrow_shown(
+                &self.chosen.get(),
+                self.measured_width.get(),
+            )))
             .flex()
             .flex_col()
             .pt(px(4.))
@@ -202,7 +205,7 @@ impl GraphView {
         self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
         // The room the labels column has right of the strip (its border takes a point).
-        let labels_w = narrow_width(&self.chosen.get()) - NARROW_W - 1.;
+        let labels_w = narrow_shown(&self.chosen.get(), self.measured_width.get()) - NARROW_W - 1.;
         let place = self.place.filter(|_| map.has_wip);
         let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);

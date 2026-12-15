@@ -160,15 +160,19 @@ pub const NARROW_W: f32 = 44.;
 /// The widest the one-column graph can be dragged: the strip and a labels column 300 points wide.
 pub const NARROW_MAX: f32 = 344.;
 
-/// What the diff beside the one-column graph keeps, when the centre allows it.
-pub const DIFF_MIN: f32 = 320.;
+/// What the diff beside the one-column graph keeps, when the centre allows it: what the centre
+/// keeps at least ([`crate::shell::panels::CENTRE_MIN`], the panels give way to it) less the
+/// strip, so that at the least centre the graph is the strip and nothing is cut.
+pub const DIFF_MIN: f32 = crate::shell::panels::CENTRE_MIN - NARROW_W;
 
 /// The widest the one-column graph may be drawn in a centre `centre` points wide (the graph and
 /// the diff together): the diff keeps [`DIFF_MIN`], and the strip is never cut. A centre that is
 /// not known (zero, not a number) holds nothing back.
 pub fn narrow_room(centre: f32) -> f32 {
-    let _ = centre;
-    NARROW_MAX
+    if centre.is_nan() || centre <= 0. {
+        return NARROW_MAX;
+    }
+    (centre - DIFF_MIN).clamp(NARROW_W, NARROW_MAX)
 }
 
 /// The width of the one-column graph beside an open diff: the strip and, when the user has dragged
@@ -1502,11 +1506,11 @@ mod tests {
         assert_eq!(narrow_room(DIFF_MIN + NARROW_MAX), NARROW_MAX);
         assert_eq!(narrow_room(DIFF_MIN + 200.), 200.);
         // The strip is never cut, however small the centre.
-        assert_eq!(narrow_room(360.), NARROW_W);
+        assert_eq!(narrow_room(crate::shell::panels::CENTRE_MIN), NARROW_W);
         assert_eq!(narrow_room(100.), NARROW_W);
-        assert_eq!(narrow_room(-5.), NARROW_W);
         // A centre that is not known holds nothing back.
         assert_eq!(narrow_room(0.), NARROW_MAX);
+        assert_eq!(narrow_room(-5.), NARROW_MAX);
         assert_eq!(narrow_room(f32::NAN), NARROW_MAX);
     }
 
