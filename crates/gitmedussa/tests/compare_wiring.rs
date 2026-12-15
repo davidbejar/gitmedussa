@@ -289,3 +289,54 @@ fn a_file_of_a_comparison_is_read_from_the_blobs_its_list_gives(cx: &mut TestApp
     let request = rig.log().last_file().1;
     assert_eq!((request.old_blob, request.new_blob), (None, Some(blob('3'))));
 }
+
+#[gpui::test]
+fn with_the_labels_column_open_every_selected_row_is_washed_across_the_whole_width(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{point, px, MouseButton};
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    let generation = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.generation))
+        .expect("a commit is shown");
+    rig.details_reply(cx, generation, DetailsReply::FilesFinal(files(true)));
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\nb\n", "a\nB\n"));
+    // The edge of the one-column graph dragged 200 px to the right: a labels column opens.
+    let narrow = cx.debug_bounds("graph-narrow").expect("the one-column graph");
+    let edge = cx.debug_bounds("graph-narrow-edge").expect("its edge");
+    let from = point(edge.center().x, edge.center().y);
+    let to = point(narrow.left() + px(200.), from.y);
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(from, None, none);
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    cx.simulate_mouse_move(from + point(px(4.), px(0.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    let narrow = cx.debug_bounds("graph-narrow").expect("the one-column graph");
+    assert!(
+        narrow.size.width > px(150.),
+        "the graph is wider: {narrow:?}"
+    );
+    cmd_click(cx, "narrow-row-5");
+    for selected in ["narrow-row-2-selected", "narrow-row-5-selected"] {
+        let wash = cx.debug_bounds(selected).expect("washed");
+        let row = cx
+            .debug_bounds(if selected.contains("-2-") {
+                "narrow-row-2"
+            } else {
+                "narrow-row-5"
+            })
+            .expect("the row");
+        assert_eq!(
+            (wash.left(), wash.size.width),
+            (row.left(), row.size.width),
+            "{selected} covers its row, labels column included"
+        );
+        assert!(wash.size.width > px(150.), "{selected}: {wash:?}");
+    }
+    assert!(cx.debug_bounds("narrow-row-3-selected").is_none());
+}
