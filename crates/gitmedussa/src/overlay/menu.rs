@@ -37,7 +37,8 @@ impl MenuItem {
     }
 
     /// The same item, with `icon` at the left of its text.
-    pub fn icon(self, _icon: Icon) -> MenuItem {
+    pub fn icon(mut self, icon: Icon) -> MenuItem {
+        self.icon = Some(icon);
         self
     }
 
