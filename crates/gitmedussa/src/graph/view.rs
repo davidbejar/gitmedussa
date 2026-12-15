@@ -49,7 +49,34 @@ mod searching;
 /// views of its repositories: they are one choice for the whole window, not one per repository.
 pub(crate) type SharedColumns = Rc<Cell<Chosen>>;
 
-actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
+actions!(
+    graph_view,
+    [
+        SelectPrevious,
+        SelectNext,
+        SelectFirst,
+        SelectLast,
+        SelectPageUp,
+        SelectPageDown,
+        CloseOpenDiff
+    ]
+);
+
+/// The key that selects the first row of the graph besides Home: Cmd+Up on macOS, Ctrl+Home
+/// elsewhere (DES-0139).
+const FIRST_ROW_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-up"
+} else {
+    "ctrl-home"
+};
+
+/// The key that selects the last row of the graph besides End: Cmd+Down on macOS, Ctrl+End
+/// elsewhere (DES-0139).
+const LAST_ROW_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-down"
+} else {
+    "ctrl-end"
+};
 
 /// Binds the keys of the graph view: up and down move the selection, and Escape closes the diff
 /// beside the one-column graph or, in the full graph, clears the selection. Call once at start-up
@@ -58,11 +85,27 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("k", SelectPrevious, Some(KEY_CONTEXT)),
+        KeyBinding::new("j", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(KEY_CONTEXT)),
+        KeyBinding::new(FIRST_ROW_KEY, SelectFirst, Some(KEY_CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(KEY_CONTEXT)),
+        KeyBinding::new(LAST_ROW_KEY, SelectLast, Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", SelectPageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", SelectPageDown, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", CloseOpenDiff, Some(KEY_CONTEXT)),
     ]);
 }
 
 const KEY_CONTEXT: &str = "GraphView";
+
+/// How a key moves the selection over the list rows.
+#[derive(Clone, Copy)]
+enum Move {
+    By(isize),
+    First,
+    Last,
+}
 
 /// Emitted once for every drain of the loader's channel that changed something, and when a new
 /// load starts: the owner of the status bar reads the view's counters and status.
@@ -1088,6 +1131,13 @@ impl GraphView {
     /// Moves the selection `delta` list rows, keeping it in view. With nothing selected, the
     /// first list row is selected.
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.move_selection_to(Move::By(delta), cx);
+    }
+
+    /// Moves the selection as `movement` says over the list rows, keeping it in view. With
+    /// nothing selected a move by rows and the first-row key select the first list row. Constant
+    /// work: the list map knows the rows shown, and nothing is scanned.
+    fn move_selection_to(&mut self, movement: Move, cx: &mut Context<Self>) {
         if self.frozen.is_some() {
             return; // the rows on screen are not the rows of the store
         }
@@ -1101,9 +1151,13 @@ impl GraphView {
             Selection::Commit(row) => map.index_of(row),
             Selection::Several(_) => self.last_clicked.map_or(0, |row| map.index_of(row)),
         });
-        let next = match current {
-            None => 0,
-            Some(index) => (index as isize + delta).clamp(0, len as isize - 1) as usize,
+        let last = len - 1;
+        let next = match (movement, current) {
+            (Move::Last, _) => last,
+            (Move::First, _) | (Move::By(_), None) => 0,
+            (Move::By(delta), Some(index)) => {
+                (index as isize + delta).clamp(0, last as isize) as usize
+            }
         };
         let selection = match map.item(next) {
             Item::Wip => Selection::Wip,
@@ -1123,6 +1177,12 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// How many rows a page key moves: the rows in view, less one so that one stays in common.
+    fn page_rows(&self) -> isize {
+        let height = f32::from(self.scroll.0.borrow().base_handle.bounds().size.height);
+        ((height / ROW_H).floor() as isize - 1).max(1)
     }
 
     /// A Cmd-press on commit `row`: it joins the selection, or leaves it when it was in it. The
@@ -1202,6 +1262,27 @@ impl GraphView {
         cx: &mut Context<Self>,
     ) {
         self.move_selection(-1, cx);
+    }
+
+    fn select_first(&mut self, _: &SelectFirst, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_selection_to(Move::First, cx);
+    }
+
+    fn select_last(&mut self, _: &SelectLast, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_selection_to(Move::Last, cx);
+    }
+
+    fn select_page_up(&mut self, _: &SelectPageUp, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_selection(-self.page_rows(), cx);
+    }
+
+    fn select_page_down(
+        &mut self,
+        _: &SelectPageDown,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_selection(self.page_rows(), cx);
     }
 
     /// The rows of the list for `range` (list indices). `scale` is the window's scale factor.
@@ -1448,6 +1529,10 @@ impl GraphView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(Self::select_first))
+            .on_action(cx.listener(Self::select_last))
+            .on_action(cx.listener(Self::select_page_up))
+            .on_action(cx.listener(Self::select_page_down))
             .on_action(
                 cx.listener(|this, _: &CloseOpenDiff, window, cx| this.clear_selection(window, cx)),
             )

@@ -157,6 +157,10 @@ impl GraphView {
             )
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(Self::select_first))
+            .on_action(cx.listener(Self::select_last))
+            .on_action(cx.listener(Self::select_page_up))
+            .on_action(cx.listener(Self::select_page_down))
             .on_action(cx.listener(
                 |this: &mut Self, _: &CloseOpenDiff, _window: &mut Window, cx| {
                     if this.narrow {

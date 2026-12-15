@@ -119,6 +119,7 @@ fn page_rows(cx: &mut VisualTestContext) -> u32 {
 fn j_and_k_move_the_selection_like_down_and_up(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, whole_load(50, 50, false));
     click(cx, 2);
+    rig.emitted.borrow_mut().clear();
     cx.simulate_keystrokes("j");
     assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
     cx.simulate_keystrokes("j j");
