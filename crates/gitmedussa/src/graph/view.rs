@@ -354,6 +354,12 @@ impl GraphView {
         task_cx: &mut std::task::Context<'_>,
         cx: &mut Context<Self>,
     ) -> Poll<()> {
+        // Refs that come or change while branches are hidden can change the rows shown.
+        let hiding = self
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.hidden().is_empty());
+        let standing = if hiding { self.standing() } else { None };
         let Some(session) = self.session.as_mut() else {
             return Poll::Ready(());
         };
@@ -369,6 +375,9 @@ impl GraphView {
             if refs != self.refs_seen {
                 self.refs_seen = refs;
                 self.texts.clear();
+            }
+            if let Some(standing) = standing {
+                self.after_shown_change(standing, cx);
             }
             if self.rebuilding || self.wanted.is_some() {
                 self.after_drain(cx);
@@ -386,9 +395,9 @@ impl GraphView {
         }
     }
 
-    /// The number of commits loaded so far.
+    /// The number of commit rows of the graph: the commits loaded so far, less the hidden ones.
     pub fn row_count(&self) -> u32 {
-        self.session.as_ref().map_or(0, |s| s.store().row_count())
+        self.session.as_ref().map_or(0, |s| s.rows().row_count())
     }
 
     /// The stashes the loader announced, newest first; empty when there are none.
@@ -411,7 +420,7 @@ impl GraphView {
             && session.store().row_of_commit(id).is_none()
     }
 
-    /// The number of commits loaded so far, the stash rows left out.
+    /// The number of commits loaded so far, the stash rows left out (hidden commits counted).
     pub fn commit_count(&self) -> u32 {
         let Some(session) = self.session.as_ref() else {
             return 0;
@@ -621,14 +630,14 @@ impl GraphView {
         };
         self.session
             .as_ref()?
-            .store()
+            .rows()
             .commit(row)
             .map(|commit| commit.id)
     }
 
     /// Selects the commit `id` as a click on its row would: scrolls it into view, shows its
     /// details and gives the graph the keyboard. Returns false and changes nothing when the
-    /// commit is not among the loaded rows (yet).
+    /// commit is not among the loaded rows (yet), or is hidden ([`GraphView::is_commit_hidden`]).
     pub fn select_commit_id(
         &mut self,
         id: &gitmedussa_core::ObjectId,
@@ -642,7 +651,7 @@ impl GraphView {
         let Some(row) = self
             .session
             .as_ref()
-            .and_then(|session| session.store().row_of_commit(id))
+            .and_then(|session| session.rows().row_of_commit(id))
         else {
             return false;
         };
@@ -705,7 +714,7 @@ impl GraphView {
         let Some(session) = self.session.as_ref() else {
             return false;
         };
-        locate_parents(session.store(), summary)
+        locate_parents(&session.rows(), summary)
     }
 
     /// Selects the commit at `row`, scrolls it into view and gives the graph the keyboard (so
@@ -1019,13 +1028,13 @@ impl GraphView {
         // calls this more than once per frame (it measures one row first); the last call, for
         // the visible rows, is the one the canvases paint from.
         // While frozen it keeps the geometry of the frozen rows, which the last frame painted.
+        let (store, layout) = session.parts();
         if self.frozen.is_none() {
-            let rows = map.commit_rows(range.clone(), session.store().row_count());
+            let rows = map.commit_rows(range.clone(), store.row_count());
             let mut painted = self.painted.borrow_mut();
             painted.first = rows.start;
-            session.layout().fill_window(rows, &mut painted.window);
+            layout.fill_window(rows, &mut painted.window);
         }
-        let store = session.store();
         // The search marks rows only while it has a query and the rows are the store's.
         let searching = self.frozen.is_none() && self.search.is_active();
         self.marks.clear();
@@ -1063,62 +1072,65 @@ impl GraphView {
                         )
                         .into_any_element()
                 }
-                Item::Commit(row) => match row_text(&self.frozen, &mut self.texts, store, row, now)
-                {
-                    Some(text) => {
-                        let node = {
-                            let painted = self.painted.borrow();
-                            row.checked_sub(painted.first)
-                                .and_then(|i| painted.window.get(i as usize))
-                                .map(|r| Node {
-                                    lane: r.node_lane,
-                                    color: r.node_color,
-                                    merge: r.is_merge,
-                                })
-                        };
-                        let selected = match &self.frozen {
-                            Some(frozen) => frozen.selected == Some(row),
-                            None => self.selected == Some(Selection::Commit(row)),
-                        };
-                        let mark = if searching {
-                            let mark = self.search.mark(store, row);
-                            self.marks.push((row, mark));
-                            mark
-                        } else {
-                            RowMark::Plain
-                        };
-                        commit_row(&CommitRow {
-                            row,
-                            mark,
-                            text: &text,
-                            plan,
-                            painted: &self.painted,
-                            node,
-                            selected,
-                            hoverable,
-                            scale,
-                            link: link_of_commit_row(row, head_row, pending),
-                            link_x,
-                            link_color,
-                            // The uncommitted row is list item 0, so commit row `row` is item
-                            // `row + 1`.
-                            link_d: row_distance(row as usize + 1, snake_bottom),
-                            taper,
-                            link_across: drawn
-                                .and_then(|drawn| drawn.across)
-                                .filter(|_| head_row == Some(row))
-                                .map(|(marker, lane)| (lane_center(marker), lane_center(lane))),
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                this.click_commit(row, event.click_count, window, cx)
-                            }),
-                        )
-                        .into_any_element()
+                Item::Commit(row) => {
+                    match row_text(&self.frozen, &mut self.texts, &store, row, now) {
+                        Some(text) => {
+                            let node = {
+                                let painted = self.painted.borrow();
+                                row.checked_sub(painted.first)
+                                    .and_then(|i| painted.window.get(i as usize))
+                                    .map(|r| Node {
+                                        lane: r.node_lane,
+                                        color: r.node_color,
+                                        merge: r.is_merge,
+                                    })
+                            };
+                            let selected = match &self.frozen {
+                                Some(frozen) => frozen.selected == Some(row),
+                                None => self.selected == Some(Selection::Commit(row)),
+                            };
+                            let mark = if searching {
+                                let mark = self.search.mark(store, row);
+                                self.marks.push((row, mark));
+                                mark
+                            } else {
+                                RowMark::Plain
+                            };
+                            commit_row(&CommitRow {
+                                row,
+                                mark,
+                                text: &text,
+                                plan,
+                                painted: &self.painted,
+                                node,
+                                selected,
+                                hoverable,
+                                scale,
+                                link: link_of_commit_row(row, head_row, pending),
+                                link_x,
+                                link_color,
+                                // The uncommitted row is list item 0, so commit row `row` is item
+                                // `row + 1`.
+                                link_d: row_distance(row as usize + 1, snake_bottom),
+                                taper,
+                                link_across: drawn
+                                    .and_then(|drawn| drawn.across)
+                                    .filter(|_| head_row == Some(row))
+                                    .map(|(marker, lane)| (lane_center(marker), lane_center(lane))),
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(
+                                    move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                        this.click_commit(row, event.click_count, window, cx)
+                                    },
+                                ),
+                            )
+                            .into_any_element()
+                        }
+                        None => blank_row(row).into_any_element(),
                     }
-                    None => blank_row(row).into_any_element(),
-                },
+                }
             };
             elements.push(element);
         }
@@ -1131,7 +1143,7 @@ impl GraphView {
 fn row_text(
     frozen: &Option<refresh::Frozen>,
     texts: &mut TextCache,
-    store: &gitmedussa_core::CommitTable,
+    store: &impl CommitRows,
     row: RowIndex,
     now: i64,
 ) -> Option<Rc<RowText>> {

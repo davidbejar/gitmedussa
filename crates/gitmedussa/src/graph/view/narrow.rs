@@ -112,13 +112,13 @@ impl GraphView {
         let Some(session) = self.session.as_mut() else {
             return Vec::new();
         };
+        let (store, layout) = session.parts();
         if self.frozen.is_none() {
-            let rows = map.commit_rows(range.clone(), session.store().row_count());
+            let rows = map.commit_rows(range.clone(), store.row_count());
             let mut painted = self.painted.borrow_mut();
             painted.first = rows.start;
-            session.layout().fill_window(rows, &mut painted.window);
+            layout.fill_window(rows, &mut painted.window);
         }
-        let store = session.store();
         let searching = self.frozen.is_none() && self.search.is_active();
         self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
@@ -171,7 +171,7 @@ impl GraphView {
                         .into_any_element()
                 }
                 Item::Commit(row) => {
-                    match super::row_text(&self.frozen, &mut self.texts, store, row, now) {
+                    match super::row_text(&self.frozen, &mut self.texts, &store, row, now) {
                         Some(text) => {
                             let lane = {
                                 let painted = self.painted.borrow();

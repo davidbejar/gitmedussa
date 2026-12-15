@@ -400,7 +400,8 @@ fn the_search_looks_only_at_the_commits_shown(cx: &mut TestAppContext) {
     assert_eq!(mark(shown_row(34)), Some(RowMark::Match));
     assert_eq!(mark(shown_row(40)), Some(RowMark::Dim));
     assert!(t.show_all());
-    assert_eq!(count_text(&mut t).as_deref(), Some("11 matches"));
+    // Commit 32 is still selected: the fourth of 3, 30, 31, 32, ..
+    assert_eq!(count_text(&mut t).as_deref(), Some("4 of 11"));
 }
 
 #[gpui::test]

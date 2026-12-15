@@ -48,7 +48,7 @@ impl GraphView {
             return false;
         }
         match self.session.as_ref() {
-            Some(session) => self.search.advance(session.store()),
+            Some(session) => self.search.advance(session.rows()),
             None => false,
         }
     }
@@ -60,7 +60,7 @@ impl GraphView {
             && self
                 .session
                 .as_ref()
-                .is_none_or(|session| !self.search.is_behind(session.store()))
+                .is_none_or(|session| !self.search.is_behind(session.rows()))
     }
 
     /// The matches found so far.
@@ -83,7 +83,7 @@ impl GraphView {
             _ => None,
         };
         self.search
-            .count(session.store(), selected, session.is_open(), short)
+            .count(session.rows(), selected, session.is_open(), short)
     }
 
     /// Goes to the next match after the selected commit, or the previous one when `back`,
@@ -95,12 +95,13 @@ impl GraphView {
             return None;
         }
         // Results about the table now shown, however the frames went.
-        self.search.advance(self.session.as_ref()?.store());
+        let rows = self.session.as_ref()?.rows();
+        self.search.advance(rows);
         let from = match self.selected {
             Some(Selection::Commit(row)) => Some(row),
             _ => None,
         };
-        let row = self.search.step(from, back)?;
+        let row = self.search.step(rows, from, back)?;
         self.select_commit_row_keeping_focus(row, cx);
         Some(row)
     }

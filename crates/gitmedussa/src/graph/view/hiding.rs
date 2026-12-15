@@ -10,15 +10,18 @@
 //! view keeps its place by commit:
 //!
 //! - a selected commit that stays shown stays selected at its new row, and
-//!   [`RefreshEvent::RowsMoved`](super::RefreshEvent::RowsMoved) tells whoever holds its old row (the details panel); one that is
-//!   hidden is deselected, with [`SelectionChanged`](super::SelectionChanged)`(None)`;
+//!   [`RefreshEvent::RowsMoved`] tells whoever holds its old row (the details panel); one that
+//!   is hidden is deselected, with [`SelectionChanged`]`(None)`;
 //! - the anchor row (the selected commit when it is on screen, else the top row) keeps its place
 //!   on screen when it stays shown; when it is hidden, the first shown row after it (or, failing
 //!   that, before it among the rows that were on screen) takes that place;
-//! - the search starts again on the rows shown.
+//! - the search starts again on the rows shown;
+//! - while the rows are frozen by a rebuild, the frozen copy stays and the new load is searched
+//!   again for the anchor.
 
-use super::GraphView;
-use gitmedussa_core::{GitRef, ObjectId};
+use super::{GraphView, RefreshEvent, Selection, SelectionChanged};
+use crate::graph::geometry::ROW_H;
+use gitmedussa_core::{CommitRows, GitRef, HiddenRefs, ObjectId, RowIndex, ShownRows};
 use gpui::{Context, EventEmitter};
 
 /// Emitted when the hidden branches or the rows shown change: by [`GraphView::hide`] and the
@@ -30,65 +33,255 @@ pub struct VisibilityChanged;
 
 impl EventEmitter<VisibilityChanged> for GraphView {}
 
+/// Where the view stood before the rows shown may change, by table row, which a change of the
+/// rows shown does not move.
+pub(super) struct Standing {
+    /// The session's hidden-set version and shown-rows epoch.
+    versions: (u32, u32),
+    /// The selected commit: its row then and its table row.
+    selected: Option<(RowIndex, RowIndex)>,
+    anchor: Option<Anchor>,
+}
+
+/// The row that keeps its place on screen.
+struct Anchor {
+    /// Its table row.
+    table: RowIndex,
+    /// The table rows of the first and the last row on screen.
+    first: RowIndex,
+    last: RowIndex,
+    /// How far below the top of the list's view its top was, in pixels.
+    on_screen: f32,
+}
+
 impl GraphView {
     /// Hides the branch `branch` (a local or remote-tracking branch; anything else is refused):
     /// its commits that no other shown branch, no tag, no stash and not `HEAD` reaches leave the
     /// graph, and its label is not drawn. True when it was not hidden before.
     pub fn hide(&mut self, branch: &GitRef, cx: &mut Context<Self>) -> bool {
-        let _ = (branch, cx);
-        false
+        self.change_hidden(cx, |hidden, _| hidden.insert(branch))
     }
 
     /// Hides every branch of `branches` at once (a whole remote: its branches as the left panel
     /// lists them). True when any was not hidden before.
     pub fn hide_all(&mut self, branches: &[GitRef], cx: &mut Context<Self>) -> bool {
-        let _ = (branches, cx);
-        false
+        self.change_hidden(cx, |hidden, _| {
+            // Every branch, not only up to the first that was not hidden yet.
+            branches
+                .iter()
+                .filter(|branch| hidden.insert(branch))
+                .count()
+                > 0
+        })
     }
 
     /// Shows the branch `branch` again. True when it was hidden.
     pub fn unhide(&mut self, branch: &GitRef, cx: &mut Context<Self>) -> bool {
-        let _ = (branch, cx);
-        false
+        self.change_hidden(cx, |hidden, _| hidden.remove(branch))
     }
 
     /// Shows `branch` alone: every other local and remote-tracking branch is hidden, `branch` is
     /// shown. Solo keeps no state of its own: a branch made later is shown. True when the hidden
     /// set changed.
     pub fn solo(&mut self, branch: &GitRef, cx: &mut Context<Self>) -> bool {
-        let _ = (branch, cx);
-        false
+        self.change_hidden(cx, |hidden, refs| hidden.solo(refs, branch))
     }
 
     /// Shows every branch. True when one was hidden.
     pub fn show_all(&mut self, cx: &mut Context<Self>) -> bool {
-        let _ = cx;
-        false
+        self.change_hidden(cx, |hidden, _| hidden.clear())
     }
 
     /// True when the branch `branch` is hidden.
     pub fn is_hidden(&self, branch: &GitRef) -> bool {
-        let _ = branch;
-        false
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.hidden().contains(branch))
     }
 
     /// How many branches are hidden.
     pub fn hidden_count(&self) -> usize {
-        0
+        self.session
+            .as_ref()
+            .map_or(0, |session| session.hidden().len())
     }
 
     /// True when the commit `id` is loaded and shown in the graph.
     pub fn is_commit_visible(&self, id: &ObjectId) -> bool {
         self.session
             .as_ref()
-            .is_some_and(|s| s.store().row_of_commit(id).is_some())
+            .is_some_and(|session| session.is_commit_visible(id))
     }
 
     /// True when the commit `id` is loaded but hidden: only hidden branches reach it. A jump to
     /// it ([`GraphView::select_commit_id`]) does nothing; the caller can say so ("this commit is
     /// on a hidden branch") and offer to show the branches.
     pub fn is_commit_hidden(&self, id: &ObjectId) -> bool {
-        let _ = id;
-        false
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.is_commit_hidden(id))
     }
+
+    /// Changes the hidden set with `change` (given the set and every ref; it says whether it
+    /// changed the set), and keeps the view's place. True when the hidden set changed.
+    fn change_hidden(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut HiddenRefs, &[GitRef]) -> bool,
+    ) -> bool {
+        let Some(standing) = self.standing() else {
+            return false;
+        };
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        let mut hidden = session.hidden().clone();
+        if !change(&mut hidden, session.refs()) {
+            return false;
+        }
+        let changed = session.set_hidden(hidden);
+        self.after_shown_change(standing, cx);
+        changed
+    }
+
+    /// Where the view stands now; `None` without a session.
+    pub(super) fn standing(&self) -> Option<Standing> {
+        let session = self.session.as_ref()?;
+        let versions = (session.hidden_version(), session.shown_epoch());
+        if self.frozen.is_some() {
+            // The frozen copy is drawn and kept as it is; see `after_shown_change`.
+            return Some(Standing {
+                versions,
+                selected: None,
+                anchor: None,
+            });
+        }
+        let rows = session.rows();
+        let selected = match self.selected {
+            Some(Selection::Commit(row)) => rows.table_row(row).map(|table| (row, table)),
+            _ => None,
+        };
+        let (first, len) = {
+            let painted = self.painted.borrow();
+            (painted.first, painted.window.len() as RowIndex)
+        };
+        let last = (first + len)
+            .min(rows.row_count())
+            .checked_sub(1)
+            .filter(|&last| len > 0 && last >= first);
+        let anchor = last.and_then(|last| {
+            let row = selected
+                .map(|(row, _)| row)
+                .filter(|row| (first..=last).contains(row))
+                .unwrap_or(first);
+            Some(Anchor {
+                table: rows.table_row(row)?,
+                first: rows.table_row(first)?,
+                last: rows.table_row(last)?,
+                on_screen: self.list_map().index_of(row) as f32 * ROW_H - self.scroll_top(),
+            })
+        });
+        Some(Standing {
+            versions,
+            selected,
+            anchor,
+        })
+    }
+
+    /// After something that may have changed the hidden set or the rows shown (an API call above,
+    /// a drain, new refs): when the rows shown changed, the view keeps its place by commit (see
+    /// the module documentation); when anything changed, [`VisibilityChanged`] is emitted.
+    pub(super) fn after_shown_change(&mut self, standing: Standing, cx: &mut Context<Self>) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let versions = (session.hidden_version(), session.shown_epoch());
+        if versions == standing.versions {
+            return;
+        }
+        if versions.1 != standing.versions.1 {
+            self.rows_reshown(standing, cx);
+        }
+        cx.emit(VisibilityChanged);
+        cx.notify();
+    }
+
+    /// The rows shown changed: every row index the view holds is taken again from its commit.
+    fn rows_reshown(&mut self, standing: Standing, cx: &mut Context<Self>) {
+        self.texts.clear();
+        {
+            let mut painted = self.painted.borrow_mut();
+            painted.window.clear();
+            painted.first = 0;
+        }
+        self.search.restart();
+        self.marks.clear();
+        self.head = None;
+        self.place = None;
+        if self.wanted.is_some() {
+            self.wanted_from = 0;
+        }
+        if let Some(frozen) = self.frozen.as_mut() {
+            frozen.search_again();
+            return;
+        }
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let rows = session.rows();
+        let selected = standing
+            .selected
+            .map(|(row, table)| (row, rows.shown_row(table)));
+        let anchor = standing
+            .anchor
+            .and_then(|anchor| Some((landmark(rows, &anchor)?, anchor.on_screen)));
+        match selected {
+            Some((before, Some(row))) if row != before => {
+                self.selected = Some(Selection::Commit(row));
+                cx.emit(RefreshEvent::RowsMoved);
+            }
+            Some((_, None)) => {
+                self.selected = None;
+                self.drop_wanted();
+                cx.emit(SelectionChanged(None));
+            }
+            _ => {}
+        }
+        if let Some((row, on_screen)) = anchor {
+            let top = (self.list_map().index_of(row) as f32 * ROW_H - on_screen).max(0.);
+            let base = self.scroll.0.borrow().base_handle.clone();
+            let offset = base.offset();
+            base.set_offset(gpui::point(offset.x, gpui::px(-top)));
+        }
+        self.resolve_head();
+    }
+}
+
+/// The row of `rows` that takes the anchor's place: the anchor when it is shown; else the first
+/// shown row after it, when it was on screen; else the last shown row before it, when it was on
+/// screen; else the first shown row after it (the last row when there is none). `None` when no
+/// row is shown.
+fn landmark(rows: ShownRows<'_>, anchor: &Anchor) -> Option<RowIndex> {
+    if let Some(row) = rows.shown_row(anchor.table) {
+        return Some(row);
+    }
+    let count = rows.row_count();
+    let last = count.checked_sub(1)?;
+    let next = rows
+        .visible()
+        .map_or(count, |visible| visible.shown_at_or_after(anchor.table));
+    if rows
+        .table_row(next)
+        .is_some_and(|table| table <= anchor.last)
+    {
+        return Some(next);
+    }
+    let before = next.checked_sub(1);
+    if let Some(before) = before.filter(|&row| {
+        rows.table_row(row)
+            .is_some_and(|table| table >= anchor.first)
+    }) {
+        return Some(before);
+    }
+    Some(next.min(last))
 }
