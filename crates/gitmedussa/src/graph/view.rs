@@ -27,8 +27,8 @@ use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
     actions, canvas, div, prelude::*, px, uniform_list, AnyElement, App, Context, DragMoveEvent,
-    EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, MouseButton, Render,
-    ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
+    EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, Modifiers, MouseButton,
+    Render, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
@@ -128,6 +128,20 @@ pub enum Selection {
     Wip,
     /// The commit at this row.
     Commit(RowIndex),
+    /// Two or more commits, picked with Cmd-click (Ctrl-click) or Shift-click: the details show
+    /// the diff between the two ends.
+    Several(Comparison),
+}
+
+/// A selection of two or more commit rows, by its ends: the rows of the graph as shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Comparison {
+    /// The lowest selected row: the oldest end.
+    pub oldest: RowIndex,
+    /// The highest selected row: the newest end.
+    pub newest: RowIndex,
+    /// How many rows are selected, the ends included.
+    pub count: u32,
 }
 
 /// A callback that runs once, with the app, after a frame.
@@ -613,6 +627,11 @@ impl GraphView {
         self.selected
     }
 
+    /// Whether commit row `row` is selected, alone or among several.
+    pub fn is_row_selected(&self, row: RowIndex) -> bool {
+        self.selected == Some(Selection::Commit(row))
+    }
+
     /// The refs of the open repository as the loader reported them (the left panel reads its
     /// input here). Empty until they are known, and when no repository is shown.
     pub fn refs(&self) -> &[gitmedussa_core::GitRef] {
@@ -951,6 +970,7 @@ impl GraphView {
         &mut self,
         selection: Selection,
         click_count: usize,
+        _modifiers: Modifiers,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -984,6 +1004,7 @@ impl GraphView {
         let current = self.selected.map(|selection| match selection {
             Selection::Wip => 0,
             Selection::Commit(row) => map.index_of(row),
+            Selection::Several(_) => 0,
         });
         let next = match current {
             None => 0,
@@ -1079,7 +1100,13 @@ impl GraphView {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                                this.press_row(Selection::Wip, event.click_count, window, cx)
+                                this.press_row(
+                                    Selection::Wip,
+                                    event.click_count,
+                                    event.modifiers,
+                                    window,
+                                    cx,
+                                )
                             }),
                         )
                         .into_any_element()
@@ -1134,7 +1161,13 @@ impl GraphView {
                                 MouseButton::Left,
                                 cx.listener(
                                     move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                        this.click_commit(row, event.click_count, window, cx)
+                                        this.click_commit(
+                                            row,
+                                            event.click_count,
+                                            event.modifiers,
+                                            window,
+                                            cx,
+                                        )
                                     },
                                 ),
                             )

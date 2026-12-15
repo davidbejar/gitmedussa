@@ -400,11 +400,12 @@ impl GraphView {
         &mut self,
         row: RowIndex,
         click_count: usize,
+        modifiers: gpui::Modifiers,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(frozen) = self.frozen.as_mut() else {
-            self.press_row(Selection::Commit(row), click_count, window, cx);
+            self.press_row(Selection::Commit(row), click_count, modifiers, window, cx);
             return;
         };
         if let Some(id) = frozen.id(row) {

@@ -165,7 +165,13 @@ impl GraphView {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                                this.press_row(Selection::Wip, event.click_count, window, cx)
+                                this.press_row(
+                                    Selection::Wip,
+                                    event.click_count,
+                                    event.modifiers,
+                                    window,
+                                    cx,
+                                )
                             }),
                         )
                         .into_any_element()
@@ -248,7 +254,13 @@ impl GraphView {
                                     MouseButton::Left,
                                     cx.listener(
                                         move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                            this.click_commit(row, event.click_count, window, cx)
+                                            this.click_commit(
+                                                row,
+                                                event.click_count,
+                                                event.modifiers,
+                                                window,
+                                                cx,
+                                            )
                                         },
                                     ),
                                 )
