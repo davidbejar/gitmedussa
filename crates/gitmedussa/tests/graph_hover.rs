@@ -515,7 +515,10 @@ fn the_uncommitted_row_coming_shifts_the_rows_and_ends_it(cx: &mut TestAppContex
     rig.graph
         .update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(0))), cx));
     cx.run_until_parked();
-    assert!(!shown(cx), "the row under the pointer is another commit now");
+    assert!(
+        !shown(cx),
+        "the row under the pointer is another commit now"
+    );
 }
 
 #[gpui::test]

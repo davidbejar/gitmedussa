@@ -30,8 +30,10 @@ Built in iteration 6 (version 0.6.0), package 6.
 
 - Resting the pointer on an avatar of the graph, for 500 ms (GPUI's own tooltip delay), shows a tooltip
   "Author: name" beside the pointer. It follows the pointer to the avatar of another row at once while it
-  is shown, and goes when the pointer leaves, a button is pressed, the list scrolls, the rows change, the
-  labels or the hidden branches change, or the tab goes to the background. The code is
+  is shown, and goes when the pointer leaves, a button or a key is pressed, the list scrolls, the rows
+  change (a new load, or the uncommitted-changes row coming or going), the labels or the hidden branches
+  change, a modal opens over the graph, or the tab goes to the background. (Not seen on a screen: a window
+  that loses the keyboard while the pointer rests on an avatar.) The code is
   `crates/gitmedussa/src/graph/view/hover.rs` (`hover_move`, `hover_show`, `hover_tip`).
 - The author is drawn with the avatar's initials disc and the name, in the look of the graph's labels.
 - Merge dots, stash rows and the uncommitted row have no tooltip. The one-column graph's node is its

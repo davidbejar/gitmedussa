@@ -50,7 +50,9 @@ fn a_very_long_list_is_cut_to_what_one_line_can_use(cx: &mut gpui::TestAppContex
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
     peek.answer_last(cx, &many);
     assert_eq!(names(&rig, cx).len(), 30, "the first thirty are kept");
-    let line = rig.panel.read_with(cx, |p, _| p.co_authors_text().map(str::to_owned));
+    let line = rig
+        .panel
+        .read_with(cx, |p, _| p.co_authors_text().map(str::to_owned));
     let line = line.expect("a line");
     assert!(line.starts_with("Contributor 0, Contributor 1, "), "{line}");
     assert!(line.ends_with("Contributor 29, and 70 more"), "{line}");

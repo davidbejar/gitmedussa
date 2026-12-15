@@ -27,7 +27,7 @@ use crate::graph::text::{avatar_color, initials};
 use crate::theme;
 use gitmedussa_core::{CoAuthors, CommitRows, ObjectId, PeekAnswer};
 use gpui::{
-    anchored, App, deferred, div, point, prelude::*, px, AnyElement, Context, DispatchPhase,
+    anchored, deferred, div, point, prelude::*, px, AnyElement, App, Context, DispatchPhase,
     EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseExitEvent, MouseMoveEvent, Pixels, Point,
     SharedString, Task, WeakEntity, Window,
 };

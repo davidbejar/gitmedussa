@@ -490,6 +490,21 @@ mod tests {
         assert!(text.contains("stopped"), "{text}");
     }
 
+    /// The status bar says nothing of a stopped `git cat-file --batch` (the co-author reader's
+    /// stops are not noted, see `GitSilence::apply`), so the diff of an uncommitted file, which
+    /// is read again by every refresh with the same command, must say it itself.
+    #[test]
+    fn a_diff_stopped_during_a_refresh_says_so_in_the_diff() {
+        let stopped =
+            Error::git_stopped("git cat-file --batch", gitmedussa_core::RunOrigin::Refresh);
+        let doc = document_for(header(), &modified(), DiffOutcome::Failed(stopped));
+        let DiffBody::Error(text) = &doc.body else {
+            panic!("{:?}", doc.body)
+        };
+        assert!(text.contains("refresh was stopped"), "{text}");
+        assert!(text.contains("git cat-file --batch"), "{text}");
+    }
+
     #[test]
     fn md5_answers_become_a_digest_or_a_reason() {
         let digest = gitmedussa_core::diff::md5_of_reader(&b"abc"[..]).unwrap();

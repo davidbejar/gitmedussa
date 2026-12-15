@@ -48,9 +48,11 @@ impl GitSilence {
             // The co-author reader of the graph's tooltip is a refresh to the watchdog, so that
             // it is stopped without asking the user; it is no refresh to the user, and a hover
             // that finds Git silent says nothing. The event carries only the command, so the
-            // stop of any other refresh read of this exact command is not noted either: that is
-            // a re-read of a working file's diff, which shows its own error (see the report of
-            // package 6 of iteration 6).
+            // stop of any other refresh read of this exact command is not noted either. There
+            // are two: the re-read of an uncommitted file's diff in the centre and the same read
+            // in the history view. Each shows the error in its own diff ("Git did not answer in
+            // time, so the refresh was stopped (`git cat-file --batch`)"), see
+            // `diff::outcome` (`a_diff_stopped_during_a_refresh_says_so_in_the_diff`).
             SilenceEvent::RefreshStopped { command } if command == HOVER_READ_COMMAND => false,
             SilenceEvent::RefreshStopped { .. } => {
                 let changed = self.note.is_none();

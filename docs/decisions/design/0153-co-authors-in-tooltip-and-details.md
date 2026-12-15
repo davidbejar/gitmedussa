@@ -34,7 +34,10 @@ Built in iteration 6 (version 0.6.0), package 6.
   separated) under it when the commit has co-authors. The co-authors are read after the tooltip shows,
   through the core's `PeekReader`, and never loaded with the history. An answer for a commit that is no
   longer hovered is dropped. A message the reader cut short, an absent answer and an error show the author
-  line alone.
+  line alone. The tooltip names the first eight co-authors and counts the rest ("and 32 more"), and wraps
+  inside the tooltip; the panel's line names the first thirty. A message can carry thousands of trailers;
+  this keeps the tooltip, which is built again with every frame it shows, small. (The cut is the reviewer's
+  choice in package 6, not the maintainer's.)
 - The details panel has a "Co-authors" line under "Author", laid out as the author line is, for a single
   selected commit with co-authors (`CommitDetailsPanel::set_co_authors`,
   `crates/gitmedussa/src/shell/commit_details/mod.rs`). A comparison of several commits shows none and asks
