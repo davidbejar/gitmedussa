@@ -823,3 +823,17 @@ fn a_selection_of_only_hidden_commits_is_none(cx: &mut TestAppContext) {
     assert_eq!(t.selection(), None);
     assert_eq!(t.selections.borrow().last().copied(), Some(None));
 }
+
+#[gpui::test]
+fn a_shift_click_after_the_selected_commit_was_hidden_starts_from_no_old_row(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx);
+    // Feature commit 3, at row 3, is selected and then hidden.
+    t.click_row(3, gpui::Modifiers::none());
+    assert!(t.hide(&feature()));
+    assert_eq!(t.selection(), None);
+    // Row 3 is now main's commit 6, which nobody picked: no range starts there.
+    t.click_row(10, gpui::Modifiers::shift());
+    assert_eq!(t.selection(), Some(Selection::Commit(10)));
+}
