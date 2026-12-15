@@ -9,9 +9,10 @@
 //! depends only on the scale factor and the side, so one of each is built per scale and shared by
 //! every stash row.
 
-use super::geometry::Rect;
-use super::stash_head::{StashShape, P};
+use super::geometry::{device, Rect, LINE_W};
+use super::stash_head::{build_shape, StashShape, P};
 use gitmedussa_core::Edge;
+use std::cmp::Ordering;
 
 /// The side a head leans to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,39 +56,192 @@ pub struct TinyBox {
 /// that `edges` touch; when both sides are equally near (or no lane is in use), `stash@{n}` leans
 /// left for an even `n` and right for an odd one.
 pub fn turn(lane: u16, edges: &[Edge], stash_no: u32) -> Side {
-    let _ = (lane, edges, stash_no);
-    Side::Right
+    let (mut left, mut right) = (u16::MAX, u16::MAX);
+    for used in edges.iter().flat_map(|e| [e.from_lane, e.to_lane]) {
+        if used < lane {
+            left = left.min(lane - used);
+        } else if used > lane {
+            right = right.min(used - lane);
+        }
+    }
+    match left.cmp(&right) {
+        // The lane on the right is nearer: lean left.
+        Ordering::Greater => Side::Left,
+        Ordering::Less => Side::Right,
+        Ordering::Equal if stash_no % 2 == 0 => Side::Left,
+        Ordering::Equal => Side::Right,
+    }
 }
+
+/// The middle of the head, from the axis and from the top of the row, in points (the mock-up's
+/// variant D of sheet 2c).
+const HEAD_AT: P = (9., 15.);
+/// How far the head leans, in degrees.
+const LEAN: f32 = 30.;
+/// How far below the chin the body's root is, in points.
+const DROP: f32 = 3.;
+/// Where the body's first control point is, as a share of the chin's distance from the axis.
+const SWING: f32 = 0.55;
+/// How far the body's second control point is from the chin, along the head's axis.
+const PULL: f32 = 2.5;
+/// How far the body goes on under the head's fill, past the chin.
+const INTO: f32 = 1.;
+/// Flat pieces of the body.
+const BODY_STEPS: usize = 12;
 
 /// The shape at `scale`, leaning to `side`.
 pub fn build_tiny(scale: f32, side: Side) -> TinyShape {
+    let upright = build_shape(scale);
+    let (sin, cos) = LEAN.to_radians().sin_cos();
+    let cy = (upright.top + upright.bottom) / 2.;
+    // The upright head's point turned clockwise about its middle and moved to its place.
+    let turn_point = |(x, y): P| {
+        (
+            HEAD_AT.0 + x * cos - (y - cy) * sin,
+            HEAD_AT.1 + x * sin + (y - cy) * cos,
+        )
+    };
+    let flip = side == Side::Left;
+    let place = |p: P| {
+        let (x, y) = turn_point(p);
+        (if flip { -x } else { x }, y)
+    };
+    let line = |points: &[P]| points.iter().map(|&p| place(p)).collect::<Vec<P>>();
+    let fill = line(&upright.fill);
+    let tongue = upright.tongue.map(place);
+    let eyes = upright.eyes.map(place);
+    let body_w = device(LINE_W, scale).max(1) as f32 / scale;
+    // The body, built for a head leaning right: from the chin, one head's radius from its middle
+    // along the head's axis.
+    let chin = (HEAD_AT.0 - 6. * sin, HEAD_AT.1 + 6. * cos);
+    let along = (sin, -cos);
+    let line_top = ((chin.1 + DROP - body_w / 2.) * scale).round() / scale;
+    let root = (0., line_top + body_w / 2.);
+    let c1 = (chin.0 * SWING, root.1);
+    let c2 = (chin.0 - along.0 * PULL, chin.1 - along.1 * PULL);
+    let mut body: Vec<P> = (0..=BODY_STEPS)
+        .map(|i| {
+            let t = i as f32 / BODY_STEPS as f32;
+            let u = 1. - t;
+            let mix = |a: f32, b: f32, c: f32, d: f32| {
+                u * u * u * a + 3. * u * u * t * b + 3. * u * t * t * c + t * t * t * d
+            };
+            (
+                mix(root.0, c1.0, c2.0, chin.0),
+                mix(root.1, c1.1, c2.1, chin.1),
+            )
+        })
+        .collect();
+    body[0] = root;
+    body.push((chin.0 - along.0 * INTO, chin.1 - along.1 * INTO));
+    let body = if flip {
+        body.into_iter().map(|(x, y)| (-x, y)).collect()
+    } else {
+        body
+    };
+    // The extents of everything painted.
+    let half = upright.stroke_w / 2.;
+    let mut ext = Extent::new();
+    for &(x, y) in &fill {
+        ext.add(x, y, half);
+    }
+    for &(x, y) in &tongue {
+        ext.add(x, y, upright.tongue_w / 2.);
+    }
+    for &(x, y) in &eyes {
+        ext.add(x, y, upright.eye_r);
+    }
+    for &(x, y) in &body {
+        ext.add(x, y, body_w / 2.);
+    }
+    ext.add(0., line_top, body_w / 2.);
+    let head_ext = {
+        let mut e = Extent::new();
+        for &(x, y) in &fill {
+            e.add(x, y, half);
+        }
+        e
+    };
+    let mut tongue_ext = Extent::new();
+    for &(x, y) in &tongue {
+        tongue_ext.add(x, y, upright.tongue_w / 2.);
+    }
+    let head = StashShape {
+        crown: line(&upright.crown),
+        dashes: upright.dashes.iter().map(|d| line(d)).collect(),
+        fill,
+        tongue,
+        eyes,
+        top: head_ext.top,
+        bottom: head_ext.bottom,
+        tongue_top: tongue_ext.top,
+        half_w: head_ext.left.abs().max(head_ext.right.abs()),
+        ..upright
+    };
     TinyShape {
         side,
-        head: super::stash_head::build_shape(scale),
-        body: Vec::new(),
-        body_w: 0.,
-        line_top: super::geometry::ROW_H / 2.,
+        head,
+        body,
+        body_w,
+        line_top,
         bounds: Rect {
-            x: 0.,
-            y: 0.,
-            w: 0.,
-            h: 0.,
+            x: ext.left,
+            y: ext.top,
+            w: ext.right - ext.left,
+            h: ext.bottom - ext.top,
         },
     }
 }
 
+/// The extents of a set of round-ended strokes.
+struct Extent {
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl Extent {
+    fn new() -> Extent {
+        Extent {
+            left: f32::MAX,
+            right: f32::MIN,
+            top: f32::MAX,
+            bottom: f32::MIN,
+        }
+    }
+
+    /// Takes in the point `(x, y)` drawn with a reach of `pad` all round.
+    fn add(&mut self, x: f32, y: f32, pad: f32) {
+        self.left = self.left.min(x - pad);
+        self.right = self.right.max(x + pad);
+        self.top = self.top.min(y - pad);
+        self.bottom = self.bottom.max(y + pad);
+    }
+}
+
 /// The box that holds the snake for a lane line whose middle is at `axis_x` at `scale`: whole
-/// device pixels all round, one-sided, from the lane line's near edge to the head's far edge.
+/// device pixels all round, one-sided, from the lane line's near edge to the head's far edge,
+/// a pixel to spare on the far side.
 pub fn tiny_box(axis_x: f32, shape: &TinyShape, scale: f32) -> TinyBox {
-    let _ = (shape, scale);
+    let b = shape.bounds;
+    let (near, far) = match shape.side {
+        Side::Right => (b.x, b.x + b.w + 1. / scale),
+        Side::Left => (b.x - 1. / scale, b.x + b.w),
+    };
+    let left = ((axis_x + near) * scale).floor();
+    let right = ((axis_x + far) * scale).ceil();
+    let top = (b.y * scale).floor();
+    let bottom = ((b.y + b.h) * scale).ceil();
+    let rect = Rect {
+        x: left / scale,
+        y: top / scale,
+        w: (right - left) / scale,
+        h: (bottom - top) / scale,
+    };
     TinyBox {
-        rect: Rect {
-            x: axis_x,
-            y: 0.,
-            w: 0.,
-            h: 0.,
-        },
-        axis: 0.,
+        rect,
+        axis: axis_x - rect.x,
     }
 }
 
@@ -122,9 +276,9 @@ mod tests {
 
     #[test]
     fn a_head_leans_away_from_the_nearer_lane_in_use() {
-        // Lane 2 is next door on the right, lane 0 is two lanes away on the left.
-        assert_eq!(turn(1, &[edge(0, 0), edge(2, 2)], 1), Side::Left);
-        assert_eq!(turn(2, &[edge(0, 0), edge(1, 1)], 1), Side::Right);
+        // Lane 3 is next door on the right, lane 0 is two lanes away on the left.
+        assert_eq!(turn(2, &[edge(0, 0), edge(3, 3)], 1), Side::Left);
+        assert_eq!(turn(2, &[edge(0, 0), edge(3, 3)], 0), Side::Left);
         // The other way round: the nearer lane is on the left.
         assert_eq!(turn(1, &[edge(0, 0), edge(3, 3)], 0), Side::Right);
         assert_eq!(turn(3, &[edge(2, 2), edge(5, 5)], 0), Side::Right);
