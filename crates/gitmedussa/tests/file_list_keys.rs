@@ -14,14 +14,12 @@ fn list_has_keys(rig: &Rig, cx: &mut VisualTestContext) -> bool {
 
 fn diff_has_keys(rig: &Rig, cx: &mut VisualTestContext) -> bool {
     let view = rig.diff(cx).expect("a diff");
-    let handle = view.read_with(cx, |v, cx| gpui::Focusable::focus_handle(v, cx));
+    let handle = view.read_with(cx, gpui::Focusable::focus_handle);
     cx.update(|window: &mut Window, _| handle.is_focused(window))
 }
 
 fn graph_has_keys(rig: &Rig, cx: &mut VisualTestContext) -> bool {
-    let handle = rig
-        .graph
-        .read_with(cx, |g, cx| gpui::Focusable::focus_handle(g, cx));
+    let handle = rig.graph.read_with(cx, gpui::Focusable::focus_handle);
     cx.update(|window: &mut Window, _| handle.is_focused(window))
 }
 
