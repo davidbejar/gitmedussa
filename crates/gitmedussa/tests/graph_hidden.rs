@@ -729,3 +729,97 @@ fn a_rebuild_whose_refs_come_late_and_drop_the_hidden_branch_says_so(cx: &mut Te
         "no VisibilityChanged for the dropped branch"
     );
 }
+
+// ---- a selection of several commits ------------------------------------------------------------
+
+impl Shown<'_> {
+    /// A click on row `row` with `modifiers`: none, Cmd (Ctrl) or Shift.
+    fn click_row(&mut self, row: u32, modifiers: gpui::Modifiers) {
+        let at = self
+            .cx
+            .debug_bounds(leak(format!("graph-row-{row}")))
+            .expect("the row is drawn")
+            .center();
+        self.cx.simulate_click(at, modifiers);
+        self.settle();
+    }
+
+    fn cmd_click_row(&mut self, row: u32) {
+        let m = self.cx.update(|_, cx| gpui::Modifiers::secondary_key(cx));
+        self.click_row(row, m);
+    }
+
+    fn picked(&mut self, rows: std::ops::Range<u32>) -> Vec<u32> {
+        self.graph.read_with(self.cx, |g, _| {
+            rows.filter(|&r| g.is_row_selected(r)).collect()
+        })
+    }
+}
+
+fn several(oldest: u32, newest: u32, count: u32) -> Option<Selection> {
+    Some(Selection::Several(gitmedussa::Comparison {
+        oldest,
+        newest,
+        count,
+    }))
+}
+
+#[gpui::test]
+fn hidden_commits_leave_a_selection_of_several_and_the_rest_keep_their_commits(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx);
+    t.click_row(0, gpui::Modifiers::none());
+    t.cmd_click_row(1);
+    t.cmd_click_row(4);
+    t.cmd_click_row(10);
+    assert_eq!(t.selection(), several(10, 0, 4));
+    assert!(t.hide(&feature()));
+    // Commit 1 is hidden; commits 0, 4 and 10 are now at rows 0, 2 and 5.
+    assert_eq!(t.selection(), several(shown_row(10), 0, 3));
+    assert_eq!(
+        t.picked(0..TOTAL - HIDDEN_ROWS),
+        vec![0, shown_row(4), shown_row(10)]
+    );
+    assert_eq!(
+        t.selections.borrow().last().copied(),
+        Some(several(5, 0, 3))
+    );
+}
+
+#[gpui::test]
+fn a_shift_range_loses_its_hidden_rows(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    t.click_row(0, gpui::Modifiers::none());
+    t.click_row(6, gpui::Modifiers::shift());
+    assert_eq!(t.selection(), several(6, 0, 7));
+    assert!(t.hide(&feature()));
+    // Commits 0, 2, 4 and 6 stay, at rows 0 to 3.
+    assert_eq!(t.selection(), several(3, 0, 4));
+    assert_eq!(t.picked(0..TOTAL - HIDDEN_ROWS), vec![0, 1, 2, 3]);
+}
+
+#[gpui::test]
+fn one_commit_left_of_several_is_a_single_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    t.click_row(4, gpui::Modifiers::none());
+    t.cmd_click_row(1);
+    t.cmd_click_row(3);
+    assert!(t.hide(&feature()));
+    assert_eq!(t.selection(), Some(Selection::Commit(shown_row(4))));
+    assert_eq!(t.picked(0..TOTAL - HIDDEN_ROWS), vec![shown_row(4)]);
+    assert_eq!(
+        t.selections.borrow().last().copied(),
+        Some(Some(Selection::Commit(shown_row(4))))
+    );
+}
+
+#[gpui::test]
+fn a_selection_of_only_hidden_commits_is_none(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    t.click_row(1, gpui::Modifiers::none());
+    t.cmd_click_row(3);
+    assert!(t.hide(&feature()));
+    assert_eq!(t.selection(), None);
+    assert_eq!(t.selections.borrow().last().copied(), Some(None));
+}
