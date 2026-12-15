@@ -79,13 +79,26 @@ impl GraphView {
     }
 
     /// Shows every branch of `branches` again at once (a whole remote). True when any was hidden.
-    pub fn unhide_all(&mut self, _branches: &[GitRef], _cx: &mut Context<Self>) -> bool {
-        false
+    pub fn unhide_all(&mut self, branches: &[GitRef], cx: &mut Context<Self>) -> bool {
+        self.change_hidden(cx, |hidden, _| {
+            // Every branch, not only up to the first that was hidden.
+            branches
+                .iter()
+                .filter(|branch| hidden.remove(branch))
+                .count()
+                > 0
+        })
     }
 
     /// The hidden branches, by kind and name (`main`, `origin/main`), in a stable order.
     pub fn hidden_branches(&self) -> Vec<(gitmedussa_core::RefKind, String)> {
-        Vec::new()
+        self.session.as_ref().map_or_else(Vec::new, |session| {
+            session
+                .hidden()
+                .iter()
+                .map(|(kind, name)| (kind, name.to_string()))
+                .collect()
+        })
     }
 
     /// Shows the branch `branch` again. True when it was hidden.

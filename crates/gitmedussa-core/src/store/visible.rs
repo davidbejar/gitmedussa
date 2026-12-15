@@ -142,6 +142,11 @@ impl HiddenRefs {
         self.names.len() != before
     }
 
+    /// The hidden branches as kind and name, sorted by kind and then name.
+    pub fn iter(&self) -> impl Iterator<Item = (RefKind, &str)> {
+        self.names.iter().map(|(kind, name)| (*kind, name.as_str()))
+    }
+
     /// How many branches are hidden.
     pub fn len(&self) -> usize {
         self.names.len()
