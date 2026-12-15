@@ -25,6 +25,7 @@ pub mod text;
 pub(crate) mod tooltip;
 mod view;
 
+use super::file_list::{next_file_row, FileList, FileListUsed};
 use super::file_menu::FileMenuRequested;
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
@@ -34,7 +35,7 @@ use gitmedussa_core::{
     ChangeStatus, CoAuthors, DetailsEvent, Generation, ObjectId, PeekAnswer, RowIndex,
 };
 use gpui::{
-    Context, EventEmitter, IntoElement, Render, ScrollStrategy, SharedString,
+    Context, EventEmitter, FocusHandle, IntoElement, Render, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
 };
 use model::{Files, Shown};
@@ -114,6 +115,8 @@ pub struct CommitDetailsPanel {
     choices: DetailsChoices,
     /// The scroll position of the file list.
     files_scroll: UniformListScrollHandle,
+    /// The keyboard focus of the file list (a click in the list gives it the keys).
+    files_focus: FocusHandle,
     /// A note above the commit shown ("This commit no longer exists." after a refresh that
     /// selected `HEAD`'s commit in its place), until the user selects something.
     note: Option<&'static str>,
@@ -143,12 +146,53 @@ impl EventEmitter<FileSelected> for CommitDetailsPanel {}
 impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
 impl EventEmitter<FilesArrived> for CommitDetailsPanel {}
 impl EventEmitter<FileMenuRequested> for CommitDetailsPanel {}
+impl EventEmitter<FileListUsed> for CommitDetailsPanel {}
+
+impl FileList for CommitDetailsPanel {
+    fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
+    }
+
+    fn mark_step(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
+        let layout = self.choices.file_layout;
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        let Files::Listed { listing, .. } = &shown.files else {
+            return false;
+        };
+        let from = shown
+            .selected_file
+            .and_then(|index| rows::row_of_file(layout, listing, index));
+        let is_file = |row: usize| rows::file_of_row(layout, listing, row).is_some();
+        let Some(row) = next_file_row(rows::row_count(layout, listing), from, delta, is_file)
+        else {
+            return false;
+        };
+        let Some(index) = rows::file_of_row(layout, listing, row) else {
+            return false;
+        };
+        let moved = shown.selected_file != Some(index);
+        shown.selected_file = Some(index);
+        self.files_scroll
+            .scroll_to_item(row, ScrollStrategy::Nearest);
+        cx.notify();
+        moved
+    }
+
+    fn open_marked(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.shown.as_ref().and_then(|shown| shown.selected_file) {
+            self.select_file(index, cx);
+        }
+    }
+}
 impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
-    pub fn new(_cx: &mut Context<Self>) -> CommitDetailsPanel {
+    pub fn new(cx: &mut Context<Self>) -> CommitDetailsPanel {
         CommitDetailsPanel {
+            files_focus: cx.focus_handle(),
             shown: None,
             header: None,
             derived: None,
@@ -342,6 +386,11 @@ impl CommitDetailsPanel {
     /// The labels of the commit shown, with whether each is hidden.
     pub fn labels(&self) -> &[(GitRef, bool)] {
         &self.labels
+    }
+
+    /// The keyboard focus of the file list.
+    pub fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
     }
 
     /// The scroll position of the file list (for tests).

@@ -6,6 +6,7 @@ use super::{Files, StashPanel, StashPressed};
 use crate::shell::commit_details::glyph::{folder_icon, status_glyph};
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_list;
 use crate::shell::file_menu::target_row;
 use crate::theme;
 use gitmedussa_core::{folder_of, split_path};
@@ -181,7 +182,11 @@ impl Render for StashPanel {
                             )
                             .child(self.layout_switch(cx)),
                     )
-                    .child(div().flex_1().min_h_0().child(body)),
+                    .child(file_list::attach(
+                        div().flex_1().min_h_0().child(body),
+                        &self.files_focus,
+                        cx,
+                    )),
             )
             .into_any_element()
     }
@@ -298,7 +303,10 @@ fn file_row(row: usize, file: FileLine, cx: &mut Context<StashPanel>) -> AnyElem
         .cursor_pointer()
         .hover(|style| style.bg(theme::chip()))
         .tooltip(text_tip(file.title.clone()))
-        .on_click(cx.listener(move |this, _, _, cx| this.select_entry(entry, cx)))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.select_entry(entry, cx);
+            file_list::keep_keys(window, cx);
+        }))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
