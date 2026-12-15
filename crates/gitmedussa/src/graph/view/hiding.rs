@@ -295,6 +295,11 @@ impl GraphView {
         let anchor = standing
             .anchor
             .and_then(|anchor| Some((landmark(rows, &anchor)?, anchor.on_screen)));
+        if picked.is_none() {
+            // Not a selection of several: the rows a Shift-click would start from are old rows
+            // (one selected commit is the anchor wherever it now is).
+            (self.anchor, self.last_clicked) = (None, None);
+        }
         match selected {
             Some(Some(row)) => {
                 // Its parents' rows moved even when its own did not.
