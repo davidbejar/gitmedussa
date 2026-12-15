@@ -104,6 +104,10 @@ impl MainView {
                 .shown()
                 .and_then(|page| page.graph.as_ref())
                 .is_some_and(|graph| graph.read(cx).selected_commit_id().is_some()),
+            branches_hidden: self
+                .shown()
+                .and_then(|page| page.graph.as_ref())
+                .is_some_and(|graph| graph.read(cx).hidden_count() > 0),
             diff: self.diff_choices.get(),
             files: self.panel_choices(cx).details.file_layout,
         }

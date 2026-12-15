@@ -447,3 +447,15 @@ fn many_labels_wrap_in_the_row(cx: &mut TestAppContext) {
     );
     assert!(last.right() <= row.right());
 }
+
+#[gpui::test]
+fn the_finder_command_show_all_branches_brings_the_hidden_branches_back(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    cx.simulate_keystrokes("secondary-shift-p");
+    cx.simulate_input("show all branches");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+}

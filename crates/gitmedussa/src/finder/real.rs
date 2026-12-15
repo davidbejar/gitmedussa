@@ -376,6 +376,9 @@ fn run_command(
                 ));
             }
         }
+        Command::ShowAllBranches => {
+            // Stub: nothing yet.
+        }
         // Milestone 1 is read-only: these are listed greyed out and `enabled` is false for them.
         Command::Undo
         | Command::Redo

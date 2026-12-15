@@ -46,11 +46,12 @@ pub(crate) enum Command {
     Pull,
     Push,
     ExternalDiff,
+    ShowAllBranches,
 }
 
 impl Command {
     /// Every command, in the order the finder lists them when nothing is typed.
-    pub(crate) const ALL: [Command; 30] = [
+    pub(crate) const ALL: [Command; 31] = [
         Command::OpenRepository,
         Command::Refresh,
         Command::SearchCommits,
@@ -81,6 +82,8 @@ impl Command {
         Command::Pull,
         Command::Push,
         Command::ExternalDiff,
+        // Last: it works only while the graph hides a branch, and is greyed out otherwise.
+        Command::ShowAllBranches,
     ];
 
     /// The text after `cmd:` in the entry id.
@@ -102,6 +105,7 @@ impl Command {
             Command::FilesAsPath => "files-path",
             Command::FilesAsTree => "files-tree",
             Command::CopyHash => "copy-hash",
+            Command::ShowAllBranches => "show-all-branches",
             Command::About => "about",
             Command::Quit => "quit",
             Command::Undo => "undo",
@@ -143,6 +147,8 @@ pub(crate) struct WindowState {
     pub(crate) details_open: bool,
     /// A commit (not the work in progress, not a stash) is selected.
     pub(crate) commit_selected: bool,
+    /// The graph shown hides some branches.
+    pub(crate) branches_hidden: bool,
     /// The diff view choices.
     pub(crate) diff: DiffChoices,
     /// Path or Tree in the right panel.
@@ -169,6 +175,8 @@ impl Command {
             Command::NextTab | Command::PreviousTab => state.tabs > 1,
             Command::ToggleBranches => true,
             Command::CopyHash => state.commit_selected,
+            // Stub: not yet enabled.
+            Command::ShowAllBranches => false,
             Command::Undo
             | Command::Redo
             | Command::StageAll
@@ -311,6 +319,12 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
                 s("Copy the commit hash"),
                 "The full hash of the selected commit",
                 None,
+                Vec::new(),
+            ),
+            Command::ShowAllBranches => (
+                s("Show all branches"),
+                "Bring back the branches hidden in the graph",
+                plain(Icon::Eye),
                 Vec::new(),
             ),
             Command::About => (
@@ -465,6 +479,7 @@ mod tests {
             branches_open: true,
             details_open: true,
             commit_selected: false,
+            branches_hidden: false,
             diff: DiffChoices::default(),
             files: FileLayout::Path,
         }
@@ -583,7 +598,21 @@ mod tests {
         let runnable = |state: &WindowState| enabled(state).len();
         // With two tabs open and a commit selected, every command that is not a write can run.
         assert_eq!(runnable(&repository(2)), 18);
-        assert_eq!(Command::ALL.len() - WRITES.len(), 18);
+        // The one more runs only while the graph hides a branch.
+        assert_eq!(Command::ALL.len() - WRITES.len() - 1, 18);
+    }
+
+    #[test]
+    fn show_all_branches_can_run_only_while_the_graph_hides_a_branch() {
+        let mut state = repository(1);
+        assert!(!enabled(&state).contains(&Command::ShowAllBranches));
+        state.branches_hidden = true;
+        assert!(enabled(&state).contains(&Command::ShowAllBranches));
+        let entries = command_entries(&state);
+        let all = entry(&entries, Command::ShowAllBranches);
+        assert_eq!(all.label, "Show all branches");
+        assert_eq!(all.id.as_str(), "cmd:show-all-branches");
+        assert!(all.enabled);
     }
 
     #[test]
