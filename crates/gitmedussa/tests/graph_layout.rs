@@ -1,5 +1,6 @@
 //! How the centre's width is shared out between the columns, at the window sizes that matter:
-//! the default (1280 wide, centre 660), the minimum (1000, centre 380) and a wide one (1800).
+//! the default (1280 wide, centre 740, wide), a window with a centre of 660 (1200, compact), the
+//! minimum (1000, centre 460) and a wide one (1800).
 //! Everything is read from painted bounds.
 
 mod common;
@@ -75,10 +76,8 @@ fn assert_inside(cx: &mut VisualTestContext, cells: &[&'static str]) {
 }
 
 #[gpui::test]
-fn the_default_window_is_compact_with_a_message_column_and_one_date_column(
-    cx: &mut TestAppContext,
-) {
-    let (_view, cx) = open_graph(cx, (1280., 800.));
+fn a_660_centre_is_compact_with_a_message_column_and_one_date_column(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, (1200., 800.));
     let slot = bounds(cx, "centre-slot");
     assert_eq!(w(slot), 660.);
     assert!(cx.debug_bounds("graph-header").is_none(), "no header row");
@@ -112,14 +111,14 @@ fn the_default_window_opens_in_the_wide_layout(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_list_starts_at_the_top_of_the_centre_when_there_is_no_header(cx: &mut TestAppContext) {
-    let (_view, cx) = open_graph(cx, (1280., 800.));
+    let (_view, cx) = open_graph(cx, (1200., 800.));
     let slot = bounds(cx, "centre-slot");
     assert_eq!(bounds(cx, "graph-list").top(), slot.top());
 }
 
 #[gpui::test]
 fn the_compact_date_column_shows_the_relative_date_right_aligned(cx: &mut TestAppContext) {
-    let (_view, cx) = open_graph(cx, (1280., 800.));
+    let (_view, cx) = open_graph(cx, (1200., 800.));
     // The cell is 108 px wide and holds the date text; the SHA and the author name are not drawn.
     assert!(cx.debug_bounds("graph-row-3-sha").is_none());
     assert!(cx.debug_bounds("graph-row-3-date").is_none());
@@ -130,7 +129,7 @@ fn the_compact_date_column_shows_the_relative_date_right_aligned(cx: &mut TestAp
 fn at_the_minimum_window_the_message_column_still_has_its_minimum(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, (1000., 600.));
     let slot = bounds(cx, "centre-slot");
-    assert_eq!(w(slot), 380.);
+    assert_eq!(w(slot), 460.);
     assert!(cx.debug_bounds("graph-header").is_none());
     let message = bounds(cx, "graph-row-3-message");
     assert!(w(message) >= 160., "{message:?}");
@@ -150,7 +149,7 @@ fn at_the_minimum_window_the_message_column_still_has_its_minimum(cx: &mut TestA
 fn a_wide_window_shows_the_header_and_all_six_columns(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, (1800., 900.));
     let slot = bounds(cx, "centre-slot");
-    assert_eq!(w(slot), 1180.);
+    assert_eq!(w(slot), 1260.);
     let header = [
         "graph-header-branch-tag",
         "graph-header-graph",
@@ -186,7 +185,7 @@ fn a_wide_window_shows_the_header_and_all_six_columns(cx: &mut TestAppContext) {
 fn the_layout_follows_the_window_when_it_is_resized(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, (1800., 900.));
     assert!(cx.debug_bounds("graph-header").is_some());
-    cx.simulate_resize(size(px(1280.), px(800.)));
+    cx.simulate_resize(size(px(1200.), px(800.)));
     cx.run_until_parked();
     assert!(cx.debug_bounds("graph-header").is_none());
     assert!(cx.debug_bounds("graph-row-3-meta").is_some());
@@ -197,12 +196,12 @@ fn the_layout_follows_the_window_when_it_is_resized(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_layout_switches_at_the_width_where_six_columns_fit(cx: &mut TestAppContext) {
-    // The centre is the window less the panels (240 and 380): 1300 leaves 680, 1360 leaves 740,
+    // The centre is the window less the panels (210 and 330): 1270 leaves 730, 1280 leaves 740,
     // and six columns need 734.
-    let (_view, cx) = open_graph(cx, (1300., 800.));
-    assert_eq!(w(bounds(cx, "centre-slot")), 680.);
+    let (_view, cx) = open_graph(cx, (1270., 800.));
+    assert_eq!(w(bounds(cx, "centre-slot")), 730.);
     assert!(cx.debug_bounds("graph-header").is_none());
-    cx.simulate_resize(size(px(1360.), px(800.)));
+    cx.simulate_resize(size(px(1280.), px(800.)));
     cx.run_until_parked();
     assert_eq!(w(bounds(cx, "centre-slot")), 740.);
     assert!(cx.debug_bounds("graph-header").is_some());
@@ -245,9 +244,9 @@ fn at_the_default_window_size_the_first_frame_needs_no_second_draw(cx: &mut Test
     });
     cx.run_until_parked();
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
-    // The right panel starts collapsed to its 28-point strip: 1280 - 240 - 28. The layout is the
-    // one of the centre the open panel leaves (660), compact.
-    assert_eq!(w(bounds(cx, "centre-slot")), 1012., "the default window");
+    // The right panel starts collapsed to its 28-point strip: 1280 - 210 - 28. The layout is the
+    // one of the centre the open panel leaves (740), wide.
+    assert_eq!(w(bounds(cx, "centre-slot")), 1042., "the default window");
     assert_eq!(notified.get(), 0, "the graph view asked for another draw");
-    assert!(cx.debug_bounds("graph-row-3-meta").is_some(), "compact");
+    assert!(cx.debug_bounds("graph-header").is_some(), "wide");
 }

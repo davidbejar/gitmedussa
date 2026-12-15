@@ -23,7 +23,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const WIDE: (f32, f32) = (1800., 900.);
-const COMPACT: (f32, f32) = (1280., 800.);
+/// 1200 less the default panels (210 and 330) leaves a centre of 660, under the 734 that six
+/// columns need.
+const COMPACT: (f32, f32) = (1200., 800.);
 
 /// The accent colour of the design, `#35d39a`.
 const ACCENT: u32 = 0x35d39a;

@@ -463,10 +463,10 @@ fn dragging_the_left_handle_resizes_the_left_panel(cx: &mut TestAppContext) {
     });
     assert!((bounds(cx, "left-panel").size.width - px(300.)).abs() < px(1.5));
     // The right panel did not move in size, and the centre took the difference.
-    assert_eq!(bounds(cx, "right-panel").size.width, px(380.));
+    assert_eq!(bounds(cx, "right-panel").size.width, px(330.));
     let total = window_width(cx);
     let centre = bounds(cx, "centre-slot").size.width;
-    assert!((centre - (total - px(300.) - px(380.))).abs() < px(1.5));
+    assert!((centre - (total - px(300.) - px(330.))).abs() < px(1.5));
 }
 
 #[gpui::test]
@@ -479,7 +479,7 @@ fn dragging_the_right_handle_resizes_the_right_panel(cx: &mut TestAppContext) {
         assert!((view.right_panel_width(cx) - px(450.)).abs() < px(1.5));
     });
     assert!((bounds(cx, "right-panel").size.width - px(450.)).abs() < px(1.5));
-    assert_eq!(bounds(cx, "left-panel").size.width, px(240.));
+    assert_eq!(bounds(cx, "left-panel").size.width, px(210.));
 }
 
 #[gpui::test]

@@ -251,7 +251,7 @@ fn the_right_panel_collapses_and_opens_on_its_own_and_both_strips_can_show(
         .update(rig.cx, |m, cx| m.set_right_panel_open(true, cx));
     rig.cx.run_until_parked();
     assert!(drawn(rig.cx, "left-panel-strip") && drawn(rig.cx, "right-panel"));
-    assert_eq!(w(bounds(rig.cx, "centre-slot")), 1280. - STRIP - 380.);
+    assert_eq!(w(bounds(rig.cx, "centre-slot")), 1280. - STRIP - 330.);
 }
 
 // ---- a narrow window ---------------------------------------------------------------------------

@@ -188,10 +188,10 @@ fn a_narrow_window_shows_less_and_keeps_the_saved_width(cx: &mut TestAppContext)
     let (fv, cx) = open_fv(cx, ViewKind::Diff);
     set_saved(&fv, cx, layout_with(LayoutKey::HistoryList, 500.));
     assert_eq!(width(cx, LIST), 500.);
-    // 860 less the left panel (240) and the strip of the right one (28) leaves 592.
+    // 860 less the left panel (240) and the strip of the right one (28) leaves 622.
     cx.simulate_resize(size(px(860.), px(600.)));
     cx.run_until_parked();
-    assert_eq!(width(cx, LIST), 592. - 320.);
+    assert_eq!(width(cx, LIST), 622. - 320.);
     cx.simulate_resize(size(px(500.), px(600.)));
     cx.run_until_parked();
     assert_eq!(width(cx, LIST), 220.);
