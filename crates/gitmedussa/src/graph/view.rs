@@ -16,7 +16,7 @@ use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::search::{GraphSearch, RowMark};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
-use super::stash_head;
+use super::stash_snake::{self, Side};
 use super::summary::{CommitSummary, ParentLink};
 use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
@@ -44,7 +44,6 @@ mod narrow;
 mod picked;
 mod refresh;
 mod searching;
-pub(crate) use narrow::NARROW_W;
 
 /// The column widths the user chose by dragging, kept by the window and shared by the graph
 /// views of its repositories: they are one choice for the whole window, not one per repository.
@@ -180,6 +179,8 @@ pub struct GraphView {
     /// The widths as they were before the change in progress began (a drag, a reset); `None` when
     /// nothing has changed since the last [`ColumnsSettled`].
     columns_before: Option<Chosen>,
+    /// The edge of the one-column graph is being dragged (it shows the held line).
+    narrow_held: bool,
     /// How the centre's width is shared out, worked out at the start of every frame.
     budget: Budget,
     /// The width of the view as the last frame measured it; 0 until the first frame has.
@@ -237,6 +238,8 @@ pub struct GraphView {
     /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
     /// for.
     stashes_epoch: u32,
+    /// Counts the loads that replaced the rows: a start and a rebuild.
+    generation: u32,
     stashes_seen: u32,
     /// The commit search of this view (see [`searching`]); it holds nothing without a query.
     search: GraphSearch,
@@ -276,6 +279,7 @@ impl GraphView {
             hovered_edge: Rc::default(),
             pressed_edge: Rc::default(),
             columns_before: None,
+            narrow_held: false,
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
             layout_width: Cell::new(0.),
@@ -302,6 +306,7 @@ impl GraphView {
             wanted_several: None,
             summary_stale: false,
             stashes_epoch: 0,
+            generation: 0,
             stashes_seen: 0,
             search: GraphSearch::default(),
             marks: Vec::new(),
@@ -355,6 +360,7 @@ impl GraphView {
     /// Cancels the drain task first (it must not run against what comes next), then stops and
     /// drops the session.
     fn clear(&mut self) {
+        self.generation += 1;
         self.drain_task = None;
         self.check_task = None;
         if let Some(mut check) = self.checking.take() {
@@ -429,6 +435,18 @@ impl GraphView {
         } else {
             Poll::Ready(())
         }
+    }
+
+    /// A number that changes whenever a load replaces the rows (a start, a rebuild): rows that
+    /// are only appended do not change it, and an appended row never changes the lane of a row
+    /// above it.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// True while the loader can still add rows.
+    pub fn is_loading(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.is_open())
     }
 
     /// The number of commit rows of the graph: the commits loaded so far, less the hidden ones.
@@ -744,6 +762,29 @@ impl GraphView {
         layout.fill_window(row..row + 1, &mut self.summary_window);
         summary.lane_color = self.summary_window.get(0).map_or(0, |r| r.node_color);
         Some(summary)
+    }
+
+    /// The lane colour (`0xRRGGBB`) the graph draws each commit of `wanted` in, as the rows shown
+    /// now lay it out; a commit that is not loaded, is hidden or reached by no ref is not in the
+    /// answer. One pass over the loaded ids and one single-row lane replay per commit found
+    /// (the rows ascending, so the replay goes on from the last): meant to be asked when the
+    /// blame's commits or the graph's rows change, never per frame.
+    pub fn lane_colours_of(
+        &mut self,
+        wanted: &gitmedussa_core::IdSet,
+    ) -> std::collections::HashMap<gitmedussa_core::ObjectId, u32> {
+        let mut colours = std::collections::HashMap::with_capacity(wanted.len());
+        let Some(session) = self.session.as_mut() else {
+            return colours;
+        };
+        let (store, layout) = session.parts();
+        for (row, id) in store.rows_of_commits(wanted) {
+            layout.fill_window(row..row + 1, &mut self.summary_window);
+            if let Some(node) = self.summary_window.get(0) {
+                colours.insert(id, theme::lane_rgb(node.node_color));
+            }
+        }
+        colours
     }
 
     /// Looks again for the parents of `summary` that were not found, among the rows loaded since.
@@ -1240,6 +1281,13 @@ impl GraphView {
                                         lane: r.node_lane,
                                         color: r.node_color,
                                         merge: r.is_merge,
+                                        // Only a stash row leans, and it is the only one that
+                                        // needs its neighbours.
+                                        turn: if text.is_stash {
+                                            stash_snake::turn(r.node_lane, r.edges, text.stash_no)
+                                        } else {
+                                            Side::Right
+                                        },
                                     })
                             };
                             let selected = match &self.frozen {
@@ -1677,10 +1725,9 @@ struct Node {
     lane: u16,
     color: u8,
     merge: bool,
+    /// The side the head of a stash's snake leans to.
+    turn: Side,
 }
-
-/// The width of the box of a stash row's snake head, for deciding whether it reaches the column.
-const STASH_MARK: f32 = 14.;
 
 /// What a commit row is made from.
 struct CommitRow<'a> {
@@ -1729,18 +1776,21 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .as_ref()
         .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
-    // A stash is a lesser snake head in the lane colour, built from the shape shared by all
-    // stash rows at this scale.
+    // A stash is a tiny snake in the lane colour leaning out of its lane, built from the shape
+    // shared by all stash rows at this scale and side. It is drawn when its box reaches into the
+    // column; the column clips what lies beyond.
     let stash_mark = p
         .node
         .as_ref()
-        .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
+        .filter(|_| text.is_stash)
         .map(|n| {
-            let shape = stash_head::shape_for(p.scale);
+            let shape = stash_snake::tiny_for(p.scale, n.turn);
             let line = vertical_line(n.lane, 0., ROW_H, false, p.scale);
-            let place = stash_head::stash_box(line.x + line.w / 2., &shape, p.scale);
+            let place = stash_snake::tiny_box(line.x + line.w / 2., &shape, p.scale);
             (shape, place)
-        });
+        })
+        .filter(|(_, place)| place.rect.x < graph_w);
+    let stash_top = stash_mark.as_ref().map(|(shape, _)| shape.line_top);
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -1776,6 +1826,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                                 row,
                                 graph_w,
                                 labelled,
+                                stash_top,
                                 bounds,
                                 window,
                             )
@@ -1811,7 +1862,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     ))
                 })
                 .when_some(stash_mark, |cell, (shape, place)| {
-                    cell.child(stash_head::stash_marker(
+                    cell.child(stash_snake::tiny_marker(
                         shape,
                         place,
                         lane_color.into(),

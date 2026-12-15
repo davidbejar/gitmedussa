@@ -140,6 +140,11 @@ pub fn lane_color(index: u8) -> Rgba {
     rgb(LANE_PALETTE[usize::from(index) % LANE_PALETTE.len()])
 }
 
+/// The colour of lane colour index `index`, as `0xRRGGBB`.
+pub fn lane_rgb(index: u8) -> u32 {
+    LANE_PALETTE[usize::from(index) % LANE_PALETTE.len()]
+}
+
 /// The colours of the author avatars, by the number a name hashes to: the mockup's six author
 /// colours and four more of the same depth, all dark enough for white initials.
 pub const AVATAR_PALETTE: [u32; 10] = [

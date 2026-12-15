@@ -8,23 +8,31 @@
 //! drawn. A row is as high as a row of the full graph, so one scroll position serves both.
 
 use super::{
-    initials_disc, searched, selected_background, CloseOpenDiff, DiffCloseRequested, GraphView,
-    Selection, KEY_CONTEXT,
+    initials_disc, labels_cell, searched, selected_background, CloseOpenDiff, DiffCloseRequested,
+    GraphView, Selection, KEY_CONTEXT,
 };
+use crate::graph::columns::{drag_narrow, narrow_shown, reset_narrow};
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::search::RowMark;
 use crate::graph::snake::{bottom_y, snake_head, snake_marker};
+use crate::graph::stash_snake::{tiny_box, tiny_for, tiny_marker, Side};
 use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len};
 use crate::graph::uncommitted::link_of_commit_row;
+use crate::shell::divider::{
+    held_line, hover_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
+};
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
-use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Hsla, MouseButton, Window};
+use gpui::{
+    div, prelude::*, px, uniform_list, AnyElement, Context, DragMoveEvent, EmptyView, Hsla,
+    MouseButton, MouseDownEvent, MouseUpEvent, Window,
+};
 use std::ops::Range;
 use std::rc::Rc;
 
 /// The width of the strip, border included (the mockup's 44 px).
-pub const NARROW_W: f32 = 44.;
+pub use crate::graph::columns::NARROW_W;
 /// The x of the line down the strip, row-local (the mockup's `left: 21px`).
 const LINE_X: f32 = 21.;
 /// The y where the upper line ends and the lower one starts: the middle of the row.
@@ -32,11 +40,55 @@ const MID: f32 = ROW_H / 2.;
 /// The lane colour of the tail and the snake head of the work-tree row (the mockup's head
 /// colour).
 const HEAD_LANE: u8 = 2;
-/// The size of a commit node, a merge dot and a stash square. The work-tree row has a snake head
-/// instead, see [`crate::graph::snake`].
+/// The payload of a drag of the edge of the one-column graph.
+#[derive(Clone, Copy)]
+pub(super) struct NarrowDrag;
+
+/// The strip along the right edge of the graph that grabs it: the resize cursor, a line in the
+/// accent colour under the pointer and while it is held, and a double-click that puts the strip
+/// back. The border of the graph is the line at rest.
+fn edge(held: bool, cx: &mut Context<GraphView>) -> impl IntoElement {
+    div()
+        .id("graph-narrow-edge")
+        .debug_selector(|| "graph-narrow-edge".into())
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(HANDLE_W))
+        .border_r(px(LINE_W))
+        .border_color(gpui::transparent_black())
+        .hover(|style| style.border_color(hover_line()))
+        .cursor_col_resize()
+        .block_mouse_except_scroll()
+        // The accent, solid, while the edge is dragged, wherever the pointer is.
+        .when(held, |edge| {
+            edge.child(
+                div()
+                    .debug_selector(|| "graph-narrow-edge-held".into())
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(LINE_W))
+                    .bg(held_line()),
+            )
+        })
+        .on_drag(NarrowDrag, |_, _, _, cx| cx.new(|_| EmptyView))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                if event.click_count == 2 {
+                    this.reset_narrow_edge(cx);
+                }
+            }),
+        )
+}
+
+/// The size of a commit node and a merge dot. The work-tree row has a snake head instead, see
+/// [`crate::graph::snake`], and a stash a tiny snake, see [`crate::graph::stash_snake`].
 const COMMIT_D: f32 = 22.;
 const MERGE_D: f32 = 10.;
-const STASH_D: f32 = 12.;
 /// The ring of the background colour around a node, on each side.
 const HALO: f32 = 2.;
 
@@ -45,7 +97,6 @@ const HALO: f32 = 2.;
 enum Kind {
     Commit,
     Merge,
-    Stash,
 }
 
 impl GraphView {
@@ -76,7 +127,13 @@ impl GraphView {
         .size_full();
         div()
             .debug_selector(|| "graph-narrow".into())
-            .size_full()
+            .relative()
+            .flex_none()
+            .h_full()
+            .w(px(narrow_shown(
+                &self.chosen.get(),
+                self.measured_width.get(),
+            )))
             .flex()
             .flex_col()
             .pt(px(4.))
@@ -85,6 +142,19 @@ impl GraphView {
             .border_color(theme::border())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<NarrowDrag>, _window, cx| {
+                    this.drag_narrow(f32::from(event.event.position.x - event.bounds.left()), cx)
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _window, cx| this.settle_columns(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _window, cx| this.settle_columns(cx)),
+            )
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(
@@ -97,6 +167,31 @@ impl GraphView {
                 },
             ))
             .child(div().flex_1().min_h_0().child(list))
+            .child(edge(self.narrow_held, cx))
+    }
+
+    /// The edge of the strip was dragged to `x` from the left of the view: the labels column takes
+    /// what the strip does not. The width is saved when the pointer is released.
+    pub(super) fn drag_narrow(&mut self, x: f32, cx: &mut Context<Self>) {
+        let before = self.chosen.get();
+        let after = drag_narrow(&before, x, self.measured_width.get());
+        if after != before {
+            self.columns_before.get_or_insert(before);
+            self.chosen.set(after);
+        }
+        self.narrow_held = true;
+        cx.notify();
+    }
+
+    /// A double-click on the edge: the graph goes back to the strip, and the change is saved.
+    fn reset_narrow_edge(&mut self, cx: &mut Context<Self>) {
+        let before = self.chosen.get();
+        let after = reset_narrow(&before);
+        if after != before {
+            self.columns_before.get_or_insert(before);
+            self.chosen.set(after);
+        }
+        self.settle_columns(cx);
     }
 
     /// The rows of the strip for `range` (list indices). Fills the shared lane buffer for the
@@ -122,6 +217,8 @@ impl GraphView {
         let searching = self.frozen.is_none() && self.search.is_active();
         self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
+        // The room the labels column has left of the strip, which keeps the right end.
+        let labels_w = narrow_shown(&self.chosen.get(), self.measured_width.get()) - NARROW_W;
         let place = self.place.filter(|_| map.has_wip);
         let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);
@@ -135,7 +232,7 @@ impl GraphView {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
                     // The tail to `HEAD` leaves the flat bottom of the snake head.
-                    let snake = snake_head(LINE_X + 1., scale);
+                    let snake = snake_head(LINE_X + labels_w + 1., scale);
                     let strip = Strip {
                         up: false,
                         up_linked: false,
@@ -150,6 +247,7 @@ impl GraphView {
                         div()
                             .debug_selector(|| "narrow-wip-row".into())
                             .when(selected, |r| r.bg(selected_background())),
+                        labels_w,
                         strip,
                         Name::Wip,
                         selected,
@@ -187,13 +285,7 @@ impl GraphView {
                             };
                             let (color, merge) = lane.unwrap_or((0, false));
                             let stash = text.is_stash;
-                            let kind = if stash {
-                                Kind::Stash
-                            } else if merge {
-                                Kind::Merge
-                            } else {
-                                Kind::Commit
-                            };
+                            let kind = if merge { Kind::Merge } else { Kind::Commit };
                             // The tail from the uncommitted row runs down to `HEAD`'s row.
                             let link = link_of_commit_row(row, head_row, pending);
                             let row_top = row_distance(index, bottom_y(scale));
@@ -225,6 +317,7 @@ impl GraphView {
                                     mark,
                                     selected,
                                 ),
+                                labels_w,
                                 strip,
                                 Name::Row(row),
                                 selected,
@@ -241,13 +334,31 @@ impl GraphView {
                                         .bg(selected_background()),
                                 )
                             })
-                            .child(node(
-                                kind,
-                                lane_color,
-                                Some(&text),
-                                Name::Row(row),
-                                Some(row),
-                            ));
+                            .when(labels_w > 0. && !text.labels.is_empty(), |r| {
+                                r.child(
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top_0()
+                                        .h(px(ROW_H))
+                                        .flex()
+                                        .items_center()
+                                        .child(labels_cell(row, &text, lane_color, labels_w)),
+                                )
+                            })
+                            .child(if stash {
+                                // The line runs on through the row: the stash branches off it.
+                                stash_marker(row, lane_color, scale, labels_w)
+                            } else {
+                                node(
+                                    kind,
+                                    lane_color,
+                                    Some(&text),
+                                    Name::Row(row),
+                                    Some(row),
+                                    labels_w,
+                                )
+                            });
                             element
                                 .id(("narrow-row", row as usize))
                                 .on_mouse_down(
@@ -320,6 +431,7 @@ struct Strip {
 /// A row of the strip: its height, the selection wash and the line above and below the node.
 fn strip_row(
     base: gpui::Div,
+    shift: f32,
     strip: Strip,
     name: Name,
     selected: bool,
@@ -331,7 +443,7 @@ fn strip_row(
             // The tail of the snake: bands, tapering, centred on the line.
             down_piece(
                 move || format!("{}-link-{which}", name.prefix()),
-                LINE_X + 1.,
+                LINE_X + shift + 1.,
                 (top, len),
                 (d, strip.taper),
                 color.into(),
@@ -339,7 +451,7 @@ fn strip_row(
         } else {
             div()
                 .absolute()
-                .left(px(LINE_X))
+                .left(px(LINE_X + shift))
                 .top(px(top))
                 .h(px(len))
                 .w(px(2.))
@@ -380,11 +492,11 @@ fn node(
     text: Option<&Rc<RowText>>,
     name: Name,
     row: Option<RowIndex>,
+    shift: f32,
 ) -> gpui::Div {
     let d = match kind {
         Kind::Commit => COMMIT_D,
         Kind::Merge => MERGE_D,
-        Kind::Stash => STASH_D,
     };
     let halo = d + 2. * HALO;
     let inner_selector =
@@ -401,12 +513,6 @@ fn node(
             .rounded_full()
             .bg(color)
             .into_any_element(),
-        Kind::Stash => ring
-            .debug_selector(inner_selector("stash"))
-            .rounded(px(3.))
-            .border_dashed()
-            .bg(theme::centre())
-            .into_any_element(),
         Kind::Commit => {
             let disc = text.map(|t| initials_disc(&t.initials, t.avatar, d - 7., 8.));
             ring.debug_selector(inner_selector("avatar"))
@@ -420,7 +526,7 @@ fn node(
     div()
         .debug_selector(move || format!("{}-node", name.prefix()))
         .absolute()
-        .left(px(LINE_X + 1. - halo / 2.))
+        .left(px(LINE_X + shift + 1. - halo / 2.))
         .top(px(MID - halo / 2.))
         .size(px(halo))
         .flex()
@@ -429,4 +535,18 @@ fn node(
         .rounded_full()
         .bg(theme::centre())
         .child(inner)
+}
+
+/// The marker of a stash row: the tiny snake of [`crate::graph::stash_snake`], leaning right out
+/// of the line, in the lane colour. The line runs on through the row.
+fn stash_marker(row: RowIndex, color: Hsla, scale: f32, shift: f32) -> gpui::Div {
+    let shape = tiny_for(scale, Side::Right);
+    let place = tiny_box(LINE_X + shift + 1., &shape, scale);
+    tiny_marker(
+        shape,
+        place,
+        color.into(),
+        move || format!("narrow-row-{row}-stash"),
+        move || format!("narrow-row-{row}-stash-head"),
+    )
 }

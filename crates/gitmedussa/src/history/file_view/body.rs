@@ -47,13 +47,14 @@ const CODE_SIZE: f32 = 12.5;
 /// The size of the line numbers and of the gutter's words.
 const SMALL_SIZE: f32 = 11.5;
 /// The colour of the band of a line that is not committed yet, `#9aa3b2`.
-const MUTED_BAND: u32 = 0x9aa3b2;
+const MUTED_BAND: u32 = super::lanes::NO_LANE_BAND;
 /// How much of the viewport is built before the first measure.
 const FIRST_VIEWPORT: f32 = 1000.;
 
 impl gpui::Render for FileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.count_draw();
+        self.refresh_lanes(cx);
         if self.take_focus_request() {
             window.focus(&self.focus_handle, cx);
         }
@@ -664,7 +665,7 @@ fn gutter_info(view: &FileView, n: u32, pinned: bool) -> Option<GutterInfo> {
             let text = first.then(|| gutter_text(&commit, view.now()));
             Some(GutterInfo {
                 boundary: starts && n > 0,
-                band: words::band_colour(&commit.id),
+                band: view.band_of(&commit.id),
                 bg,
                 selected,
                 hot,

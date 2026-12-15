@@ -1,5 +1,6 @@
-//! A stash row of the graph is marked by a lesser snake head, painted with paths, where it used
-//! to be a dashed square. The commit rows and the uncommitted row are unchanged, and the stash row
+//! A stash row of the graph is marked by a tiny snake that leans out of its lane (a quarter-arc
+//! body ending in the lesser snake head), painted with paths, where it used to be a dashed
+//! square. The commit rows and the uncommitted row are unchanged, and the stash row
 //! reacts to the pointer as before. The paths are not observable on the test platform; the boxes
 //! are.
 
@@ -39,8 +40,9 @@ fn the_head_is_in_the_row_with_its_tongue_uncut_and_centred_on_the_lane(cx: &mut
     let row = cx.debug_bounds("graph-row-1").expect("row");
     let head = cx.debug_bounds("graph-row-1-stash-head").expect("head");
     assert!(head.top() >= row.top() && head.bottom() <= row.bottom());
+    // The box holds the head and the body that leaves the lane line below it.
     let height = f32::from(head.size.height);
-    assert!((12. ..=17.).contains(&height), "{height}");
+    assert!((16. ..=22.).contains(&height), "{height}");
     let mid = f32::from((head.top() + head.bottom()) / 2. - (row.top() + row.bottom()) / 2.);
     assert!(mid.abs() < 3.5, "about the middle of the row: {mid}");
 }
@@ -57,37 +59,70 @@ fn with_stash_on_lane_one() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
     events
 }
 
-/// The head box is centred on its lane line, to within one device pixel (the test window is
-/// drawn at scale 2, so half a point).
-fn centred_on_lane(
+/// Where the snake's box is, in points from the lane line's middle: how far it reaches to the
+/// left and to the right of it.
+fn reach(
     cx: &mut TestAppContext,
     events: Vec<LoadEvent<gitmedussa_core::CommitBatch>>,
     row: u32,
     lane: u16,
-) {
+) -> (f32, f32) {
     let (_rig, cx) = open_with(cx, events);
     let cell = cx
         .debug_bounds(leak(format!("graph-row-{row}-graph")))
         .expect("graph cell");
-    let head = cx
+    let snake = cx
         .debug_bounds(leak(format!("graph-row-{row}-stash")))
-        .expect("head box");
+        .expect("snake box");
     let lane_x = f32::from(cell.left()) + 6. + 30. * f32::from(lane) + 15.;
-    let centre = f32::from(head.left() + head.right()) / 2.;
-    assert!(
-        (centre - lane_x).abs() <= 0.5 + 1e-3,
-        "lane {lane}: head centre {centre}, lane centre {lane_x}"
-    );
+    (
+        lane_x - f32::from(snake.left()),
+        f32::from(snake.right()) - lane_x,
+    )
+}
+
+/// The box is one-sided: it starts at the lane line's near edge and reaches 15 to 19 points to
+/// the side the head leans to.
+fn leans(reach: (f32, f32), to_the_right: bool) {
+    let (left, right) = reach;
+    let (near, far) = if to_the_right {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    assert!((0.5..=2.5).contains(&near), "near side {near} ({reach:?})");
+    assert!((15. ..=19.).contains(&far), "far side {far} ({reach:?})");
 }
 
 #[gpui::test]
-fn the_head_is_centred_on_its_lane_line_on_lane_zero(cx: &mut TestAppContext) {
-    centred_on_lane(cx, with_stash(), 1, 0);
+fn a_stash_with_a_busy_lane_beside_it_leans_away_from_it_to_the_right(cx: &mut TestAppContext) {
+    // Lane 0 is in use beside the stash on lane 1.
+    leans(reach(cx, with_stash_on_lane_one(), 2, 1), true);
 }
 
 #[gpui::test]
-fn the_head_is_centred_on_its_lane_line_on_a_lane_further_right(cx: &mut TestAppContext) {
-    centred_on_lane(cx, with_stash_on_lane_one(), 2, 1);
+fn a_lone_stash_with_n_even_leans_left(cx: &mut TestAppContext) {
+    leans(reach(cx, with_stash(), 1, 0), false);
+}
+
+#[gpui::test]
+fn a_lone_stash_with_n_odd_leans_right(cx: &mut TestAppContext) {
+    let mut odd = history_from(&[&[1], &[2], &[3], &[]], true);
+    odd.push(LoadEvent::StashesKnown(vec![stash(
+        1,
+        2,
+        1,
+        "WIP on main: x",
+    )]));
+    leans(reach(cx, odd, 1, 0), true);
+}
+
+#[gpui::test]
+fn the_snake_leaning_left_from_the_first_lane_is_whole_inside_the_cell(cx: &mut TestAppContext) {
+    let (_rig, cx) = open_with(cx, with_stash());
+    let cell = cx.debug_bounds("graph-row-1-graph").expect("cell");
+    let snake = cx.debug_bounds("graph-row-1-stash").expect("box");
+    assert!(snake.left() >= cell.left(), "{snake:?} in {cell:?}");
 }
 
 #[gpui::test]

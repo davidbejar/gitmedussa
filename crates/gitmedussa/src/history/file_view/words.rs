@@ -4,7 +4,6 @@
 use crate::diff::{group_digits, human_size, size_with_bytes};
 use crate::graph::text::{author_label, avatar_color, initials};
 use crate::shell::commit_details::format::long_date;
-use crate::theme::LANE_PALETTE;
 use gitmedussa_core::blame::{BlameFile, BlameOptions, BlamedCommit};
 use gitmedussa_core::diff::SizeLimit;
 use gitmedussa_core::ObjectId;
@@ -246,12 +245,6 @@ pub fn gutter_text(commit: &BlamedCommit<'_>, now: i64) -> GutterText {
     }
 }
 
-/// The colour of the band at the edge of a commit's runs: a lane colour (`0xRRGGBB`) chosen by
-/// the commit's id, so that a commit has the same colour in every file and on every open.
-pub fn band_colour(id: &ObjectId) -> u32 {
-    LANE_PALETTE[usize::from(id.as_bytes()[0]) % LANE_PALETTE.len()]
-}
-
 /// Which of the two backgrounds the lines of a commit's runs have, chosen by the commit's id.
 /// The mockup alternates by the number of the run; the number of a run changes while results
 /// arrive, so the choice is by commit, which does not.
@@ -475,19 +468,11 @@ mod tests {
     }
 
     #[test]
-    fn a_commit_keeps_its_colour_and_background_whatever_else_there_is() {
+    fn a_commit_keeps_its_background_whatever_else_there_is() {
         let ids: Vec<ObjectId> = (0u8..=255).map(|n| ObjectId::from_bytes([n; 20])).collect();
         for id in &ids {
-            assert_eq!(band_colour(id), band_colour(id));
-            assert!(crate::theme::LANE_PALETTE.contains(&band_colour(id)));
             assert_eq!(odd_background(id), odd_background(id));
         }
-        let colours: std::collections::HashSet<u32> = ids.iter().map(band_colour).collect();
-        assert_eq!(
-            colours.len(),
-            crate::theme::LANE_PALETTE.len(),
-            "every colour is used"
-        );
         let odd = ids.iter().filter(|id| odd_background(id)).count();
         assert!((96..=160).contains(&odd), "about half are odd: {odd}");
     }
