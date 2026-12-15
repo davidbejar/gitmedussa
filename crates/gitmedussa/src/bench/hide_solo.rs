@@ -1,13 +1,33 @@
 //! Scenario `hide-solo`: how long hiding, soloing and showing branches takes in the real window, and
 //! the memory while branches are hidden. Recorded, never gated.
 //!
-//! (Stub: the scenario is in the table and ends the run at once with the common fields only.)
+//! After the repository is loaded and its first rows are presented (the same gateway as the gates):
+//!
+//! 1. **The branch.** The local branches that are not checked out are taken in name order and each is
+//!    hidden and shown again in one go (no frame in between); the branch whose hide removes the most
+//!    rows is the one the run measures (the first in name order when several remove as many). It is
+//!    the choice that makes a hide change the most rows. A history in which no hide removes a row
+//!    (every branch is reached by `HEAD`, a tag or a stash) ends the run with `nothing-to-hide`.
+//! 2. **The steps.** One discarded repetition and then the timed ones, each: hide the branch, show
+//!    all, solo the branch, show all (`GraphView::hide`, `show_all`, `solo`, the calls the left panel
+//!    and the menu make). Each step is two times: from just before the call to the end of the call
+//!    (`*_call_ms`), and to the end of the next frame that was presented with the new rows
+//!    (`*_ms`, the hook `on_first_rows_presented`, which runs after `present()`, armed in the same
+//!    update as the call so no frame with the old rows can satisfy it). Every step rests a moment
+//!    after its frame, so the next starts from a quiet window.
+//! 3. **The memory.** The branch is soloed once more and the window is idle for `--seconds`. The script
+//!    reads the memory from outside at a fixed time inside that stretch, as for the idle gate. The
+//!    result says how many rows were shown and how many branches were hidden.
+//! 4. Every branch is shown again before the result is written: `commits` is the whole history.
 
-use super::repo::{finish_ok, gateway, ready_report};
-use super::{Exit, RepoUse, Run, ScenarioDef};
-use crate::MainView;
-use gpui::{App, WindowHandle};
-use std::time::Duration;
+use super::repo::{fail, finish_ok, gateway, open_graph, poll_until, ready_report, Failure};
+use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use crate::{GraphView, MainView};
+use gitmedussa_core::{GitRef, RefKind};
+use gpui::{App, AsyncApp, Context, Entity, WindowHandle};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "hide-solo",
@@ -30,11 +50,91 @@ const REAL: Plan = Plan {
     rest: Duration::from_millis(50),
 };
 
-/// How long the work before the idle stretch may take once the load is ready.
+/// How long the work before the idle stretch may take once the load is ready. The script's killer
+/// ends a launch 60 s after its nominal time (the idle seconds plus 40).
 pub const HIDE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The candidates are tried in bursts, so that the window draws and the deadline's timer runs
+/// between them.
+const BURST: usize = 25;
+
+/// No local branch (other than the checked-out one) has a commit that only it reaches.
+const NOTHING_TO_HIDE: Failure = Failure {
+    status: "nothing-to-hide",
+    error: "no local branch has commits that only it reaches, so hiding one removes no row",
+    code: EXIT_LOAD_FAILED,
+};
+
+/// A step did not do what it is for: a hide that left every row shown, a show all that left rows
+/// hidden, or a call that refused.
+const STEP_WRONG: Failure = Failure {
+    status: "hide-failed",
+    error: "a hide, solo or show all did not change the rows shown as it should",
+    code: EXIT_LOAD_FAILED,
+};
 
 fn run_hide_solo(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
     hide_solo_with(run, window, cx, super::real_exit(), &REAL);
+}
+
+/// One step as measured.
+struct Step {
+    /// Whether the call changed the hidden set.
+    changed: bool,
+    /// From just before the call to the end of the call, milliseconds.
+    call_ms: f64,
+    /// From just before the call to the end of the next frame presented with the new rows.
+    frame_ms: f64,
+    /// The rows shown after the call.
+    rows: u32,
+}
+
+/// Makes the call `op` on the graph, and waits for the frame that shows its result. `None` when the
+/// run's deadline ended the run first.
+async fn step(
+    cx: &mut AsyncApp,
+    graph: &Entity<GraphView>,
+    done: &Cell<bool>,
+    op: impl FnOnce(&mut GraphView, &mut Context<GraphView>) -> bool,
+) -> Option<Step> {
+    let shown: Rc<Cell<Option<Instant>>> = Rc::default();
+    let cell = shown.clone();
+    let (started, call_ms, changed, rows) = cx.update(|app| {
+        graph.update(app, |graph, cx| {
+            let started = Instant::now();
+            let changed = op(graph, cx);
+            let call_ms = started.elapsed().as_secs_f64() * 1000.0;
+            // Armed after the call, in the same update: the frame that runs it has the new rows.
+            graph.on_first_rows_presented(cx, move |_| cell.set(Some(Instant::now())));
+            (started, call_ms, changed, graph.row_count())
+        })
+    });
+    poll_until(cx, started, done, |_| shown.get().is_some()).await?;
+    let frame_ms = shown
+        .get()?
+        .saturating_duration_since(started)
+        .as_secs_f64()
+        * 1000.0;
+    Some(Step {
+        changed,
+        call_ms,
+        frame_ms,
+        rows,
+    })
+}
+
+/// The times of the timed repetitions of the four steps.
+#[derive(Default)]
+struct Times {
+    hide: (Vec<f64>, Vec<f64>),
+    solo: (Vec<f64>, Vec<f64>),
+    show_after_hide: (Vec<f64>, Vec<f64>),
+    show_after_solo: (Vec<f64>, Vec<f64>),
+}
+
+fn keep(into: &mut (Vec<f64>, Vec<f64>), step: &Step) {
+    into.0.push(step.frame_ms);
+    into.1.push(step.call_ms);
 }
 
 pub(super) fn hide_solo_with(
@@ -42,12 +142,175 @@ pub(super) fn hide_solo_with(
     window: WindowHandle<MainView>,
     cx: &mut App,
     exit: Exit,
-    _plan: &'static Plan,
+    plan: &'static Plan,
 ) {
     let done_exit = exit.clone();
     gateway(run, window, cx, exit, move |ready, cx| {
-        let report = ready_report(&ready);
-        finish_ok(&ready, report, &done_exit, cx);
+        let seconds = ready
+            .run
+            .seconds
+            .expect("the hide-solo scenario takes --seconds");
+        let graph = match open_graph(&ready.run, ready.window, cx) {
+            Ok(graph) => graph,
+            Err(failure) => return fail(&ready.run, &done_exit, failure),
+        };
+        let done = Rc::new(Cell::new(false));
+        deadline(
+            &ready.run,
+            HIDE_TIMEOUT,
+            done.clone(),
+            "timeout",
+            format!(
+                "the hide, solo and show all steps did not finish within {} s of the load",
+                HIDE_TIMEOUT.as_secs()
+            ),
+            EXIT_NO_FRAME,
+            done_exit.clone(),
+            cx,
+        );
+        cx.spawn(async move |cx| {
+            let total = cx.update(|app| graph.read(app).row_count());
+            // 1. The branch.
+            let mut candidates: Vec<GitRef> = cx.update(|app| {
+                graph
+                    .read(app)
+                    .refs()
+                    .iter()
+                    .filter(|r| r.kind == RefKind::LocalBranch && !r.is_checked_out)
+                    .cloned()
+                    .collect()
+            });
+            candidates.sort_by(|a, b| a.name.cmp(&b.name));
+            let mut best: Option<(u32, usize)> = None;
+            for (i, branch) in candidates.iter().enumerate() {
+                let removed = cx.update(|app| {
+                    graph.update(app, |graph, cx| {
+                        graph.hide(branch, cx);
+                        let after = graph.row_count();
+                        graph.unhide(branch, cx);
+                        total.saturating_sub(after)
+                    })
+                });
+                if removed > best.map_or(0, |(most, _)| most) {
+                    best = Some((removed, i));
+                }
+                if i % BURST == BURST - 1 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1))
+                        .await;
+                    if done.get() {
+                        return;
+                    }
+                }
+            }
+            let Some((removed, at)) = best else {
+                done.set(true);
+                return fail(&ready.run, &done_exit, NOTHING_TO_HIDE);
+            };
+            let branch = candidates[at].clone();
+            let quiet = cx.update(|app| {
+                graph.read(app).hidden_count() == 0 && graph.read(app).row_count() == total
+            });
+            if !quiet {
+                done.set(true);
+                return fail(&ready.run, &done_exit, STEP_WRONG);
+            }
+
+            // 2. The steps.
+            let mut times = Times::default();
+            let (mut after_hide, mut after_solo) = (0, 0);
+            for rep in 0..plan.warmups + plan.reps {
+                let timed = rep >= plan.warmups;
+                let Some(hide) = step(cx, &graph, &done, |g, cx| g.hide(&branch, cx)).await else {
+                    return;
+                };
+                cx.background_executor().timer(plan.rest).await;
+                let Some(show_a) = step(cx, &graph, &done, |g, cx| g.show_all(cx)).await else {
+                    return;
+                };
+                cx.background_executor().timer(plan.rest).await;
+                let Some(solo) = step(cx, &graph, &done, |g, cx| g.solo(&branch, cx)).await else {
+                    return;
+                };
+                cx.background_executor().timer(plan.rest).await;
+                let Some(show_b) = step(cx, &graph, &done, |g, cx| g.show_all(cx)).await else {
+                    return;
+                };
+                cx.background_executor().timer(plan.rest).await;
+                let right = hide.changed
+                    && hide.rows < total
+                    && show_a.changed
+                    && show_a.rows == total
+                    && solo.changed
+                    && show_b.changed
+                    && show_b.rows == total;
+                if !right {
+                    done.set(true);
+                    return fail(&ready.run, &done_exit, STEP_WRONG);
+                }
+                (after_hide, after_solo) = (hide.rows, solo.rows);
+                if timed {
+                    keep(&mut times.hide, &hide);
+                    keep(&mut times.show_after_hide, &show_a);
+                    keep(&mut times.solo, &solo);
+                    keep(&mut times.show_after_solo, &show_b);
+                }
+            }
+
+            // 3. Idle, with the branch soloed.
+            let Some(_) = step(cx, &graph, &done, |g, cx| g.solo(&branch, cx)).await else {
+                return;
+            };
+            let (idle_rows, idle_hidden) = cx.update(|app| {
+                let graph = graph.read(app);
+                (graph.row_count(), graph.hidden_count())
+            });
+            let idle_started = Instant::now();
+            cx.background_executor()
+                .timer(Duration::from_secs(seconds))
+                .await;
+
+            // 4. Every branch shown again: `commits` is the whole history.
+            let shown = cx.update(|app| {
+                graph.update(app, |graph, cx| {
+                    graph.show_all(cx);
+                    graph.row_count()
+                })
+            });
+            done.set(true);
+            if shown != total {
+                return fail(&ready.run, &done_exit, STEP_WRONG);
+            }
+            let report = ready_report(&ready)
+                .with("idle_seconds", seconds)
+                .with("hide_branch", branch.name.clone())
+                .with("hide_candidates", candidates.len() as u64)
+                .with("hide_branch_rows_removed", u64::from(removed))
+                .with("hide_reps", plan.reps as u64)
+                .with("hide_warmups", plan.warmups as u64)
+                .with("hide_rows_total", u64::from(total))
+                .with("hide_rows_after_hide", u64::from(after_hide))
+                .with("hide_rows_after_solo", u64::from(after_solo))
+                .with("hide_ms", times.hide.0)
+                .with("hide_call_ms", times.hide.1)
+                .with("solo_ms", times.solo.0)
+                .with("solo_call_ms", times.solo.1)
+                .with("show_all_after_hide_ms", times.show_after_hide.0)
+                .with("show_all_after_hide_call_ms", times.show_after_hide.1)
+                .with("show_all_after_solo_ms", times.show_after_solo.0)
+                .with("show_all_after_solo_call_ms", times.show_after_solo.1)
+                .with("hide_idle_rows_shown", u64::from(idle_rows))
+                .with("hide_idle_hidden_branches", idle_hidden as u64)
+                .with(
+                    "hide_idle_started_ms",
+                    idle_started
+                        .saturating_duration_since(ready.run.t0)
+                        .as_secs_f64()
+                        * 1000.0,
+                );
+            cx.update(|app| finish_ok(&ready, report, &done_exit, app));
+        })
+        .detach();
     });
 }
 

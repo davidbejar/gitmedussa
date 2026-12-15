@@ -16,6 +16,9 @@
 //!    selection (`SELECTION_SETTLE`, 200 ms), which the result names.
 //! 3. Then it is idle for `--seconds`, with the History open, the File side shown and the blame
 //!    complete. The script reads the memory from outside at a fixed time, as for the idle gate.
+//! 4. Last, after the idle stretch (so that the memory sample and the moments above are what they were),
+//!    it asks the graph once for the lane colours of every distinct blamed commit
+//!    (`GraphView::lane_colours_of`, the call behind the File view's `LaneLookup`) and times the call.
 //!
 //! The clock is `std::time::Instant`, the one the first-rows figure uses (`Run::t0`), and a point is
 //! "shown" in the same sense: the screens tell their timing points from a deferred effect of the
@@ -106,6 +109,44 @@ fn run_history(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
 fn between(from: Instant, to: Option<Instant>) -> f64 {
     to.map_or(0.0, |to| {
         to.saturating_duration_since(from).as_secs_f64() * 1000.0
+    })
+}
+
+/// What one full lane-colour lookup cost.
+struct LaneLookup {
+    /// The call, in milliseconds.
+    ms: f64,
+    /// The distinct commits the blame names, which the lookup was asked about.
+    commits: u64,
+    /// How many of them the graph has a lane for.
+    found: u64,
+    /// The rows of the graph the lookup walked.
+    rows: u64,
+}
+
+/// The lookup the File view makes when the graph changes: the lane colour of every distinct blamed
+/// commit at once (`GraphView::lane_colours_of`, the call behind `LaneLookup`), timed once, after the
+/// blame is complete. Not the per-frame cost: the view asks only when blame results arrive or the
+/// graph's rows change. `None` when the window has no graph or no blame to ask about.
+fn lane_lookup_once(window: WindowHandle<MainView>, cx: &mut App) -> Option<LaneLookup> {
+    let (graph, view) = {
+        let main = window.read(cx).ok()?;
+        (main.graph()?, main.history_file_view()?)
+    };
+    let ids: gitmedussa_core::IdSet = {
+        let model = view.read(cx).gutter()?;
+        (0..model.commit_count() as u32)
+            .filter_map(|i| model.commit(i).map(|commit| commit.id))
+            .collect()
+    };
+    let started = Instant::now();
+    let found = graph.update(cx, |graph, _| graph.lane_colours_of(&ids));
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    Some(LaneLookup {
+        ms,
+        commits: ids.len() as u64,
+        found: found.len() as u64,
+        rows: u64::from(graph.read(cx).row_count()),
     })
 }
 
@@ -250,7 +291,10 @@ pub(super) fn history_with(run: Run, window: WindowHandle<MainView>, cx: &mut Ap
             cx.background_executor()
                 .timer(Duration::from_secs(seconds))
                 .await;
-            let report = ready_report(&ready)
+            // After the idle stretch, so that the memory sample and the five moments are what they
+            // were: one full lane-colour lookup of the blamed commits.
+            let lane = cx.update(|app| lane_lookup_once(window, app));
+            let mut report = ready_report(&ready)
                 .with("idle_seconds", seconds)
                 .with("history_file", file)
                 .with(
@@ -281,6 +325,13 @@ pub(super) fn history_with(run: Run, window: WindowHandle<MainView>, cx: &mut Ap
                     "history_idle_started_ms",
                     between(ready.run.t0, Some(idle_started)),
                 );
+            if let Some(lane) = lane {
+                report = report
+                    .with("history_lane_lookup_ms", lane.ms)
+                    .with("history_lane_lookup_commits", lane.commits)
+                    .with("history_lane_lookup_found", lane.found)
+                    .with("history_lane_lookup_rows", lane.rows);
+            }
             cx.update(|app| finish_ok(&ready, report, &done_exit, app));
         })
         .detach();
