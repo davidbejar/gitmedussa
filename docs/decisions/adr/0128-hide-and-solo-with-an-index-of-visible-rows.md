@@ -21,7 +21,7 @@ The graph holds its rows in one table, which about twenty places use directly. H
 
 ## Decision
 
-An index of visible rows over the one table. The hide rule: a hidden branch's commits go only if no other visible branch, tag or HEAD reaches them. Solo shows only what the soloed branches reach, with tags and stashes as labels only; it has no state of its own and marks every other branch hidden. The state is not saved across launches.
+An index of visible rows over the one table. The hide rule: a hidden branch's commits go only if no other visible branch, tag or HEAD reaches them. Solo just hides all the others (maintainer, 2026-12-15): it marks every other local and remote-tracking branch hidden, the hide rule applies unchanged, and tags, stashes and HEAD keep their commits visible; it has no state of its own, and a branch created later appears visible. The state is not saved across launches.
 
 ## Consequences
 
