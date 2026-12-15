@@ -293,7 +293,9 @@ impl GraphView {
             let loaded = session.rows().row_count();
             let ready = frozen.found[frozen.anchor]
                 .is_some_and(|row| row + frozen.ids.len() as RowIndex <= loaded);
-            if ready || !open {
+            // While branches are hidden, the rows shown are known only with the refs.
+            let shown_known = session.refs_known() || session.hidden().is_empty();
+            if (ready && shown_known) || !open {
                 self.thaw(cx);
             }
         }

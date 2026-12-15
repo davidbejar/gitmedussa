@@ -347,8 +347,18 @@ impl VisibleRows {
     /// that what was worked out on its rows (the layout, the search) stays good. False, and
     /// nothing changed, when the rows differ.
     pub fn adopt(&mut self, other: VisibleRows) -> bool {
-        let _ = other;
-        false
+        if !self.shows_same_rows(&other) {
+            return false;
+        }
+        let id = self.id;
+        *self = other;
+        self.id = id;
+        true
+    }
+
+    /// True when `other` shows the same rows of the table as this index.
+    pub fn shows_same_rows(&self, other: &VisibleRows) -> bool {
+        self.decided == other.decided && self.rows == other.rows
     }
 
     /// The heap bytes held (allocated).

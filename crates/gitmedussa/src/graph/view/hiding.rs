@@ -10,17 +10,20 @@
 //! view keeps its place by commit:
 //!
 //! - a selected commit that stays shown stays selected at its new row, and
-//!   [`RefreshEvent::RowsMoved`] tells whoever holds its old row (the details panel); one that
-//!   is hidden is deselected, with [`SelectionChanged`]`(None)`;
-//! - the anchor row (the selected commit when it is on screen, else the top row) keeps its place
-//!   on screen when it stays shown; when it is hidden, the first shown row after it (or, failing
+//!   [`RefreshEvent::RowsMoved`] tells whoever holds rows of it (the details panel, its row and
+//!   its parents' rows, which move even when its own row does not); one that is hidden is
+//!   deselected, with [`SelectionChanged`]`(None)`;
+//! - the anchor row (the selected commit when it is on screen, else the top row; the row at the
+//!   scroll position when no frame was drawn since the rows last changed) keeps its place on
+//!   screen when it stays shown; when it is hidden, the first shown row after it (or, failing
 //!   that, before it among the rows that were on screen) takes that place;
 //! - the search starts again on the rows shown;
 //! - while the rows are frozen by a rebuild, the frozen copy stays and the new load is searched
-//!   again for the anchor.
+//!   again for the anchor; while branches are hidden, a rebuild stays frozen until the new load's
+//!   refs say which rows are shown.
 
 use super::{GraphView, RefreshEvent, Selection, SelectionChanged};
-use crate::graph::geometry::ROW_H;
+use crate::graph::geometry::{Item, ROW_H};
 use gitmedussa_core::{CommitRows, GitRef, HiddenRefs, ObjectId, RowIndex, ShownRows};
 use gpui::{Context, EventEmitter};
 
@@ -169,22 +172,54 @@ impl GraphView {
             .min(rows.row_count())
             .checked_sub(1)
             .filter(|&last| len > 0 && last >= first);
-        let anchor = last.and_then(|last| {
-            let row = selected
-                .map(|(row, _)| row)
-                .filter(|row| (first..=last).contains(row))
-                .unwrap_or(first);
-            Some(Anchor {
-                table: rows.table_row(row)?,
-                first: rows.table_row(first)?,
-                last: rows.table_row(last)?,
-                on_screen: self.list_map().index_of(row) as f32 * ROW_H - self.scroll_top(),
-            })
-        });
+        let anchor = match last {
+            Some(last) => {
+                let row = selected
+                    .map(|(row, _)| row)
+                    .filter(|row| (first..=last).contains(row))
+                    .unwrap_or(first);
+                self.painted_anchor(rows, row, first..=last)
+            }
+            None => self.top_anchor(rows),
+        };
         Some(Standing {
             versions,
             selected,
             anchor,
+        })
+    }
+
+    /// The anchor `row`, among the rows `painted` drawn by the last frame.
+    fn painted_anchor(
+        &self,
+        rows: ShownRows<'_>,
+        row: RowIndex,
+        painted: std::ops::RangeInclusive<RowIndex>,
+    ) -> Option<Anchor> {
+        Some(Anchor {
+            table: rows.table_row(row)?,
+            first: rows.table_row(*painted.start())?,
+            last: rows.table_row(*painted.end())?,
+            on_screen: self.list_map().index_of(row) as f32 * ROW_H - self.scroll_top(),
+        })
+    }
+
+    /// The anchor when no rows were drawn since the rows shown last changed: the row at the scroll
+    /// position (as set, not as last drawn).
+    fn top_anchor(&self, rows: ShownRows<'_>) -> Option<Anchor> {
+        let top = (-f32::from(self.scroll.0.borrow().base_handle.offset().y)).max(0.);
+        let map = self.list_map();
+        let row = match map.item((top / ROW_H) as usize) {
+            Item::Commit(row) => row,
+            Item::Wip => 0,
+        };
+        let row = row.min(rows.row_count().checked_sub(1)?);
+        let table = rows.table_row(row)?;
+        Some(Anchor {
+            table,
+            first: table,
+            last: table,
+            on_screen: map.index_of(row) as f32 * ROW_H - top,
         })
     }
 
@@ -229,18 +264,17 @@ impl GraphView {
             return;
         };
         let rows = session.rows();
-        let selected = standing
-            .selected
-            .map(|(row, table)| (row, rows.shown_row(table)));
+        let selected = standing.selected.map(|(_, table)| rows.shown_row(table));
         let anchor = standing
             .anchor
             .and_then(|anchor| Some((landmark(rows, &anchor)?, anchor.on_screen)));
         match selected {
-            Some((before, Some(row))) if row != before => {
+            Some(Some(row)) => {
+                // Its parents' rows moved even when its own did not.
                 self.selected = Some(Selection::Commit(row));
                 cx.emit(RefreshEvent::RowsMoved);
             }
-            Some((_, None)) => {
+            Some(None) => {
                 self.selected = None;
                 self.drop_wanted();
                 cx.emit(SelectionChanged(None));

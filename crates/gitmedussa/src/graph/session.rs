@@ -489,11 +489,24 @@ impl Session {
 
     /// Works out the shown rows again from the store, its refs and the hidden set: none (the
     /// store's own rows) when nothing is hidden or the refs are not known yet.
+    ///
+    /// When the new index shows the same rows as the one before (new refs that only move labels,
+    /// a branch hidden that other branches keep whole), the index takes the new labels and keeps its identity
+    /// and its layout, and the shown rows have not changed ([`Session::shown_epoch`] stays).
     fn reindex(&mut self) {
         let had = self.shown.is_some();
-        self.shown = (self.refs_known && !self.hidden.is_empty()).then(|| {
+        let index = (self.refs_known && !self.hidden.is_empty())
+            .then(|| VisibleRows::build(&self.store, &self.hidden));
+        let index = match (self.shown.as_mut(), index) {
+            (Some(shown), Some(index)) if shown.index.shows_same_rows(&index) => {
+                shown.index.adopt(index);
+                return;
+            }
+            (_, index) => index,
+        };
+        self.shown = index.map(|index| {
             let mut shown = Shown {
-                index: VisibleRows::build(&self.store, &self.hidden),
+                index,
                 layout: LaneLayout::new(),
             };
             shown.push(&self.store, 0..shown.index.len());
@@ -502,6 +515,12 @@ impl Session {
         if had || self.shown.is_some() {
             self.shown_epoch += 1;
         }
+    }
+
+    /// True once the refs of the load are known. Until then hidden branches hide nothing: which
+    /// rows are shown is not known yet.
+    pub fn refs_known(&self) -> bool {
+        self.refs_known
     }
 
     /// True when the commit `id` is loaded and shown.
