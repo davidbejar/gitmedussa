@@ -30,7 +30,6 @@ impl RowSet {
     }
 
     /// Whether the set has no row.
-    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }
@@ -84,6 +83,32 @@ impl RowSet {
     pub(crate) fn clear(&mut self) {
         self.ranges.clear();
         self.count = 0;
+    }
+
+    /// The set of `f(row)` for every row of this set that `f` maps to a row, rows that `f` leaves
+    /// out dropped. Consecutive results are added as one range, so a long range that `f` maps to
+    /// consecutive rows stays one entry. A one-off, for a change of the rows shown: it calls `f`
+    /// once per row.
+    pub(crate) fn map(&self, f: impl Fn(RowIndex) -> Option<RowIndex>) -> RowSet {
+        let mut mapped = RowSet::default();
+        let mut run: Option<Range<RowIndex>> = None;
+        for row in self.ranges.iter().flat_map(Clone::clone) {
+            let Some(to) = f(row) else {
+                continue;
+            };
+            run = match run {
+                Some(r) if r.end == to => Some(r.start..to + 1),
+                Some(r) => {
+                    mapped.insert_range(r);
+                    Some(to..to + 1)
+                }
+                None => Some(to..to + 1),
+            };
+        }
+        if let Some(r) = run {
+            mapped.insert_range(r);
+        }
+        mapped
     }
 
     /// The ranges, sorted, disjoint and not touching.
