@@ -159,7 +159,7 @@ impl GraphView {
     /// what the strip does not. The width is saved when the pointer is released.
     pub(super) fn drag_narrow(&mut self, x: f32, cx: &mut Context<Self>) {
         let before = self.chosen.get();
-        let after = drag_narrow(&before, x);
+        let after = drag_narrow(&before, x, self.measured_width.get());
         if after != before {
             self.columns_before.get_or_insert(before);
             self.chosen.set(after);

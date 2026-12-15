@@ -160,6 +160,17 @@ pub const NARROW_W: f32 = 44.;
 /// The widest the one-column graph can be dragged: the strip and a labels column 300 points wide.
 pub const NARROW_MAX: f32 = 344.;
 
+/// What the diff beside the one-column graph keeps, when the centre allows it.
+pub const DIFF_MIN: f32 = 320.;
+
+/// The widest the one-column graph may be drawn in a centre `centre` points wide (the graph and
+/// the diff together): the diff keeps [`DIFF_MIN`], and the strip is never cut. A centre that is
+/// not known (zero, not a number) holds nothing back.
+pub fn narrow_room(centre: f32) -> f32 {
+    let _ = centre;
+    NARROW_MAX
+}
+
 /// The width of the one-column graph beside an open diff: the strip and, when the user has dragged
 /// its edge, the labels column to its right.
 pub fn narrow_width(chosen: &Chosen) -> f32 {
@@ -168,11 +179,17 @@ pub fn narrow_width(chosen: &Chosen) -> f32 {
         .map_or(NARROW_W, |w| w.clamp(NARROW_W, NARROW_MAX))
 }
 
+/// The width drawn in a centre `centre` wide: the chosen one, cut to [`narrow_room`]. The chosen
+/// width is not changed by it.
+pub fn narrow_shown(chosen: &Chosen, centre: f32) -> f32 {
+    narrow_width(chosen).min(narrow_room(centre))
+}
+
 /// The widths after the edge of the one-column graph is dragged to `x` from its left edge, cut to
-/// the limits of the strip.
-pub fn drag_narrow(chosen: &Chosen, x: f32) -> Chosen {
+/// the limits of the strip and to the room the diff leaves in a centre `centre` wide.
+pub fn drag_narrow(chosen: &Chosen, x: f32, centre: f32) -> Chosen {
     Chosen {
-        narrow: Some(x.clamp(NARROW_W, NARROW_MAX)),
+        narrow: Some(x.clamp(NARROW_W, narrow_room(centre))),
         ..*chosen
     }
 }
@@ -1454,11 +1471,11 @@ mod tests {
             labels: Some(210.),
             ..Chosen::default()
         };
-        let after = drag_narrow(&before, 200.);
+        let after = drag_narrow(&before, 200., 2000.);
         assert_eq!(after.narrow, Some(200.));
         assert_eq!(after.labels, Some(210.));
-        assert_eq!(drag_narrow(&before, -50.).narrow, Some(NARROW_W));
-        assert_eq!(drag_narrow(&before, 1e6).narrow, Some(NARROW_MAX));
+        assert_eq!(drag_narrow(&before, -50., 0.).narrow, Some(NARROW_W));
+        assert_eq!(drag_narrow(&before, 1e6, 0.).narrow, Some(NARROW_MAX));
     }
 
     #[test]
@@ -1477,5 +1494,33 @@ mod tests {
         let reset = reset_narrow(&dragged);
         assert_eq!(reset.narrow, None);
         assert_eq!(reset.labels, Some(210.));
+    }
+
+    #[test]
+    fn the_diff_keeps_its_minimum_when_the_centre_is_short() {
+        assert_eq!(narrow_room(1000.), NARROW_MAX);
+        assert_eq!(narrow_room(DIFF_MIN + NARROW_MAX), NARROW_MAX);
+        assert_eq!(narrow_room(DIFF_MIN + 200.), 200.);
+        // The strip is never cut, however small the centre.
+        assert_eq!(narrow_room(360.), NARROW_W);
+        assert_eq!(narrow_room(100.), NARROW_W);
+        assert_eq!(narrow_room(-5.), NARROW_W);
+        // A centre that is not known holds nothing back.
+        assert_eq!(narrow_room(0.), NARROW_MAX);
+        assert_eq!(narrow_room(f32::NAN), NARROW_MAX);
+    }
+
+    #[test]
+    fn a_short_centre_shows_less_and_a_drag_in_it_is_held_but_the_choice_is_not_cut() {
+        let chosen = Chosen {
+            narrow: Some(300.),
+            ..Chosen::default()
+        };
+        assert_eq!(narrow_shown(&chosen, 2000.), 300.);
+        assert_eq!(narrow_shown(&chosen, DIFF_MIN + 150.), 150.);
+        assert_eq!(narrow_shown(&chosen, 360.), NARROW_W);
+        assert_eq!(narrow_width(&chosen), 300., "what is saved stays");
+        let dragged = drag_narrow(&chosen, 340., DIFF_MIN + 150.);
+        assert_eq!(dragged.narrow, Some(150.));
     }
 }

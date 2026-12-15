@@ -655,3 +655,50 @@ fn the_width_stays_when_the_diff_is_closed_and_opened_again(cx: &mut TestAppCont
     assert!(rig.has_diff(cx));
     assert!((narrow_width(cx) - 180.).abs() < 1.5);
 }
+
+// ---- a small window keeps the diff wide enough ------------------------------------------------
+
+/// What the diff keeps beside the one-column graph, when the window allows it.
+const DIFF_MIN: f32 = 320.;
+
+fn diff_width(cx: &mut VisualTestContext) -> f32 {
+    f32::from(cx.debug_bounds("diff-view").expect("the diff").size.width)
+}
+
+#[gpui::test]
+fn in_a_small_window_a_drag_leaves_the_diff_its_minimum_width(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_branch());
+    open_diff(&rig, cx);
+    cx.simulate_resize(gpui::size(px(900.), px(600.)));
+    cx.run_until_parked();
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 340.);
+    assert!(
+        diff_width(cx) >= DIFF_MIN - 1.,
+        "the diff is {} wide",
+        diff_width(cx)
+    );
+    assert!(narrow_width(cx) > NARROW_W, "the labels column still opens");
+    assert!(narrow_width(cx) < NARROW_MAX);
+}
+
+#[gpui::test]
+fn a_narrow_window_shrinks_the_graph_without_changing_the_saved_width(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_branch());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 300.);
+    let saved = saved_narrow(&rig, cx).expect("saved");
+    cx.simulate_resize(gpui::size(px(800.), px(600.)));
+    cx.run_until_parked();
+    assert!(diff_width(cx) >= DIFF_MIN - 1., "{}", diff_width(cx));
+    assert!(narrow_width(cx) < 300.);
+    assert_eq!(saved_narrow(&rig, cx), Some(saved), "the choice is kept");
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    assert!(
+        (narrow_width(cx) - saved).abs() < 1.5,
+        "{}",
+        narrow_width(cx)
+    );
+}
