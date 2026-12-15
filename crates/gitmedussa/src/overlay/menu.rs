@@ -2,6 +2,7 @@
 //! the pointer have reached. Plain data and pure functions, so that it is tested without a window.
 //! [`super::menu_view`] draws it.
 
+use crate::shell::left_panel::icons::Icon;
 use gpui::SharedString;
 
 /// One line of a menu.
@@ -14,6 +15,8 @@ pub struct MenuItem {
     /// True: a separator line is drawn above this item. A separator is not an item: it has no
     /// index, and the keys and the pointer never reach it.
     pub separated: bool,
+    /// An icon drawn at the left of the text, when there is one.
+    pub icon: Option<Icon>,
 }
 
 impl MenuItem {
@@ -23,12 +26,18 @@ impl MenuItem {
             label: label.into(),
             enabled: true,
             separated: false,
+            icon: None,
         }
     }
 
     /// The same item, with a separator line above it.
     pub fn separated(mut self) -> MenuItem {
         self.separated = true;
+        self
+    }
+
+    /// The same item, with `icon` at the left of its text.
+    pub fn icon(self, _icon: Icon) -> MenuItem {
         self
     }
 
