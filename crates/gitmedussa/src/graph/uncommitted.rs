@@ -3,7 +3,6 @@
 //!
 //! Everything here is plain data and pure functions, so that it can be tested without a window.
 
-use super::geometry::{LANE_W, PAD};
 use gitmedussa_core::{ObjectId, Operation, RowIndex, StatusCounts};
 
 /// What the graph view knows of the work tree's uncommitted state: enough to draw the row.
@@ -101,43 +100,25 @@ pub struct UncommittedPlace {
     pub pending: bool,
 }
 
-/// How many lanes of the graph cell `graph_width` pixels wide are fully visible (at least one):
-/// the padding on the left, then whole lanes.
-pub fn visible_lanes(graph_width: f32) -> u16 {
-    ((graph_width - PAD) / LANE_W)
-        .floor()
-        .clamp(1., f32::from(u16::MAX)) as u16
-}
-
-/// What is drawn of the snake head and the join to `HEAD`'s node in a graph cell that shows
-/// `visible_lanes` lanes.
+/// What is drawn of the snake head and the join to `HEAD`'s node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drawn {
     /// The lane of the snake head and of the tail down to `HEAD`'s row.
     pub marker: u16,
     /// In `HEAD`'s row: the lanes the tail runs between (marker lane, `HEAD`'s lane); `None`
-    /// when they are the same lane, when there is no `HEAD` row, or when `HEAD`'s node is not
-    /// visible.
+    /// when they are the same lane, or when there is no `HEAD` row.
     pub across: Option<(u16, u16)>,
 }
 
-/// The exact column when it fits in the cell, else the last lane that is fully visible. Only a
-/// comparison with the width of the cell, so it can follow the width at every frame.
-///
-/// The automatic graph column grows to show the exact column, to at most
-/// `GRAPH_MARKER_MAX` (360 points, eleven lanes fully visible). The fallback therefore applies
-/// beyond that, and when the user has dragged the column narrower: the snake and its tail are
-/// then drawn on the last visible lane, where the tail may run along commit lines and behind
-/// their circles. This is a documented limit, not a fault of the lane computation.
-pub fn drawn_place(place: &UncommittedPlace, visible_lanes: u16) -> Drawn {
-    let visible = visible_lanes.max(1);
-    let marker = place.column.min(visible - 1);
+/// The snake and its tail in their real lane, wherever the graph cell ends: a lane beyond the
+/// cell is clipped like every other one, and the user reveals it by dragging the column wider.
+pub fn drawn_place(place: &UncommittedPlace) -> Drawn {
     Drawn {
-        marker,
+        marker: place.column,
         across: place
             .head
-            .filter(|head| head.lane < visible && head.lane != marker)
-            .map(|head| (marker, head.lane)),
+            .filter(|head| head.lane != place.column)
+            .map(|head| (place.column, head.lane)),
     }
 }
 
@@ -293,19 +274,8 @@ mod tests {
     }
 
     #[test]
-    fn the_visible_lanes_follow_the_width_of_the_cell() {
-        // A lane is fully visible when the padding and the whole lane fit: 6 + n * 30.
-        assert_eq!(visible_lanes(240.), 7);
-        assert_eq!(visible_lanes(395.9), 12);
-        assert_eq!(visible_lanes(396.), 13);
-        assert_eq!(visible_lanes(72.), 2);
-        assert_eq!(visible_lanes(10.), 1, "at least one");
-        assert_eq!(visible_lanes(0.), 1);
-    }
-
-    #[test]
     fn a_column_that_fits_is_drawn_where_it_is() {
-        let drawn = drawn_place(&place(5, Some(1)), 7);
+        let drawn = drawn_place(&place(5, Some(1)));
         assert_eq!(
             drawn,
             Drawn {
@@ -313,7 +283,7 @@ mod tests {
                 across: Some((5, 1))
             }
         );
-        let straight = drawn_place(&place(0, Some(0)), 7);
+        let straight = drawn_place(&place(0, Some(0)));
         assert_eq!(
             straight,
             Drawn {
@@ -328,14 +298,14 @@ mod tests {
         // Column 12 does not fit 7 lanes: it stays in lane 12 (the cell clips it), and the join
         // runs to HEAD's node wherever that is, visible or not.
         assert_eq!(
-            drawn_place(&place(12, Some(0)), 7),
+            drawn_place(&place(12, Some(0))),
             Drawn {
                 marker: 12,
                 across: Some((12, 0))
             }
         );
         assert_eq!(
-            drawn_place(&place(12, Some(11)), 7),
+            drawn_place(&place(12, Some(11))),
             Drawn {
                 marker: 12,
                 across: Some((12, 11))
@@ -343,17 +313,16 @@ mod tests {
         );
         // HEAD's node in the marker's own lane: nothing to join.
         assert_eq!(
-            drawn_place(&place(12, Some(12)), 7),
+            drawn_place(&place(12, Some(12))),
             Drawn {
                 marker: 12,
                 across: None
             }
         );
         // No HEAD row yet: no join.
-        assert_eq!(drawn_place(&place(12, None), 7).across, None);
+        assert_eq!(drawn_place(&place(12, None)).across, None);
         // The edge of the cell changes nothing.
-        assert_eq!(drawn_place(&place(6, Some(0)), 7).marker, 6);
-        assert_eq!(drawn_place(&place(7, Some(0)), 7).marker, 7);
-        assert_eq!(drawn_place(&place(7, Some(0)), 1).marker, 7);
+        assert_eq!(drawn_place(&place(6, Some(0))).marker, 6);
+        assert_eq!(drawn_place(&place(7, Some(0))).marker, 7);
     }
 }

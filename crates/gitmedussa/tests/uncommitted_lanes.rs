@@ -388,7 +388,10 @@ fn the_marker_stays_in_its_lane_whatever_the_width_of_the_cell(cx: &mut TestAppC
         assert_eq!(marker_lane(cx), 12, "width {width}");
         let column = lane_x(cx, 0, 1, 12);
         let x = centre_x(cx, "graph-row-5-link-down");
-        assert!((x - column).abs() < 1.5, "width {width}: the line is in lane 12");
+        assert!(
+            (x - column).abs() < 1.5,
+            "width {width}: the line is in lane 12"
+        );
         assert!(present(cx, "graph-row-13-link-across"));
     }
 }

@@ -6,19 +6,17 @@ use super::geometry::natural_width;
 pub const LABEL_W: f32 = 184.;
 /// The narrowest the graph column may be dragged to.
 pub const GRAPH_MIN: f32 = 72.;
-/// The widest the graph column grows by itself (a wider history is clipped, or dragged wider).
-pub const GRAPH_AUTO_MAX: f32 = 240.;
-/// The widest the graph column may be dragged to.
+/// The widest the graph column grows by itself, for the history's lanes and the uncommitted
+/// row's snake lane alike: eleven lanes fully visible. A lane further right is drawn in its
+/// real place and clipped; dragging the column's edge wider reveals it.
+pub const GRAPH_AUTO_MAX: f32 = 360.;
+/// The widest the graph column may be dragged to for a narrow history; see [`graph_max`].
 pub const GRAPH_MAX: f32 = 720.;
-/// The widest the graph column grows by itself to show the lane of the uncommitted row's snake
-/// (a column of at most eleven fully visible lanes). A snake lane further right than this does
-/// not fit: it is drawn on the last visible lane instead, see `drawn_place`.
-pub const GRAPH_MARKER_MAX: f32 = 360.;
 /// The widest the graph column may be dragged to for a history `lanes` lanes wide: [`GRAPH_MAX`],
 /// or the width that shows every lane when that is more.
 pub fn graph_max(lanes: impl Into<Lanes>) -> f32 {
-    let _ = lanes.into();
-    GRAPH_MAX
+    let lanes = lanes.into();
+    GRAPH_MAX.max(natural_width(lanes.history.max(lanes.marker)))
 }
 /// The width of the author column.
 pub const AUTHOR_W: f32 = 132.;
@@ -208,13 +206,14 @@ pub fn budget(centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
 pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
     let lanes = lanes.into();
     let auto_graph = auto_graph_width(lanes);
+    let most = graph_max(lanes);
     let labels_wanted = chosen
         .labels
         .map_or(LABEL_W, |w| w.clamp(LABEL_MIN, LABEL_MAX));
     if is_wide(layout.min(centre)) {
         let graph_wanted = chosen
             .graph
-            .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, GRAPH_MAX));
+            .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, most));
         // Labels, graph, author, date, SHA: the widths wanted and the least each keeps.
         let mut width = [
             labels_wanted,
@@ -260,7 +259,7 @@ pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Cho
     // A graph column the drag fixed while the centre was short of room may be below GRAPH_MIN.
     let graph_wanted = chosen
         .graph
-        .map_or(auto_graph, |w| w.clamp(GRAPH_FLOOR, GRAPH_MAX));
+        .map_or(auto_graph, |w| w.clamp(GRAPH_FLOOR, most));
     let (mut labels, mut graph) = (labels_wanted, graph_wanted);
     if labels + graph > room {
         labels = (room - graph).max(LABEL_MIN);
@@ -305,7 +304,6 @@ fn split(total: f32, pos: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     pos.min(hi).max(lo)
 }
 
-const GRAPH_LIMITS: (f32, f32) = (GRAPH_MIN, GRAPH_MAX);
 const MESSAGE_LIMITS: (f32, f32) = (MESSAGE_MIN, f32::INFINITY);
 
 /// The widths after the user drags `divider` to `x` (from the left edge of the centre), in a
@@ -324,6 +322,7 @@ pub fn drag(
     x: f32,
 ) -> Chosen {
     let lanes = lanes.into();
+    let graph_limits = (GRAPH_MIN, graph_max(lanes));
     let Some(at) = budget.divider_x(divider) else {
         return *chosen;
     };
@@ -345,8 +344,8 @@ pub fn drag(
     }
     // The start of the left column, the widths of the two, and their limits.
     let (start, left, right, left_limits, right_limits) = match divider {
-        Divider::LabelsGraph => (0., b.labels, b.graph, (LABEL_MIN, LABEL_MAX), GRAPH_LIMITS),
-        Divider::GraphMessage => (b.labels, b.graph, b.message, GRAPH_LIMITS, MESSAGE_LIMITS),
+        Divider::LabelsGraph => (0., b.labels, b.graph, (LABEL_MIN, LABEL_MAX), graph_limits),
+        Divider::GraphMessage => (b.labels, b.graph, b.message, graph_limits, MESSAGE_LIMITS),
         Divider::MessageRight if wide => (
             b.labels + b.graph,
             b.message,
@@ -390,16 +389,12 @@ pub fn drag(
     out
 }
 
-/// The width of the graph column before the user drags it: the width the lanes loaded so far
-/// need, between [`GRAPH_MIN`] and [`GRAPH_AUTO_MAX`]; and, when it is wider than that, the width
-/// that shows the snake's lane, at most [`GRAPH_MARKER_MAX`].
+/// The width of the graph column before the user drags it: the width that shows the lanes loaded
+/// so far and the snake's lane (whichever is wider), between [`GRAPH_MIN`] and
+/// [`GRAPH_AUTO_MAX`].
 pub fn auto_graph_width(lanes: impl Into<Lanes>) -> f32 {
     let lanes = lanes.into();
-    let history = natural_width(lanes.history).clamp(GRAPH_MIN, GRAPH_AUTO_MAX);
-    if lanes.marker == 0 {
-        return history;
-    }
-    history.max(natural_width(lanes.marker).min(GRAPH_MARKER_MAX))
+    natural_width(lanes.history.max(lanes.marker)).clamp(GRAPH_MIN, GRAPH_AUTO_MAX)
 }
 
 /// The widest a label chip is.
@@ -626,9 +621,10 @@ mod tests {
         let b = budget(660., 85, &none());
         assert_eq!(b.mode, Mode::Compact);
         assert_eq!((b.labels, b.graph, b.message), (40., 338., 160.));
-        // In 760 the graph keeps its 360 and the labels keep what is left after it.
-        let b = budget(760., 85, &none());
-        assert_eq!((b.labels, b.graph, b.message), (118., 360., 160.));
+        // In 700 the graph keeps its 360 and the labels keep what is left after it.
+        let b = budget(700., 85, &none());
+        assert_eq!(b.mode, Mode::Compact);
+        assert_eq!((b.labels, b.graph, b.message), (58., 360., 160.));
     }
 
     #[test]
@@ -655,7 +651,10 @@ mod tests {
                     assert!((sum(&b) - centre as f32).abs() < 0.01, "{why}");
                     assert!(b.message >= MESSAGE_MIN, "{why}");
                     assert!(b.labels >= LABEL_MIN && b.labels <= LABEL_W, "{why}");
-                    assert!(b.graph >= GRAPH_FLOOR && b.graph <= graph_max(lanes), "{why}");
+                    assert!(
+                        b.graph >= GRAPH_FLOOR && b.graph <= graph_max(lanes),
+                        "{why}"
+                    );
                     if b.mode == Mode::Wide {
                         assert!(b.graph >= GRAPH_MIN && b.labels == LABEL_W, "{why}");
                     }
@@ -709,7 +708,10 @@ mod tests {
         let shut = budget_in(660., 1012., 40, &none());
         assert_eq!((open.graph, shut.graph), (338., GRAPH_AUTO_MAX));
         assert_eq!((open.labels, shut.labels), (40., LABEL_W));
-        assert_eq!(shut.message - open.message, 1012. - 660. - (184. - 40.) - (360. - 338.));
+        assert_eq!(
+            shut.message - open.message,
+            1012. - 660. - (184. - 40.) - (360. - 338.)
+        );
     }
 
     #[test]
@@ -869,7 +871,7 @@ mod tests {
                             "{why}"
                         );
                         assert!(
-                            budget.graph >= GRAPH_FLOOR && budget.graph <= GRAPH_MAX,
+                            budget.graph >= GRAPH_FLOOR && budget.graph <= graph_max(lanes),
                             "{why}"
                         );
                         if budget.mode == Mode::Wide {
@@ -1111,7 +1113,7 @@ mod tests {
 
     #[test]
     fn the_budget_gives_the_graph_the_snakes_lane_and_a_dragged_width_still_wins() {
-        let b = budget(1400., lanes(85, 8), &none());
+        let b = budget(1400., lanes(3, 8), &none());
         assert_eq!(
             (b.graph, b.message),
             (252., 1400. - 14. - 184. - 252. - 304.)
@@ -1187,10 +1189,16 @@ mod tests {
         use super::super::geometry::natural_width;
         for lanes in 1..=11 {
             let width = auto_graph_width(lanes);
-            assert!(width >= natural_width(lanes) || width == GRAPH_MIN, "{lanes}");
+            assert!(
+                width >= natural_width(lanes) || width == GRAPH_MIN,
+                "{lanes}"
+            );
         }
         assert!(natural_width(11) <= GRAPH_AUTO_MAX);
-        assert!(natural_width(12) > GRAPH_AUTO_MAX, "twelve lanes need 372 points");
+        assert!(
+            natural_width(12) > GRAPH_AUTO_MAX,
+            "twelve lanes need 372 points"
+        );
     }
 
     // ---- the graph column may be dragged as wide as the lanes need -----------------------------

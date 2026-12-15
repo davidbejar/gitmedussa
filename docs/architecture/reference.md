@@ -401,7 +401,7 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `NODE` | 26 | the commit's initials disc |
 | `DOT`, `DOT_RING` | 10, 2.5 | the merge dot and its ring |
 | `ELBOW` | 8 | radius of a line's bend |
-| `GRAPH_MIN`, `GRAPH_AUTO_MAX`, `GRAPH_MAX` | 72, 240, 720 | the graph column: least width, widest automatic width, widest dragged width |
+| `GRAPH_MIN`, `GRAPH_AUTO_MAX`, `GRAPH_MAX` | 72, 360, 720 | the graph column: least width, widest automatic width, widest dragged width (more, for a history whose lanes need it, see `graph_max`) |
 | `DEFAULT_CHECKPOINT_INTERVAL` | 256 rows | a layout checkpoint every this many rows |
 | `LANE_COLORS` | 8 | colour indices of the rotation |
 | `MAX_LANE` | `u16::MAX - 1` | the highest lane; extra lines fold into it |
