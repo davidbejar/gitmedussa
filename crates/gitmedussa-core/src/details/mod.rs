@@ -154,7 +154,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::changes::{ChangedFilesRun, ChangesCancel};
-use crate::commit_object::{CommitObject, MAX_COMMIT_READ};
+use crate::commit_object::{CommitObject, Signature, MAX_COMMIT_READ};
 use crate::error::{Error, Result};
 use crate::file_list::FileListing;
 use crate::git::Repository;
@@ -175,11 +175,52 @@ pub struct DetailsRequest {
     pub first_parent: Option<ObjectId>,
 }
 
+/// "What changed from `oldest` to `newest`": one diff of the two commits' trees, whatever their
+/// history (a merge, a root commit, a stash commit, or two commits with no common history). The
+/// changes `oldest` itself made are not in it. Which commit is the oldest is the caller's choice;
+/// the worker compares in the order given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompareRequest {
+    /// The commit compared from.
+    pub oldest: ObjectId,
+    /// The commit compared to.
+    pub newest: ObjectId,
+}
+
+/// One end of a comparison, as its summary line shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompareEnd {
+    /// The commit.
+    pub id: ObjectId,
+    /// Its author: the name and the date.
+    pub author: Option<Signature>,
+    /// The first paragraph of its message on one line (what `git log --format=%s` prints).
+    pub subject: String,
+    /// Its third parent. For a stash commit: the commit of the untracked files it saved, which a
+    /// comparison does not include (it compares the stash commit's tree: the tracked files).
+    pub third_parent: Option<ObjectId>,
+}
+
+/// The two ends of a comparison, each read, or why it could not be.
+#[derive(Clone, Debug)]
+pub struct CompareEnds {
+    /// The commit compared from.
+    pub oldest: Result<CompareEnd>,
+    /// The commit compared to.
+    pub newest: Result<CompareEnd>,
+}
+
 /// One part of the answer to a request.
 #[derive(Debug)]
 pub enum DetailsReply {
     /// The commit object, parsed, or why it could not be read.
     Commit(Result<CommitObject>),
+    /// The two ends of a comparison ([`DetailsWorker::request_compare`]): the first reply to it,
+    /// where a request for one commit gets [`DetailsReply::Commit`].
+    Ends(Box<CompareEnds>),
+    /// A comparison found nothing changed between the two trees: the last reply to it, which
+    /// comes instead of [`DetailsReply::Files`] and [`DetailsReply::FilesFinal`].
+    NoDifferences,
     /// The changed files, line counts still pending.
     Files(FileListing),
     /// The changed files with their line counts: replaces [`DetailsReply::Files`].
@@ -230,6 +271,8 @@ const OPEN_COMMAND: &str = "git rev-parse";
 enum Job {
     /// The details of a commit.
     Details(DetailsRequest),
+    /// The changed files between two commits.
+    Compare(CompareRequest),
 }
 
 /// What the file thread can be asked to do.
@@ -521,11 +564,16 @@ impl DetailsWorker {
     /// Asks for the details of a commit; returns its generation. Supersedes the request before
     /// (see the module documentation). Returns at once.
     pub fn request(&self, request: DetailsRequest) -> Generation {
+        self.enqueue(Job::Details(request))
+    }
+
+    /// Puts `job` in the slot in place of the request before, which it supersedes.
+    fn enqueue(&self, job: Job) -> Generation {
         let (generation, cancel) = {
             let mut inbox = self.shared.lock();
             let generation = inbox.next_generation();
             inbox.latest = generation;
-            inbox.pending = Some((generation, Job::Details(request)));
+            inbox.pending = Some((generation, job));
             inbox.cancel_stalled_object_read();
             inbox.supersede_file(generation);
             (generation, inbox.run_cancel.take())
@@ -537,6 +585,15 @@ impl DetailsWorker {
             cancel.cancel();
         }
         generation
+    }
+
+    /// Asks for the comparison of two commits; returns its generation. It is answered by
+    /// [`DetailsReply::Ends`], then the changed files as for a commit ([`DetailsReply::Files`]
+    /// and [`DetailsReply::FilesFinal`], or a failure), or [`DetailsReply::NoDifferences`] when
+    /// the two trees are the same. It takes the place of the request before, of either kind,
+    /// exactly as [`DetailsWorker::request`] does. Returns at once.
+    pub fn request_compare(&self, request: CompareRequest) -> Generation {
+        self.enqueue(Job::Compare(request))
     }
 
     /// Supersedes the current request without making a new one (nothing is selected any more):
@@ -757,6 +814,13 @@ impl Worker {
     fn run(&mut self, generation: Generation, job: Job) {
         match job {
             Job::Details(request) => self.details(generation, request),
+            Job::Compare(request) => self.details(
+                generation,
+                DetailsRequest {
+                    commit: request.newest,
+                    first_parent: Some(request.oldest),
+                },
+            ),
         }
     }
 

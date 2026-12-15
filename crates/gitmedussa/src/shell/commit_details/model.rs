@@ -128,6 +128,8 @@ impl Shown {
                     Files::Failed(quiet(&error))
                 };
             }
+            // The replies of a comparison: this view of one commit never asks for one.
+            DetailsReply::Ends(_) | DetailsReply::NoDifferences => {}
         }
         true
     }
@@ -295,6 +297,19 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn the_replies_of_a_comparison_change_nothing_here() {
+        let mut shown = Shown::new(summary(), 7);
+        let ends = gitmedussa_core::CompareEnds {
+            oldest: Err(failure()),
+            newest: Err(failure()),
+        };
+        assert!(!shown.apply(event(7, DetailsReply::Ends(Box::new(ends)))));
+        assert!(!shown.apply(event(7, DetailsReply::NoDifferences)));
+        assert_eq!(shown.commit, Part::Loading);
+        assert!(matches!(shown.files, Files::Loading));
     }
 
     fn with_committer(name: &str, time: i64) -> Shown {

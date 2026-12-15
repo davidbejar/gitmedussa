@@ -51,8 +51,9 @@ pub use commit_object::{
     MAX_MESSAGE_BYTES,
 };
 pub use details::{
-    DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, DiffOutcome, FileEvent, FileReply,
-    FileRequest, Generation, TextDiff, UnchangedReason,
+    CompareEnd, CompareEnds, CompareRequest, DetailsEvent, DetailsReply, DetailsRequest,
+    DetailsWorker, DiffOutcome, FileEvent, FileReply, FileRequest, Generation, TextDiff,
+    UnchangedReason,
 };
 pub use diff::{
     AlignedSplitLayout, DiffAlgorithm, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit,
