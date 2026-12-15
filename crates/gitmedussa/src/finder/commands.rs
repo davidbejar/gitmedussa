@@ -175,8 +175,7 @@ impl Command {
             Command::NextTab | Command::PreviousTab => state.tabs > 1,
             Command::ToggleBranches => true,
             Command::CopyHash => state.commit_selected,
-            // Stub: not yet enabled.
-            Command::ShowAllBranches => false,
+            Command::ShowAllBranches => state.branches_hidden,
             Command::Undo
             | Command::Redo
             | Command::StageAll

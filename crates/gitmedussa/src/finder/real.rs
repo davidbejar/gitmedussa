@@ -377,7 +377,13 @@ fn run_command(
             }
         }
         Command::ShowAllBranches => {
-            // Stub: nothing yet.
+            if let Some(graph) = main.graph() {
+                crate::shell::branch_visibility::apply(
+                    &graph,
+                    &crate::shell::branch_visibility::BranchCommand::ShowAll,
+                    cx,
+                );
+            }
         }
         // Milestone 1 is read-only: these are listed greyed out and `enabled` is false for them.
         Command::Undo
