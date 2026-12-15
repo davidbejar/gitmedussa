@@ -991,6 +991,14 @@ mod tests {
             "S\n\nCo-authored-by: A <a@x>\n\nConflicts:\n\tfile.txt\n",
             "Co-authored-by: Subject <s@x>\n",
             "S\nCo-authored-by: Same paragraph <s@x>\n",
+            // Git's blank lines and continuations know only ASCII white space: a line of a
+            // no-break space is prose, a line starting with a carriage return continues.
+            "S\n\nCo-authored-by: Early <e@x>\n\u{a0}\nCo-authored-by: Late <l@x>\n",
+            "S\n\nCo-authored-by: A\n\rB <b@x>\n",
+            // A comment line ends the trailer before it: what follows does not continue it.
+            "S\n\nSigned-off-by: S <s@x>\nCo-authored-by: A\n# c\n  B <b@x>\n",
+            // Everything from the scissors line on is set aside, as `git commit` would cut it.
+            "S\n\nCo-authored-by: A\n# ------------------------ >8 ------------------------\nfoo\n",
         ];
         for message in messages {
             let file = dir.path().join("message.txt");
