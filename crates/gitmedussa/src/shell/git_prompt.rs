@@ -26,6 +26,9 @@ pub const STOP: &str = "Stop";
 /// The status bar note after a refresh was stopped for not answering.
 pub const REFRESH_STOPPED_NOTE: &str = "Git did not answer. Refresh stopped.";
 
+/// The command of the co-author reader behind the graph's tooltip (see [`GitSilence::apply`]).
+pub const HOVER_READ_COMMAND: &str = "git cat-file --batch";
+
 /// What the window knows about the silence of Git: the commands being asked about and the note.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitSilence {
@@ -195,6 +198,24 @@ mod tests {
         );
         assert!(silence.clear_note());
         assert!(!silence.clear_note());
+    }
+
+    /// The co-author reader of the graph's tooltip runs `git cat-file --batch` as a refresh does,
+    /// so that a `git` gone silent under a hover is stopped without asking. Hovering is no
+    /// refresh: the stop must not leave "Git did not answer. Refresh stopped." in the status bar.
+    #[test]
+    fn a_stopped_hover_read_leaves_no_note() {
+        let mut silence = GitSilence::default();
+        assert!(!silence.apply(SilenceEvent::RefreshStopped {
+            command: HOVER_READ_COMMAND.into()
+        }));
+        assert!(silence.note().is_none());
+        assert!(
+            silence.apply(SilenceEvent::RefreshStopped {
+                command: "git status".into()
+            }),
+            "a refresh's own stop still does"
+        );
     }
 
     #[test]
