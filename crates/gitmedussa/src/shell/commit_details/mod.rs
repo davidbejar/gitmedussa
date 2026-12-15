@@ -129,8 +129,13 @@ pub struct CommitDetailsPanel {
     /// The names of the commit shown's co-authors, once the co-author reader has answered, and
     /// the line that shows them.
     co_authors: Vec<String>,
+    co_authors_more: usize,
     co_authors_text: Option<SharedString>,
 }
+
+/// How many co-authors the line names: a message can carry thousands of trailers, and the line is
+/// one row of the panel. The rest is counted ("and 70 more").
+const MAX_CO_AUTHORS_SHOWN: usize = 30;
 
 impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
@@ -156,6 +161,7 @@ impl CommitDetailsPanel {
             oldest_header: None,
             labels: Vec::new(),
             co_authors: Vec::new(),
+            co_authors_more: 0,
             co_authors_text: None,
         }
     }
@@ -171,6 +177,7 @@ impl CommitDetailsPanel {
     ) {
         self.menu_mark = None;
         self.co_authors.clear();
+        self.co_authors_more = 0;
         self.co_authors_text = None;
         self.header = Some(HeaderText::new(&summary, now));
         self.committer_text = None;
@@ -257,6 +264,7 @@ impl CommitDetailsPanel {
         self.derived = None;
         self.committer_text = None;
         self.co_authors.clear();
+        self.co_authors_more = 0;
         self.co_authors_text = None;
         if self.shown.take().is_some() {
             cx.notify();
@@ -293,15 +301,30 @@ impl CommitDetailsPanel {
         if !shown {
             return;
         }
-        let names: Vec<String> = match answer {
+        let (names, more): (Vec<String>, usize) = match answer {
             PeekAnswer::CoAuthors(CoAuthors::Known(people)) => {
-                people.into_iter().map(|p| p.name).collect()
+                let more = people.len().saturating_sub(MAX_CO_AUTHORS_SHOWN);
+                let names = people
+                    .into_iter()
+                    .take(MAX_CO_AUTHORS_SHOWN)
+                    .map(|p| p.name)
+                    .collect();
+                (names, more)
             }
-            PeekAnswer::CoAuthors(CoAuthors::MessageTruncated) | PeekAnswer::Absent => Vec::new(),
+            PeekAnswer::CoAuthors(CoAuthors::MessageTruncated) | PeekAnswer::Absent => {
+                (Vec::new(), 0)
+            }
         };
-        if names != self.co_authors {
-            self.co_authors_text = (!names.is_empty()).then(|| names.join(", ").into());
+        if names != self.co_authors || more != self.co_authors_more {
+            self.co_authors_text = (!names.is_empty()).then(|| {
+                let mut text = names.join(", ");
+                if more > 0 {
+                    text.push_str(&format!(", and {more} more"));
+                }
+                text.into()
+            });
             self.co_authors = names;
+            self.co_authors_more = more;
             cx.notify();
         }
     }
