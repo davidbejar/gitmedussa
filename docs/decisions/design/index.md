@@ -96,12 +96,12 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0070](0070-wip-snake-head-first.md) | The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day) | 2026-12-10 | Superseded by DES-0071 | Graph |
 | [DES-0071](0071-wip-snake-head-and-tail.md) | The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour | 2026-12-10 | Accepted | Graph |
 | [DES-0072](0072-snake-tail-follows-head-lane.md) | The snake keeps the colour of HEAD's lane, and its tail follows that lane | 2026-12-10 | Accepted | Graph |
-| [DES-0073](0073-graph-grows-to-360-for-snake.md) | The graph column grows up to 360 points to show the snake's lane | 2026-12-10 | Accepted | Graph |
-| [DES-0074](0074-open-twelfth-snake-lane.md) | Open: should the graph grow to 372 points so that a twelfth snake lane shows fully? | 2026-12-10 | Open | Graph |
+| [DES-0073](0073-graph-grows-to-360-for-snake.md) | The graph column grows up to 360 points to show the snake's lane | 2026-12-10 | Amended by DES-0074 | Graph |
+| [DES-0074](0074-open-twelfth-snake-lane.md) | Should the graph grow to 372 points so that a twelfth snake lane shows fully? | 2026-12-15 | Accepted | Graph |
 | [DES-0075](0075-stash-badge.md) | Stash rows carry a "STASH" badge in front of their message | 2026-12-10 | Accepted | Graph |
 | [DES-0076](0076-right-panel-collapsible.md) | The right panel collapses to a thin "Details" strip when nothing is selected | 2026-12-10 | Amended by DES-0122 | Panels |
-| [DES-0077](0077-open-layout-when-right-panel-collapses.md) | Open: should collapsing the right panel switch the graph to its wide layout? | 2026-12-10 | Open | Layout |
-| [DES-0078](0078-open-double-click-selected-row.md) | Open: should a double click on the selected row leave it selected? | 2026-12-10 | Open | Interaction |
+| [DES-0077](0077-open-layout-when-right-panel-collapses.md) | Should collapsing the right panel switch the graph to its wide layout? | 2026-12-15 | Accepted | Layout |
+| [DES-0078](0078-open-double-click-selected-row.md) | Should a double click on the selected row leave it selected? | 2026-12-15 | Accepted | Interaction |
 | [DES-0079](0079-search-highlights-not-filters.md) | Searching commits highlights matches and dims the rest; the graph is not filtered | 2026-12-10 | Accepted | Search and finder |
 | [DES-0080](0080-search-fields.md) | Commit search looks in the first message line, the author and the hash, not the message body | 2026-12-10 | Accepted | Search and finder |
 | [DES-0081](0081-search-working-choices.md) | Search is a case-insensitive substring match, the hash matches by prefix, and results grow while loading | 2026-12-10 | Working choice, not confirmed | Search and finder |
@@ -129,21 +129,21 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0103](0103-show-in-graph.md) | "Show in graph" closes the history and selects the commit in the graph | 2026-12-11 | Accepted | History and blame |
 | [DES-0104](0104-no-syntax-colours.md) | The file history has no syntax colours | 2026-12-11 | Accepted | History and blame |
 | [DES-0105](0105-history-diff-view.md) | The history screen's Diff view is the product's own diff view, with its saved choices | 2026-12-11 | Accepted | History and blame |
-| [DES-0106](0106-blame-switches.md) | Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start | 2026-12-11 | Accepted | History and blame |
+| [DES-0106](0106-blame-switches.md) | Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start | 2026-12-11 | Amended by DES-0113 | History and blame |
 | [DES-0107](0107-history-first-view.md) | The history screen opens in Diff view; the menu's "File blame" opens File view with blame on | 2026-12-11 | Amended by DES-0124 | History and blame |
 | [DES-0108](0108-history-large-files.md) | The File view uses the diff view's size limit, and blame starts after the text is shown and can be stopped | 2026-12-11 | Accepted | History and blame |
 | [DES-0109](0109-windows-title-bar-dark.md) | On Windows the native title bar is forced dark to match the app | 2026-12-11 | Accepted | Theme and logo |
 | [DES-0110](0110-finder-home-tilde.md) | The finder shortens the home folder to "~" in repository paths | 2026-12-11 | Accepted | Search and finder |
 | [DES-0111](0111-caret-before-placeholder.md) | The caret of an empty text box is drawn before the placeholder, not over its first letter | 2026-12-11 | Accepted | Interaction |
-| [DES-0112](0112-stash-rows-lesser-snake-head.md) | Stash rows carry the lesser snake head "D2", an outline of the uncommitted head | 2026-12-12 | Accepted | Graph |
-| [DES-0113](0113-open-blame-strip-place.md) | Open: should the blame switches' strip stay above the lines, or go in the header? | 2026-12-12 | Open | History and blame |
-| [DES-0114](0114-open-deleted-and-symlink-notices.md) | Open: what should the File view show for a deleted file and for a symlink? | 2026-12-12 | Open | History and blame |
-| [DES-0115](0115-open-blame-colours-by-commit.md) | Open: should blame colours follow the commit id, or the graph lane or the run as in the mockup? | 2026-12-12 | Open | History and blame |
-| [DES-0116](0116-open-keep-old-gutter.md) | Open: should a change of a blame switch keep the old gutter until the new run is complete? | 2026-12-12 | Open | History and blame |
+| [DES-0112](0112-stash-rows-lesser-snake-head.md) | Stash rows carry the lesser snake head "D2", an outline of the uncommitted head | 2026-12-12 | Amended by DES-0155 | Graph |
+| [DES-0113](0113-open-blame-strip-place.md) | Should the blame switches' strip stay above the lines, or go in the header? | 2026-12-15 | Accepted | History and blame |
+| [DES-0114](0114-open-deleted-and-symlink-notices.md) | What should the File view show for a deleted file and for a symlink? | 2026-12-15 | Accepted | History and blame |
+| [DES-0115](0115-open-blame-colours-by-commit.md) | Should blame colours follow the commit id, or the graph lane or the run as in the mockup? | 2026-12-15 | Accepted | History and blame |
+| [DES-0116](0116-open-keep-old-gutter.md) | Should a change of a blame switch keep the old gutter until the new run is complete? | 2026-12-15 | Accepted | History and blame |
 | [DES-0117](0117-release-0-5-1-version.md) | Fix round 0.5.1 is version 0.5.1, released only on the maintainer's word | 2026-12-12 | Accepted | Project |
 | [DES-0118](0118-show-blame-from-diff-side.md) | "Show blame" works from the Diff side and switches to the File side with blame on | 2026-12-12 | Accepted | History and blame |
 | [DES-0119](0119-draggable-dividers.md) | The side panels, the history list, the blame gutter and the graph's columns have draggable edges | 2026-12-12 | Accepted | Layout |
-| [DES-0120](0120-divider-limits.md) | Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes | 2026-12-12 | Accepted | Layout |
+| [DES-0120](0120-divider-limits.md) | Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes | 2026-12-12 | Amended by DES-0130, DES-0131 and DES-0148 | Layout |
 | [DES-0121](0121-sizes-saved-one-set.md) | Panel sizes and collapsed states are saved, one set for all tabs, across restarts | 2026-12-12 | Accepted | Layout |
 | [DES-0122](0122-collapsible-side-panels.md) | Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph | 2026-12-12 | Accepted | Panels |
 | [DES-0123](0123-panel-shortcuts.md) | Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel | 2026-12-12 | Accepted | Interaction |
@@ -151,15 +151,15 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0125](0125-pinned-blame-entry.md) | A blame entry stays pinned at the top of the gutter when its first line scrolls off | 2026-12-12 | Accepted | History and blame |
 | [DES-0126](0126-uncommitted-row-real-row.md) | The history's "Uncommitted changes" row looks like a real row, with a marker and a detail line | 2026-12-12 | Accepted | History and blame |
 | [DES-0127](0127-search-closes-history.md) | Focusing the toolbar's search box while a file history is open closes the history | 2026-12-12 | Accepted | Search and finder |
-| [DES-0128](0128-open-manual-details-choice-persists.md) | Open: should a details panel closed or opened by hand stay so across selection changes and restarts? | 2026-12-13 | Open | Panels |
-| [DES-0129](0129-open-narrow-graph-d2.md) | Open: should the one-column graph beside a diff get the D2 stash head too? | 2026-12-13 | Open | Graph |
-| [DES-0130](0130-open-blame-gutter-default-width.md) | Open: should the blame gutter's default width (216) grow? | 2026-12-13 | Open | History and blame |
-| [DES-0131](0131-open-edge-double-click-resets-both.md) | Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left? | 2026-12-13 | Open | Graph |
-| [DES-0132](0132-open-compact-layout-header.md) | Open: should the compact graph layout get a header or a visible resting mark for its edges? | 2026-12-13 | Open | Graph |
-| [DES-0133](0133-open-divider-look.md) | Open: should dividers stay invisible at rest, or show an always-visible line? | 2026-12-13 | Open | Layout |
-| [DES-0134](0134-open-layout-with-left-panel-collapsed.md) | Open: should the graph choose its layout from the room it really has when the left panel is collapsed? | 2026-12-13 | Open | Layout |
-| [DES-0135](0135-open-ctrl-alt-b-on-windows.md) | Open: where should Ctrl+Alt+B work on Windows? | 2026-12-13 | Open | Interaction |
-| [DES-0136](0136-open-left-panel-control-place.md) | Open: should the left panel's collapse control stay in the filter row? | 2026-12-13 | Open | Panels |
+| [DES-0128](0128-open-manual-details-choice-persists.md) | Should a details panel closed or opened by hand stay so across selection changes and restarts? | 2026-12-15 | Accepted | Panels |
+| [DES-0129](0129-open-narrow-graph-d2.md) | Should the one-column graph beside a diff get the D2 stash head too? | 2026-12-15 | Accepted | Graph |
+| [DES-0130](0130-open-blame-gutter-default-width.md) | Should the blame gutter's default width (216) grow? | 2026-12-15 | Accepted | History and blame |
+| [DES-0131](0131-open-edge-double-click-resets-both.md) | Should a double-click on a graph column edge reset both columns it moves, or only the one on the left? | 2026-12-15 | Accepted | Graph |
+| [DES-0132](0132-open-compact-layout-header.md) | Should the compact graph layout get a header or a visible resting mark for its edges? | 2026-12-15 | Accepted | Graph |
+| [DES-0133](0133-open-divider-look.md) | Should dividers stay invisible at rest, or show an always-visible line? | 2026-12-15 | Accepted | Layout |
+| [DES-0134](0134-open-layout-with-left-panel-collapsed.md) | Should the graph choose its layout from the room it really has when the left panel is collapsed? | 2026-12-15 | Accepted | Layout |
+| [DES-0135](0135-open-ctrl-alt-b-on-windows.md) | Where should Ctrl+Alt+B work on Windows? | 2026-12-15 | Accepted | Interaction |
+| [DES-0136](0136-open-left-panel-control-place.md) | Should the left panel's collapse control stay in the filter row? | 2026-12-15 | Accepted | Panels |
 | [DES-0137](0137-multi-commit-diff-in-milestone-1.md) | A diff between two or more commits selected in the graph is placed in milestone 1 | 2026-12-13 | Accepted | Diff |
 | [DES-0138](0138-hide-and-solo-branches-in-milestone-1.md) | Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1 | 2026-12-13 | Accepted | Graph |
 | [DES-0139](0139-graph-keys-in-milestone-1.md) | J and K, and keys to jump to the first and the last commit, are placed in milestone 1 | 2026-12-13 | Accepted | Graph |
@@ -171,9 +171,15 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0145](0145-interface-zoom-in-milestone-1.md) | Interface zoom is placed in milestone 1 | 2026-12-13 | Accepted | Layout |
 | [DES-0146](0146-window-size-and-position-remembered-in-milestone-1.md) | The window's size and position, remembered between launches, are placed in milestone 1 | 2026-12-13 | Accepted | Layout |
 | [DES-0147](0147-open-file-and-show-in-finder-in-milestone-1.md) | "Open file" and "Show in Finder" in a file's right-click menu are placed in milestone 1 | 2026-12-13 | Accepted | History and blame |
-| [DES-0148](0148-open-default-window-layout.md) | Open: what should change so that the default window does not open in the compact graph layout? | 2026-12-13 | Open | Layout |
+| [DES-0148](0148-open-default-window-layout.md) | What should change so that the default window does not open in the compact graph layout? | 2026-12-15 | Accepted | Layout |
 | [DES-0149](0149-read-only-features-after-milestone-1.md) | Eleven features of early GitKraken are placed after milestone 1, with no milestone chosen | 2026-12-13 | Accepted | Features |
 | [DES-0150](0150-open-ai-coding-tool-beside-the-terminal.md) | Open: should gitMedussa one day open an AI coding tool beside the terminal? | 2026-12-13 | Open | Features |
+| [DES-0151](0151-one-column-graph-edge-and-labels-column.md) | The one-column graph gets a draggable edge that reveals a labels column | 2026-12-15 | Accepted | Graph |
+| [DES-0152](0152-labels-hover-over-a-plus-chip.md) | Hovering the "+1" chip of a label list shows all the labels, in both graphs | 2026-12-15 | Accepted | Graph |
+| [DES-0153](0153-co-authors-in-tooltip-and-details.md) | Co-authors are shown in the avatar's tooltip and in the details panel | 2026-12-15 | Accepted | Graph |
+| [DES-0154](0154-hidden-commit-dialog.md) | A jump to a hidden commit opens a dialog that gives the reason and asks "keep hidden" or "show all" | 2026-12-15 | Accepted | Graph |
+| [DES-0155](0155-stash-marker-tiny-snake.md) | A stash is marked by a tiny snake leaning out of its lane, in both graphs | 2026-12-15 | Accepted | Graph |
+| [DES-0156](0156-multi-selection-and-comparison.md) | Selecting several commits: keys, Esc and what the comparison shows | 2026-12-15 | Accepted | Interaction |
 
 ## By area
 
@@ -196,15 +202,15 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0015: The main window mockup is approved as the look and feel](0015-main-window-mockup-approved.md) (Accepted)
 - [DES-0017: The mockups of the menus, diff, history and blame, merge tool, rebase and finder are approved as designed](0017-screen-mockups-approved.md) (Accepted)
 - [DES-0022: Iteration 1 draws the whole Main mockup and disables what does not work yet](0022-iteration-1-window-draws-whole-mockup.md) (Accepted)
-- [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md) (Open)
+- [DES-0077: Should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md) (Accepted)
 - [DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md) (Accepted)
-- [DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes](0120-divider-limits.md) (Accepted)
+- [DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes](0120-divider-limits.md) (Amended by DES-0130, DES-0131 and DES-0148)
 - [DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md) (Accepted)
-- [DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md) (Open)
-- [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md) (Open)
+- [DES-0133: Should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md) (Accepted)
+- [DES-0134: Should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md) (Accepted)
 - [DES-0145: Interface zoom is placed in milestone 1](0145-interface-zoom-in-milestone-1.md) (Accepted)
 - [DES-0146: The window's size and position, remembered between launches, are placed in milestone 1](0146-window-size-and-position-remembered-in-milestone-1.md) (Accepted)
-- [DES-0148: Open: what should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (Open)
+- [DES-0148: What should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (Accepted)
 
 ### Graph
 
@@ -220,16 +226,21 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0070: The uncommitted-changes row is marked by the logo's snake head instead of the ring (first version, replaced the same day)](0070-wip-snake-head-first.md) (Superseded by DES-0071)
 - [DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md) (Accepted)
 - [DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](0072-snake-tail-follows-head-lane.md) (Accepted)
-- [DES-0073: The graph column grows up to 360 points to show the snake's lane](0073-graph-grows-to-360-for-snake.md) (Accepted)
-- [DES-0074: Open: should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md) (Open)
+- [DES-0073: The graph column grows up to 360 points to show the snake's lane](0073-graph-grows-to-360-for-snake.md) (Amended by DES-0074)
+- [DES-0074: Should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md) (Accepted)
 - [DES-0075: Stash rows carry a "STASH" badge in front of their message](0075-stash-badge.md) (Accepted)
-- [DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md) (Accepted)
-- [DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md) (Open)
-- [DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md) (Open)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md) (Open)
+- [DES-0112: Stash rows carry the lesser snake head "D2", an outline of the uncommitted head](0112-stash-rows-lesser-snake-head.md) (Amended by DES-0155)
+- [DES-0129: Should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md) (Accepted)
+- [DES-0131: Should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md) (Accepted)
+- [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md) (Accepted)
 - [DES-0138: Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1](0138-hide-and-solo-branches-in-milestone-1.md) (Accepted)
 - [DES-0139: J and K, and keys to jump to the first and the last commit, are placed in milestone 1](0139-graph-keys-in-milestone-1.md) (Accepted)
 - [DES-0140: The author's name shown on hovering an avatar is placed in milestone 1](0140-author-name-on-avatar-hover-in-milestone-1.md) (Accepted)
+- [DES-0151: The one-column graph gets a draggable edge that reveals a labels column](0151-one-column-graph-edge-and-labels-column.md) (Accepted)
+- [DES-0152: Hovering the "+1" chip of a label list shows all the labels, in both graphs](0152-labels-hover-over-a-plus-chip.md) (Accepted)
+- [DES-0153: Co-authors are shown in the avatar's tooltip and in the details panel](0153-co-authors-in-tooltip-and-details.md) (Accepted)
+- [DES-0154: A jump to a hidden commit opens a dialog that gives the reason and asks "keep hidden" or "show all"](0154-hidden-commit-dialog.md) (Accepted)
+- [DES-0155: A stash is marked by a tiny snake leaning out of its lane, in both graphs](0155-stash-marker-tiny-snake.md) (Accepted)
 
 ### Panels
 
@@ -252,8 +263,8 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md) (Amended by DES-0122)
 - [DES-0089: The right panel opens and closes in one frame, with no slide animation](0089-no-right-panel-slide.md) (Accepted)
 - [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md) (Accepted)
-- [DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md) (Open)
-- [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (Open)
+- [DES-0128: Should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md) (Accepted)
+- [DES-0136: Should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (Accepted)
 - [DES-0142: "View all files" of a past commit, its whole tree, is placed in milestone 1](0142-view-all-files-in-milestone-1.md) (Accepted)
 
 ### Diff
@@ -281,18 +292,18 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0103: "Show in graph" closes the history and selects the commit in the graph](0103-show-in-graph.md) (Accepted)
 - [DES-0104: The file history has no syntax colours](0104-no-syntax-colours.md) (Accepted)
 - [DES-0105: The history screen's Diff view is the product's own diff view, with its saved choices](0105-history-diff-view.md) (Accepted)
-- [DES-0106: Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start](0106-blame-switches.md) (Accepted)
+- [DES-0106: Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start](0106-blame-switches.md) (Amended by DES-0113)
 - [DES-0107: The history screen opens in Diff view; the menu's "File blame" opens File view with blame on](0107-history-first-view.md) (Amended by DES-0124)
 - [DES-0108: The File view uses the diff view's size limit, and blame starts after the text is shown and can be stopped](0108-history-large-files.md) (Accepted)
-- [DES-0113: Open: should the blame switches' strip stay above the lines, or go in the header?](0113-open-blame-strip-place.md) (Open)
-- [DES-0114: Open: what should the File view show for a deleted file and for a symlink?](0114-open-deleted-and-symlink-notices.md) (Open)
-- [DES-0115: Open: should blame colours follow the commit id, or the graph lane or the run as in the mockup?](0115-open-blame-colours-by-commit.md) (Open)
-- [DES-0116: Open: should a change of a blame switch keep the old gutter until the new run is complete?](0116-open-keep-old-gutter.md) (Open)
+- [DES-0113: Should the blame switches' strip stay above the lines, or go in the header?](0113-open-blame-strip-place.md) (Accepted)
+- [DES-0114: What should the File view show for a deleted file and for a symlink?](0114-open-deleted-and-symlink-notices.md) (Accepted)
+- [DES-0115: Should blame colours follow the commit id, or the graph lane or the run as in the mockup?](0115-open-blame-colours-by-commit.md) (Accepted)
+- [DES-0116: Should a change of a blame switch keep the old gutter until the new run is complete?](0116-open-keep-old-gutter.md) (Accepted)
 - [DES-0118: "Show blame" works from the Diff side and switches to the File side with blame on](0118-show-blame-from-diff-side.md) (Accepted)
 - [DES-0124: "File blame" on an uncommitted file opens the history on the "Uncommitted changes" row, File side, blame on](0124-blame-from-uncommitted-opens-uncommitted-row.md) (Accepted)
 - [DES-0125: A blame entry stays pinned at the top of the gutter when its first line scrolls off](0125-pinned-blame-entry.md) (Accepted)
 - [DES-0126: The history's "Uncommitted changes" row looks like a real row, with a marker and a detail line](0126-uncommitted-row-real-row.md) (Accepted)
-- [DES-0130: Open: should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md) (Open)
+- [DES-0130: Should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md) (Accepted)
 - [DES-0144: Copying a selection from the file view is placed in milestone 1](0144-copy-selection-from-file-view-in-milestone-1.md) (Accepted)
 - [DES-0147: "Open file" and "Show in Finder" in a file's right-click menu are placed in milestone 1](0147-open-file-and-show-in-finder-in-milestone-1.md) (Accepted)
 
@@ -349,13 +360,14 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0063: Refresh by hand from View > Refresh, Cmd+R, Ctrl+R or F5, or a toolbar button](0063-manual-refresh.md) (Accepted)
 - [DES-0065: After 30 seconds of silence from a command the user started, gitMedussa asks "Keep waiting or stop?"](0065-git-not-answering.md) (Accepted)
 - [DES-0068: The column dividers' resize cursor has no test, under the standing exception](0068-column-divider-cursor-untested.md) (Accepted)
-- [DES-0078: Open: should a double click on the selected row leave it selected?](0078-open-double-click-selected-row.md) (Open)
+- [DES-0078: Should a double click on the selected row leave it selected?](0078-open-double-click-selected-row.md) (Accepted)
 - [DES-0085: Cmd on the Mac and Ctrl on Windows, with P, Shift+P, F and 1 to 9, open the finder, its commands and the search, and switch tabs](0085-keys-finder-search-tabs.md) (Accepted)
 - [DES-0094: About is reached from the Mac's application menu and from a finder command on both systems](0094-reaching-about.md) (Accepted)
 - [DES-0111: The caret of an empty text box is drawn before the placeholder, not over its first letter](0111-caret-before-placeholder.md) (Accepted)
 - [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md) (Accepted)
-- [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (Open)
+- [DES-0135: Where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (Accepted)
 - [DES-0141: Arrow keys that move between the files of a commit are placed in milestone 1](0141-arrow-keys-between-files-in-milestone-1.md) (Accepted)
+- [DES-0156: Selecting several commits: keys, Esc and what the comparison shows](0156-multi-selection-and-comparison.md) (Accepted)
 
 ### Project
 
@@ -365,25 +377,8 @@ A record's area is its main subject. "Project" marks the few records about the p
 
 ## Open, for the maintainer
 
-Nobody but the maintainer decides these. Each record states the question and what each answer would change.
+Nobody but the maintainer decides these. Each record states the question and what each answer would change. On 2026-12-15 the maintainer decided every other question that was open here (see the iteration 6 records); those records keep their question as the title and `open` in the file name, because a file name is permanent.
 
-- [DES-0074: Open: should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md) (2026-12-10)
-- [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md) (2026-12-10)
-- [DES-0078: Open: should a double click on the selected row leave it selected?](0078-open-double-click-selected-row.md) (2026-12-10)
-- [DES-0113: Open: should the blame switches' strip stay above the lines, or go in the header?](0113-open-blame-strip-place.md) (2026-12-12)
-- [DES-0114: Open: what should the File view show for a deleted file and for a symlink?](0114-open-deleted-and-symlink-notices.md) (2026-12-12)
-- [DES-0115: Open: should blame colours follow the commit id, or the graph lane or the run as in the mockup?](0115-open-blame-colours-by-commit.md) (2026-12-12)
-- [DES-0116: Open: should a change of a blame switch keep the old gutter until the new run is complete?](0116-open-keep-old-gutter.md) (2026-12-12)
-- [DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md) (2026-12-13)
-- [DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md) (2026-12-13)
-- [DES-0130: Open: should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md) (2026-12-13)
-- [DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md) (2026-12-13)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md) (2026-12-13)
-- [DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md) (2026-12-13)
-- [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md) (2026-12-13)
-- [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (2026-12-13)
-- [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (2026-12-13)
-- [DES-0148: Open: what should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (2026-12-13)
 - [DES-0150: Open: should gitMedussa one day open an AI coding tool beside the terminal?](0150-open-ai-coding-tool-beside-the-terminal.md) (2026-12-13)
 
 Items 10 to 14 of the 0.5.1 open list in the roadmap are engineering questions and are not design records.

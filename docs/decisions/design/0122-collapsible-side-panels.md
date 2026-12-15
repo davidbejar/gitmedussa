@@ -36,7 +36,7 @@ The look of the glyph, the strips and the tooltips was tested on the headless te
 
 - [DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md)
 - [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](0123-panel-shortcuts.md)
-- [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md)
-- [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)
+- [DES-0136: Should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md)
+- [DES-0134: Should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1: decisions of 2026-12-12", row "Collapsing". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

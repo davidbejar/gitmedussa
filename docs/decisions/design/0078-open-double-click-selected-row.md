@@ -1,12 +1,12 @@
-# DES-0078: Open: should a double click on the selected row leave it selected?
+# DES-0078: Should a double click on the selected row leave it selected?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-10 |
-| Decided by | Nobody yet; found in review, to be put to the maintainer |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-10) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Interaction |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,7 +22,11 @@ The record names no alternative rule. As built, a double click on the selected r
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+A double click on the selected row clears the selection once: the second press is ignored.
+
+## As built
+
+Not changed yet. The two readings in the record's text differ about what the second press does today; whether 0.5.1 already ignores it was not checked when this decision was recorded, and iteration 6 builds or confirms the rule.
 
 ## Related
 

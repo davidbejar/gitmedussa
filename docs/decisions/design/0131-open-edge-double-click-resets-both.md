@@ -1,12 +1,12 @@
-# DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?
+# DES-0131: Should a double-click on a graph column edge reset both columns it moves, or only the one on the left?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Graph |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,7 +22,11 @@ From the roadmap: "Keep: one action puts every column that edge moves back. Left
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+A double click on a graph edge resets only the column to its left. The orchestrator's reading, not the maintainer's words: with this rule the SHA column, which has no edge on its right, cannot be reset from an edge. This amends the reset rule of [DES-0120](0120-divider-limits.md).
+
+## As built
+
+Not built yet. In 0.5.1 a double click resets every column the edge moves.
 
 ## Related
 

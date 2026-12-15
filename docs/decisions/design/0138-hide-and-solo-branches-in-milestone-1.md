@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2026-12-15) |
+| Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Graph |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -14,19 +14,25 @@ Early GitKraken could hide a branch, or "solo" it to show only that branch: "Han
 
 ## Options considered
 
-The record names no alternatives.
+For the engine the maintainer chose between two options; see [ADR-0128](../adr/0128-hide-and-solo-with-an-index-of-visible-rows.md). For the design the record names no other alternatives; the mockups offered icon styles A, B and C, and the maintainer chose B.
 
 ## Decision
 
-Milestone 1 gets hiding and soloing a branch in the graph, with "Show all" to bring every branch back. Where the controls go is not decided.
+Milestone 1 gets hiding and soloing of branches in the graph, with "Show all". Branches and remotes only: not tags and not stashes. The state is not remembered across launches.
+
+- **Where.** An eye on hover of a branch row in the left panel; the right-click items "Hide", "Solo" and "Show all" on branch rows and on graph labels, each with its icon at the left; and in the details panel each branch label of the selected commit gets its own hide and solo icons, in a labels row under the message, before the file list. The icons are style B (a closed eye for hidden, a viewfinder for solo) of the [iteration 6 mockups](../../design/mockup-iteration-6/README.md).
+- **"Show all".** A thin row under the filter box in the left panel, shown only while something is hidden. (Before this the maintainer had named a link in the left panel's header; the later decision is the thin row.)
+- **Hide rule.** The commits of a hidden branch go only if no other visible branch, tag or HEAD reaches them. Solo shows only what the soloed branches reach; tags and stashes then show as labels only. Solo has no state of its own: it marks every other branch hidden, and a new branch appears visible.
+- **Reading of the orchestrator, not a decision of the maintainer:** tag labels get no Hide or Solo items; the status bar says "N branches hidden".
+- A jump to a hidden commit opens the dialog of [DES-0154](0154-hidden-commit-dialog.md). The engine is in [ADR-0128](../adr/0128-hide-and-solo-with-an-index-of-visible-rows.md). The benchmark records figures for hide, solo, "Show all" and the memory while branches are hidden; there is no new gate.
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
 
 ## As built
 
-Not built.
+Not built yet.
 
 ## Related
 

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Pixel enlargement of a 100 % render</title>
+<link rel="stylesheet" href="mockup.css"></head>
+<body><div id="root" class="sheet"></div>
+<script>
+// zoom.html?src=png/x.png&z=4&title=...&crops=x,y,w,h,label;x,y,w,h,label,png/other.png
+// (a crop may name its own picture as a sixth field)
+// Shows parts of a 100 % render enlarged with nearest-neighbour scaling: every device pixel of a
+// 100 % screen becomes a z x z square, so what survives at 100 % can be judged.
+const q = new URLSearchParams(location.search);
+const src = q.get("src"), z = +(q.get("z") || 4);
+const crops = (q.get("crops") || "").split(";").filter(Boolean).map((c) => c.split(","));
+let html = `<h1>${q.get("title") || "Enlarged 100 % render"}</h1><div class="sub">The 100 % render (one pixel per point), enlarged ${z * 100} % without smoothing: each square is one screen pixel at 100 %.</div><div class="row">`;
+for (const [x, y, w, h, label, own] of crops) {
+  html += `<div><h2>${decodeURIComponent(label || "")}</h2><div class="frame" style="width:${w * z}px;height:${h * z}px"><img src="${own || src}" style="position:absolute;left:${-x * z}px;top:${-y * z}px;image-rendering:pixelated;transform-origin:0 0;transform:scale(${z})"></div></div>`;
+}
+document.getElementById("root").innerHTML = html + "</div>";
+</script></body></html>

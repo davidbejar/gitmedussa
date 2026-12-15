@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>3a Hide and solo: the icons</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative;width:1000px;height:700px"></div>
+<script>
+// Style row r at y = 96 + r * 190. Big glyphs at x = 150 + i * 116 (96 pt boxes). Real-size rows
+// at x = 560, 240 x 84 (three left panel rows of 28 pt).
+const NAMES = { A: "A  stroked, like the left panel's icons", B: "B  closed eye, viewfinder solo", C: "C  solid shapes" };
+const WHICH = [["eye", "Hide (shown on hover)"], ["hidden", "Hidden"], ["solo", "Solo"]];
+function row(label, kind, style, ahead) {
+  const hover = kind === "eye", hidden = kind === "hidden", solo = kind === "solo";
+  const cut = hover ? "#2a2d34" : T.leftPanel;
+  const mark = hover ? glyph(style, "eye", 14, T.text, cut) : hidden ? glyph(style, "hidden", 14, T.muted, cut) : glyph(style, "solo", 14, T.accent, cut);
+  const counts = ahead ? `<div style="display:flex;gap:6px;align-items:center;font-size:11px;font-weight:500;color:${T.muted};${hidden ? "opacity:.42" : ""}"><span style="display:flex;align-items:center;gap:2px">${icon("up", 11, 2.6, T.muted)}1</span><span style="display:flex;align-items:center;gap:2px">${icon("down", 11, 2.6, T.muted)}3</span></div>` : "";
+  return `<div style="position:relative;width:240px;height:28px;display:flex;align-items:center;gap:7px;padding-left:32px;padding-right:10px;font-size:12.5px;background:${hover ? "rgba(255,255,255,0.05)" : "transparent"}"><div style="display:flex;align-items:center;gap:7px;flex:1;min-width:0;${hidden ? "opacity:.42" : ""}">${icon("branch", 13, 2, T.muted)}<span class="trunc">${label}</span></div>${counts}${mark}</div>`;
+}
+let html = `<div class="abs" style="left:24px;top:16px;font-size:16px;font-weight:600">Hide and solo: the icons, three styles</div>
+<div class="abs" style="left:24px;top:40px;width:940px;font-size:11.5px;line-height:1.45;color:${T.muted}">Our own drawings on the 24 x 24 grid the left panel's icons use (shell/left_panel/icons.rs), round ends and joins. Left: 400 %. Right: real size, 14 pt, in left panel rows (hovered, hidden, soloed), at the scale of this render.</div>`;
+["A", "B", "C"].forEach((st, r) => {
+  const y = 96 + r * 190;
+  html += `<div class="abs" style="left:24px;top:${y + 36}px;width:110px;font-size:12.5px;font-weight:600;line-height:1.35">${NAMES[st]}</div>`;
+  WHICH.forEach(([w, cap], i) => {
+    const x = 150 + i * 116, col = w === "solo" ? T.accent : w === "hidden" ? T.muted : T.text;
+    html += `<div class="abs" style="left:${x}px;top:${y}px;width:96px;height:96px;background:${T.leftPanel};border-radius:8px;display:flex;align-items:center;justify-content:center">${glyph(st, w, 72, col, T.leftPanel)}</div><div class="abs" style="left:${x}px;top:${y + 102}px;width:110px;font-size:11px;color:${T.muted}">${cap}</div>`;
+  });
+  html += `<div class="abs" style="left:560px;top:${y}px;width:240px;height:84px;background:${T.leftPanel}">${row("hide-solo", "eye", st, true)}${row("user-guide", "hidden", st)}${row("release/0.5", "solo", st)}</div>`;
+  html += `<div class="abs" style="left:820px;top:${y + 4}px;font-size:11px;color:${T.muted};line-height:28px">hovered<br>hidden<br>soloed</div>`;
+});
+document.getElementById("root").innerHTML = html;
+</script></body></html>

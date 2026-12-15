@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2026-12-15) |
+| Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Graph |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -14,19 +14,19 @@ From 3.3.0 (in the 3.1.0 to 3.3.2 releases, October to December 2017), hovering 
 
 ## Options considered
 
-The record names no alternatives.
+The mockups offered style A (avatars and label chips) and style B (plain text lines); the maintainer chose A. The record names no other alternatives.
 
 ## Decision
 
-Milestone 1 shows the author's name when the pointer is over an avatar in the graph.
+Hovering an avatar in the graph shows a tooltip with "Author: name". The co-authors are in the same tooltip, as in [DES-0153](0153-co-authors-in-tooltip-and-details.md). In the one-column graph, where the node is the avatar, one tooltip shows the authors and then the labels. The tooltip is style A of the [iteration 6 mockups](../../design/mockup-iteration-6/README.md): small initials avatars and the graph's own label chips inside today's tooltip box. The engine is in [ADR-0129](../adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md).
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
 
 ## As built
 
-Not built.
+Not built yet.
 
 ## Related
 

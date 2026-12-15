@@ -35,6 +35,6 @@ The pinned entry's look, with its 1 px line, was not seen on a screen.
 ## Related
 
 - [DES-0106: Blame is Git's plain blame, with "Detect moved lines" and "Detect copied lines" switches off at every start](0106-blame-switches.md)
-- [DES-0130: Open: should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md)
+- [DES-0130: Should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1: decisions of 2026-12-12", row "Open points taken", point (b). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

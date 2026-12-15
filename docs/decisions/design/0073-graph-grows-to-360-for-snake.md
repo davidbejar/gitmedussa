@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0074](0074-open-twelfth-snake-lane.md) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Graph |
@@ -32,8 +32,9 @@ The width is set in [`graph/columns.rs`](https://github.com/davidbejar/gitmeduss
 
 ## Related
 
+- Amended on 2026-12-15 by [DES-0074](0074-open-twelfth-snake-lane.md): the automatic growth stays 360 for the history lanes too, lanes beyond are clipped and revealed by dragging the edge, and the snake fallback goes.
 - [DES-0072: The snake keeps the colour of HEAD's lane, and its tail follows that lane](0072-snake-tail-follows-head-lane.md)
-- [DES-0074: Open: should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md)
+- [DES-0074: Should the graph grow to 372 points so that a twelfth snake lane shows fully?](0074-open-twelfth-snake-lane.md)
 - [DES-0031: Shorter cut-offs of messages and narrower lanes wait until after milestone 1](0031-graph-layout-tuning-after-milestone-1.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Work-in-progress node, snake head and tail (rework)", the width decision. Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
