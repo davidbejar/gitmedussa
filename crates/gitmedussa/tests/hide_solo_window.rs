@@ -58,6 +58,11 @@ pub fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
         git_ref(RefKind::RemoteBranch, "origin/main", 2, false),
         git_ref(RefKind::Tag, "v1.0", 9, false),
     ]));
+    // A finished load: a refresh can compare with it.
+    events.push(LoadEvent::Finished {
+        total: 12,
+        stashes_unresolved: false,
+    });
     let (rig, cx) = worker::open_with(cx, events);
     let panel = rig.main.read_with(cx, |m, _| m.left_panel().unwrap());
     (
@@ -543,4 +548,56 @@ fn the_finder_command_show_all_branches_brings_the_hidden_branches_back(cx: &mut
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+}
+
+#[gpui::test]
+fn a_refresh_that_changes_the_refs_of_the_selected_commit_updates_its_chips(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 5);
+    assert_eq!(labels(&rig, cx), [("feature/a".to_string(), false)]);
+    // The same history, and a new tag on the selected commit: only the labels change.
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut events = history_from(
+        &[
+            &[1],
+            &[2],
+            &[3],
+            &[4],
+            &[6],
+            &[6],
+            &[7],
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[],
+        ],
+        false,
+    );
+    events.push(LoadEvent::RefsKnown(vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "feature/a", 5, false),
+        git_ref(RefKind::RemoteBranch, "origin/main", 2, false),
+        git_ref(RefKind::Tag, "v1.0", 9, false),
+        git_ref(RefKind::Tag, "v2.0", 5, false),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 12,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    assert!(rig.graph.update(cx, |g, cx| g.check(session, cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&rig, cx),
+        [
+            ("feature/a".to_string(), false),
+            ("v2.0".to_string(), false)
+        ],
+        "the chips follow the refresh"
+    );
 }
