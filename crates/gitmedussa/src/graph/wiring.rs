@@ -830,6 +830,18 @@ fn connect_details(
             crate::shell::branch_visibility::apply(&acted, command, cx)
         }),
     );
+    // New refs (a refresh, a load that ends) change which branches and tags point at the commit
+    // shown: the chips are made again when the refs' version moved, not on every batch.
+    let refs_fed = Rc::new(std::cell::Cell::new(graph.read(cx).refs_version()));
+    let refs_graph = graph.clone();
+    let refs_panel = panels.details.clone();
+    subscriptions.push(cx.subscribe(graph, move |_, _, _: &GraphEvent, cx| {
+        let version = refs_graph.read(cx).refs_version();
+        if version != refs_fed.get() {
+            refs_fed.set(version);
+            feed_labels(&refs_graph, &refs_panel, cx);
+        }
+    }));
     // After a rebuild that kept the selected commit, the rows the panel holds are taken again
     // from the new graph; the commit is not asked for again.
     let moved = graph.clone();
