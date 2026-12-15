@@ -11,7 +11,7 @@ mod peek_common;
 
 use common::*;
 use gitmedussa::{
-    open_main_window_with_peek, GraphView, MainView, PeekWanted, Session, StartState,
+    open_main_window_with_peek, About, GraphView, MainView, PeekWanted, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, ObjectId, PeekAnswer};
 use gpui::{point, px, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
@@ -471,4 +471,71 @@ fn the_zones_are_where_the_elements_are(cx: &mut TestAppContext) {
         wait(cx, DELAY);
         assert_eq!(lines(&rig, cx), ["Author: Ada Lovelace"], "{at:?}");
     }
+}
+
+// ---- what else ends it -------------------------------------------------------------------------
+
+#[gpui::test]
+fn a_key_press_hides_it(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    rest_on_avatar(cx, 3);
+    wait(cx, DELAY);
+    assert!(shown(cx));
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+    assert!(!shown(cx), "a key press ends the tooltip");
+    assert!(lines(&rig, cx).is_empty());
+    assert_eq!(rig.wants.borrow().last(), Some(&None), "and what it asked");
+}
+
+#[gpui::test]
+fn a_modal_opened_over_it_hides_it_and_none_shows_over_the_modal(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    rest_on_avatar(cx, 3);
+    wait(cx, DELAY);
+    assert!(shown(cx));
+    // The pointer has not moved: the About card opens under it by a menu's action.
+    cx.dispatch_action(About);
+    cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.about_card().is_some()));
+    assert!(!shown(cx), "the tooltip does not stay over a modal");
+    // Resting again, still over the modal, shows nothing.
+    let at = centre(cx, "graph-row-3-avatar");
+    move_to(cx, at);
+    wait(cx, DELAY);
+    assert!(!shown(cx));
+}
+
+#[gpui::test]
+fn the_uncommitted_row_coming_shifts_the_rows_and_ends_it(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    rest_on_avatar(cx, 3);
+    wait(cx, DELAY);
+    assert_eq!(lines(&rig, cx), ["Author: Ada Lovelace"]);
+    rig.graph
+        .update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(0))), cx));
+    cx.run_until_parked();
+    assert!(!shown(cx), "the row under the pointer is another commit now");
+}
+
+#[gpui::test]
+fn many_co_authors_are_cut_and_wrapped_inside_the_tooltip_and_the_window(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    rest_on_avatar(cx, 3);
+    wait(cx, DELAY);
+    let names: Vec<String> = (0..40)
+        .map(|n| format!("A Contributor With A Rather Long Name {n}"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    rig.peek.answer_last(cx, &names);
+    let lines = lines(&rig, cx);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].starts_with("Co-authors: A Contributor With A Rather Long Name 0, "));
+    assert!(lines[1].ends_with(", and 32 more"), "{}", lines[1]);
+    let tip = cx.debug_bounds("graph-tip").expect("the tooltip");
+    let line = cx.debug_bounds("graph-tip-co-authors").expect("the line");
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!(tip.right() <= window.width, "{tip:?} in {window:?}");
+    assert!(line.right() <= tip.right(), "{line:?} in {tip:?}");
+    assert!(line.bottom() <= tip.bottom(), "{line:?} in {tip:?}");
 }
