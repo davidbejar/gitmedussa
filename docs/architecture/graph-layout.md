@@ -227,9 +227,12 @@ every row, where a row's lane only picks the node's colour. It is the same `Grap
 same session, scroll position, selection and text cache, drawn with other elements. Its rows are as
 tall as the full graph's, so one scroll position serves both.
 
-Until the user drags its edge, the graph column is as wide as the lanes loaded so far need, between
-72 and 240 pixels, and a little wider when needed to show the snake's lane. A dragged column can be
-72 to 720 pixels wide. How the graph chooses between its wide and compact layouts is on
+Until the user drags its edge, the graph column is as wide as the lanes loaded so far and the
+snake's lane need (12 pixels plus 30 a lane), between 72 and 360 pixels: eleven lanes. A lane
+further right is drawn in its real place and clipped until the edge is dragged. A dragged column
+can be 72 to 720 pixels wide, or as wide as every lane needs when that is more
+(`columns::graph_max`). The one-column graph beside a diff has its own edge: dragged, it opens a
+labels column on the left of the lanes, from 44 to 344 pixels in all, while the diff keeps 316. How the graph chooses between its wide and compact layouts is on
 [Interface layer](ui-gpui.md#wide-and-compact-layout).
 
 ## Limits and open questions

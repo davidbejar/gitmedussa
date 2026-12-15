@@ -570,10 +570,15 @@ width. With at least 734 px (184 branch/tag, 72 graph, 160 message, 132 + 104 + 
 SHA, 14 for the scrollbar) the layout is *wide*: a header row and six columns. Below that it is
 *compact*, the mockup's default: no header, and one 108 px column on the right with the relative
 date (author and SHA are not drawn). In compact the label column shrinks first,
-from 184 down to 40 px, then the graph column, from its automatic width (72 to 240) down to 36 px
-(one lane); the graph column's automatic width is capped by the room. The default 1280 px window
-(centre 660) is compact; at the 1000 px minimum (centre 380) the message still has 160 px; a
-dragged graph column is cut to the room in the same way.
+from 184 down to 40 px, then the graph column, from its automatic width down to 36 px (one lane);
+the graph column's automatic width is capped by the room. The automatic width
+(`columns::auto_graph_width`) is 12 px plus 30 px a lane, for the history's widest row or the
+uncommitted row's snake lane, whichever is further right, between 72 and 360 px
+(`GRAPH_AUTO_MAX`: eleven lanes fully visible); a lane further right is drawn in its real place and
+clipped until the column is dragged wider. The default 1280 px window with the default panels of
+210 and 330 px (centre 740) is wide; at the 1000 px minimum with those panels (centre 460) it is
+compact and the message still has 160 px; a dragged graph column is cut to the room in the same
+way.
 
 **Column dividers.** Every divider between two columns can be dragged: in wide, branch/tag|graph,
 graph|message, message|author, author|date and date|SHA; in compact, the first two and
@@ -584,14 +589,18 @@ wheel; a click 3 px or more from the line selects the row as before. Dragging tr
 the two columns next to the divider (`columns::drag`, a pure function) and moves no other divider:
 the graph, author, date, SHA and compact date columns trade with their neighbour, the message
 column takes or gives what is left and keeps its 160 px. Limits: branch/tag 40 to 420, graph 72
-to 720, author 72 to 400, date 56 to 240, SHA 56 to 160, compact date 56 to 240. The chosen
+to 720 or the width that shows every lane when that is more (`columns::graph_max`), author 72 to
+400, date 56 to 240, SHA 58 to 160, compact date 56 to 240. The chosen
 widths (`columns::Chosen`) live in the window, shared by the graph views of all
 its repositories (`SharedColumns`, read once per frame), and are saved with the other view
 choices (the settings file, iteration 4); a column that was
 not dragged keeps its own width (the graph its automatic one). The strips and the drag code are in
-`graph/view/edges.rs`: under the pointer an edge shows a 2 px accent line (60 %; full while it is
-dragged; one canvas for all strips paints it, `tests/graph_alloc.rs` bounds the allocations of a
-redraw), a double-click puts back the columns the divider moves (`columns::reset`), and a release
+`graph/view/edges.rs`: at rest an edge shows a 1 px line in the border colour on the pixel left of
+the edge, in both layouts; under the pointer a 2 px accent line (60 %; full while it is dragged;
+one canvas for all strips paints them, `tests/graph_alloc.rs` bounds the allocations of a redraw),
+a double-click puts back only the column on the left of the divider (`columns::reset`; the message
+divider puts back nothing, and the SHA and compact date columns, with no divider on their right,
+cannot be put back from an edge), and a release
 or a reset sends one `ColumnsSettled`, which the window saves on (a width equal to its default is
 saved as nothing). Which layout is used depends on
 the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is
@@ -605,10 +614,13 @@ a bare repository has none. `ListMap` maps list indices to commit rows and back.
 `graph-scrollbar`, `wip-row`, `graph-row-N`, `graph-row-N-{graph,message,avatar,labels,more}` (wide: `-author`, `-author-avatar`, `-date`, `-sha`; compact: `-meta`),
 `graph-row-N-label-I`.
 
-**Interaction.** A click selects a single row (accent wash at 17 % alpha). `up` and `down` move the
+**Interaction.** A click selects a single row (accent wash at 17 % alpha); a Cmd-click (Ctrl on
+Windows) adds or removes a commit row and a Shift-click selects the commit rows from the anchor
+(`graph/view/picked.rs`), and two or more are a `Selection::Several` of their lowest and highest
+rows, which the window turns into one comparison request. `up` and `down` move the
 selection (key context `GraphView`, bound by `bind_graph_keys`), with the first press selecting the
-first list row, and keep it in view. The graph column is dragged by its header edge between 72 px and
-720 px (and so that the message column keeps its minimum). The scrollbar is the view's own: a thumb
+first list row, and keep it in view. The graph column is dragged by its edge between 72 px and
+`columns::graph_max` (and so that the message column keeps its minimum). The scrollbar is the view's own: a thumb
 (at least 28 px) drawn 4 px inside the right edge, holding the rows still (no hover) while it is dragged, dragged with the mouse; a click on the track centres
 the thumb there. A new load takes the keyboard.
 

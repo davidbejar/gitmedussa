@@ -472,7 +472,7 @@ What asks for a settings save ([`main_window/session.rs`](https://github.com/dav
 | Item | Value |
 |---|---|
 | Window | 1280 by 800 points when opened, at least 1000 by 600 |
-| Default side panel widths | left 240, right 380 |
+| Default side panel widths | left 210, right 330 |
 | Wide graph layout | when the centre with both side panels open would be at least 734 pixels |
 | Icon cache | two generations of 128 shapes (`GENERATION` 128, `BOUND` 256), about 600 KB at worst ([`shell/left_panel/icons.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/left_panel/icons.rs)) |
 
