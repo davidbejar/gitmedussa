@@ -382,14 +382,28 @@ impl GraphView {
         else {
             return;
         };
+        // One pass over the new rows against a set of the ids: a lookup by id scans the rows
+        // (`row_of_commit`), which for every id of a long range would be quadratic.
         let rows = session.rows();
-        let row = |id: &ObjectId| rows.row_of_commit(id);
+        let ids: std::collections::HashSet<ObjectId> = wanted.ids.into_iter().collect();
         let mut set = super::picked::RowSet::default();
-        for found in wanted.ids.iter().filter_map(row) {
-            set.insert(found);
+        let (mut anchor, mut last) = (None, None);
+        for row in 0..rows.row_count() {
+            let Some(id) = rows.commit(row).map(|c| c.id) else {
+                continue;
+            };
+            if ids.contains(&id) {
+                set.insert(row);
+            }
+            if wanted.anchor == Some(id) {
+                anchor = Some(row);
+            }
+            if wanted.last == Some(id) {
+                last = Some(row);
+            }
         }
-        self.anchor = wanted.anchor.as_ref().and_then(row);
-        self.last_clicked = wanted.last.as_ref().and_then(row);
+        self.anchor = anchor;
+        self.last_clicked = last;
         self.take_picked(set, cx);
     }
 
