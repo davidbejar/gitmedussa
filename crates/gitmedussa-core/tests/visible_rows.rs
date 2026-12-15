@@ -303,3 +303,65 @@ fn random_histories_with_refs_anywhere_agree_with_a_reachability_oracle() {
         }
     }
 }
+
+#[test]
+fn a_search_while_the_load_and_the_index_grow_matches_the_shown_rows_alone() {
+    use gitmedussa_core::{CommitSearch, HiddenRefs};
+    for seed in 0..120u64 {
+        let mut rng = Rng::new(5_000 + seed);
+        // Past one word of 64 rows, so that the shown bits and the search's mask cross words.
+        let n = 65 + rng.below(400);
+        let history = random_history(&mut rng, n);
+        let refs = random_refs(&mut rng, &history);
+        let mut hidden = HiddenRefs::new();
+        for r in &refs {
+            if rng.chance(700) {
+                hidden.insert(r);
+            }
+        }
+        let expected = reach_oracle(&history, &refs, &hidden);
+
+        let mut table = CommitTable::new();
+        table.set_refs(refs.clone());
+        let mut index = VisibleRows::build(&table, &hidden);
+        let mut search = CommitSearch::new();
+        search.set_query("commit"); // every subject matches
+        let mut builder = CommitBatchBuilder::new();
+        let cut = 1 + rng.below(100);
+        for part in history.chunks(cut) {
+            for (id, parents) in part {
+                builder.push(CommitView {
+                    id: *id,
+                    parents,
+                    author_name: "Ada",
+                    author_email: "ada@example.org",
+                    author_time: 0,
+                    author_utc_offset_minutes: 0,
+                    subject: "A commit",
+                });
+            }
+            table.append(builder.take_batch());
+            index.extend(&table);
+            // A slice or two of the search between two batches, as frames would.
+            for _ in 0..rng.below(3) {
+                search.advance(ShownRows::new(&table, Some(&index)), 1 + rng.below(50));
+            }
+        }
+        let rows = ShownRows::new(&table, Some(&index));
+        while !search.is_caught_up(rows) {
+            search.advance(rows, 1 + rng.below(50));
+        }
+        assert_eq!(shown(&index), expected, "seed {seed}");
+        assert_eq!(search.match_count() as usize, expected.len(), "seed {seed}");
+        for row in 0..n as RowIndex {
+            assert_eq!(
+                search.is_match(row),
+                expected.contains(&row),
+                "seed {seed}, row {row}"
+            );
+        }
+        for (k, &row) in expected.iter().enumerate() {
+            assert_eq!(search.nth_match(k as u32), Some(row), "seed {seed}");
+        }
+    }
+}
