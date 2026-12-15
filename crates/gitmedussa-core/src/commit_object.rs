@@ -22,6 +22,7 @@
 //!   [`MAX_COMMIT_READ`] bytes of the object, so a commit object of 100 MB is never in memory.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use crate::oid::ObjectId;
 
@@ -209,21 +210,22 @@ impl CommitObject {
         if self.truncated {
             return CoAuthors::MessageTruncated;
         }
+        // The names and the emails (in lower case) named so far: a look-up each, so that a
+        // message of thousands of trailers costs time in proportion to its length.
+        let mut names: HashSet<String> = HashSet::new();
+        let mut emails: HashSet<String> = HashSet::new();
         let mut people: Vec<CoAuthor> = Vec::new();
         for value in trailer_values(&self.body, CO_AUTHORED_BY) {
             let Some(person) = co_author(&value) else {
                 continue;
             };
-            let same_email = |p: &CoAuthor| match (&p.email, &person.email) {
-                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-                _ => false,
-            };
-            if !people
-                .iter()
-                .any(|p| p.name == person.name || same_email(p))
-            {
-                people.push(person);
+            let email = person.email.as_deref().map(str::to_ascii_lowercase);
+            if names.contains(&person.name) || email.as_ref().is_some_and(|e| emails.contains(e)) {
+                continue;
             }
+            names.insert(person.name.clone());
+            emails.extend(email);
+            people.push(person);
         }
         CoAuthors::Known(people)
     }
