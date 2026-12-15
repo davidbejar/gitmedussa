@@ -5,7 +5,7 @@ Where gitMedussa is going, what each step brought so far, and what comes next. I
 ## In short
 
 - The product is built in four milestones. Milestone 1 is a read-only viewer: it shows a repository, its commit graph, commit details, diffs, uncommitted changes, search, tabs, file history and blame. It never changes a repository.
-- Milestone 1 was built in six feature iterations (0 to 5). The product is at version 0.5.1, the fix round of iteration 5, and the documentation push of 2026-12-13 is done. On 2026-12-13 the maintainer added further feature iterations to milestone 1, for features that only read. On 2026-12-15 he decided there are two: iteration 6 (version 0.6.0, planned and waiting for the go) and a second one (version 0.7.0). Then come one or more iterations of code review and documentation. Milestone 1 is not complete until those are done; it will be version 1.0.0.
+- Milestone 1 was built in six feature iterations (0 to 5). The product is at version 0.5.1, the fix round of iteration 5, and the documentation push of 2026-12-13 is done. On 2026-12-13 the maintainer added further feature iterations to milestone 1, for features that only read. On 2026-12-15 he decided there are two: iteration 6 (version 0.6.0, built and benchmarked on 2026-12-16, waiting for the maintainer's merge; the guide's pictures are not yet taken) and a second one (version 0.7.0). Then come one or more iterations of code review and documentation. Milestone 1 is not complete until those are done; it will be version 1.0.0.
 - Each iteration is one whole feature. It runs on its own branch, its work is cut into small pieces that subagents build in parallel, every piece is reviewed by a second subagent, and the finished iteration reaches `main` through one pull request that the maintainer merges. [How the project is built](../method/overview.md) tells the method; [how an iteration runs](iteration-process.md) holds the exact steps.
 - Speed outranks everything else, so every iteration is measured on a synthetic repository of 100,000 commits against three fixed gates. A missed gate means a retry, at most three attempts.
 
@@ -48,7 +48,7 @@ The list with every version and date is in the [list of iterations](iterations/i
 | Fix round 0.4.1 | 0.4.1 | Versions and the release workflow, plus three fixes found after iteration 4. | [Fix round 0.4.1](iterations/fix-round-0-4-1.md) |
 | Iteration 5: file history and blame | 0.5.0 | The history of one file, and blame: for each line, the commit and author that last changed it. | [Iteration 5](iterations/iteration-5.md) |
 | Fix round 0.5.1 | 0.5.1 | Resizable and collapsible panels with saved sizes, "Show blame" from the diff, a lesser snake head on stash rows, and a trim of the allocations of a redraw. | [Fix round 0.5.1](iterations/fix-round-0-5-1.md) |
-| Iteration 6: compare commits, hide and solo, graph keys (planned, not built) | 0.6.0 | A diff between selected commits, hiding and soloing branches, the keys of the graph and avatar hovers. | [Iteration 6](iterations/iteration-6.md) |
+| Iteration 6: compare commits, hide and solo, graph keys (built, not merged) | 0.6.0 | A diff between selected commits, hiding and soloing branches, the keys of the graph and avatar hovers; all three gates passed (first rows worst 273 ms, idle 79.4 MB, growth 1.0 %). | [Iteration 6](iterations/iteration-6.md) |
 
 ## What comes next
 
