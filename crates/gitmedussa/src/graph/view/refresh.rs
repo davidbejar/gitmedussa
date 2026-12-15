@@ -474,6 +474,7 @@ impl GraphView {
         if let Some(frozen) = self.frozen.as_mut() {
             frozen.selected = frozen.index.get(id).map(|&i| frozen.first + i as RowIndex);
         }
+        self.wanted_several = None;
         self.wanted = Some(Wanted {
             id: *id,
             kept: false,
