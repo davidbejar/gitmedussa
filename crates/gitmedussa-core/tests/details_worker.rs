@@ -151,6 +151,8 @@ fn kinds(events: &[DetailsEvent]) -> Vec<&'static str> {
             DetailsReply::FilesFinal(_) => "final",
             DetailsReply::FilesFailed(_) => "files-error",
             DetailsReply::CountsFailed(_) => "counts-error",
+            DetailsReply::Ends(_) => "ends",
+            DetailsReply::NoDifferences => "no-differences",
         })
         .collect()
 }

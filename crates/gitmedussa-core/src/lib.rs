@@ -27,6 +27,7 @@ pub mod layout;
 pub mod load;
 pub mod oid;
 pub mod panel;
+pub mod peek;
 pub mod refresh;
 pub mod refs;
 pub mod settings;
@@ -47,11 +48,13 @@ pub use changes::{
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use commit_object::{
-    CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES,
+    CoAuthor, CoAuthors, CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ,
+    MAX_MESSAGE_BYTES,
 };
 pub use details::{
-    DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, DiffOutcome, FileEvent, FileReply,
-    FileRequest, Generation, TextDiff, UnchangedReason,
+    CompareEnd, CompareEnds, CompareRequest, DetailsEvent, DetailsReply, DetailsRequest,
+    DetailsWorker, DiffOutcome, FileEvent, FileReply, FileRequest, Generation, TextDiff,
+    UnchangedReason,
 };
 pub use diff::{
     AlignedSplitLayout, DiffAlgorithm, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit,
@@ -78,6 +81,7 @@ pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_C
 pub use load::COMPARE_BATCH;
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use peek::{PeekAnswer, PeekEvent, PeekReader, PEEK_CACHE_ENTRIES, PEEK_CACHE_MAX_BYTES};
 pub use refresh::{read_refs, read_stash_record};
 pub use refs::{GitRef, RefKind};
 pub use stash::{

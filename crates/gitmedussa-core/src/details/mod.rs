@@ -18,6 +18,24 @@
 //! A merge commit is compared with its first parent and a root commit with the empty tree: the
 //! caller passes `first_parent`, the worker never looks at the commit's other parents.
 //!
+//! # Comparing two commits
+//!
+//! [`DetailsWorker::request_compare`] asks for one diff from the tree of one commit to the tree
+//! of another ([`CompareRequest`]: the oldest and the newest, in the order the caller decided):
+//! the same `git diff-tree` runs as a commit's list, with the two ids. It takes the same slot as
+//! a commit's details, so either supersedes the other. Its replies:
+//!
+//! 1. [`DetailsReply::Ends`]: both ends' summary lines ([`CompareEnd`]: id, author, subject and
+//!    third parent, which for a stash is the commit of its untracked files), each read through
+//!    the reader, or why it could not be.
+//! 2. When the two trees are the same commit tree id, [`DetailsReply::NoDifferences`] at once,
+//!    without a run. Otherwise the list as for a commit ([`DetailsReply::Files`], then
+//!    [`DetailsReply::FilesFinal`] or a failure); an empty list is answered
+//!    [`DetailsReply::NoDifferences`] instead.
+//!
+//! Complete answers are kept in the same cache, under a key that tells a comparison from a
+//! commit's details.
+//!
 //! # Supersession: the generation rule
 //!
 //! Every request gets the next generation number. A newer request **supersedes** the current
@@ -154,7 +172,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::changes::{ChangedFilesRun, ChangesCancel};
-use crate::commit_object::{CommitObject, MAX_COMMIT_READ};
+use crate::commit_object::{CommitObject, Signature, MAX_COMMIT_READ};
 use crate::error::{Error, Result};
 use crate::file_list::FileListing;
 use crate::git::Repository;
@@ -175,11 +193,72 @@ pub struct DetailsRequest {
     pub first_parent: Option<ObjectId>,
 }
 
+/// "What changed from `oldest` to `newest`": one diff of the two commits' trees, whatever their
+/// history (a merge, a root commit, a stash commit, or two commits with no common history). The
+/// changes `oldest` itself made are not in it. Which commit is the oldest is the caller's choice;
+/// the worker compares in the order given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompareRequest {
+    /// The commit compared from.
+    pub oldest: ObjectId,
+    /// The commit compared to.
+    pub newest: ObjectId,
+}
+
+/// One end of a comparison, as its summary line shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompareEnd {
+    /// The commit.
+    pub id: ObjectId,
+    /// Its author: the name and the date.
+    pub author: Option<Signature>,
+    /// The first paragraph of its message on one line (what `git log --format=%s` prints).
+    pub subject: String,
+    /// Its third parent. For a stash commit: the commit of the untracked files it saved, which a
+    /// comparison does not include (it compares the stash commit's tree: the tracked files).
+    pub third_parent: Option<ObjectId>,
+}
+
+impl CompareEnd {
+    /// The summary line of the commit `id`, read as `commit`.
+    fn of(id: ObjectId, commit: CommitObject) -> CompareEnd {
+        CompareEnd {
+            id,
+            third_parent: commit.parents.get(2).copied(),
+            author: commit.author,
+            subject: commit.subject,
+        }
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.subject.capacity()
+            + self
+                .author
+                .as_ref()
+                .map_or(0, |a| a.name.capacity() + a.email.capacity())
+    }
+}
+
+/// The two ends of a comparison, each read, or why it could not be.
+#[derive(Clone, Debug)]
+pub struct CompareEnds {
+    /// The commit compared from.
+    pub oldest: Result<CompareEnd>,
+    /// The commit compared to.
+    pub newest: Result<CompareEnd>,
+}
+
 /// One part of the answer to a request.
 #[derive(Debug)]
 pub enum DetailsReply {
     /// The commit object, parsed, or why it could not be read.
     Commit(Result<CommitObject>),
+    /// The two ends of a comparison ([`DetailsWorker::request_compare`]): the first reply to it,
+    /// where a request for one commit gets [`DetailsReply::Commit`].
+    Ends(Box<CompareEnds>),
+    /// A comparison found nothing changed between the two trees: the last reply to it, which
+    /// comes instead of [`DetailsReply::Files`] and [`DetailsReply::FilesFinal`].
+    NoDifferences,
     /// The changed files, line counts still pending.
     Files(FileListing),
     /// The changed files with their line counts: replaces [`DetailsReply::Files`].
@@ -230,6 +309,8 @@ const OPEN_COMMAND: &str = "git rev-parse";
 enum Job {
     /// The details of a commit.
     Details(DetailsRequest),
+    /// The changed files between two commits.
+    Compare(CompareRequest),
 }
 
 /// What the file thread can be asked to do.
@@ -521,11 +602,16 @@ impl DetailsWorker {
     /// Asks for the details of a commit; returns its generation. Supersedes the request before
     /// (see the module documentation). Returns at once.
     pub fn request(&self, request: DetailsRequest) -> Generation {
+        self.enqueue(Job::Details(request))
+    }
+
+    /// Puts `job` in the slot in place of the request before, which it supersedes.
+    fn enqueue(&self, job: Job) -> Generation {
         let (generation, cancel) = {
             let mut inbox = self.shared.lock();
             let generation = inbox.next_generation();
             inbox.latest = generation;
-            inbox.pending = Some((generation, Job::Details(request)));
+            inbox.pending = Some((generation, job));
             inbox.cancel_stalled_object_read();
             inbox.supersede_file(generation);
             (generation, inbox.run_cancel.take())
@@ -537,6 +623,15 @@ impl DetailsWorker {
             cancel.cancel();
         }
         generation
+    }
+
+    /// Asks for the comparison of two commits; returns its generation. It is answered by
+    /// [`DetailsReply::Ends`], then the changed files as for a commit ([`DetailsReply::Files`]
+    /// and [`DetailsReply::FilesFinal`], or a failure), or [`DetailsReply::NoDifferences`] when
+    /// the two trees are the same. It takes the place of the request before, of either kind,
+    /// exactly as [`DetailsWorker::request`] does. Returns at once.
+    pub fn request_compare(&self, request: CompareRequest) -> Generation {
+        self.enqueue(Job::Compare(request))
     }
 
     /// Supersedes the current request without making a new one (nothing is selected any more):
@@ -757,6 +852,7 @@ impl Worker {
     fn run(&mut self, generation: Generation, job: Job) {
         match job {
             Job::Details(request) => self.details(generation, request),
+            Job::Compare(request) => self.compare(generation, request),
         }
     }
 
@@ -795,7 +891,7 @@ impl Worker {
     }
 
     fn details(&mut self, generation: Generation, request: DetailsRequest) {
-        if let Some((commit, listing)) = self.cache.get(&request) {
+        if let Some(Answer::Commit(commit, listing)) = self.cache.get(&Key::Details(request)) {
             self.send(generation, DetailsReply::Commit(Ok(commit)));
             if self.shared.is_current(generation) {
                 self.send(generation, DetailsReply::FilesFinal(listing));
@@ -810,24 +906,10 @@ impl Worker {
             }
         };
 
-        // 1. The commit object, before any `git diff-tree` is started. A newer request (or a drop)
-        // that came while the repository opened is seen here; one that comes during the read
-        // cancels it.
-        let Some(ticket) = self.shared.begin_object_read(generation) else {
+        // 1. The commit object, before any `git diff-tree` is started.
+        let Some(commit) = self.read_object(generation, request.commit) else {
             return;
         };
-        #[cfg(test)]
-        self.shared.hooks.after_begin_object_read();
-        let commit = match self.reader.as_mut() {
-            Some(reader) => {
-                reader.set_ticket(ticket);
-                read_commit(reader, request.commit)
-            }
-            None => return,
-        };
-        if matches!(commit, Err(Error::Cancelled { .. })) || !self.shared.is_current(generation) {
-            return;
-        }
         let commit_for_cache = commit.as_ref().ok().cloned();
         self.send(generation, DetailsReply::Commit(commit));
         if !self.alive {
@@ -835,13 +917,129 @@ impl Worker {
         }
 
         // 2. The changed files.
-        let run = match ChangedFilesRun::start(&repo, request.commit, request.first_parent) {
+        let listed = self.files(
+            generation,
+            &repo,
+            request.commit,
+            request.first_parent,
+            false,
+        );
+        if let (Some(Some(listing)), Some(commit)) = (listed, commit_for_cache) {
+            self.cache
+                .put(Key::Details(request), Answer::Commit(commit, listing));
+        }
+    }
+
+    /// The comparison of two commits: both ends, then one list from the oldest's tree to the
+    /// newest's, or no differences.
+    fn compare(&mut self, generation: Generation, request: CompareRequest) {
+        let key = Key::Compare(request);
+        if let Some(Answer::Compare(ends, listing)) = self.cache.get(&key) {
+            self.send(generation, DetailsReply::Ends(Box::new(ends)));
+            if self.shared.is_current(generation) {
+                let last = listing.map_or(DetailsReply::NoDifferences, DetailsReply::FilesFinal);
+                self.send(generation, last);
+            }
+            return;
+        }
+        let repo = match self.repository() {
+            Ok(repo) => repo,
+            Err(error) => {
+                if matches!(error, Error::Cancelled { .. }) || !self.shared.is_current(generation) {
+                    return;
+                }
+                let ends = CompareEnds {
+                    oldest: Err(error.clone()),
+                    newest: Err(error.clone()),
+                };
+                self.send(generation, DetailsReply::Ends(Box::new(ends)));
+                self.send(generation, DetailsReply::FilesFailed(error));
+                return;
+            }
+        };
+
+        // 1. Both ends, one read after the other, each checked for a newer request.
+        let Some(oldest) = self.read_object(generation, request.oldest) else {
+            return;
+        };
+        let Some(newest) = self.read_object(generation, request.newest) else {
+            return;
+        };
+        let same_tree = match (&oldest, &newest) {
+            (Ok(a), Ok(b)) => a.tree.is_some() && a.tree == b.tree,
+            _ => false,
+        };
+        let ends = CompareEnds {
+            oldest: oldest.map(|commit| CompareEnd::of(request.oldest, commit)),
+            newest: newest.map(|commit| CompareEnd::of(request.newest, commit)),
+        };
+        let complete = ends.oldest.is_ok() && ends.newest.is_ok();
+        self.send(generation, DetailsReply::Ends(Box::new(ends.clone())));
+        if !self.alive {
+            return;
+        }
+
+        // 2. The changed files: none to look for when the trees are the same.
+        let listed = if same_tree {
+            if !self.shared.is_current(generation) {
+                return;
+            }
+            self.send(generation, DetailsReply::NoDifferences);
+            Some(None)
+        } else {
+            self.files(
+                generation,
+                &repo,
+                request.newest,
+                Some(request.oldest),
+                true,
+            )
+        };
+        if let (Some(listing), true) = (listed, complete) {
+            self.cache.put(key, Answer::Compare(ends, listing));
+        }
+    }
+
+    /// Reads the commit `id` for the request `generation`: `None` when the request is no longer
+    /// current or the read was cancelled (nothing is to be sent). A newer request (or a drop)
+    /// that came before is seen here; one that comes during the read cancels it if it stalls.
+    fn read_object(
+        &mut self,
+        generation: Generation,
+        id: ObjectId,
+    ) -> Option<Result<CommitObject>> {
+        let ticket = self.shared.begin_object_read(generation)?;
+        #[cfg(test)]
+        self.shared.hooks.after_begin_object_read();
+        let reader = self.reader.as_mut()?;
+        reader.set_ticket(ticket);
+        let commit = read_commit(reader, id);
+        if matches!(commit, Err(Error::Cancelled { .. })) || !self.shared.is_current(generation) {
+            return None;
+        }
+        Some(commit)
+    }
+
+    /// Lists the files changed from `from` (the empty tree when `None`) to `to`, sending the list
+    /// and then its counts. A comparison (`comparison`) sends [`DetailsReply::NoDifferences`]
+    /// for an empty list instead. Returns the final answer, `None` (an empty list of a
+    /// comparison) included, when it was sent complete; `None` when it was not (a failure, a
+    /// cancel, a newer request).
+    fn files(
+        &mut self,
+        generation: Generation,
+        repo: &Repository,
+        to: ObjectId,
+        from: Option<ObjectId>,
+        comparison: bool,
+    ) -> Option<Option<FileListing>> {
+        let run = match ChangedFilesRun::start(repo, to, from) {
             Ok(run) => run,
             Err(error) => {
                 if self.shared.is_current(generation) {
                     self.send(generation, DetailsReply::FilesFailed(error));
                 }
-                return;
+                return None;
             }
         };
         {
@@ -849,7 +1047,7 @@ impl Worker {
             // (and this run is not started) or it will find the canceller.
             let mut inbox = self.shared.lock();
             if inbox.latest != generation || inbox.shutdown {
-                return; // dropping `run` kills its processes
+                return None; // dropping `run` kills its processes
             }
             inbox.run_cancel = Some(run.canceller());
         }
@@ -857,6 +1055,9 @@ impl Worker {
         let result = {
             let (shared, sink, alive) = (&self.shared, &mut self.sink, &mut self.alive);
             run.collect_with(|files| {
+                if comparison && files.is_empty() {
+                    return; // answered when the run ends
+                }
                 if shared.is_current(generation) {
                     let listing = FileListing::new(files);
                     if !sink(DetailsEvent {
@@ -871,25 +1072,31 @@ impl Worker {
         };
         self.shared.lock().run_cancel = None;
         if !self.shared.is_current(generation) {
-            return;
+            return None;
         }
         match result {
+            Ok(files) if comparison && files.is_empty() => {
+                self.send(generation, DetailsReply::NoDifferences);
+                Some(None)
+            }
             Ok(files) => {
                 let listing = match &listed {
                     Some(first) => first.with_files(files),
                     None => FileListing::new(files),
                 };
-                if let Some(commit) = commit_for_cache {
-                    self.cache.put(request, commit, listing.clone());
-                }
-                self.send(generation, DetailsReply::FilesFinal(listing));
+                self.send(generation, DetailsReply::FilesFinal(listing.clone()));
+                Some(Some(listing))
             }
             // A cancel is the user moving on: nothing to show.
-            Err(Error::Cancelled { .. }) => {}
+            Err(Error::Cancelled { .. }) => None,
             Err(error) if listed.is_some() => {
                 self.send(generation, DetailsReply::CountsFailed(error));
+                None
             }
-            Err(error) => self.send(generation, DetailsReply::FilesFailed(error)),
+            Err(error) => {
+                self.send(generation, DetailsReply::FilesFailed(error));
+                None
+            }
         }
     }
 
@@ -933,11 +1140,41 @@ pub(crate) fn read_commit(reader: &mut ObjectReader, id: ObjectId) -> Result<Com
     Ok(CommitObject::parse(&data, size > wanted))
 }
 
+/// What a kept answer answers: a commit's details and a comparison are never taken for each
+/// other, even when they list the same files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Details(DetailsRequest),
+    Compare(CompareRequest),
+}
+
+/// A kept answer.
+#[derive(Clone, Debug)]
+enum Answer {
+    /// The commit and its final list.
+    Commit(CommitObject, FileListing),
+    /// Both ends, read, and the final list (`None`: no differences).
+    Compare(CompareEnds, Option<FileListing>),
+}
+
+impl Answer {
+    fn heap_bytes(&self) -> usize {
+        match self {
+            Answer::Commit(commit, listing) => commit.heap_bytes() + listing.heap_bytes(),
+            Answer::Compare(ends, listing) => {
+                let end = |end: &Result<CompareEnd>| end.as_ref().map_or(0, CompareEnd::heap_bytes);
+                end(&ends.oldest)
+                    + end(&ends.newest)
+                    + listing.as_ref().map_or(0, FileListing::heap_bytes)
+            }
+        }
+    }
+}
+
 /// One kept answer.
 struct Entry {
-    request: DetailsRequest,
-    commit: CommitObject,
-    listing: FileListing,
+    key: Key,
+    answer: Answer,
     bytes: usize,
 }
 
@@ -949,30 +1186,25 @@ struct Cache {
 }
 
 impl Cache {
-    fn get(&mut self, request: &DetailsRequest) -> Option<(CommitObject, FileListing)> {
-        let at = self.entries.iter().position(|e| e.request == *request)?;
+    fn get(&mut self, key: &Key) -> Option<Answer> {
+        let at = self.entries.iter().position(|e| e.key == *key)?;
         let entry = self.entries.remove(at)?;
-        let answer = (entry.commit.clone(), entry.listing.clone());
+        let answer = entry.answer.clone();
         self.entries.push_front(entry);
         Some(answer)
     }
 
-    fn put(&mut self, request: DetailsRequest, commit: CommitObject, listing: FileListing) {
-        let bytes = commit.heap_bytes() + listing.heap_bytes();
+    fn put(&mut self, key: Key, answer: Answer) {
+        let bytes = answer.heap_bytes();
         if bytes > CACHE_MAX_BYTES / 2 {
             return;
         }
-        if let Some(at) = self.entries.iter().position(|e| e.request == request) {
+        if let Some(at) = self.entries.iter().position(|e| e.key == key) {
             if let Some(old) = self.entries.remove(at) {
                 self.bytes -= old.bytes;
             }
         }
-        self.entries.push_front(Entry {
-            request,
-            commit,
-            listing,
-            bytes,
-        });
+        self.entries.push_front(Entry { key, answer, bytes });
         self.bytes += bytes;
         while self.entries.len() > CACHE_MAX_ENTRIES || self.bytes > CACHE_MAX_BYTES {
             match self.entries.pop_back() {
@@ -1173,10 +1405,17 @@ mod compute_tests;
 mod tests {
     use super::*;
 
-    fn request(n: u8) -> DetailsRequest {
-        DetailsRequest {
+    fn request(n: u8) -> Key {
+        Key::Details(DetailsRequest {
             commit: ObjectId::from_bytes([n; 20]),
             first_parent: None,
+        })
+    }
+
+    fn subject(answer: Option<Answer>) -> String {
+        match answer {
+            Some(Answer::Commit(commit, _)) => commit.subject,
+            other => panic!("{other:?}"),
         }
     }
 
@@ -1190,8 +1429,11 @@ mod tests {
     #[test]
     fn the_cache_returns_what_was_put_and_nothing_for_another_request() {
         let mut cache = Cache::default();
-        cache.put(request(1), commit_of("one"), FileListing::default());
-        assert_eq!(cache.get(&request(1)).unwrap().0.subject, "one");
+        cache.put(
+            request(1),
+            Answer::Commit(commit_of("one"), FileListing::default()),
+        );
+        assert_eq!(subject(cache.get(&request(1))), "one");
         assert!(cache.get(&request(2)).is_none());
     }
 
@@ -1199,7 +1441,10 @@ mod tests {
     fn the_cache_keeps_at_most_a_fixed_number_of_answers_and_drops_the_oldest() {
         let mut cache = Cache::default();
         for n in 0..(CACHE_MAX_ENTRIES as u8 + 3) {
-            cache.put(request(n), commit_of("x"), FileListing::default());
+            cache.put(
+                request(n),
+                Answer::Commit(commit_of("x"), FileListing::default()),
+            );
         }
         assert_eq!(cache.entries.len(), CACHE_MAX_ENTRIES);
         assert!(cache.get(&request(0)).is_none());
@@ -1210,10 +1455,16 @@ mod tests {
     fn using_an_answer_makes_it_the_newest() {
         let mut cache = Cache::default();
         for n in 0..CACHE_MAX_ENTRIES as u8 {
-            cache.put(request(n), commit_of("x"), FileListing::default());
+            cache.put(
+                request(n),
+                Answer::Commit(commit_of("x"), FileListing::default()),
+            );
         }
         assert!(cache.get(&request(0)).is_some()); // the oldest, used again
-        cache.put(request(100), commit_of("x"), FileListing::default());
+        cache.put(
+            request(100),
+            Answer::Commit(commit_of("x"), FileListing::default()),
+        );
         assert!(
             cache.get(&request(0)).is_some(),
             "it was used last, so it stays"
@@ -1226,7 +1477,10 @@ mod tests {
         let mut cache = Cache::default();
         let text = "m".repeat(CACHE_MAX_BYTES / 3);
         for n in 0..5 {
-            cache.put(request(n), commit_of(&text), FileListing::default());
+            cache.put(
+                request(n),
+                Answer::Commit(commit_of(&text), FileListing::default()),
+            );
         }
         assert!(cache.bytes <= CACHE_MAX_BYTES, "{} bytes", cache.bytes);
         assert!(cache.entries.len() <= 3);
@@ -1240,7 +1494,10 @@ mod tests {
     fn an_answer_larger_than_half_the_budget_is_not_kept() {
         let mut cache = Cache::default();
         let text = "m".repeat(CACHE_MAX_BYTES / 2 + 1);
-        cache.put(request(1), commit_of(&text), FileListing::default());
+        cache.put(
+            request(1),
+            Answer::Commit(commit_of(&text), FileListing::default()),
+        );
         assert!(cache.entries.is_empty());
         assert_eq!(cache.bytes, 0);
     }
@@ -1248,11 +1505,17 @@ mod tests {
     #[test]
     fn putting_the_same_request_again_replaces_it_without_double_counting() {
         let mut cache = Cache::default();
-        cache.put(request(1), commit_of("first"), FileListing::default());
+        cache.put(
+            request(1),
+            Answer::Commit(commit_of("first"), FileListing::default()),
+        );
         let one = cache.bytes;
-        cache.put(request(1), commit_of("second"), FileListing::default());
+        cache.put(
+            request(1),
+            Answer::Commit(commit_of("second"), FileListing::default()),
+        );
         assert_eq!(cache.entries.len(), 1);
         assert_eq!(cache.bytes, one + "second".len() - "first".len());
-        assert_eq!(cache.get(&request(1)).unwrap().0.subject, "second");
+        assert_eq!(subject(cache.get(&request(1))), "second");
     }
 }
