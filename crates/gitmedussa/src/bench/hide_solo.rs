@@ -50,8 +50,8 @@ const REAL: Plan = Plan {
     rest: Duration::from_millis(50),
 };
 
-/// How long the work before the idle stretch may take once the load is ready. The script's killer
-/// ends a launch 60 s after its nominal time (the idle seconds plus 40).
+/// How long the work before the idle stretch (the choice of the branch and the steps) may take once the
+/// load is ready. The script's killer ends a launch 60 s after its nominal time (the idle seconds plus 40).
 pub const HIDE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The candidates are tried in bursts, so that the window draws and the deadline's timer runs
@@ -266,6 +266,9 @@ pub(super) fn hide_solo_with(
                 (graph.row_count(), graph.hidden_count())
             });
             let idle_started = Instant::now();
+            // The deadline is for the work before the idle stretch: a stretch longer than it is the
+            // script's to cut short (its killer), not the deadline's.
+            done.set(true);
             cx.background_executor()
                 .timer(Duration::from_secs(seconds))
                 .await;
@@ -277,7 +280,6 @@ pub(super) fn hide_solo_with(
                     graph.row_count()
                 })
             });
-            done.set(true);
             if shown != total {
                 return fail(&ready.run, &done_exit, STEP_WRONG);
             }
@@ -512,17 +514,21 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, forked(false));
         let mut run = run_on(&out);
-        run.seconds = Some(HIDE_TIMEOUT.as_secs() + 10);
+        run.seconds = Some(HIDE_TIMEOUT.as_secs() + 60);
         cx.update(|cx| hide_solo_with(run, window, cx, exits.exit(), &TEST_PLAN));
         // Long enough for the steps to be over and the idle stretch to have begun.
-        run_frames(cx, window, || out.exists());
+        let mut frames = 0;
+        run_frames(cx, window, || {
+            frames += 1;
+            frames >= 300 || out.exists()
+        });
         assert!(!out.exists());
         cx.executor()
             .advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
         cx.run_until_parked();
         assert!(!out.exists(), "the deadline ended the idle stretch");
         assert!(exits.codes().is_empty(), "{:?}", exits.codes());
-        cx.executor().advance_clock(Duration::from_secs(20));
+        cx.executor().advance_clock(Duration::from_secs(60));
         run_frames(cx, window, || out.exists());
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"ok\"");
