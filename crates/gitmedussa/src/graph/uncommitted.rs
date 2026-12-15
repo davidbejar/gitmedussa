@@ -324,36 +324,36 @@ mod tests {
     }
 
     #[test]
-    fn a_column_beyond_the_cell_falls_back_to_the_last_visible_lane() {
-        // The column 12 does not fit 7 lanes: the marker goes to lane 6, and the join reaches
-        // HEAD's node when that is visible.
+    fn a_column_beyond_the_cell_is_drawn_in_its_real_lane() {
+        // Column 12 does not fit 7 lanes: it stays in lane 12 (the cell clips it), and the join
+        // runs to HEAD's node wherever that is, visible or not.
         assert_eq!(
             drawn_place(&place(12, Some(0)), 7),
             Drawn {
-                marker: 6,
-                across: Some((6, 0))
+                marker: 12,
+                across: Some((12, 0))
             }
         );
-        // HEAD's node is not visible either: the line only ends at HEAD's row.
         assert_eq!(
             drawn_place(&place(12, Some(11)), 7),
             Drawn {
-                marker: 6,
-                across: None
+                marker: 12,
+                across: Some((12, 11))
             }
         );
-        // HEAD's node is in the fallback lane itself: nothing to join.
+        // HEAD's node in the marker's own lane: nothing to join.
         assert_eq!(
-            drawn_place(&place(12, Some(6)), 7),
+            drawn_place(&place(12, Some(12)), 7),
             Drawn {
-                marker: 6,
+                marker: 12,
                 across: None
             }
         );
         // No HEAD row yet: no join.
         assert_eq!(drawn_place(&place(12, None), 7).across, None);
-        // The edge: the last lane that fits is still exact.
+        // The edge of the cell changes nothing.
         assert_eq!(drawn_place(&place(6, Some(0)), 7).marker, 6);
-        assert_eq!(drawn_place(&place(7, Some(0)), 7).marker, 6);
+        assert_eq!(drawn_place(&place(7, Some(0)), 7).marker, 7);
+        assert_eq!(drawn_place(&place(7, Some(0)), 1).marker, 7);
     }
 }

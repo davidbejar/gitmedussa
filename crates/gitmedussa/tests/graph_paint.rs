@@ -213,14 +213,14 @@ fn a_merge_commit_paints_a_dot_in_a_ring_of_the_background(cx: &mut TestAppConte
 
 #[gpui::test]
 fn lanes_beyond_the_column_are_not_painted(cx: &mut TestAppContext) {
-    // 20 branch tips, then their parents: row 12 has 13 lines open, lane 12 is at x = 366.
+    // 20 branch tips, then their parents: row 12 has 13 lines open, lane 12 is at x = 366, beyond the 360 of the column.
     let mut table: Vec<Vec<u32>> = (0..20).map(|i| vec![20 + i]).collect();
     table.extend((0..20).map(|_| Vec::new()));
     let refs: Vec<&[u32]> = table.iter().map(|v| v.as_slice()).collect();
     let (view, cx) = open_graph(cx, history_from(&refs, true));
     let graph = graph_of(&view, cx);
     let width = graph.read_with(cx, |g, _| g.graph_column_width());
-    assert_eq!(width, 240., "the column does not grow to fit the lanes");
+    assert_eq!(width, 360., "the column grows to its cap and no further");
     let cell12 = cell(cx, "graph-row-12-graph");
     let (all, _) = quads(cx);
     let right = f32::from(cell12.right());
