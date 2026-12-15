@@ -97,8 +97,8 @@ mod tests {
 
     #[test]
     fn a_wide_view_shows_the_wanted_width_and_a_drag_may_take_what_the_code_can_spare() {
-        let w = gutter_width(216., 900.);
-        assert_eq!(w.shown, 216.);
+        let w = gutter_width(248., 900.);
+        assert_eq!(w.shown, 248.);
         assert_eq!(w.room, Some(900. - PAST_GUTTER));
     }
 
@@ -106,7 +106,7 @@ mod tests {
     fn the_width_is_cut_to_the_limits() {
         assert_eq!(gutter_width(900., 3000.).shown, 400.);
         assert_eq!(gutter_width(5., 3000.).shown, 140.);
-        assert_eq!(gutter_width(f32::NAN, 3000.).shown, 216.);
+        assert_eq!(gutter_width(f32::NAN, 3000.).shown, 248.);
     }
 
     #[test]

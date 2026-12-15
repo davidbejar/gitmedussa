@@ -290,7 +290,7 @@ fn blaming(cx: &mut TestAppContext, lines: u32) -> (Fv, &mut VisualTestContext, 
 #[gpui::test]
 fn the_gutter_has_its_old_width_and_one_strip_on_its_inner_edge(cx: &mut TestAppContext) {
     let (_fv, cx, _) = blaming(cx, 100);
-    assert_eq!(width(cx, GUTTER), 216.);
+    assert_eq!(width(cx, GUTTER), 248.);
     let strip = cx.debug_bounds(GUTTER_STRIP).expect("the strip is drawn");
     assert_eq!(f32::from(strip.size.width), 6.);
     let gutter = cx.debug_bounds(GUTTER).unwrap();
@@ -364,7 +364,7 @@ fn a_double_click_resets_the_gutter_and_a_drag_is_saved_once(cx: &mut TestAppCon
     assert!((saved - 320.).abs() <= 3.5, "{saved}");
     let at = centre(cx, GUTTER_STRIP);
     double_click(cx, at);
-    assert_eq!(width(cx, GUTTER), 216.);
+    assert_eq!(width(cx, GUTTER), 248.);
     pass_the_pause(cx);
     assert_eq!(writes(&count), 2);
     assert_eq!(snapshot_size(&fv, cx, LayoutKey::BlameGutter), None);
@@ -393,7 +393,7 @@ fn a_settings_file_without_the_key_gives_the_old_gutter(cx: &mut TestAppContext)
     set_saved(&fv, cx, layout_with(LayoutKey::BlameGutter, 250.));
     assert_eq!(width(cx, GUTTER), 250.);
     set_saved(&fv, cx, LayoutSettings::default());
-    assert_eq!(width(cx, GUTTER), 216.);
+    assert_eq!(width(cx, GUTTER), 248.);
 }
 
 #[gpui::test]
@@ -440,7 +440,7 @@ fn an_entry_cuts_the_author_first_then_hides_the_age_and_keeps_the_avatar_and_th
 ) {
     let (fv, cx, _) = blaming(cx, 100);
     let mut authors = Vec::new();
-    for w in [140., 180., 216., 300., 400.] {
+    for w in [140., 180., 248., 300., 400.] {
         with_gutter(&fv, cx, w);
         assert!(drawn(cx, "file-gutter-avatar-0"), "avatar at {w}");
         assert!(drawn(cx, "file-gutter-short-0"), "hash at {w}");
