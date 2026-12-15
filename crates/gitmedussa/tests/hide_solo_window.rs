@@ -8,7 +8,7 @@ use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, PanelView, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -131,4 +131,98 @@ fn a_whole_remote_is_hidden_and_shown_from_its_row(cx: &mut TestAppContext) {
     cx.simulate_click(eye, Modifiers::none());
     cx.run_until_parked();
     assert!(!rig.graph.read_with(cx, |g, _| g.is_hidden(&remote)));
+}
+
+fn right_click(cx: &mut VisualTestContext, at: Point<gpui::Pixels>) {
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn right_click_on(cx: &mut VisualTestContext, selector: String) {
+    let at = bounds(cx, selector).center();
+    right_click(cx, at);
+}
+
+/// The words of the open menu, or none when no menu is open.
+fn menu_words(rig: &Rig, cx: &mut VisualTestContext) -> Option<Vec<String>> {
+    let menu = rig.main.read_with(cx, |m, _| m.file_menu())?;
+    Some(menu.read_with(cx, |menu, _| {
+        menu.state()
+            .items()
+            .iter()
+            .map(|i| i.label.to_string())
+            .collect()
+    }))
+}
+
+fn choose(cx: &mut VisualTestContext, n: usize) {
+    let at = bounds(cx, format!("context-menu-item-{n}")).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_right_click_on_a_branch_row_opens_hide_solo_and_show_all(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let ix = row_of(&rig, cx, "a");
+    right_click_on(cx, format!("lp-row-{ix}"));
+    assert_eq!(
+        menu_words(&rig, cx),
+        Some(vec!["Hide".into(), "Solo".into(), "Show all".into()])
+    );
+    let menu = rig.main.read_with(cx, |m, _| m.file_menu().unwrap());
+    assert!(!menu.read_with(cx, |m, _| m.state().items()[2].enabled));
+    choose(cx, 0);
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
+    assert_eq!(menu_words(&rig, cx), None, "the menu closes on a choice");
+    // On the hidden row the first item says Show.
+    right_click_on(cx, format!("lp-row-{ix}"));
+    assert_eq!(menu_words(&rig, cx).unwrap()[0], "Show");
+    choose(cx, 0);
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
+}
+
+#[gpui::test]
+fn solo_hides_every_other_branch_and_show_all_brings_them_back(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let ix = row_of(&rig, cx, "a");
+    right_click_on(cx, format!("lp-row-{ix}"));
+    choose(cx, 1);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 2);
+    let main = row_of(&rig, cx, "main");
+    assert!(rig.panel.read_with(cx, |p, _| p.row_hidden(main)));
+    assert!(!rig.panel.read_with(cx, |p, _| p.row_hidden(ix)));
+    right_click_on(cx, format!("lp-row-{ix}"));
+    choose(cx, 2);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+}
+
+#[gpui::test]
+fn tags_and_sections_get_no_branch_menu(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    for label in ["LOCAL", "REMOTE", "STASHES", "TAGS"] {
+        let ix = row_of(&rig, cx, label);
+        right_click_on(cx, format!("lp-row-{ix}"));
+        assert_eq!(menu_words(&rig, cx), None, "{label}");
+    }
+}
+
+#[gpui::test]
+fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_none(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    // Row 5 carries feature/a, row 9 the tag v1.0.
+    right_click_on(cx, "graph-row-5-label-0".into());
+    assert_eq!(
+        menu_words(&rig, cx),
+        Some(vec!["Hide".into(), "Solo".into(), "Show all".into()])
+    );
+    choose(cx, 0);
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
+    right_click_on(cx, "graph-row-9-label-0".into());
+    assert_eq!(menu_words(&rig, cx), None);
 }

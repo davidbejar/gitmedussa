@@ -4,6 +4,7 @@
 //! applies a command to the graph of the page ([`crate::graph::GraphView::hide`] and the rest).
 
 use crate::graph::GraphView;
+use crate::overlay::menu::MenuItem;
 use gitmedussa_core::GitRef;
 use gpui::{App, Entity, Pixels, Point};
 
@@ -45,4 +46,73 @@ pub(crate) fn apply(graph: &Entity<GraphView>, command: &BranchCommand, cx: &mut
             BranchCommand::ShowAll => graph.show_all(cx),
         };
     });
+}
+
+/// The items of the right-click menu on a branch: "Hide" ("Show" when `hidden`), "Solo" and
+/// "Show all", each with its icon. "Show all" works only while something (`any_hidden`) is.
+pub fn menu_items(_hidden: bool, _any_hidden: bool) -> Vec<MenuItem> {
+    Vec::new()
+}
+
+/// What choosing item `index` of [`menu_items`] does to `branch`.
+pub fn menu_command(_index: usize, _branch: &GitRef, _hidden: bool) -> Option<BranchCommand> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::left_panel::icons::Icon;
+    use gitmedussa_core::{ObjectId, RefKind};
+
+    fn branch() -> GitRef {
+        GitRef {
+            kind: RefKind::LocalBranch,
+            name: "feature/a".into(),
+            target: ObjectId::from_bytes([1; 20]),
+            is_checked_out: false,
+        }
+    }
+
+    #[test]
+    fn the_menu_offers_hide_solo_and_show_all_each_with_its_icon() {
+        let items = menu_items(false, true);
+        let words: Vec<_> = items.iter().map(|i| i.label.to_string()).collect();
+        assert_eq!(words, ["Hide", "Solo", "Show all"]);
+        let icons: Vec<_> = items.iter().map(|i| i.icon).collect();
+        assert_eq!(
+            icons,
+            [Some(Icon::EyeClosed), Some(Icon::Solo), Some(Icon::Eye)]
+        );
+        assert!(items.iter().all(|i| i.enabled));
+        assert!(items[2].separated, "Show all is set apart");
+    }
+
+    #[test]
+    fn a_hidden_branch_offers_show_and_show_all_is_off_while_nothing_is_hidden() {
+        let items = menu_items(true, true);
+        assert_eq!(items[0].label.as_ref(), "Show");
+        assert_eq!(items[0].icon, Some(Icon::Eye));
+        let none = menu_items(false, false);
+        assert!(none[0].enabled && none[1].enabled && !none[2].enabled);
+    }
+
+    #[test]
+    fn each_item_makes_its_command() {
+        let b = branch();
+        assert_eq!(
+            menu_command(0, &b, false),
+            Some(BranchCommand::Hide(b.clone()))
+        );
+        assert_eq!(
+            menu_command(0, &b, true),
+            Some(BranchCommand::Show(b.clone()))
+        );
+        assert_eq!(
+            menu_command(1, &b, false),
+            Some(BranchCommand::Solo(b.clone()))
+        );
+        assert_eq!(menu_command(2, &b, true), Some(BranchCommand::ShowAll));
+        assert_eq!(menu_command(3, &b, true), None);
+    }
 }
