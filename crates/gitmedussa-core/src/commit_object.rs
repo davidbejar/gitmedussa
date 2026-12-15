@@ -89,7 +89,7 @@ pub struct CoAuthor {
     /// The name: the value before its `<`, trimmed. When the trailer gives only `<email>`, the
     /// email, so that a name is always there to show.
     pub name: String,
-    /// The address between `<` and `>`; `None` when the trailer gives none.
+    /// The address between `<` and `>`; `None` when the trailer gives none, or an empty one.
     pub email: Option<String>,
 }
 
@@ -215,7 +215,7 @@ impl CommitObject {
                 continue;
             };
             let same_email = |p: &CoAuthor| match (&p.email, &person.email) {
-                (Some(a), Some(b)) => !a.is_empty() && a.eq_ignore_ascii_case(b),
+                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
                 _ => false,
             };
             if !people
@@ -408,23 +408,22 @@ fn trailer_values(body: &str, key: &str) -> Vec<String> {
     values
 }
 
-/// `Name <email>`, `Name` or `<email>`; `None` when there is nothing to name.
+/// `Name <email>`, `Name` or `<email>`; `None` when there is nothing to name. An empty address
+/// (`Name <>`) is no address.
 fn co_author(value: &str) -> Option<CoAuthor> {
     let value = value.trim();
     let bracketed = value
         .rfind('>')
         .and_then(|close| value[..close].rfind('<').map(|open| (open, close)));
     let (name, email) = match bracketed {
-        Some((open, close)) => (
-            value[..open].trim(),
-            Some(value[open + 1..close].trim().to_string()),
-        ),
-        None => (value, None),
+        Some((open, close)) => (value[..open].trim(), value[open + 1..close].trim()),
+        None => (value, ""),
     };
+    let email = (!email.is_empty()).then(|| email.to_string());
     let name = match (name.is_empty(), &email) {
         (false, _) => name.to_string(),
-        (true, Some(email)) if !email.is_empty() => email.clone(),
-        _ => return None,
+        (true, Some(email)) => email.clone(),
+        (true, None) => return None,
     };
     Some(CoAuthor { name, email })
 }
