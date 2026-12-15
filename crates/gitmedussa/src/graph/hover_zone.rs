@@ -34,7 +34,11 @@ pub fn more_chip_span(widths: &[f32], cell_w: f32) -> Option<(f32, f32)> {
     let last = fit.shown - 1;
     let mut left = LABELS_PAD;
     for (i, &width) in widths[..fit.shown].iter().enumerate() {
-        left += if i == last { width.min(fit.last_max) } else { width } + CHIP_GAP;
+        left += if i == last {
+            width.min(fit.last_max)
+        } else {
+            width
+        } + CHIP_GAP;
     }
     Some((left, left + MORE_W))
 }

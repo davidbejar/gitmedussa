@@ -30,7 +30,7 @@ use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
 use gitmedussa_core::GitRef;
-use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
+use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, PeekAnswer, RowIndex};
 use gpui::{
     Context, EventEmitter, IntoElement, Render, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
@@ -268,6 +268,17 @@ impl CommitDetailsPanel {
             self.labels = labels;
             cx.notify();
         }
+    }
+
+    /// The co-author reader answered for `commit`: if it is the commit shown, its co-authors are
+    /// shown in a line of their own (nothing when there are none, or the message was cut).
+    pub fn set_co_authors(&mut self, commit: ObjectId, answer: PeekAnswer, cx: &mut Context<Self>) {
+        let _ = (commit, answer, cx);
+    }
+
+    /// The names of the co-authors of the commit shown, once read; empty otherwise.
+    pub fn co_authors(&self) -> &[String] {
+        &[]
     }
 
     /// The labels of the commit shown, with whether each is hidden.

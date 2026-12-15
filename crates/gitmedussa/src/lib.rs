@@ -42,10 +42,11 @@ pub use finder::{
 };
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
-    open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
-    real_loader, real_worker, Checked, CommitSummary, Comparison, DetailsPort, GraphEvent,
-    GraphView, HeadPos, LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, RowMark,
-    Selection, SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace,
+    open_main_window_with_peek, open_main_window_with_refresh, open_main_window_with_work_tree,
+    open_main_window_with_worker, real_loader, real_peek, real_worker, Checked, CommitSummary,
+    Comparison, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, OpenedHook, PaintedRows,
+    ParentLink, PeekPort, PeekStart, PeekWanted, RefreshEvent, RowMark, Selection,
+    SelectionChanged, Session, StartLoad, StartPeek, StartWorker, UncommittedPlace,
     UncommittedSummary, VisibilityChanged, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};

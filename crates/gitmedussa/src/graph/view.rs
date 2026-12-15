@@ -40,6 +40,8 @@ mod edges;
 use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
 mod hiding;
 pub use hiding::VisibilityChanged;
+mod hover;
+pub use hover::PeekWanted;
 mod narrow;
 mod picked;
 mod refresh;

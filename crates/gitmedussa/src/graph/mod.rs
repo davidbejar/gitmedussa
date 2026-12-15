@@ -29,6 +29,7 @@ pub(crate) mod wip_diff;
 mod wiring;
 
 pub(crate) use columns::{is_wide, Chosen};
+pub use peeks::PeekPort;
 pub(crate) use refreshing::{page_shown, refresh_now, running_origin};
 pub use refreshing::{STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET};
 pub use search::RowMark;
@@ -41,12 +42,12 @@ pub(crate) use uncommitted::{
 pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
 pub(crate) use view::SharedColumns;
 pub use view::{
-    bind_keys, Comparison, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection,
+    bind_keys, Comparison, GraphEvent, GraphView, PaintedRows, PeekWanted, RefreshEvent, Selection,
     SelectionChanged, VisibilityChanged,
 };
 pub use wiring::{
-    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
-    open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
-    DetailsPort, StartLoad, StartWorker,
+    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_peek,
+    open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
+    real_loader, real_peek, real_worker, DetailsPort, PeekStart, StartLoad, StartPeek, StartWorker,
 };
 pub(crate) use wiring::{start_page, RepositoryScope, Starters};
