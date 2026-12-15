@@ -341,7 +341,7 @@ fn check_resting_marks(cx: &mut VisualTestContext, edges: &[Edge], why: &str) {
     for edge in edges {
         let middle = f32::from(bounds(cx, edge.strip).center().x);
         assert!(
-            marks.iter().any(|(l, w, ..)| (l + w - middle).abs() < 0.51),
+            marks.iter().any(|(l, w, ..)| (l + w - middle).abs() < 0.01),
             "{why}: {} has a line left of its edge at {middle}: {marks:?}",
             edge.strip
         );

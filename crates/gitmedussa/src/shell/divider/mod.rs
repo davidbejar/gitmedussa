@@ -121,7 +121,9 @@ mod handle;
 pub mod model;
 mod sizes;
 
-pub use handle::{held_line, hover_line, Divider, HANDLE_WIDTH, LINE_WIDTH};
+pub use handle::{
+    held_line, hover_line, rest_line, Divider, HANDLE_WIDTH, LINE_WIDTH, REST_WIDTH,
+};
 pub use model::{Limits, Pane};
 pub use sizes::{Settled, Sizes};
 

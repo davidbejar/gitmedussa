@@ -19,6 +19,14 @@ pub const HANDLE_WIDTH: f32 = 6.;
 /// How wide the line is that shows under the pointer and while the divider is dragged.
 pub const LINE_WIDTH: f32 = 2.;
 
+/// How wide the line is that a divider shows at rest where the pane has no border of its own.
+pub const REST_WIDTH: f32 = 1.;
+
+/// The colour of that line at rest: the border colour, at full strength.
+pub fn rest_line() -> Rgba {
+    theme::border()
+}
+
 /// The colour of the line while the pointer rests on a divider: the accent at 60 %.
 pub fn hover_line() -> Rgba {
     theme::with_alpha(theme::accent(), 0.6)
