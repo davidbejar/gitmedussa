@@ -506,6 +506,51 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_deadline_covers_the_steps_not_the_idle_stretch(cx: &mut TestAppContext) {
+        // An idle stretch longer than the deadline must not end the run: the steps were done in time.
+        let out = temp_path("hide-long-idle");
+        let exits = Exits::default();
+        let (window, _tx) = open_repo_window(cx, forked(false));
+        let mut run = run_on(&out);
+        run.seconds = Some(HIDE_TIMEOUT.as_secs() + 10);
+        cx.update(|cx| hide_solo_with(run, window, cx, exits.exit(), &TEST_PLAN));
+        // Long enough for the steps to be over and the idle stretch to have begun.
+        run_frames(cx, window, || out.exists());
+        assert!(!out.exists());
+        cx.executor()
+            .advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
+        cx.run_until_parked();
+        assert!(!out.exists(), "the deadline ended the idle stretch");
+        assert!(exits.codes().is_empty(), "{:?}", exits.codes());
+        cx.executor().advance_clock(Duration::from_secs(20));
+        run_frames(cx, window, || out.exists());
+        let json = read(&out);
+        assert_eq!(field(&json, "status"), "\"ok\"");
+        assert!(exits.codes().is_empty(), "{:?}", exits.codes());
+    }
+
+    #[gpui::test]
+    fn steps_that_never_finish_end_the_run_with_a_timeout(cx: &mut TestAppContext) {
+        // Every commit is reached by `topic` alone (the checked-out `main` points at a commit that is
+        // not loaded), so the hide leaves no row, no frame has rows, and the step waits for ever.
+        let out = temp_path("hide-timeout");
+        let exits = Exits::default();
+        let commits: Vec<(u32, &[u32])> = vec![(0, &[1]), (1, &[2]), (2, &[])];
+        let events = load_of(&commits, &[("main", 99, true), ("topic", 0, false)]);
+        let (window, _tx) = open_repo_window(cx, events);
+        cx.update(|cx| hide_solo_with(run_on(&out), window, cx, exits.exit(), &TEST_PLAN));
+        run_frames(cx, window, || out.exists());
+        assert!(!out.exists());
+        cx.executor()
+            .advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
+        cx.run_until_parked();
+        let json = read(&out);
+        assert_eq!(field(&json, "status"), "\"timeout\"");
+        assert!(field(&json, "error").contains("90 s"), "{json}");
+        assert_eq!(exits.codes(), vec![crate::bench::EXIT_NO_FRAME]);
+    }
+
+    #[gpui::test]
     fn two_branches_that_remove_as_many_rows_are_told_apart_by_name_order(cx: &mut TestAppContext) {
         let (json, _, _) = run_to_result(cx, forked(true), "hide-tie");
         assert_eq!(field(&json, "status"), "\"ok\"");
