@@ -228,6 +228,8 @@ pub struct GraphView {
     /// A commit to select once the new graph has it, and the first row not searched for it.
     wanted: Option<refresh::Wanted>,
     wanted_from: RowIndex,
+    /// The commits of a selection of several before a rebuild, selected again when its load ends.
+    wanted_several: Option<refresh::WantedSeveral>,
     /// True while the details panel's summary holds rows of the graph before a rebuild.
     summary_stale: bool,
     /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
@@ -295,6 +297,7 @@ impl GraphView {
             refs_base: 0,
             wanted: None,
             wanted_from: 0,
+            wanted_several: None,
             summary_stale: false,
             stashes_epoch: 0,
             stashes_seen: 0,
@@ -1134,6 +1137,7 @@ impl GraphView {
     /// for, and the summary is the new row's.
     fn drop_wanted(&mut self) {
         self.wanted = None;
+        self.wanted_several = None;
         self.summary_stale = false;
     }
 

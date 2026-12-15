@@ -91,6 +91,15 @@ impl Frozen {
     }
 }
 
+/// The commits of a selection of several before a rebuild, by id: selected again at their rows of
+/// the new graph once its load ends; those it does not have leave the selection.
+#[derive(Clone, Debug)]
+pub(super) struct WantedSeveral {
+    ids: Vec<ObjectId>,
+    anchor: Option<ObjectId>,
+    last: Option<ObjectId>,
+}
+
 /// A commit to select once the new graph has it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Wanted {
@@ -213,7 +222,20 @@ impl GraphView {
                 Some(Selection::Commit(row)) => old.rows().commit(row).map(|c| (row, c.id)),
                 _ => None,
             };
-            self.frozen = self.freeze(&mut old, kept.map(|(row, _)| row));
+            if let Some(Selection::Several(comparison)) = self.selected {
+                // Converted to ids once, here; the rows of the old graph mean nothing after.
+                let rows = old.rows();
+                let id = |row: RowIndex| rows.commit(row).map(|c| c.id);
+                self.wanted_several = Some(WantedSeveral {
+                    ids: self.picked.rows().filter_map(id).collect(),
+                    anchor: self.anchor.and_then(id),
+                    last: self.last_clicked.and_then(id),
+                });
+                self.picked.clear();
+                self.frozen = self.freeze(&mut old, Some(comparison.newest));
+            } else {
+                self.frozen = self.freeze(&mut old, kept.map(|(row, _)| row));
+            }
             if let Some((_, id)) = kept {
                 self.selected = None;
                 self.summary_stale = true;
@@ -308,6 +330,9 @@ impl GraphView {
         }
         if self.frozen.is_none() {
             self.find_wanted(open, cx);
+            if !open {
+                self.find_wanted_several(cx);
+            }
         }
         if self.rebuilding && !open {
             self.rebuilding = false;
@@ -348,6 +373,24 @@ impl GraphView {
         self.place = None;
         self.resolve_head();
         cx.notify();
+    }
+
+    /// Selects again the commits of a selection of several that the ended load has, at their new
+    /// rows; emits [`SelectionChanged`] when that differs from before.
+    fn find_wanted_several(&mut self, cx: &mut Context<Self>) {
+        let (Some(wanted), Some(session)) = (self.wanted_several.take(), self.session.as_ref())
+        else {
+            return;
+        };
+        let rows = session.rows();
+        let row = |id: &ObjectId| rows.row_of_commit(id);
+        let mut set = super::picked::RowSet::default();
+        for found in wanted.ids.iter().filter_map(row) {
+            set.insert(found);
+        }
+        self.anchor = wanted.anchor.as_ref().and_then(row);
+        self.last_clicked = wanted.last.as_ref().and_then(row);
+        self.take_picked(set, cx);
     }
 
     /// Selects the wanted commit once it is loaded; when the load ended without it, selects

@@ -85,6 +85,11 @@ impl RowSet {
         self.count = 0;
     }
 
+    /// The rows of the set, in order.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = RowIndex> + '_ {
+        self.ranges.iter().flat_map(Clone::clone)
+    }
+
     /// The set of `f(row)` for every row of this set that `f` maps to a row, rows that `f` leaves
     /// out dropped. Consecutive results are added as one range, so a long range that `f` maps to
     /// consecutive rows stays one entry. A one-off, for a change of the rows shown: it calls `f`
