@@ -489,6 +489,24 @@ fn a_key_press_hides_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_keys_that_move_the_selection_hide_it_too(cx: &mut TestAppContext) {
+    for keys in ["down", "j", "k", "pagedown", "home", "end"] {
+        let (rig, cx) = open(cx);
+        // The graph has the keys, as after a click on a row elsewhere.
+        let focus = rig
+            .graph
+            .read_with(cx, |g, cx| gpui::Focusable::focus_handle(g, cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        rest_on_avatar(cx, 3);
+        wait(cx, DELAY);
+        assert!(shown(cx), "{keys}");
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert!(!shown(cx), "{keys} ends the tooltip");
+    }
+}
+
+#[gpui::test]
 fn a_modal_opened_over_it_hides_it_and_none_shows_over_the_modal(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     rest_on_avatar(cx, 3);
