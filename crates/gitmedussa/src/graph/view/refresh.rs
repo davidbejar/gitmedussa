@@ -223,7 +223,9 @@ impl GraphView {
                 _ => None,
             };
             if let Some(Selection::Several(comparison)) = self.selected {
-                // Converted to ids once, here; the rows of the old graph mean nothing after.
+                // Converted to ids once, here; the rows of the old graph mean nothing after, so
+                // nothing is selected until the load ends (as for one commit kept): a Shift-click
+                // or a key meanwhile never starts from an old row.
                 let rows = old.rows();
                 let id = |row: RowIndex| rows.commit(row).map(|c| c.id);
                 self.wanted_several = Some(WantedSeveral {
@@ -231,11 +233,14 @@ impl GraphView {
                     anchor: self.anchor.and_then(id),
                     last: self.last_clicked.and_then(id),
                 });
-                self.picked.clear();
                 self.frozen = self.freeze(&mut old, Some(comparison.newest));
+                self.selected = None;
+                self.summary_stale = true;
             } else {
                 self.frozen = self.freeze(&mut old, kept.map(|(row, _)| row));
             }
+            // The rows a Shift-click starts from and Up and Down go on from are the old graph's.
+            self.forget_picked();
             if let Some((_, id)) = kept {
                 self.selected = None;
                 self.summary_stale = true;
@@ -377,8 +382,16 @@ impl GraphView {
     }
 
     /// Selects again the commits of a selection of several that the ended load has, at their new
-    /// rows; emits [`SelectionChanged`] when that differs from before.
+    /// rows, and emits [`SelectionChanged`] (`None` when it has none of them). A load that failed
+    /// part way may not have reached them: they stay wanted, for the next refresh.
     fn find_wanted_several(&mut self, cx: &mut Context<Self>) {
+        let failed = self
+            .session
+            .as_ref()
+            .is_some_and(|session| matches!(session.status(), LoadStatus::Failed(_)));
+        if failed {
+            return;
+        }
         let (Some(wanted), Some(session)) = (self.wanted_several.take(), self.session.as_ref())
         else {
             return;
@@ -406,6 +419,10 @@ impl GraphView {
         self.anchor = anchor;
         self.last_clicked = last;
         self.take_picked(set, cx);
+        if self.selected.is_none() {
+            // Nothing was selected while the load ran: `take_picked` saw no change to tell.
+            cx.emit(SelectionChanged(None));
+        }
     }
 
     /// Selects the wanted commit once it is loaded; when the load ended without it, selects
