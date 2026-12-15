@@ -148,7 +148,7 @@ fn a_node_without_labels_shows_the_author_alone(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn nothing_shows_beside_the_node_or_over_the_diff(cx: &mut gpui::TestAppContext) {
-    let (rig, _peek, cx) = open_narrow(cx, false);
+    let (_rig, _peek, cx) = open_narrow(cx, false);
     let node = cx.debug_bounds("narrow-row-2-avatar").unwrap();
     for at in [
         point(node.right() + px(6.), node.center().y),

@@ -744,6 +744,7 @@ fn connect_refresh(
 
 /// The owner of the repository of page `id` at `path`, whose loader runs in `graph`, with a
 /// details worker made by `start_details` whose replies go to the page's details panel.
+#[allow(clippy::too_many_arguments)]
 fn open_scope(
     id: PageId,
     path: &Path,

@@ -15,7 +15,8 @@ pub const CHIP_H: f32 = 20.;
 ///
 /// Returns the index and how far down that row the point is.
 pub fn row_at(y: f32, scroll_top: f32) -> Option<(usize, f32)> {
-    if !(y >= 0.) {
+    // Not a number is above the list too.
+    if y.is_nan() || y < 0. {
         return None;
     }
     let content = y + scroll_top.max(0.);
