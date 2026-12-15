@@ -3,7 +3,9 @@
 //! is open. The view itself is in [`crate::history::file_view`]; it goes with the screen.
 
 use super::MainView;
+use crate::graph::{GraphEvent, GraphView, VisibilityChanged};
 use crate::history::file_view::attach;
+use crate::history::file_view::lanes::LaneLookup;
 use crate::history::file_view::points::FileSink;
 use crate::history::file_view::source::{real_file_source, StartFileView};
 use crate::history::file_view::view::{real_clock, Clock, FileView, FileViewEnv};
@@ -13,6 +15,7 @@ use crate::shell::uncommitted::{StatusApplied, UncommittedPanel};
 use gpui::{Context, Entity, Subscription, WeakEntity};
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 
 /// What the window keeps for the File views.
 pub(super) struct FileViewSlot {
@@ -85,11 +88,59 @@ impl MainView {
         let view = attach(history, env, cx);
         self.history.file_view.views.insert(id, view.downgrade());
         let weak = view.downgrade();
+        let lanes = self.page(id).and_then(|page| page.graph.clone());
+        let lane_subscriptions = lanes.map(|graph| lane_colours(&graph, &view, cx));
         // The status of the work tree was read: the file on disk may have changed.
-        cx.subscribe(&uncommitted, move |_, _, _: &StatusApplied, cx| {
+        let refresh = cx.subscribe(&uncommitted, move |_, _, _: &StatusApplied, cx| {
             if let Some(view) = weak.upgrade() {
                 view.update(cx, |view, cx| view.work_tree_changed(cx));
             }
-        })
+        });
+        match lane_subscriptions {
+            Some(lanes) => Subscription::join(refresh, lanes),
+            None => refresh,
+        }
     }
+}
+
+/// Gives `view` the lane colours of `graph` for its bands, and tells it when the graph's rows
+/// change: rows loaded, a rebuild, branches hidden, soloed or shown. The view colours again at
+/// its next frame, once, however many events came before it.
+fn lane_colours(
+    graph: &Entity<GraphView>,
+    view: &Entity<FileView>,
+    cx: &mut Context<MainView>,
+) -> Subscription {
+    let weak_graph = graph.downgrade();
+    let lookup: LaneLookup = Rc::new(move |wanted, cx| {
+        weak_graph
+            .upgrade()
+            .map(|graph| graph.update(cx, |graph, _| graph.lane_colours_of(wanted)))
+            .unwrap_or_default()
+    });
+    view.update(cx, |view, cx| view.set_lane_lookup(Some(lookup), cx));
+    let weak = view.downgrade();
+    // Only the rows' count and generation are read here; the table is not scanned.
+    view.update(cx, |view, cx| {
+        let graph = graph.read(cx);
+        let (generation, rows, loading) =
+            (graph.generation(), graph.row_count(), graph.is_loading());
+        view.graph_event(generation, rows, loading, cx);
+    });
+    let on_rows = cx.subscribe(graph, move |_, graph, _: &GraphEvent, cx| {
+        let Some(view) = weak.upgrade() else { return };
+        let graph = graph.read(cx);
+        let (generation, rows, loading) =
+            (graph.generation(), graph.row_count(), graph.is_loading());
+        view.update(cx, |view, cx| {
+            view.graph_event(generation, rows, loading, cx)
+        });
+    });
+    let weak = view.downgrade();
+    let on_visibility = cx.subscribe(graph, move |_, _, _: &VisibilityChanged, cx| {
+        if let Some(view) = weak.upgrade() {
+            view.update(cx, |view, cx| view.graph_changed(cx));
+        }
+    });
+    Subscription::join(on_rows, on_visibility)
 }

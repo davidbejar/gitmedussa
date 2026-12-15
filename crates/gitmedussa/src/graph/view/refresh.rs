@@ -226,6 +226,7 @@ impl GraphView {
             self.refs_base += old.refs_version();
             old.stop();
         }
+        self.generation += 1;
         self.wanted_from = 0;
         self.texts.clear();
         self.rebuilding = true;

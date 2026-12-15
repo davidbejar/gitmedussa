@@ -210,6 +210,8 @@ pub struct GraphView {
     /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
     /// for.
     stashes_epoch: u32,
+    /// Counts the loads that replaced the rows: a start and a rebuild.
+    generation: u32,
     stashes_seen: u32,
     /// The commit search of this view (see [`searching`]); it holds nothing without a query.
     search: GraphSearch,
@@ -271,6 +273,7 @@ impl GraphView {
             wanted_from: 0,
             summary_stale: false,
             stashes_epoch: 0,
+            generation: 0,
             stashes_seen: 0,
             search: GraphSearch::default(),
             marks: Vec::new(),
@@ -324,6 +327,7 @@ impl GraphView {
     /// Cancels the drain task first (it must not run against what comes next), then stops and
     /// drops the session.
     fn clear(&mut self) {
+        self.generation += 1;
         self.drain_task = None;
         self.check_task = None;
         if let Some(mut check) = self.checking.take() {
@@ -397,6 +401,18 @@ impl GraphView {
         } else {
             Poll::Ready(())
         }
+    }
+
+    /// A number that changes whenever a load replaces the rows (a start, a rebuild): rows that
+    /// are only appended do not change it, and an appended row never changes the lane of a row
+    /// above it.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// True while the loader can still add rows.
+    pub fn is_loading(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.is_open())
     }
 
     /// The number of commit rows of the graph: the commits loaded so far, less the hidden ones.
@@ -707,6 +723,29 @@ impl GraphView {
         layout.fill_window(row..row + 1, &mut self.summary_window);
         summary.lane_color = self.summary_window.get(0).map_or(0, |r| r.node_color);
         Some(summary)
+    }
+
+    /// The lane colour (`0xRRGGBB`) the graph draws each commit of `wanted` in, as the rows shown
+    /// now lay it out; a commit that is not loaded, is hidden or reached by no ref is not in the
+    /// answer. One pass over the loaded ids and one single-row lane replay per commit found
+    /// (the rows ascending, so the replay goes on from the last): meant to be asked when the
+    /// blame's commits or the graph's rows change, never per frame.
+    pub fn lane_colours_of(
+        &mut self,
+        wanted: &gitmedussa_core::IdSet,
+    ) -> std::collections::HashMap<gitmedussa_core::ObjectId, u32> {
+        let mut colours = std::collections::HashMap::with_capacity(wanted.len());
+        let Some(session) = self.session.as_mut() else {
+            return colours;
+        };
+        let (store, layout) = session.parts();
+        for (row, id) in store.rows_of_commits(wanted) {
+            layout.fill_window(row..row + 1, &mut self.summary_window);
+            if let Some(node) = self.summary_window.get(0) {
+                colours.insert(id, theme::lane_rgb(node.node_color));
+            }
+        }
+        colours
     }
 
     /// Looks again for the parents of `summary` that were not found, among the rows loaded since.

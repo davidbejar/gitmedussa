@@ -27,7 +27,11 @@ The colour of a blame band comes from the graph lane of the commit; the backgrou
 
 ## As built
 
-Not built yet. In 0.5.1 both band and background come from the commit id.
+Built in iteration 6 (package 10). The band of a run is the lane colour of the blamed commit's row in the graph; the background still comes from the commit id. A commit with no lane (not loaded, hidden, or reached by no ref) has the grey band `#9aa3b2`, also used for "Not committed yet".
+
+- `ShownRows::rows_of_commits` (gitmedussa-core, `store/visible.rs`) finds the shown rows of a set of commits in one pass; `GraphView::lane_colours_of` (`graph/view.rs`) then replays one row per commit found, rows ascending. About 2.6 ms for 2,040 commits in 100,000 rows (release, linear history; `file_view_lanes.rs`, ignored timing test).
+- The File view keeps one map, commit id to colour or "no lane" (`history/file_view/lanes.rs`), filled once per frame at most, from the start of `render`: new blame results ask only for their new commits; a graph change asks for all. A frame only looks up the map.
+- The window gives the view a lookup closure over the page's graph and tells it of `GraphEvent` and `VisibilityChanged` (`main_window/history_file_view.rs`), so hide, solo, show, rebuild and a late load recolour the bands. While the graph loads, every graph event makes one full lookup at the next frame.
 
 ## Related
 
