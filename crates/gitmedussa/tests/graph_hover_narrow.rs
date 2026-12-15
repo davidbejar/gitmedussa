@@ -162,6 +162,36 @@ fn nothing_shows_beside_the_node_or_over_the_diff(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
+fn nothing_shows_left_of_the_node_in_the_strip(cx: &mut gpui::TestAppContext) {
+    let (_rig, _peek, cx) = open_narrow(cx, false);
+    let node = cx.debug_bounds("narrow-row-2-avatar").unwrap();
+    let strip = cx.debug_bounds("graph-narrow").unwrap();
+    let at = point(node.left() - px(5.), node.center().y);
+    assert!(at.x > strip.left(), "{at:?} is inside the strip");
+    move_to(cx, at);
+    wait(cx);
+    assert!(!drawn(cx, "graph-tip"), "{at:?}");
+}
+
+#[gpui::test]
+fn the_more_chip_is_its_height_and_no_more(cx: &mut gpui::TestAppContext) {
+    let (rig, _peek, cx) = open_narrow(cx, true);
+    let chip = cx.debug_bounds("graph-row-1-more").expect("the chip");
+    for at in [
+        point(chip.center().x, chip.top() - px(3.)),
+        point(chip.center().x, chip.bottom() + px(3.)),
+    ] {
+        move_to(cx, point(px(2.), px(2.)));
+        move_to(cx, at);
+        wait(cx);
+        assert!(!drawn(cx, "graph-tip"), "{at:?} is beside the chip");
+    }
+    move_to(cx, chip.center());
+    wait(cx);
+    assert!(!lines(&rig, cx).is_empty());
+}
+
+#[gpui::test]
 fn the_zone_of_the_node_is_the_node(cx: &mut gpui::TestAppContext) {
     let (rig, _peek, cx) = open_narrow(cx, false);
     let node = cx.debug_bounds("narrow-row-2-avatar").unwrap();

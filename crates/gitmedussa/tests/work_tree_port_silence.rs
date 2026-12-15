@@ -144,6 +144,26 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
         ignore_whitespace: false,
         force: false,
     };
+    // A tracked file changed on disk: its old side is read through `git cat-file --batch`.
+    std::fs::write(repo.join("one"), "one, changed").unwrap();
+    let blob = std::process::Command::new(&real)
+        .args(["rev-parse", "HEAD:one"])
+        .current_dir(&repo)
+        .output()
+        .expect("git runs")
+        .stdout;
+    let blob =
+        gitmedussa_core::ObjectId::from_hex(String::from_utf8(blob).unwrap().trim()).unwrap();
+    let changed = WorkTreeFileRequest {
+        side: WorkTreeSide::Unstaged,
+        path: b"one".to_vec().into(),
+        old_blob: Some(blob),
+        old_mode: 0o100644,
+        new_blob: None,
+        new_mode: 0o100644,
+        ignore_whitespace: false,
+        force: false,
+    };
     let diff = |origin| match port.diff(&request, origin) {
         WorkTreeDiff::Diff(DiffOutcome::Failed(error)) => Some(error),
         other => panic!("not a failed diff: {other:?}"),
@@ -183,6 +203,22 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
             stopped_as(&fake, "check-attr", "check-attr", &asked, || diff(origin));
         assert_eq!(stopped, Some(origin), "the diff runs as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "diff {origin:?}");
+        // The read of the old side: the stop names the command that `GitSilence` leaves out of
+        // the status bar's note (the diff then says it itself, see `diff::outcome`).
+        asked.lock().unwrap().clear();
+        std::fs::write(fake.join("silent"), "--batch").unwrap();
+        let stopped = port.diff(&changed, origin);
+        std::fs::remove_file(fake.join("silent")).unwrap();
+        match stopped {
+            WorkTreeDiff::Diff(DiffOutcome::Failed(Error::GitStopped {
+                command,
+                origin: stopped_origin,
+            })) => {
+                assert_eq!(command, "git cat-file --batch", "the old side {origin:?}");
+                assert_eq!(stopped_origin, origin);
+            }
+            other => panic!("the old side {origin:?}: not stopped: {other:?}"),
+        }
     }
     let _ = std::fs::remove_dir_all(&base);
 }
