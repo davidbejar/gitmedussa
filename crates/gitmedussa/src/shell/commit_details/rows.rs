@@ -111,6 +111,17 @@ pub fn row_text(
     }))
 }
 
+/// The file that row `row` shows; `None` for a directory row or a row past the end.
+pub fn file_of_row(layout: FileLayout, listing: &FileListing, row: usize) -> Option<usize> {
+    match layout {
+        FileLayout::Path => (row < listing.files().len()).then_some(row),
+        FileLayout::Tree => match listing.tree().get(row)? {
+            TreeRow::File(index) => Some(index),
+            TreeRow::Folder { .. } => None,
+        },
+    }
+}
+
 /// The row that shows file `index`.
 pub fn row_of_file(layout: FileLayout, listing: &FileListing, index: usize) -> Option<usize> {
     if index >= listing.files().len() {

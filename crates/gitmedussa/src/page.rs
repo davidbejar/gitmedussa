@@ -164,6 +164,9 @@ pub(crate) struct RepositoryPage {
     /// The diff view shown in the centre beside the one-column graph, with the subscription that
     /// closes it.
     pub(crate) diff: Option<(Entity<DiffView>, Subscription)>,
+    /// The file list that last opened a diff or marked a file: the diff's Left key gives it the
+    /// keys back.
+    pub(crate) file_list: Option<gpui::WeakFocusHandle>,
     /// The file history screen shown in place of the centre, with the subscription that closes
     /// it. It belongs to the page: it is not saved and not restored, and it goes with the page.
     pub(crate) history: Option<(Entity<HistoryView>, Subscription)>,
@@ -214,6 +217,7 @@ impl RepositoryPage {
             hint_dismissed: false,
             centre: None,
             diff: None,
+            file_list: None,
             history: None,
             branch: SharedString::new_static(NO_BRANCH),
             show_uncommitted: false,

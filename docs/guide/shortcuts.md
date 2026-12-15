@@ -40,15 +40,38 @@ card is open, the other keys in this table do nothing, except **Cmd+Q**, which s
 
 ## In the graph
 
-These work when the graph has the keyboard (click a row to give it the keyboard).
+These work when the graph has the keyboard (click a row to give it the keyboard). With branches
+hidden they move over the rows shown.
+
+| What it does | macOS | Windows |
+|---|---|---|
+| Select the row below (older) | **Down**, **J** | **Down**, **J** |
+| Select the row above (newer) | **Up**, **K** | **Up**, **K** |
+| Select the first row (the top one) | **Home**, **Cmd+Up** | **Home**, **Ctrl+Home** |
+| Select the last row (the bottom one) | **End**, **Cmd+Down** | **End**, **Ctrl+End** |
+| Move the selection a page (the rows in view, less one) | **Page Up**, **Page Down** | **Page Up**, **Page Down** |
+| Close the open diff; pressed again, clear the selection | **Escape** | **Escape** |
+
+From several selected commits, a move goes on from the row last clicked and selects one commit.
+When the **Search commits** box or the finder has the keyboard, the letters **J** and **K** are
+typed there and move nothing.
+
+## In a file list
+
+The list of changed files of a commit, of a comparison of several commits, of a stash and of the
+uncommitted changes. A click on a file gives its list the keyboard; the list keeps it after it
+opens the file's diff.
 
 | What it does | macOS and Windows |
 |---|---|
-| Select the row above or below | **Up**, **Down** |
-| Close the open diff; pressed again, clear the selection | **Escape** |
+| Mark the next or the previous file | **Down**, **J** and **Up**, **K** |
+| Open the marked file's diff | **Enter** |
+| With a diff open, show the diff of the file marked | (the same **Up**, **Down**, **J**, **K**) |
+| Give the keyboard to the open diff | **Right**, **Tab** |
+| Go back to the graph; the diff stays open | **Left** |
+| Close the open diff and go back to the graph | **Escape** |
 
-The graph has no Page Up, Page Down, Home or End keys. Scroll with the mouse wheel, the trackpad or
-the scroll bar.
+In the diff, **Left** gives the keyboard back to the file list.
 
 ## In a diff
 
@@ -57,6 +80,7 @@ the scroll bar.
 | Scroll a line | **Up**, **Down** |
 | Scroll a page | **Page Up**, **Page Down** |
 | Go to the start or the end | **Home**, **End** |
+| Give the keyboard back to the file list | **Left** |
 | Close the diff | **Escape** |
 
 ## On the file history screen

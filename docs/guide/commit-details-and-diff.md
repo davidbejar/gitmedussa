@@ -67,7 +67,10 @@ folder has changes). The details panel shows how many changes there are in all, 
 
 Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
 planned for milestone 2, which adds writing ([What is not there yet](limits.md)).
-The file lists have no keyboard movement: use the mouse, or the **FILES** group of gitMedussa's
+A click on a file gives its list the keyboard: **Up**, **Down**, **J** and **K** move between the
+files (with a diff open, it follows), **Enter** opens the marked file, **Right** or **Tab** gives the
+keyboard to the diff, and **Left** goes back to the graph (see [Keyboard shortcuts](shortcuts.md#in-a-file-list)).
+You can also use the mouse, or the **FILES** group of gitMedussa's
 finder (the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens; not the
 macOS Finder; see [Search and the finder](search-and-finder.md#jump-with-the-finder)).
 
@@ -105,8 +108,9 @@ Selecting another commit keeps the diff open and shows the same file in that com
 commit changed it; otherwise the diff closes. Selecting the **Uncommitted changes** row, a stash or
 nothing closes the diff, and so does selecting anything while a stash's file is shown.
 
-In the diff, **Up** and **Down** scroll a line, **Page Up** and **Page Down** a page, and **Home**
-and **End** go to the start and the end.
+In the diff, once it has the keyboard (press **Right** or **Tab** in the file list, or click in the
+diff), **Up** and **Down** scroll a line, **Page Up** and **Page Down** a page, and **Home** and
+**End** go to the start and the end. **Left** gives the keyboard back to the file list.
 
 ## Choose how a diff looks
 

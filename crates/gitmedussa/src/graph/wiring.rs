@@ -11,6 +11,7 @@ use super::view::{
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
+use crate::main_window::file_list_keys;
 use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
@@ -19,6 +20,7 @@ use crate::shell::commit_details::{
     CommitDetailsPanel, FileHistoryRequested, FileSelected, FilesArrived, PanelPressed,
     ParentSelected,
 };
+use crate::shell::file_list::FileListUsed;
 use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use crate::shell::stash_details::{StashFileChosen, StashPressed};
@@ -963,6 +965,22 @@ fn connect_details(
             file_diff::open_file(main, id, event, window, cx)
         },
     ));
+    subscriptions.push(
+        cx.subscribe(&panel, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
+    let (stash_list, work_list) = (panels.stash.clone(), panels.uncommitted.clone());
+    subscriptions.push(
+        cx.subscribe(&stash_list, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
+    subscriptions.push(
+        cx.subscribe(&work_list, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
     subscriptions.push(cx.subscribe_in(
         &panel,
         window,

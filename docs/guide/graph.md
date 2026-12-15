@@ -28,13 +28,15 @@ Each row also has a faint wash of its lane's colour behind it.
 ## Select a commit and move around
 
 - **Click** a row to select it. The details panel opens with its details.
-- **Up** and **Down** select the row above or below.
+- **Down** (or **J**) selects the row below, **Up** (or **K**) the row above. **Home** and **End**
+  (also **Cmd+Up** and **Cmd+Down** on macOS, **Ctrl+Home** and **Ctrl+End** on Windows) select the
+  first and the last row, and **Page Up** and **Page Down** move a page. With branches hidden, the
+  keys move over the rows shown. See [Keyboard shortcuts](shortcuts.md).
 - **Escape** closes an open diff; pressed again, it clears the selection, and the details panel
   collapses to a narrow strip at the right edge of the window.
 - **Click the selected row** to clear the selection. With a diff open, that click closes the diff
   first and keeps the row selected.
-- **Scroll** with the mouse wheel, the trackpad or the scroll bar at the right. There are no
-  Page Up, Page Down, Home or End keys in the graph.
+- **Scroll** with the mouse wheel, the trackpad or the scroll bar at the right.
 - **Jump** to a branch, tag or stash by clicking it in the branches panel, or with gitMedussa's
   finder, the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens (see
   [Search and the finder](search-and-finder.md)). To find a commit by its message, author or

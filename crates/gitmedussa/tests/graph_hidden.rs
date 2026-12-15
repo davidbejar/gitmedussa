@@ -876,3 +876,19 @@ fn a_shift_click_after_the_selected_commit_was_hidden_starts_from_no_old_row(
     t.click_row(10, gpui::Modifiers::shift());
     assert_eq!(t.selection(), Some(Selection::Commit(10)));
 }
+
+#[gpui::test]
+fn the_first_and_the_last_row_keys_go_over_the_rows_shown_only(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    assert!(t.hide(&feature()));
+    t.select(shown_row(100));
+    t.cx.simulate_keystrokes("end");
+    assert_eq!(
+        t.selection(),
+        Some(Selection::Commit(TOTAL - HIDDEN_ROWS - 1))
+    );
+    t.cx.simulate_keystrokes("home");
+    assert_eq!(t.selection(), Some(Selection::Commit(0)));
+    t.cx.simulate_keystrokes("j");
+    assert_eq!(t.selection(), Some(Selection::Commit(1)));
+}

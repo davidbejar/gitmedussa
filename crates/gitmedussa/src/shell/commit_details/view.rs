@@ -15,6 +15,7 @@ use super::FileLayout;
 use super::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::copy_button::copy_button;
+use crate::shell::file_list;
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
 use gitmedussa_core::{ChangeStatus, RefKind};
@@ -420,7 +421,11 @@ impl CommitDetailsPanel {
                     .child(derived.heading.clone())
                     .child(self.layout_switch(layout, cx)),
             )
-            .child(div().flex_1().min_h_0().child(body))
+            .child(file_list::attach(
+                div().flex_1().min_h_0().child(body),
+                &self.files_focus,
+                cx,
+            ))
     }
 
     /// The Path and Tree switch, in the style of the staging form's.
@@ -503,7 +508,10 @@ impl CommitDetailsPanel {
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     this.set_row_hover(row, *hovered, cx)
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.select_file(index, cx)));
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_file(index, cx);
+                    file_list::keep_keys(window, cx);
+                }));
         let mut line = self.with_file_menu(line, index, cx);
         if selected {
             line = line.child(
