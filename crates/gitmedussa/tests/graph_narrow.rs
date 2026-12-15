@@ -730,3 +730,23 @@ fn a_stash_snake_stays_in_the_strip_at_the_right_end_when_the_graph_is_wide(
     assert!((-1.5..=0.5).contains(&near), "starts at the line: {near}");
     assert!(snake.right() <= narrow.right(), "{snake:?} in {narrow:?}");
 }
+
+#[gpui::test]
+fn while_the_edge_is_dragged_it_shows_the_held_line_wherever_the_pointer_is(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open_with(cx, with_a_branch());
+    open_diff(&rig, cx);
+    assert!(!present(cx, "graph-narrow-edge-held"), "not at rest");
+    let from = edge_at(cx);
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(from, None, none);
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    cx.simulate_mouse_move(from + point(px(4.), px(0.)), MouseButton::Left, none);
+    // The pointer is far from the edge, which lags behind it at the limit: the line stays.
+    cx.simulate_mouse_move(from + point(px(900.), px(0.)), MouseButton::Left, none);
+    assert!(present(cx, "graph-narrow-edge-held"), "held while dragged");
+    cx.simulate_mouse_up(from + point(px(900.), px(0.)), MouseButton::Left, none);
+    cx.run_until_parked();
+    assert!(!present(cx, "graph-narrow-edge-held"), "gone when released");
+}
