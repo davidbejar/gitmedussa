@@ -109,6 +109,32 @@ def find_hunk_commit(repo, limit=400):
     return best
 
 
+def find_labelled_commit(repo, limit=150):
+    """A commit near the top of the history that carries branch labels and changes at least three
+    files (compared with its first parent), so that the details panel shows its row of label chips
+    and a file list. Of the candidates the one with the most labels (up to three) wins, then the one
+    with the most files, the newest first among equals. None when there is none (or no repository)."""
+    try:
+        recent = git(repo, "rev-list", "--all", "--date-order", "-n", str(limit)).split()
+        refs = git(repo, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes").split()
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    labels = {}
+    for sha in refs:
+        labels[sha] = labels.get(sha, 0) + 1
+    best, best_key = None, None
+    for rank, sha in enumerate(recent):
+        if sha not in labels:
+            continue
+        files = [f for f in git(repo, "show", "--first-parent", "-m", "--name-only", "--format=", sha).split("\n") if f.strip()]
+        if len(files) < 3:
+            continue
+        key = (min(labels[sha], 3), len(files), -rank)
+        if best_key is None or key > best_key:
+            best, best_key = sha, key
+    return best
+
+
 def resolve_picks(repo):
     """The commit ids the shots refer to, found in the repository. Missing ones are left out."""
     picks = {}
@@ -133,6 +159,7 @@ def resolve_picks(repo):
     if best:
         picks["multi"] = best
     picks["diffc"] = find_hunk_commit(repo) or picks["head"]
+    picks["labelled"] = find_labelled_commit(repo) or picks.get("multi") or picks["head"]
     stash_parent = git(repo, "rev-parse", "--verify", "-q", "stash@{0}^1").strip() if git(repo, "stash", "list").strip() else ""
     if stash_parent:
         picks["stash_parent"] = stash_parent
@@ -216,6 +243,16 @@ def panel_steps(context):
 # included), read off the first capture of `overview`; corrected with `--callout N=X,Y` if the window changes.
 OVERVIEW_CALLOUTS = [(1, 600.0, 55.0), (2, 905.0, 103.0), (3, 150.0, 250.0), (4, 396.0, 238.0),
                      (5, 1285.0, 340.0), (6, 962.0, 899.0)]
+# Where the filter box of the left panel is, in window points: the middle of the box as the window draws
+# it at the 0.6.0 defaults (x 10 to 173, y 110 to 140; tests/screenshot_scenes.rs reads these off the
+# drawn layout on GPUI's test platform). Corrects with nothing: look at the first picture of `left-panel`.
+FILTER_POINT = (90.0, 125.0)
+# The two branches hidden for `hide-and-solo`: two local branches of the demo repository that run in
+# parallel to main near the top of the history. Look at the first picture: the dimmed rows are the point.
+HIDDEN_BRANCHES = ("feature/lora-mesh", "feature/ota-updates")
+# How wide the one-column graph is dragged for `one-column-labels`: the strip (44 points) and a labels
+# column of 256 points, which holds a branch chip and a tag chip.
+NARROW_EDGE_WIDTH = 300
 SCROLL_CAPTION = ("A scripted scroll through the {count}-commit demo repository, captured one frame at a time and "
                   "played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.")
 # A query that no repository name can match: none of "aurora-station", "aurora-dashboard" and
@@ -231,7 +268,7 @@ BLAME_GUTTER_CROP = (546.0, 250.0, 1000.0, 459.0)  # the bottom edge above the l
 
 
 def shots():
-    """The nineteen stills and three animations of the plan (tools/screenshots/shots.md)."""
+    """The twenty-two stills and three animations of the plan (tools/screenshots/shots.md)."""
     return [
         Shot("overview", "still", HERO_SIZE, "README hero; user guide: the main window",
              tabs=2, settle=1.5, note="three tabs, nothing selected, the uncommitted row at the top of the graph"),
@@ -243,8 +280,9 @@ def shots():
              setup=["scroll-row 0", "left off", "right off"], settle=1.5,
              note="both panels collapsed so the graph has the width: lanes, merges, branch and tag labels at the top of the history"),
         Shot("details", "still", STANDARD_SIZE, "README features; user guide: commit details",
-             setup=["commit {multi}"], settings={"details.layout": "tree"}, settle=1.5,
-             expect={"details": "true", "files": lambda v: int(v) >= 5}),
+             setup=["commit {labelled}"], settings={"details.layout": "tree"}, settle=1.5,
+             expect={"details": "true", "files": lambda v: int(v) >= 3},
+             note="a commit that carries branch labels: the details show their row of chips with the hide and solo icons under the message"),
         Shot("diff-split", "still", STANDARD_SIZE, "README features; user guide: the diff",
              setup=["left off", "commit {diffc}", "file 0"], settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8,
              expect={"diff": "true"}),
@@ -259,6 +297,16 @@ def shots():
         Shot("stash-row", "still", STANDARD_SIZE, "user guide: stashes in the graph",
              setup=["scroll-row 0", "row 0"], settle=1.5,
              note="the newest stash (On main) selected, with its parent commit on main in view in the lane below"),
+        Shot("compare", "still", STANDARD_SIZE, "README: compare two commits; user guide: the graph",
+             setup=["scroll-row 0", "pick 3 9"], settle=1.5, expect={"picked": "2"},
+             note="two commits picked with a Cmd-click: both rows washed, the details panel reads Comparing 2 commits with the two ends and the files"),
+        Shot("hide-and-solo", "still", STANDARD_SIZE, "README: show only the branches you need; user guide: hide and solo",
+             setup=["scroll-row 0", "hide " + " ".join(HIDDEN_BRANCHES)], settle=1.5, expect={"hidden": "2"},
+             note="two branches hidden: dimmed rows with the closed eye in the left panel, the Show all row under the filter box, the note in the status bar"),
+        Shot("one-column-labels", "still", STANDARD_SIZE, "user guide: the graph (the one-column graph with its labels column)",
+             setup=["left off", "commit {diffc}", "file 0", "scroll-row 0", "narrow-edge %d" % NARROW_EDGE_WIDTH],
+             settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8, expect={"diff": "true", "narrow": "true"},
+             note="a diff open beside the one-column graph, its edge dragged out so that the labels column shows the chips; the history is scrolled to the top where the labels are"),
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",
              setup=["search wind", "wait 1.0", "search-step 2"], settle=2.0,
              note="the search with the second match current: the counter reads 2/N"),
@@ -308,7 +356,7 @@ def spare_shots():
     """Extra stills made only when asked for with --only."""
     return [
         Shot("about", "still", STANDARD_SIZE, "user guide: the About card with the version", setup=["about"], settle=0.8, expect={"about": "true"},
-             note="spare: never written into docs/assets/screens (about_refusal); built with GITMEDUSSA_COMMIT=45fa4897: the card reads Version 0.5.1 (45fa489)"),
+             note="spare: never written into docs/assets/screens (about_refusal); built with GITMEDUSSA_COMMIT set to the short commit of the build, the card reads Version 0.6.0 (and that commit)"),
         Shot("history-diff", "still", STANDARD_SIZE, "user guide: file history, diff side",
              setup=["history {head} " + LONG_FILE], settle=1.5, expect={"history": "true"}),
     ]
@@ -570,7 +618,7 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         layout = parse_kv(rig.send("layout"))
         window_w = float(layout["window"].split("x")[0])
         context = {"left_w": float(layout.get("left", 260)), "right_w": float(layout.get("right", 340)),
-                   "filter_x": 120.0, "filter_y": 110.0}
+                   "filter_x": FILTER_POINT[0], "filter_y": FILTER_POINT[1]}
         if menu_at:
             context["menu_x"], context["menu_y"] = menu_at
         else:

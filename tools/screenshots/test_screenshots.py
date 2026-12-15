@@ -261,17 +261,49 @@ class Plans(unittest.TestCase):
         x = float(down.split()[2])
         self.assertTrue(240.0 - 6.0 < x < 240.0, down)
 
-    def test_nineteen_stills_and_three_animations(self):
+    def test_twenty_two_stills_and_three_animations(self):
         kinds = [s.kind for s in capture.shots()]
-        self.assertEqual(kinds.count("still"), 19)
+        self.assertEqual(kinds.count("still"), 22)
         self.assertEqual(kinds.count("animation"), 3)
         names = [s.name for s in capture.shots()]
         self.assertEqual(len(names), len(set(names)))
         for wanted in ("graph-lanes", "blame-gutter", "left-panel", "command-palette", "welcome", "diff-inline",
-                       "tab-bar", "overview-callouts"):
+                       "tab-bar", "overview-callouts", "compare", "hide-and-solo", "one-column-labels"):
             self.assertIn(wanted, names)
         self.assertNotIn("history-blame-anim", names)
         self.assertNotIn("diff-too-large", names)
+
+    def test_the_pictures_of_0_6_0_are_set_up_with_the_commands_of_the_rig(self):
+        by_name = {s.name: s for s in capture.shots()}
+        # two commits picked for a comparison, and the window must say so before the capture
+        compare = by_name["compare"]
+        self.assertTrue(any(c.startswith("pick ") and len(c.split()) == 3 for c in compare.setup), compare.setup)
+        self.assertEqual(compare.expect.get("picked"), "2")
+        # two branches hidden, and the window must say so
+        hide = by_name["hide-and-solo"]
+        self.assertTrue(any(c.startswith("hide ") and len(c.split()) == 3 for c in hide.setup), hide.setup)
+        self.assertEqual(hide.expect.get("hidden"), "2")
+        # a diff open beside the one-column graph, whose edge is dragged out
+        labels = by_name["one-column-labels"]
+        self.assertTrue(any(c.startswith("narrow-edge ") for c in labels.setup), labels.setup)
+        self.assertLess(labels.setup.index("file 0"), [i for i, c in enumerate(labels.setup) if c.startswith("narrow-edge")][0])
+        self.assertEqual(labels.expect.get("narrow"), "true")
+        self.assertEqual(labels.expect.get("diff"), "true")
+        # the details picture shows a commit that carries labels
+        self.assertIn("commit {labelled}", by_name["details"].setup)
+        # every command of every shot is one the rig knows
+        known = {"row", "commit", "wip", "file", "close-diff", "search", "search-clear", "search-step", "left", "right",
+                 "tab", "open", "scroll", "scroll-row", "history", "close-history", "finder", "commands", "about",
+                 "escape", "key", "type", "mouse", "pick", "hide", "show-all", "narrow-edge", "layout", "measure",
+                 "state", "quit", "wait"}
+        for shot in capture.shots() + capture.spare_shots():
+            for command in shot.setup:
+                self.assertIn(command.split()[0], known, (shot.name, command))
+
+    def test_the_filter_box_is_clicked_inside_its_drawn_box(self):
+        # lp-filter on the test platform: x 10 to 173, y 110 to 140 (tests/screenshot_scenes.rs checks the layout)
+        x, y = capture.FILTER_POINT
+        self.assertTrue(10 < x < 173 and 110 < y < 140, (x, y))
 
     def test_the_spare_stills_are_not_in_the_main_list(self):
         names = set(s.name for s in capture.shots())
@@ -701,6 +733,22 @@ class Picks(unittest.TestCase):
                       if l and l[0] in "+-" and l[:3] not in ("+++", "---")]
             self.assertLessEqual(capture.reindented_share(signed), 0.5)
             self.assertEqual(capture.resolve_picks(repo)["diffc"], sha)
+
+    def test_the_labelled_pick_carries_branch_labels_and_changes_several_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = os.path.join(tmp, "aurora-station")
+            subprocess.run([sys.executable, capture.DEMO_SCRIPT, repo], stdout=subprocess.DEVNULL, check=True)
+            sha = capture.find_labelled_commit(repo)
+            self.assertIsNotNone(sha)
+            labels = capture.git(repo, "for-each-ref", "--points-at", sha, "refs/heads", "refs/remotes", "--format=%(refname)").split()
+            self.assertTrue(labels, sha)
+            files = [l for l in capture.git(repo, "show", "--first-parent", "-m", "--name-only", "--format=", sha).split("\n") if l.strip()]
+            self.assertGreaterEqual(len(files), 3)
+            self.assertEqual(capture.resolve_picks(repo)["labelled"], sha)
+
+    def test_a_repository_without_a_labelled_commit_gives_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(capture.find_labelled_commit(tmp))
 
     def test_a_constants_only_commit_is_not_a_candidate(self):
         with tempfile.TemporaryDirectory() as tmp:

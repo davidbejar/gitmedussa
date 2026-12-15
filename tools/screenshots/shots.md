@@ -1,6 +1,6 @@
 # The documentation's pictures: the shot list and how they are made
 
-Nineteen stills and three animations (and one spare still, `about`, made only when named) of the gitMedussa 0.5.1 window on the invented demo repository
+Twenty-two stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa 0.6.0 window on the invented demo repository
 `aurora-station` ([tools/demo-repo](../demo-repo/README.md)). Mac pictures only. Every picture has
 the start of the status-bar path covered by a black box. The final files go to
 `docs/assets/screens/<name>.png` (stills) and `docs/assets/screens/<name>.webp` and `.gif`
@@ -9,9 +9,9 @@ the start of the status-bar path covered by a black box. The final files go to
 ## How a picture is made
 
 1. **The window.** `crates/gitmedussa/examples/screenshot-scenes` opens the real main window: the
-   library `gitmedussa` of 0.5.1 with the same loader, workers and watcher as the application, started
+   library `gitmedussa` of 0.6.0 with the same loader, workers and watcher as the application, started
    the way `gitmedussa::run` starts them. It also reads one command per line from its standard input
-   (`row 3`, `commit <id>`, `file 0`, `finder`, `type mode`, `left off`, `scroll 300` ...; the full
+   (`row 3`, `commit <id>`, `file 0`, `finder`, `type mode`, `left off`, `scroll 300`, `pick 3 9`, `hide feature/a feature/b`, `narrow-edge 300` ...; the full
    list is the table at the top of `examples/screenshot-scenes/scenes.rs`) and does what a person
    would do, through the application's public API and GPUI's own in-window events. It never moves the
    real pointer and needs no Accessibility permission. It refuses to start unless
@@ -82,7 +82,7 @@ own in-window events do not move the real pointer.
    Expected sizes of a true-colour still: about 540 to 750 KB (measured on those four 2560 by 1664 pictures:
    584, 602, 745 and 545 KB), so about half the stills will be a little over 600 KB; the crops (`tab-bar`,
    `blame-gutter`) are far smaller. Dropping the alpha channel would save about 8% and lose the rounded
-   corners, so it is not done. The 18 full-size stills come to about 11 MB.
+   corners, so it is not done. The full-size stills come to about 13 MB.
    Animations: frames captured in lock step (below), shrunk to 1280 pixels wide,
    identical neighbours merged, then written as animated WebP and (except for a guide-only animation, which is never in the README) as GIF, each shrunk until it is under
    1.5 MB.
@@ -110,20 +110,19 @@ An honest note first. The example is built with the crate's dev-dependencies, so
 has. In the core that feature adds one function the example does not call. In GPUI it gates 135 pieces
 of code (test platform types, recording of debug bounds, and the like); the example still uses the real
 macOS platform. Nothing suggests the drawing differs, but it was NOT compared with the released binary.
-Say "built from the 0.5.1 source" and not "the released binary" if the question is asked.
+Say "built from the 0.6.0 source" and not "the released binary" if the question is asked.
 
 Everything comes from the example: the released `gitmedussa` binary cannot reach the details of a
 commit, a real diff, the finder, the search, a menu or the About card without a person using the mouse.
 The example is the same window code; it is a separate executable that no installer contains (it is built
-only with `--example`). Build it from the 0.5.1 tree with the build commit set by hand, so that the About card reads
-"Version 0.5.1 (45fa489)": `build.rs` bakes the environment variable `GITMEDUSSA_COMMIT` into the card as a
-short hash, and on this documentation branch the real HEAD is a different commit, so without the variable the
-card would show the commit of the documentation branch. `git diff 45fa4897 -- 'crates/*/src' Cargo.toml Cargo.lock`
-is empty on this branch (checked again for this round: the application source is exactly that of the release
-commit `45fa4897`; the `crates/gitmedussa/examples` and `tests` files are the only Rust files that differ):
+only with `--example`). Build it from the tree of the version being documented with the build commit set to that tree's short
+commit, so that the About card (a spare shot, never published) reads "Version 0.6.0 (<commit>)": `build.rs` bakes the environment
+variable `GITMEDUSSA_COMMIT` into the card as a short hash, and on a documentation branch the real HEAD is a different
+commit, so without the variable the card would show the commit of the documentation branch. For 0.6.0 the pictures are
+made on the branch that holds all of the iteration's code (`it6/p11-pictures`, cut from `it6/p11-guide`):
 
 ```sh
-GITMEDUSSA_COMMIT=45fa4897 cargo build --release -p gitmedussa --example screenshot-scenes   # through the build slot wrapper
+GITMEDUSSA_COMMIT=$(git rev-parse --short=8 HEAD) cargo build --release -p gitmedussa --example screenshot-scenes   # through the build slot wrapper
 # the binary: target/release/examples/screenshot-scenes
 ```
 
@@ -141,8 +140,8 @@ python3 tools/demo-repo/make-demo-repo.py <work>/aurora-station
 ## The shot list
 
 Window sizes are in points (the display is 2x). "Rig" is the example; the commands are in order.
-`{merge}`, `{multi}`, `{diffc}`, `{head}`, `{stash_parent}` are commit ids the tool finds in the
-demo repository by property (the newest merge, the commit with the most changed files on `main`, a commit
+`{merge}`, `{multi}`, `{labelled}`, `{diffc}`, `{head}`, `{stash_parent}` are commit ids the tool finds in the
+demo repository by property (the newest merge, the commit with the most changed files on `main`, a commit with branch labels and several changed files, a commit
 with a real code hunk, `HEAD`, the commit the newest stash was made on), so a change of the generator
 does not break a shot. `{diffc}` is `capture.find_hunk_commit`: one C, Python or JavaScript file changed by
 10 to 30 lines, at least 3 added and 2 removed, at least six of them real code (not constants), the most
@@ -153,24 +152,27 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 | `overview` | 1300 x 880 | Three tabs (`aurora-station`, `aurora-dashboard`, `aurora-gateway`: a settings file with three `tab =` lines), left panel open, the graph with many coloured lanes, labels and avatars, the Uncommitted changes row at the top, nothing selected. No command. | README hero; user guide, the main window |
 | `overview-callouts` | 1300 x 880 | The same window with numbered circles drawn after the redaction (`shotlib.annotate`, tested): 1 the tabs, 2 the toolbar and the search box, 3 the left panel (branches, tags), 4 the graph, 5 the details panel (collapsed to its strip on the right while nothing is selected), 6 the status bar. The six positions in `OVERVIEW_CALLOUTS` were read off the first capture; correct them with `--callout N=X,Y` if the window changes. A callout that would touch the redaction box or leave the picture is refused. | User guide, the main window |
 | `graph-lanes` | 1280 x 800 | `scroll-row 0`, `left off`, `right off`: both panels collapsed, the top of the history, so the lanes, merges, and the branch and tag labels have the whole width. | README close-up; user guide, the graph |
-| `details` | 1280 x 800 | `commit {multi}`; setting `details.layout = tree`. Commit details with many files in a tree, line counts. | README features; user guide, commit details |
+| `details` | 1280 x 800 | `commit {labelled}`; setting `details.layout = tree`. Commit details of a commit that carries branch labels (`{labelled}`: the commit near the top of the history with the most labels, then the most files, at least three): its row of label chips with the hide and solo icons under the message, the files in a tree, line counts. | README features; user guide, commit details |
 | `diff-split` | 1280 x 800 | `commit {diffc}`, `file 0`; settings `diff.mode = split`, `diff.word = on`. Split diff with changed words marked, the graph squeezed beside it. | README features; user guide, the diff |
 | `diff-unified` | 1280 x 800 | The same with `diff.mode = unified`. | User guide, the diff |
 | `diff-inline` | 1280 x 800 | The same with `diff.mode = inline` (the Inline layout). | User guide, the diff |
 | `uncommitted` | 1280 x 800 | `scroll-row 0`, `wip`. The uncommitted row selected: staged, unstaged and untracked lists. | User guide, uncommitted changes |
 | `stash-row` | 1280 x 800 | `scroll-row 0`, `row 0`: the newest stash ("On main") selected, with its lane running down to the `main` commit it was made on, both in view. | User guide, stashes |
+| `compare` | 1280 x 800 | `scroll-row 0`, `pick 3 9`: row 3 selected as a click does, row 9 Cmd-clicked (Ctrl on Windows) at the point where the window draws it (`LIST_TOP`, `ROW_H`, `ROW_CLICK_X` in `scenes.rs`, checked against the drawn rows by a test). Saved after `state` says `picked=2`. Both rows washed; the details panel reads "Comparing 2 commits" with the two ends and the files. | README, compare two commits; user guide, the graph |
+| `hide-and-solo` | 1280 x 800 | `scroll-row 0`, `hide feature/lora-mesh feature/ota-updates` (what the eye of the branches panel does). Saved after `state` says `hidden=2`. Dimmed rows with the closed eye in the left panel, the "2 branches hidden · Show all" row under the filter box, the note in the status bar. The two names are `HIDDEN_BRANCHES` in `capture.py`: look at the first picture and choose two branches whose commits leave the graph if the rows do not change. | README, show only the branches you need; user guide, hide and solo |
+| `one-column-labels` | 1280 x 800 | `left off`, `commit {diffc}`, `file 0`, `scroll-row 0`, `narrow-edge 300`: a diff open beside the one-column graph, its edge dragged out (press 4 points inside the right end, move, release, all inside the window) so that the labels column shows the chips. Saved after `state` says `narrow=true`. | User guide, the graph |
 | `search` | 1280 x 800 | `search wind`, `search-step 2`: the second match is current (the counter reads "2/145", not "0/145": no match is current until a step, which is the application's behaviour), its row marked, the other matches lit. The step selects the commit, so its details open on the right. | User guide, search |
 | `finder` | 1280 x 800 | `commit {merge}`, `finder`, `type mode`. Branches (for example `feature/dark-mode`), files and commands that match. Saved only if `state` reports `finder_repos=0` (the finder rule above). | User guide, the finder |
 | `history-blame` | 1280 x 800 | `history {head} firmware/src/sampling.c blame`, then a wait for `blame=Done`. The File side with blame (a long block pinned at the top of the gutter), the two Detect switches (moved and copied lines), and the list of commits on the left. No "Renamed from" row shows in the picture. | README features; user guide, file history and blame |
 | `blame-gutter` | crop of 1280 x 800 | The same state, cropped to the blame gutter (author, age, commit, colour bar, line numbers). The rectangle `BLAME_GUTTER_CROP` is (546, 250, 1000, 459) points, read off the first captures (the bottom edge falls between two lines of code); correct it with `--crop blame-gutter=L,T,R,B`. The redaction is done on the whole picture first. | README close-up; user guide, blame |
 | `graph-lanes-crop` | derived | **Derived still, no capture:** `capture.py derive --out <folder>` crops `graph-lanes.png` to `GRAPH_LANES_CROP` (32, 133, 1036, 778 points): the graph alone, above the status bar, with no side strips and no toolbar; the edges fall between two rows. About 2000 px wide at 2x. | README, the graph |
 | `context-menu` | 1280 x 800 | `commit {multi}`, a right button down and up at a point over the first changed file (a guess: 80 points in from the left edge of the right panel, 330 points down). It has to be corrected by looking at the first picture (`--menu-at X,Y`). The menu: File history, File blame, Copy file path. | User guide, the right-click menu |
-| `panels-collapsed` | 1280 x 800 | `commit {merge}`, `left off`, `right off`: both panels reduced to the Branches and Details strips (0.5.1). | User guide, the panels |
-| `left-panel` | 1280 x 800 | `commit {merge}`, a click on the filter box (a guessed point: check the first picture), `type feat`. The refs filtered. | User guide, the left panel |
+| `panels-collapsed` | 1280 x 800 | `commit {merge}`, `left off`, `right off`: both panels reduced to the Branches and Details strips. | User guide, the panels |
+| `left-panel` | 1280 x 800 | `commit {merge}`, a click on the filter box at `FILTER_POINT` (90, 125), the middle of the box as the window draws it at the 0.6.0 defaults, `type feat`. The refs filtered. | User guide, the left panel |
 | `command-palette` | 1280 x 800 | `commands`: the runnable commands and the greyed-out write commands. | User guide, the command palette |
 | `welcome` | 1280 x 800 | No repository, no tab, an EMPTY recent list: a fresh settings folder and no folder argument. No path can show; the first picture is still looked at for any. The status bar has nothing to measure. | User guide, the welcome screen |
 | `tab-bar` | crop of 1280 x 800 | Three tabs open, cropped to the title bar and the tab strip, `TAB_BAR_CROP` (0, 0, 560, 76 points). The pointer rule keeps a tab tooltip out of it. | User guide, the tabs |
-| `about` | 1280 x 800 | `about`. The card with "Version 0.5.1 (45fa489)" (build with `GITMEDUSSA_COMMIT=45fa4897`, above). **Not published: it shows the repository URL, which contains the maintainer's account name.** It is a spare shot: it is left out of a plain run and is made only when named with `--only about`; `capture.py run` refuses to write `about.png` into any folder named `docs/assets/screens`. Its picture is not committed. | none |
+| `about` | 1280 x 800 | `about`. The card with "Version 0.6.0" (build with `GITMEDUSSA_COMMIT=45fa4897`, above). **Not published: it shows the repository URL, which contains the maintainer's account name.** It is a spare shot: it is left out of a plain run and is made only when named with `--only about`; `capture.py run` refuses to write `about.png` into any folder named `docs/assets/screens`. Its picture is not committed. | none |
 | `scroll` (animation) | 1280 x 800 | `commit {merge}`, then 75 steps of `scroll N` with N following a sine (a push and a glide, 15 frames a second, about 5 s). **GUIDE ONLY: never the README, never as proof of speed.** | User guide, the graph, with the caption below |
 | `open-commit-diff` (animation) | 1280 x 800 | Select three commits, then `commit {diffc}`, `file 0` (the diff opens), `close-diff`; each state held 0.9 to 2.6 s. | README; user guide, details and diff |
 | `panels` (animation) | 1280 x 800 | `mouse move/down/move held.../up` on the left divider (in, out, back), then `left off`, `left on`, `right off`, `right on`. If the drag does not engage, the toggles still make the animation. | User guide, the panels |
@@ -198,10 +200,17 @@ not step and is not planned.
 - Calibration, about 10 to 15 minutes: one launch of `overview` and `context-menu`, looking at the pictures,
   fixing the measurement (is the box right?), the right-click point, the finder redactions and the speed of a
   captured frame.
-- The run: nineteen stills at 10 to 20 s each (a launch, the load, the settle, the capture, the quit): 4 to 7
+- The run: twenty-two stills at 10 to 20 s each (a launch, the load, the settle, the capture, the quit): 4 to 7
   minutes. Three animations at 75 to 85 captured frames each: 1 to 2 minutes each, if a frame takes under a
   second. The GIF and WebP fitting takes some seconds each, with no window open.
 - Estimate: 25 to 35 minutes with the window appearing and disappearing a few dozen times; plan for 50.
+
+Where to leave the pointer: the window is centred, so on a 1512 x 982 point screen a 1280 x 800 window covers
+x 116 to 1396 and y 91 to 891 (the 1300 x 880 hero: x 106 to 1406, y 51 to 931). A pointer resting in the middle of the
+screen is under every one of them, and no window position of that size avoids it (the 2026-12-16 run for 0.6.0 could not
+start for that reason: the pointer was at 780, 576, the tool waited 30 s and failed the picture, as it must). Park it
+in the strip below the window (y above 935, for example at the bottom edge of the screen) or at the right edge (x above 1410),
+or on another display, before starting the run.
 
 What the maintainer must not do meanwhile: keep the pointer OFF the application window (the pointer rule
 above: a tab's tooltip would show a full path outside the box; the tool waits up to 30 s for it to leave and then
@@ -224,6 +233,7 @@ now the defaults in `capture.py`; none needs an option.
 | `blame-gutter` crop | (546, 250, 1000, 459) points of the window image (`BLAME_GUTTER_CROP`) |
 | `tab-bar` crop | (0, 0, 560, 76) points (`TAB_BAR_CROP`) |
 | `overview-callouts` | (1, 600, 55), (2, 905, 103), (3, 150, 250), (4, 396, 238), (5, 1285, 340), (6, 962, 899) |
+| Panels | the 0.6.0 defaults are 210 points (left) and 330 points (right); `layout` reports them and the panel animation reads them |
 | Panel drag | takes hold 3 points inside the left panel's right edge: the handle is 6 points wide and lies inside the panel |
 | `diff-*` | the left panel is hidden (`left off`) for more width; the commit is chosen without mostly re-indented hunks (`reindented_share` at most one half) |
 | `scroll` | guide only: WebP only, no GIF |
