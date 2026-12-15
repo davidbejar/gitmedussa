@@ -18,8 +18,10 @@ pub(crate) struct RowSet {
 
 impl RowSet {
     /// Whether `row` is in the set: a binary search over the ranges.
-    pub(crate) fn contains(&self, _row: RowIndex) -> bool {
-        false
+    pub(crate) fn contains(&self, row: RowIndex) -> bool {
+        // The first range that ends after `row` is the only one that can hold it.
+        let at = self.ranges.partition_point(|r| r.end <= row);
+        self.ranges.get(at).is_some_and(|r| r.start <= row)
     }
 
     /// How many rows are in the set.
@@ -34,16 +36,31 @@ impl RowSet {
 
     /// The lowest row index (the top-most row, the newest end).
     pub(crate) fn first(&self) -> Option<RowIndex> {
-        None
+        self.ranges.first().map(|r| r.start)
     }
 
     /// The highest row index (the bottom-most row, the oldest end).
     pub(crate) fn last(&self) -> Option<RowIndex> {
-        None
+        self.ranges.last().map(|r| r.end - 1)
     }
 
     /// Adds the rows of `range`.
-    pub(crate) fn insert_range(&mut self, _range: Range<RowIndex>) {}
+    pub(crate) fn insert_range(&mut self, range: Range<RowIndex>) {
+        if range.is_empty() {
+            return;
+        }
+        // Every range that overlaps or touches `range` is merged into it.
+        let from = self.ranges.partition_point(|r| r.end < range.start);
+        let to = self.ranges.partition_point(|r| r.start <= range.end);
+        let mut merged = range;
+        for r in &self.ranges[from..to] {
+            merged.start = merged.start.min(r.start);
+            merged.end = merged.end.max(r.end);
+            self.count -= u64::from(r.end - r.start);
+        }
+        self.count += u64::from(merged.end - merged.start);
+        self.ranges.splice(from..to, std::iter::once(merged));
+    }
 
     /// Adds `row`.
     pub(crate) fn insert(&mut self, row: RowIndex) {
@@ -51,7 +68,16 @@ impl RowSet {
     }
 
     /// Takes `row` out.
-    pub(crate) fn remove(&mut self, _row: RowIndex) {}
+    pub(crate) fn remove(&mut self, row: RowIndex) {
+        let at = self.ranges.partition_point(|r| r.end <= row);
+        let Some(r) = self.ranges.get(at).cloned().filter(|r| r.start <= row) else {
+            return;
+        };
+        self.count -= 1;
+        let pieces = [r.start..row, row + 1..r.end];
+        let kept = pieces.into_iter().filter(|p| !p.is_empty());
+        self.ranges.splice(at..at + 1, kept);
+    }
 
     /// Empties the set.
     pub(crate) fn clear(&mut self) {
