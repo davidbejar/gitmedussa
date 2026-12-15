@@ -11,10 +11,13 @@ pub mod model;
 mod view;
 
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_list::{next_file_row, FileList, FileListUsed};
 use crate::shell::file_menu::FileMenuRequested;
 use crate::shell::uncommitted::WorkTreePort;
 use gitmedussa_core::{FileRequest, ObjectId, Stash};
-use gpui::{Context, EventEmitter, FocusHandle, SharedString, Task, UniformListScrollHandle};
+use gpui::{
+    Context, EventEmitter, FocusHandle, ScrollStrategy, SharedString, Task, UniformListScrollHandle,
+};
 use model::{build_rows, header, Header, Listing, Row};
 use std::sync::Arc;
 
@@ -76,6 +79,44 @@ pub struct StashPanel {
 impl EventEmitter<StashFileChosen> for StashPanel {}
 impl EventEmitter<StashPressed> for StashPanel {}
 impl EventEmitter<FileMenuRequested> for StashPanel {}
+impl EventEmitter<FileListUsed> for StashPanel {}
+
+impl FileList for StashPanel {
+    fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
+    }
+
+    fn mark_step(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
+        let Some(Shown {
+            files: Files::Listed { rows, .. },
+            selected,
+            ..
+        }) = self.shown.as_mut()
+        else {
+            return false;
+        };
+        let from =
+            selected.and_then(|entry| rows.iter().position(|row| *row == Row::Entry(entry as u32)));
+        let is_file = |row: usize| matches!(rows.get(row), Some(Row::Entry(_)));
+        let Some(row) = next_file_row(rows.len(), from, delta, is_file) else {
+            return false;
+        };
+        let Some(Row::Entry(entry)) = rows.get(row).copied() else {
+            return false;
+        };
+        let moved = *selected != Some(entry as usize);
+        *selected = Some(entry as usize);
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        cx.notify();
+        moved
+    }
+
+    fn open_marked(&mut self, cx: &mut Context<Self>) {
+        if let Some(entry) = self.shown.as_ref().and_then(|shown| shown.selected) {
+            self.select_entry(entry, cx);
+        }
+    }
+}
 
 impl StashPanel {
     /// A panel with nothing to show.

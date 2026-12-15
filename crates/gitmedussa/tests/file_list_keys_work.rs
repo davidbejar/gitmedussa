@@ -136,7 +136,7 @@ fn a_click_on_a_stash_file_gives_its_list_the_keys(cx: &mut TestAppContext) {
 fn the_uncommitted_lists_move_through_the_files_of_the_three_lists(cx: &mut TestAppContext) {
     let repo = messy("keys-wip");
     let (rig, cx) = open_full(cx, events(), Some(start(&repo)));
-    click(cx, "graph-row-0");
+    click(cx, "wip-row");
     cx.run_until_parked();
     let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
     let focus = panel.read_with(cx, |p, _| p.files_focus().clone());

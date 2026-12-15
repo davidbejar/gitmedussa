@@ -483,6 +483,8 @@ fn after_a_click_on_the_strip_or_the_arrow_an_open_diff_keeps_the_keys(cx: &mut 
     select_commit(&rig, cx);
     click(cx, "details-row-0");
     rig.answer(cx, text("a\n", "b\n"));
+    // A click on a file gives the list the keys (DES-0141): Right hands them to the diff.
+    cx.simulate_keystrokes("right");
     assert!(diff_focused(&rig, cx));
     click(cx, "right-panel-close");
     assert!(rig.has_diff(cx), "closing the panel keeps the diff");

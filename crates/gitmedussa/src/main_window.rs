@@ -1697,6 +1697,9 @@ impl Render for MainView {
         let about = self.about_layer(window, cx);
         let hidden_dialog = self.hidden_dialog_layer(window, cx);
         let file_menu = self.file_menu_layer(window, cx);
+        // A file list that is not drawn (the right panel is collapsed) cannot keep the keyboard:
+        // the keys would be looked up at the root, where no key of the window works.
+        self.leave_hidden_file_list(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.

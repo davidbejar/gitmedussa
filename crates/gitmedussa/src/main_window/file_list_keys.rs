@@ -59,6 +59,23 @@ impl MainView {
         }
     }
 
+    /// The keyboard goes back to the page's diff or graph when a file list has it and the right
+    /// panel that draws the list is collapsed.
+    pub(super) fn leave_hidden_file_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.right_panel_open() {
+            return;
+        }
+        let held = self
+            .shown()
+            .and_then(|page| page.file_list.as_ref())
+            .and_then(|weak| weak.upgrade())
+            .is_some_and(|list| list.is_focused(window));
+        if held {
+            let focus = self.page_focus(cx);
+            window.focus(&focus, cx);
+        }
+    }
+
     /// Remembers `focus` as the list of page `id` the diff's Left key goes back to.
     pub(crate) fn remember_file_list(&mut self, id: PageId, focus: &gpui::FocusHandle) {
         if let Some(page) = self.page_mut(id) {

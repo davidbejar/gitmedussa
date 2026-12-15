@@ -970,6 +970,17 @@ fn connect_details(
             file_list_keys::used(main, id, &panel, event, cx)
         }),
     );
+    let (stash_list, work_list) = (panels.stash.clone(), panels.uncommitted.clone());
+    subscriptions.push(
+        cx.subscribe(&stash_list, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
+    subscriptions.push(
+        cx.subscribe(&work_list, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
     subscriptions.push(cx.subscribe_in(
         &panel,
         window,
