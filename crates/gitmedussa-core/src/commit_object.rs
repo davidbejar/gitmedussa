@@ -188,8 +188,40 @@ impl CommitObject {
     }
 
     /// The people the message's `Co-authored-by` trailers name. See [`CoAuthors`].
+    ///
+    /// Only the final trailer block counts, found as Git finds it for `git log
+    /// --format=%(trailers)` (`trailer.c`): the last paragraph of the body, after trailing comment
+    /// lines and an old `Conflicts:` list are set aside, if all its lines are trailers, or if Git
+    /// wrote one of them (`Signed-off-by: `, `(cherry picked from commit `) and at least a quarter
+    /// are trailers. A line starting with a space or a tab continues the line before it. The
+    /// subject never holds trailers. The key is read without regard to case, with optional
+    /// spaces before the colon. Not read: trailer keys and separators a repository configures
+    /// (`trailer.*`), and the `---` patch divider, which Git does not apply to commit messages
+    /// either.
+    ///
+    /// A co-author named again (the same name, or the same email in any case) is kept once,
+    /// where it first appears.
     pub fn co_authors(&self) -> CoAuthors {
-        CoAuthors::Known(Vec::new())
+        if self.truncated {
+            return CoAuthors::MessageTruncated;
+        }
+        let mut people: Vec<CoAuthor> = Vec::new();
+        for value in trailer_values(&self.body, CO_AUTHORED_BY) {
+            let Some(person) = co_author(&value) else {
+                continue;
+            };
+            let same_email = |p: &CoAuthor| match (&p.email, &person.email) {
+                (Some(a), Some(b)) => !a.is_empty() && a.eq_ignore_ascii_case(b),
+                _ => false,
+            };
+            if !people
+                .iter()
+                .any(|p| p.name == person.name || same_email(p))
+            {
+                people.push(person);
+            }
+        }
+        CoAuthors::Known(people)
     }
 
     /// The bytes of heap memory this value holds, for a cache that is bounded by size.
@@ -208,6 +240,170 @@ impl CommitObject {
                 _ => 0,
             }
     }
+}
+
+/// The trailer key of a co-author.
+const CO_AUTHORED_BY: &str = "Co-authored-by";
+
+/// The starts of the lines Git itself writes into a trailer block (`git_generated_prefixes` in
+/// Git's `trailer.c`).
+const GIT_GENERATED_PREFIXES: [&str; 2] = ["Signed-off-by: ", "(cherry picked from commit "];
+
+fn is_comment(line: &str) -> bool {
+    line.starts_with('#')
+}
+
+fn starts_with_space(line: &str) -> bool {
+    line.starts_with([' ', '\t'])
+}
+
+/// Where the separator of a trailer line is: a token of letters, digits and `-`, optional spaces,
+/// then `:` (Git's `find_separator`). `None` for any other line.
+fn trailer_separator(line: &str) -> Option<usize> {
+    let mut whitespace = false;
+    for (at, byte) in line.bytes().enumerate() {
+        if byte == b':' {
+            return Some(at);
+        }
+        if !whitespace && (byte.is_ascii_alphanumeric() || byte == b'-') {
+            continue;
+        }
+        if at != 0 && (byte == b' ' || byte == b'\t') {
+            whitespace = true;
+            continue;
+        }
+        break;
+    }
+    None
+}
+
+/// How many lines at the end of the body Git sets aside before it looks for trailers: trailing
+/// comment and empty lines and an old `Conflicts:` list (Git's `ignored_log_message_bytes`).
+fn ignored_tail(lines: &[&str]) -> usize {
+    let mut start: Option<usize> = None;
+    let mut in_conflicts = false;
+    for (at, line) in lines.iter().enumerate() {
+        if is_comment(line) || line.is_empty() {
+            start.get_or_insert(at);
+        } else if *line == "Conflicts:" {
+            in_conflicts = true;
+            start.get_or_insert(at);
+        } else if in_conflicts && line.starts_with('\t') {
+            // A path of the conflicts list.
+        } else if start.is_some() {
+            start = None;
+            in_conflicts = false;
+        }
+    }
+    start.map_or(0, |start| lines.len() - start)
+}
+
+/// The lines of the final trailer block of `body` (a message without its subject), as Git's
+/// `find_trailer_block_start` finds it; empty when there is none.
+fn final_trailer_block<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
+    let end = lines.len() - ignored_tail(lines);
+    let (mut only_spaces, mut recognized) = (true, false);
+    let (mut trailers, mut others, mut continuations) = (0usize, 0usize, 0usize);
+    let mut at = end;
+    let start = loop {
+        // The top of the body stands for the blank line after the subject.
+        let Some(line) = at.checked_sub(1).map(|before| lines[before]) else {
+            if only_spaces {
+                return &[];
+            }
+            others += continuations;
+            break 0;
+        };
+        at -= 1;
+        if is_comment(line) {
+            others += continuations;
+            continuations = 0;
+            continue;
+        }
+        if is_blank(line) {
+            if only_spaces {
+                continue;
+            }
+            others += continuations;
+            break at + 1;
+        }
+        only_spaces = false;
+        if GIT_GENERATED_PREFIXES.iter().any(|p| line.starts_with(p)) {
+            trailers += 1;
+            continuations = 0;
+            recognized = true;
+        } else if trailer_separator(line).is_some_and(|s| s >= 1) && !starts_with_space(line) {
+            trailers += 1;
+            continuations = 0;
+        } else if starts_with_space(line) {
+            continuations += 1;
+        } else {
+            others += 1 + continuations;
+            continuations = 0;
+        }
+    };
+    let is_block = (recognized && trailers * 3 >= others) || (trailers > 0 && others == 0);
+    if is_block {
+        &lines[start..end]
+    } else {
+        &[]
+    }
+}
+
+/// The values of the trailers keyed `key` (in any case) in the final trailer block of `body`,
+/// unfolded and trimmed, in order.
+fn trailer_values(body: &str, key: &str) -> Vec<String> {
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = body.split('\n').collect();
+    let mut values = Vec::new();
+    // The value of the item being read, if it is one of `key`.
+    let mut current: Option<String> = None;
+    for line in final_trailer_block(&lines) {
+        if is_comment(line) {
+            continue;
+        }
+        if starts_with_space(line) {
+            if let Some(value) = &mut current {
+                value.truncate(value.trim_end().len());
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+            continue;
+        }
+        if let Some(value) = current.take() {
+            values.push(value.trim().to_string());
+        }
+        current = trailer_separator(line)
+            .filter(|&s| s >= 1 && line[..s].trim_end().eq_ignore_ascii_case(key))
+            .map(|s| line[s + 1..].trim().to_string());
+    }
+    if let Some(value) = current {
+        values.push(value.trim().to_string());
+    }
+    values
+}
+
+/// `Name <email>`, `Name` or `<email>`; `None` when there is nothing to name.
+fn co_author(value: &str) -> Option<CoAuthor> {
+    let value = value.trim();
+    let bracketed = value
+        .rfind('>')
+        .and_then(|close| value[..close].rfind('<').map(|open| (open, close)));
+    let (name, email) = match bracketed {
+        Some((open, close)) => (
+            value[..open].trim(),
+            Some(value[open + 1..close].trim().to_string()),
+        ),
+        None => (value, None),
+    };
+    let name = match (name.is_empty(), &email) {
+        (false, _) => name.to_string(),
+        (true, Some(email)) if !email.is_empty() => email.clone(),
+        _ => return None,
+    };
+    Some(CoAuthor { name, email })
 }
 
 fn strip_cr(line: &[u8]) -> &[u8] {

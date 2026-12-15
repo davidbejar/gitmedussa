@@ -47,7 +47,8 @@ pub use changes::{
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use commit_object::{
-    CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES,
+    CoAuthor, CoAuthors, CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ,
+    MAX_MESSAGE_BYTES,
 };
 pub use details::{
     DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, DiffOutcome, FileEvent, FileReply,
