@@ -99,6 +99,11 @@ impl MainView {
         cx.notify();
     }
 
+    /// The commit the hidden-commit dialog is about, while it is open.
+    pub fn hidden_dialog(&self) -> Option<gitmedussa_core::ObjectId> {
+        None
+    }
+
     /// Opens the menu of Hide, Solo and Show all for the branch a right-click named, in page
     /// `id`. Which items work is decided now, from what the graph hides.
     pub(crate) fn open_branch_menu(

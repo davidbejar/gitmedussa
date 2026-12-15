@@ -7,7 +7,7 @@ use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, PanelView, Session, StartState,
 };
-use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
+use gitmedussa_core::{GitRef, LoadEvent, RefKind};
 use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -31,12 +31,31 @@ pub struct Rig {
 pub fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     cx.update(gitmedussa::bind_graph_keys);
     cx.update(gitmedussa::bind_filter_keys);
+    cx.update(gitmedussa::bind_text_input_keys);
+    cx.update(gitmedussa::bind_main_keys);
+    cx.update(gitmedussa::bind_menu_keys);
+    cx.update(gitmedussa::bind_overlay_keys);
     let (tx, session) = Session::injected();
-    let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
-        .unwrap();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 40, 40)))
-        .unwrap();
+    // Commit 5 is a tip that only feature/a reaches; 0 is main, 2 is origin/main, 9 has the tag.
+    for event in history_from(
+        &[
+            &[1],
+            &[2],
+            &[3],
+            &[4],
+            &[6],
+            &[6],
+            &[7],
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[],
+        ],
+        true,
+    ) {
+        tx.unbounded_send(event).unwrap();
+    }
     tx.unbounded_send(LoadEvent::RefsKnown(vec![
         git_ref(RefKind::LocalBranch, "main", 0, true),
         git_ref(RefKind::LocalBranch, "feature/a", 5, false),
@@ -223,7 +242,8 @@ fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_n
     choose(cx, 0);
     let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
     assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
-    right_click_on(cx, "graph-row-9-label-0".into());
+    // The tag moved up a row when feature/a went.
+    right_click_on(cx, "graph-row-8-label-0".into());
     assert_eq!(menu_words(&rig, cx), None);
 }
 
@@ -251,4 +271,90 @@ fn the_status_bar_says_how_many_branches_are_hidden_while_some_are(cx: &mut Test
     rig.graph.update(cx, |g, cx| g.show_all(cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("status-hidden").is_none());
+}
+
+/// Opens the finder, types `text` and takes the first result.
+fn jump_by_finder(cx: &mut VisualTestContext, text: &str) {
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_input(text);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+}
+
+fn dialog(rig: &Rig, cx: &mut VisualTestContext) -> Option<gitmedussa_core::ObjectId> {
+    rig.main.read_with(cx, |m, _| m.hidden_dialog())
+}
+
+fn hide_feature(rig: &Rig, cx: &mut VisualTestContext) {
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_jump_to_a_hidden_commit_asks_and_keep_hidden_does_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert_eq!(dialog(&rig, cx), Some(oid(5)));
+    assert!(cx.debug_bounds("hidden-dialog").is_some());
+    let at = bounds(cx, "hidden-dialog-keep".into()).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.selected_commit_id()), None);
+}
+
+#[gpui::test]
+fn show_all_in_the_dialog_shows_every_branch_and_performs_the_jump(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    let at = bounds(cx, "hidden-dialog-show-all".into()).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selected_commit_id()),
+        Some(oid(5))
+    );
+}
+
+#[gpui::test]
+fn escape_keeps_the_branches_hidden(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert!(dialog(&rig, cx).is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+}
+
+#[gpui::test]
+fn a_jump_to_a_shown_commit_opens_no_dialog(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "main");
+    assert_eq!(dialog(&rig, cx), None);
+    assert!(rig
+        .graph
+        .read_with(cx, |g, _| g.selected_commit_id())
+        .is_some());
+}
+
+#[gpui::test]
+fn a_click_on_a_hidden_branch_row_neither_jumps_nor_asks(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    let ix = row_of(&rig, cx, "a");
+    let at = bounds(cx, format!("lp-row-{ix}")).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.selected_commit_id()), None);
 }
