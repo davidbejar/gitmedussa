@@ -1,0 +1,147 @@
+//! The commit rows picked with Cmd-click (Ctrl-click on Windows) and Shift-click: the rows of a
+//! selection of several commits.
+//!
+//! They are kept as sorted, disjoint, non-touching ranges of rows of the graph as shown, so that
+//! "is this row picked" is a binary search over the ranges (cheap enough for every drawn row of
+//! every frame) and a Shift range of 50,000 rows is one entry, not 50,000. Converting rows to
+//! commit ids happens only for a rebuild or a compare request, never per frame.
+
+use gitmedussa_core::RowIndex;
+use std::ops::Range;
+
+/// A set of rows, as sorted disjoint ranges that never touch (two touching ranges are merged).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RowSet {
+    ranges: Vec<Range<RowIndex>>,
+    count: u64,
+}
+
+impl RowSet {
+    /// Whether `row` is in the set: a binary search over the ranges.
+    pub(crate) fn contains(&self, _row: RowIndex) -> bool {
+        false
+    }
+
+    /// How many rows are in the set.
+    pub(crate) fn len(&self) -> u64 {
+        self.count
+    }
+
+    /// Whether the set has no row.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ranges.is_empty()
+    }
+
+    /// The lowest row index (the top-most row, the newest end).
+    pub(crate) fn first(&self) -> Option<RowIndex> {
+        None
+    }
+
+    /// The highest row index (the bottom-most row, the oldest end).
+    pub(crate) fn last(&self) -> Option<RowIndex> {
+        None
+    }
+
+    /// Adds the rows of `range`.
+    pub(crate) fn insert_range(&mut self, _range: Range<RowIndex>) {}
+
+    /// Adds `row`.
+    pub(crate) fn insert(&mut self, row: RowIndex) {
+        self.insert_range(row..row + 1);
+    }
+
+    /// Takes `row` out.
+    pub(crate) fn remove(&mut self, _row: RowIndex) {}
+
+    /// Empties the set.
+    pub(crate) fn clear(&mut self) {
+        self.ranges.clear();
+        self.count = 0;
+    }
+
+    /// The ranges, sorted, disjoint and not touching.
+    pub(crate) fn ranges(&self) -> &[Range<RowIndex>] {
+        &self.ranges
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RowSet;
+
+    fn set(ranges: &[std::ops::Range<u32>]) -> RowSet {
+        let mut s = RowSet::default();
+        for r in ranges {
+            s.insert_range(r.clone());
+        }
+        s
+    }
+
+    #[test]
+    fn an_empty_set_holds_nothing() {
+        let s = RowSet::default();
+        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
+        assert!(!s.contains(0));
+        assert_eq!((s.first(), s.last()), (None, None));
+    }
+
+    #[test]
+    fn single_rows_are_found_and_counted() {
+        let mut s = RowSet::default();
+        s.insert(7);
+        s.insert(3);
+        s.insert(7);
+        assert_eq!(s.len(), 2);
+        assert!(s.contains(3) && s.contains(7));
+        assert!(!s.contains(4) && !s.contains(8) && !s.contains(2));
+        assert_eq!((s.first(), s.last()), (Some(3), Some(7)));
+    }
+
+    #[test]
+    fn a_range_of_fifty_thousand_rows_is_one_entry() {
+        let s = set(&[10..50_010]);
+        assert_eq!(s.ranges().len(), 1);
+        assert_eq!(s.len(), 50_000);
+        assert!(s.contains(10) && s.contains(50_009));
+        assert!(!s.contains(9) && !s.contains(50_010));
+    }
+
+    #[test]
+    fn touching_and_overlapping_ranges_merge() {
+        let s = set(&[5..10, 10..12, 20..25, 8..21, 30..31]);
+        assert_eq!(s.ranges(), &[5..25, 30..31]);
+        assert_eq!(s.len(), 21);
+        let s = set(&[4..5, 6..7, 5..6]);
+        assert_eq!(s.ranges(), &[4..7]);
+        assert_eq!(s.len(), 3);
+    }
+
+    #[test]
+    fn removing_a_row_splits_its_range_and_keeps_the_count() {
+        let mut s = set(&[5..10]);
+        s.remove(7);
+        assert_eq!(s.ranges(), &[5..7, 8..10]);
+        assert_eq!(s.len(), 4);
+        s.remove(5);
+        s.remove(9);
+        s.remove(100);
+        assert_eq!(s.ranges(), &[6..7, 8..9]);
+        assert_eq!(s.len(), 2);
+        s.remove(6);
+        s.remove(8);
+        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
+    }
+
+    #[test]
+    fn many_ranges_are_searched_not_scanned() {
+        let mut s = RowSet::default();
+        for k in 0..1000 {
+            s.insert(k * 2);
+        }
+        assert_eq!(s.ranges().len(), 1000);
+        assert!(s.contains(1998) && !s.contains(1999) && s.contains(0) && !s.contains(1));
+        assert_eq!((s.first(), s.last()), (Some(0), Some(1998)));
+    }
+}

@@ -41,6 +41,7 @@ use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
 mod hiding;
 pub use hiding::VisibilityChanged;
 mod narrow;
+mod picked;
 mod refresh;
 mod searching;
 pub(crate) use narrow::NARROW_W;
