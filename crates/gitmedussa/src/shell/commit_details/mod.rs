@@ -53,7 +53,10 @@ pub struct FileSelected {
     pub index: usize,
     /// The commit that is shown.
     pub commit: ObjectId,
-    /// The commit's first parent, which the file was compared with; `None` for a root commit.
+    /// What the file was compared with: the commit's first parent (`None` for a root commit),
+    /// or, for a comparison of several commits, its oldest end (`commit` is then the newest). For
+    /// the caller's bookkeeping: the two sides of the diff are read from `old_blob` and
+    /// `new_blob`.
     pub first_parent: Option<ObjectId>,
     /// The path after the commit (for a deleted file, before it), as bytes.
     pub path: Vec<u8>,

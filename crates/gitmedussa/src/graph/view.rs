@@ -137,9 +137,9 @@ pub enum Selection {
 /// A selection of two or more commit rows, by its ends: the rows of the graph as shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Comparison {
-    /// The lowest selected row: the oldest end.
+    /// The selected row lowest on screen (the largest row index): the oldest end.
     pub oldest: RowIndex,
-    /// The highest selected row: the newest end.
+    /// The selected row highest on screen (the smallest row index): the newest end.
     pub newest: RowIndex,
     /// How many rows are selected, the ends included.
     pub count: u32,
