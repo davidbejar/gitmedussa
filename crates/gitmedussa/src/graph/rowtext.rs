@@ -62,7 +62,9 @@ impl RowText {
             commit.author_email
         };
         // A stash row is marked by its stash entry, which is no chip.
-        let is_stash = labels.iter().any(|label| label.kind == RefKind::Stash);
+        let stash = labels.iter().find(|label| label.kind == RefKind::Stash);
+        let is_stash = stash.is_some();
+        let stash_no = stash.map_or(0, |label| stash_number(&label.name));
         let labels: Box<[LabelText]> = labels
             .iter()
             .filter(|label| label.kind != RefKind::Stash)
@@ -85,9 +87,17 @@ impl RowText {
             label_widths: labels.iter().map(|l| l.width).collect(),
             labels,
             is_stash,
-            stash_no: 0,
+            stash_no,
         }
     }
+}
+
+/// The `n` of a ref named `stash@{n}`; 0 for any other shape.
+fn stash_number(name: &str) -> u32 {
+    name.strip_prefix("stash@{")
+        .and_then(|rest| rest.strip_suffix('}'))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
 }
 
 /// How many rows the cache keeps before it starts over.
