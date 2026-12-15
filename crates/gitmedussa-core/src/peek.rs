@@ -326,6 +326,15 @@ impl Worker {
                 Ok(repo) => for_peeks(repo),
                 Err(error) => return Some(Err(error)),
             };
+            #[cfg(test)]
+            {
+                *self
+                    .shared
+                    .hooks
+                    .opened_origin
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(repo.git().origin());
+            }
             let reader = ObjectReader::new(&repo);
             self.shared.lock().cancel = Some(reader.canceller());
             self.reader = Some(reader);
@@ -337,6 +346,15 @@ impl Worker {
             }
             inbox.cancel.as_ref()?.ticket()
         };
+        #[cfg(test)]
+        {
+            let panics = self
+                .shared
+                .hooks
+                .panic_next_read
+                .swap(false, std::sync::atomic::Ordering::SeqCst);
+            assert!(!panics, "a peek read panics (test hook)");
+        }
         let reader = self.reader.as_mut()?;
         reader.set_ticket(ticket);
         let read = read_commit(reader, commit);
