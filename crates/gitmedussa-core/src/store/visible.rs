@@ -631,6 +631,25 @@ mod tests {
     }
 
     #[test]
+    fn forgetting_deleted_branches_is_not_quadratic_in_the_refs() {
+        // A solo in a repository of 20,000 branches, then the refs again: every name is looked
+        // up among every ref. One pass over each list (sorted) takes milliseconds even in a
+        // debug build; a scan of the refs per hidden name takes hundreds of millions of
+        // comparisons, seconds.
+        let refs: Vec<GitRef> = (0..20_000)
+            .map(|k| local(&format!("branch-{k:05}"), k))
+            .collect();
+        let mut hidden = HiddenRefs::new();
+        hidden.solo(&refs, &refs[0]);
+        let started = std::time::Instant::now();
+        assert!(!hidden.retain_listed(&refs));
+        assert!(hidden.retain_listed(&refs[..10_000]));
+        let took = started.elapsed();
+        assert_eq!(hidden.len(), 9_999);
+        assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    }
+
+    #[test]
     fn hiding_a_branch_removes_only_the_commits_nothing_else_reaches() {
         let feature = local("feature", 0);
         let t = table(FORK, vec![feature.clone(), checked_out("main", 1)]);
