@@ -27,6 +27,7 @@ pub mod layout;
 pub mod load;
 pub mod oid;
 pub mod panel;
+pub mod peek;
 pub mod refresh;
 pub mod refs;
 pub mod settings;
@@ -80,6 +81,7 @@ pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_C
 pub use load::COMPARE_BATCH;
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use peek::{PeekAnswer, PeekEvent, PeekReader, PEEK_CACHE_ENTRIES, PEEK_CACHE_MAX_BYTES};
 pub use refresh::{read_refs, read_stash_record};
 pub use refs::{GitRef, RefKind};
 pub use stash::{
