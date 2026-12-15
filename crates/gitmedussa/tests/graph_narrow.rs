@@ -595,7 +595,19 @@ fn dragging_the_edge_widens_the_graph_shows_the_labels_column_and_saves_the_widt
         .debug_bounds("graph-row-1-labels")
         .expect("the labels column of the row");
     assert!((f32::from(labels.size.width) - (narrow_width(cx) - NARROW_W)).abs() < 1.5);
-    assert!(labels.left() >= narrow.left() + px(NARROW_W - 2.));
+    // The labels are on the left of the nodes, as in the full graph: the strip keeps the right end.
+    let node = cx.debug_bounds("narrow-row-1-node").expect("the node");
+    assert!(labels.left() >= narrow.left(), "{labels:?} in {narrow:?}");
+    assert!(
+        labels.right() <= node.left() + px(1.),
+        "{labels:?} {node:?}"
+    );
+    let axis = f32::from(narrow.right()) - 22.;
+    let middle = f32::from(node.center().x) - axis;
+    assert!(
+        middle.abs() < 1.5,
+        "the line stays 22 from the edge: {middle}"
+    );
     assert!(
         present(cx, "narrow-row-1-avatar"),
         "the node is still there"
@@ -701,4 +713,20 @@ fn a_narrow_window_shrinks_the_graph_without_changing_the_saved_width(cx: &mut T
         "{}",
         narrow_width(cx)
     );
+}
+
+#[gpui::test]
+fn a_stash_snake_stays_in_the_strip_at_the_right_end_when_the_graph_is_wide(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 200.);
+    let narrow = cx.debug_bounds("graph-narrow").unwrap();
+    let snake = cx.debug_bounds("narrow-row-1-stash").expect("the box");
+    let axis = f32::from(narrow.right()) - 22.;
+    let near = f32::from(snake.left()) - axis;
+    assert!((-1.5..=0.5).contains(&near), "starts at the line: {near}");
+    assert!(snake.right() <= narrow.right(), "{snake:?} in {narrow:?}");
 }
