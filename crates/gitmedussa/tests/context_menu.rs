@@ -1,7 +1,7 @@
 //! The pop-up menu on GPUI's test platform: where it opens, how it closes, what the keys, the
 //! pointer and the wheel do, and what reaches what is behind it.
 
-use gitmedussa::{bind_menu_keys, ContextMenu, MenuEvent, MenuItem};
+use gitmedussa::{bind_menu_keys, ContextMenu, Icon, MenuEvent, MenuItem};
 use gpui::{
     div, point, px, size, AppContext as _, Context, Entity, Focusable, InteractiveElement,
     IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Point, Render, ScrollHandle,
@@ -336,4 +336,31 @@ fn a_separator_is_drawn_between_the_items_it_divides_and_is_not_an_item(cx: &mut
         "a click on the separator does not close the menu"
     );
     assert_eq!(events(&host, cx), []);
+}
+
+#[gpui::test]
+fn an_item_with_an_icon_draws_it_at_the_left_of_its_text(cx: &mut TestAppContext) {
+    let (host, cx) = window(cx);
+    let items = vec![
+        MenuItem::new("Hide").icon(Icon::EyeClosed),
+        MenuItem::new("Plain"),
+    ];
+    host.update_in(cx, |host, window, cx| {
+        host.open(items, point(px(100.), px(100.)), window, cx)
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds(item_selector(0)).expect("the item");
+    let icon = cx
+        .debug_bounds("context-menu-item-icon-0")
+        .expect("the icon is drawn");
+    let text = cx
+        .debug_bounds("context-menu-item-text-0")
+        .expect("the text is drawn");
+    assert!(icon.left() >= row.left() && icon.right() <= text.left());
+    assert!(cx.debug_bounds("context-menu-item-icon-1").is_none());
+    let plain = cx.debug_bounds("context-menu-item-text-1").expect("text");
+    assert!(
+        plain.left() <= row.left() + px(12.),
+        "an item without an icon keeps its text at the left"
+    );
 }

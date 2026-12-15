@@ -29,6 +29,7 @@ use super::file_menu::FileMenuRequested;
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
+use gitmedussa_core::GitRef;
 use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
 use gpui::{
     Context, EventEmitter, IntoElement, Render, ScrollStrategy, SharedString,
@@ -115,6 +116,8 @@ pub struct CommitDetailsPanel {
     menu_mark: Option<usize>,
     /// The file row under the pointer: it shows the history icon.
     hovered_row: Option<usize>,
+    /// The branches and tags of the commit shown, and whether each is hidden in the graph.
+    labels: Vec<(GitRef, bool)>,
 }
 
 impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
@@ -123,6 +126,7 @@ impl EventEmitter<FileSelected> for CommitDetailsPanel {}
 impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
 impl EventEmitter<FilesArrived> for CommitDetailsPanel {}
 impl EventEmitter<FileMenuRequested> for CommitDetailsPanel {}
+impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
@@ -137,6 +141,7 @@ impl CommitDetailsPanel {
             note: None,
             menu_mark: None,
             hovered_row: None,
+            labels: Vec::new(),
         }
     }
 
@@ -219,6 +224,21 @@ impl CommitDetailsPanel {
                 cx.notify();
             }
         }
+    }
+
+    /// Sets the labels of the commit shown: the branches and tags that point at it, each with
+    /// whether it is hidden in the graph. Branch labels get a hide and a solo icon in the row
+    /// under the message; tags get none.
+    pub fn set_labels(&mut self, labels: Vec<(GitRef, bool)>, cx: &mut Context<Self>) {
+        if self.labels != labels {
+            self.labels = labels;
+            cx.notify();
+        }
+    }
+
+    /// The labels of the commit shown, with whether each is hidden.
+    pub fn labels(&self) -> &[(GitRef, bool)] {
+        &self.labels
     }
 
     /// The scroll position of the file list (for tests).

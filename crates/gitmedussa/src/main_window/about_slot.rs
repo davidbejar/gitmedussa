@@ -47,6 +47,8 @@ impl MainView {
         // remembered and not the finder's box.
         self.close_finder(window, cx);
         self.close_file_menu(window, cx);
+        // One dialog at a time: a hidden-commit dialog is answered "Keep hidden".
+        self.close_hidden_dialog(window, cx);
         let restore = Restore::capture(window, cx, &self.focus);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);

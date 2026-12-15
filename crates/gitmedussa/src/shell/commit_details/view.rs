@@ -13,12 +13,14 @@ use super::text::{CountsText, Derived, HeaderText};
 use super::tooltip::text_tip;
 use super::FileLayout;
 use super::{CommitDetailsPanel, PanelPressed, ParentSelected};
+use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::copy_button::copy_button;
+use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
-use gitmedussa_core::ChangeStatus;
+use gitmedussa_core::{ChangeStatus, RefKind};
 use gpui::{
-    div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, Context, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, ClickEvent, Context,
+    FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
 use std::ops::Range;
@@ -84,11 +86,102 @@ impl CommitDetailsPanel {
                     .overflow_y_scroll()
                     .child(author_row(shown, header))
                     .child(message_card(shown, derived))
+                    .children(self.labels_row(cx))
                     .child(self.grid(shown, header, cx)),
             )
             .child(counts_bar(&derived.counts))
             .child(self.files_area(shown, derived, cx))
             .into_any_element()
+    }
+
+    /// The row of the commit's labels under the message: a chip for each branch and tag. A
+    /// branch chip has a hide and a solo icon; a hidden one is dimmed and shows the closed eye.
+    /// `None` for a commit with no labels. The row wraps.
+    fn labels_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.labels().is_empty() {
+            return None;
+        }
+        let chips: Vec<AnyElement> = self
+            .labels()
+            .iter()
+            .enumerate()
+            .map(|(i, (label, hidden))| {
+                let branch = matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch);
+                let hidden = *hidden;
+                let icon_button = |id: &'static str, which: Icon, tip: &'static str| {
+                    div()
+                        .id((id, i))
+                        .debug_selector(move || format!("{id}-{i}"))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(18.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme::chip()))
+                        .tooltip(text_tip(tip.into()))
+                        .child(icon(which, 13., 1.8, theme::muted()))
+                };
+                let (hide_icon, hide_tip) = if hidden {
+                    (Icon::EyeClosed, "Show in the graph")
+                } else {
+                    (Icon::Eye, "Hide from the graph")
+                };
+                let for_hide = label.clone();
+                let for_solo = label.clone();
+                div()
+                    .debug_selector(move || format!("details-label-{i}"))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .h(px(24.))
+                    .pl(px(8.))
+                    .pr(px(if branch { 3. } else { 8. }))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme::border())
+                    .bg(theme::chip())
+                    .text_size(px(11.5))
+                    .when(hidden, |chip| chip.opacity(0.6))
+                    .child(div().max_w(px(220.)).truncate().child(label.name.clone()))
+                    .when(branch, |chip| {
+                        chip.child(
+                            icon_button("details-label-hide", hide_icon, hide_tip).on_click(
+                                cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(if hidden {
+                                        BranchCommand::Show(for_hide.clone())
+                                    } else {
+                                        BranchCommand::Hide(for_hide.clone())
+                                    })
+                                }),
+                            ),
+                        )
+                        .child(
+                            icon_button("details-label-solo", Icon::Solo, "Show only this branch")
+                                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(BranchCommand::Solo(for_solo.clone()))
+                                })),
+                        )
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            div()
+                .debug_selector(|| "details-labels".into())
+                .flex()
+                .flex_wrap()
+                .flex_none()
+                .gap(px(6.))
+                .mx(px(PAD))
+                .mt(px(10.))
+                .children(chips)
+                .into_any_element(),
+        )
     }
 
     /// The mockup's grid of labelled values: id, parents, author, date.

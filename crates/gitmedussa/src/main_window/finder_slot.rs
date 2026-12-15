@@ -104,6 +104,10 @@ impl MainView {
                 .shown()
                 .and_then(|page| page.graph.as_ref())
                 .is_some_and(|graph| graph.read(cx).selected_commit_id().is_some()),
+            branches_hidden: self
+                .shown()
+                .and_then(|page| page.graph.as_ref())
+                .is_some_and(|graph| graph.read(cx).hidden_count() > 0),
             diff: self.diff_choices.get(),
             files: self.panel_choices(cx).details.file_layout,
         }
@@ -121,9 +125,9 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The About dialog holds the keyboard and the keys that open the finder do nothing behind
-        // it, as the window's other keys do nothing behind the finder.
-        if self.about_is_open() {
+        // The About dialog and the hidden-commit dialog hold the keyboard and the keys that open
+        // the finder do nothing behind them, as the window's other keys do nothing behind the finder.
+        if self.about_is_open() || self.hidden_dialog().is_some() {
             return;
         }
         self.close_file_menu(window, cx);

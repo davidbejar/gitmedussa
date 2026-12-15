@@ -7,13 +7,14 @@ use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
     unix_now, ColumnsSettled, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection,
-    SelectionChanged,
+    SelectionChanged, VisibilityChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
 use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
+use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileHistoryRequested, FileSelected, FilesArrived, PanelPressed,
     ParentSelected,
@@ -30,7 +31,7 @@ use futures::StreamExt;
 use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
     DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
-    LoadOptions, ObjectId, RunOrigin,
+    LoadOptions, ObjectId, RefKind, RunOrigin,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Subscription, Task, Window, WindowHandle,
@@ -703,6 +704,34 @@ fn start_status_read(main: &mut MainView, id: PageId, cx: &mut Context<MainView>
 
 /// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
 /// back to the graph. What it listens to goes into `subscriptions`.
+/// Gives `panel` the branches and tags that point at the commit `graph` has selected, with
+/// whether each is hidden; none when no commit is selected.
+fn feed_labels(
+    graph: &Entity<GraphView>,
+    panel: &Entity<crate::shell::commit_details::CommitDetailsPanel>,
+    cx: &mut gpui::App,
+) {
+    let labels: Vec<(gitmedussa_core::GitRef, bool)> = {
+        let graph = graph.read(cx);
+        match graph.selected_commit_id() {
+            Some(id) => graph
+                .refs()
+                .iter()
+                .filter(|r| {
+                    r.target == id
+                        && matches!(
+                            r.kind,
+                            RefKind::LocalBranch | RefKind::RemoteBranch | RefKind::Tag
+                        )
+                })
+                .map(|r| (r.clone(), graph.is_hidden(r)))
+                .collect(),
+            None => Vec::new(),
+        }
+    };
+    panel.update(cx, |panel, cx| panel.set_labels(labels, cx));
+}
+
 fn connect_details(
     id: PageId,
     panels: &PagePanels,
@@ -727,6 +756,7 @@ fn connect_details(
             }
             // A note of the commit shown before goes with it.
             noted.update(cx, |panel, cx| panel.set_note(None, cx));
+            feed_labels(graph, &noted, cx);
             if let Some(page) = main.page_mut(id) {
                 page.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
             }
@@ -787,6 +817,31 @@ fn connect_details(
             }
         },
     ));
+    // The labels of the commit shown follow what the graph hides, and the chips' icons act on it.
+    let label_panel = panels.details.clone();
+    subscriptions.push(
+        cx.subscribe(graph, move |_, graph, _: &VisibilityChanged, cx| {
+            feed_labels(&graph, &label_panel, cx)
+        }),
+    );
+    let acted = graph.clone();
+    subscriptions.push(
+        cx.subscribe(&panels.details, move |_, _, command: &BranchCommand, cx| {
+            crate::shell::branch_visibility::apply(&acted, command, cx)
+        }),
+    );
+    // New refs (a refresh, a load that ends) change which branches and tags point at the commit
+    // shown: the chips are made again when the refs' version moved, not on every batch.
+    let refs_fed = Rc::new(std::cell::Cell::new(graph.read(cx).refs_version()));
+    let refs_graph = graph.clone();
+    let refs_panel = panels.details.clone();
+    subscriptions.push(cx.subscribe(graph, move |_, _, _: &GraphEvent, cx| {
+        let version = refs_graph.read(cx).refs_version();
+        if version != refs_fed.get() {
+            refs_fed.set(version);
+            feed_labels(&refs_graph, &refs_panel, cx);
+        }
+    }));
     // After a rebuild that kept the selected commit, the rows the panel holds are taken again
     // from the new graph; the commit is not asked for again.
     let moved = graph.clone();
