@@ -121,11 +121,20 @@ impl HiddenRefs {
 
     /// Forgets the hidden branches that are not among `refs` (deleted since). True when one was.
     pub fn retain_listed(&mut self, refs: &[GitRef]) -> bool {
+        if self.names.is_empty() {
+            return false;
+        }
         let before = self.names.len();
-        self.names.retain(|(kind, name)| {
-            refs.iter()
-                .any(|r| r.kind == *kind && r.name.as_str() == name.as_str())
-        });
+        // Sorted once, then a lookup per hidden name: not a scan of the refs per name, which a
+        // solo over thousands of branches makes quadratic.
+        let mut listed: Vec<(RefKind, &str)> = refs
+            .iter()
+            .filter(|r| HiddenRefs::can_hide(r))
+            .map(|r| (r.kind, r.name.as_str()))
+            .collect();
+        listed.sort_unstable();
+        self.names
+            .retain(|(kind, name)| listed.binary_search(&(*kind, name.as_str())).is_ok());
         self.names.len() != before
     }
 
