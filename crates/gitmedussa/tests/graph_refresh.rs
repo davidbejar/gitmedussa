@@ -795,3 +795,20 @@ fn a_click_on_a_frozen_row_wins_over_the_selection_of_several_from_before(cx: &m
         Some(Selection::Commit(157))
     );
 }
+
+#[gpui::test]
+fn a_jump_while_frozen_wins_over_the_selection_of_several_from_before(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    t.click_row(152, false);
+    t.click_row(155, true);
+    let tx = freeze_at_150_without_rest(&mut t);
+    let g = t.graph.clone();
+    t.cx.update(|window, cx| g.update(cx, |g, cx| g.select_commit_id(&oid(250), window, cx)));
+    send_rest(&tx);
+    t.cx.run_until_parked();
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        Some(Selection::Commit(250))
+    );
+}
