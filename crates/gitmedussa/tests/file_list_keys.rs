@@ -64,7 +64,7 @@ fn with_a_diff_open_the_arrows_and_j_and_k_move_between_files_and_the_diff_follo
     assert_eq!(rig.selected_file(cx), Some(1));
     cx.simulate_keystrokes("k");
     assert_eq!(rig.selected_file(cx), Some(0));
-    assert_eq!(rig.log().file_count(), 4);
+    assert_eq!(rig.log().file_count(), 5);
     assert!(list_has_keys(&rig, cx), "the list keeps the keys");
     cx.simulate_keystrokes("up");
     assert_eq!(rig.selected_file(cx), Some(0), "it stops at the first file");

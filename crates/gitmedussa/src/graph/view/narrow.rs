@@ -155,12 +155,7 @@ impl GraphView {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _window, cx| this.settle_columns(cx)),
             )
-            .on_action(cx.listener(Self::select_next))
-            .on_action(cx.listener(Self::select_previous))
-            .on_action(cx.listener(Self::select_first))
-            .on_action(cx.listener(Self::select_last))
-            .on_action(cx.listener(Self::select_page_up))
-            .on_action(cx.listener(Self::select_page_down))
+            .on_action(cx.listener(Self::jump))
             .on_action(cx.listener(
                 |this: &mut Self, _: &CloseOpenDiff, _window: &mut Window, cx| {
                     if this.narrow {

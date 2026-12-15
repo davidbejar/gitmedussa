@@ -25,6 +25,7 @@ pub mod text;
 pub(crate) mod tooltip;
 mod view;
 
+use super::file_list::{next_file_row, FileList, FileListUsed};
 use super::file_menu::FileMenuRequested;
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
@@ -134,6 +135,46 @@ impl EventEmitter<FileSelected> for CommitDetailsPanel {}
 impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
 impl EventEmitter<FilesArrived> for CommitDetailsPanel {}
 impl EventEmitter<FileMenuRequested> for CommitDetailsPanel {}
+impl EventEmitter<FileListUsed> for CommitDetailsPanel {}
+
+impl FileList for CommitDetailsPanel {
+    fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
+    }
+
+    fn mark_step(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
+        let layout = self.choices.file_layout;
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        let Files::Listed { listing, .. } = &shown.files else {
+            return false;
+        };
+        let from = shown
+            .selected_file
+            .and_then(|index| rows::row_of_file(layout, listing, index));
+        let is_file = |row: usize| rows::file_of_row(layout, listing, row).is_some();
+        let Some(row) = next_file_row(rows::row_count(layout, listing), from, delta, is_file)
+        else {
+            return false;
+        };
+        let Some(index) = rows::file_of_row(layout, listing, row) else {
+            return false;
+        };
+        let moved = shown.selected_file != Some(index);
+        shown.selected_file = Some(index);
+        self.files_scroll
+            .scroll_to_item(row, ScrollStrategy::Nearest);
+        cx.notify();
+        moved
+    }
+
+    fn open_marked(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.shown.as_ref().and_then(|shown| shown.selected_file) {
+            self.select_file(index, cx);
+        }
+    }
+}
 impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {

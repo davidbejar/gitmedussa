@@ -49,18 +49,31 @@ mod searching;
 /// views of its repositories: they are one choice for the whole window, not one per repository.
 pub(crate) type SharedColumns = Rc<Cell<Chosen>>;
 
-actions!(
-    graph_view,
-    [
-        SelectPrevious,
-        SelectNext,
-        SelectFirst,
-        SelectLast,
-        SelectPageUp,
-        SelectPageDown,
-        CloseOpenDiff
-    ]
-);
+actions!(graph_view, [CloseOpenDiff]);
+
+/// A key that moves the selection over the list rows. One action with data for all of them, so
+/// that the view registers one listener for the six keys: every listener is an allocation in
+/// every frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = graph_view, no_json)]
+pub struct MoveSelection(pub Jump);
+
+/// Where a [`MoveSelection`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jump {
+    /// The row above (newer).
+    Previous,
+    /// The row below (older).
+    Next,
+    /// The first row.
+    First,
+    /// The last row.
+    Last,
+    /// A page up.
+    PageUp,
+    /// A page down.
+    PageDown,
+}
 
 /// The key that selects the first row of the graph besides Home: Cmd+Up on macOS, Ctrl+Home
 /// elsewhere (DES-0139).
@@ -82,17 +95,20 @@ const LAST_ROW_KEY: &str = if cfg!(target_os = "macos") {
 /// beside the one-column graph or, in the full graph, clears the selection. Call once at start-up
 /// (and in tests).
 pub fn bind_keys(cx: &mut App) {
+    // The keys of the file lists and the diff's Left key travel with the graph's: every window
+    // that binds one needs the other.
+    crate::shell::file_list::bind_keys(cx);
     cx.bind_keys([
-        KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
-        KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
-        KeyBinding::new("k", SelectPrevious, Some(KEY_CONTEXT)),
-        KeyBinding::new("j", SelectNext, Some(KEY_CONTEXT)),
-        KeyBinding::new("home", SelectFirst, Some(KEY_CONTEXT)),
-        KeyBinding::new(FIRST_ROW_KEY, SelectFirst, Some(KEY_CONTEXT)),
-        KeyBinding::new("end", SelectLast, Some(KEY_CONTEXT)),
-        KeyBinding::new(LAST_ROW_KEY, SelectLast, Some(KEY_CONTEXT)),
-        KeyBinding::new("pageup", SelectPageUp, Some(KEY_CONTEXT)),
-        KeyBinding::new("pagedown", SelectPageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("up", MoveSelection(Jump::Previous), Some(KEY_CONTEXT)),
+        KeyBinding::new("down", MoveSelection(Jump::Next), Some(KEY_CONTEXT)),
+        KeyBinding::new("k", MoveSelection(Jump::Previous), Some(KEY_CONTEXT)),
+        KeyBinding::new("j", MoveSelection(Jump::Next), Some(KEY_CONTEXT)),
+        KeyBinding::new("home", MoveSelection(Jump::First), Some(KEY_CONTEXT)),
+        KeyBinding::new(FIRST_ROW_KEY, MoveSelection(Jump::First), Some(KEY_CONTEXT)),
+        KeyBinding::new("end", MoveSelection(Jump::Last), Some(KEY_CONTEXT)),
+        KeyBinding::new(LAST_ROW_KEY, MoveSelection(Jump::Last), Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", MoveSelection(Jump::PageUp), Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", MoveSelection(Jump::PageDown), Some(KEY_CONTEXT)),
         KeyBinding::new("escape", CloseOpenDiff, Some(KEY_CONTEXT)),
     ]);
 }
@@ -1251,38 +1267,16 @@ impl GraphView {
         self.summary_stale = false;
     }
 
-    fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_selection(1, cx);
-    }
-
-    fn select_previous(
-        &mut self,
-        _: &SelectPrevious,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.move_selection(-1, cx);
-    }
-
-    fn select_first(&mut self, _: &SelectFirst, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_selection_to(Move::First, cx);
-    }
-
-    fn select_last(&mut self, _: &SelectLast, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_selection_to(Move::Last, cx);
-    }
-
-    fn select_page_up(&mut self, _: &SelectPageUp, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_selection(-self.page_rows(), cx);
-    }
-
-    fn select_page_down(
-        &mut self,
-        _: &SelectPageDown,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.move_selection(self.page_rows(), cx);
+    /// A [`MoveSelection`] key.
+    fn jump(&mut self, jump: &MoveSelection, _window: &mut Window, cx: &mut Context<Self>) {
+        match jump.0 {
+            Jump::Previous => self.move_selection(-1, cx),
+            Jump::Next => self.move_selection(1, cx),
+            Jump::First => self.move_selection_to(Move::First, cx),
+            Jump::Last => self.move_selection_to(Move::Last, cx),
+            Jump::PageUp => self.move_selection(-self.page_rows(), cx),
+            Jump::PageDown => self.move_selection(self.page_rows(), cx),
+        }
     }
 
     /// The rows of the list for `range` (list indices). `scale` is the window's scale factor.
@@ -1527,12 +1521,7 @@ impl GraphView {
             .flex_col()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(Self::select_next))
-            .on_action(cx.listener(Self::select_previous))
-            .on_action(cx.listener(Self::select_first))
-            .on_action(cx.listener(Self::select_last))
-            .on_action(cx.listener(Self::select_page_up))
-            .on_action(cx.listener(Self::select_page_down))
+            .on_action(cx.listener(Self::jump))
             .on_action(
                 cx.listener(|this, _: &CloseOpenDiff, window, cx| this.clear_selection(window, cx)),
             )

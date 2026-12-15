@@ -1,6 +1,7 @@
 //! The main window.
 
 mod about_slot;
+pub(crate) mod file_list_keys;
 mod file_menu_slot;
 mod finder_slot;
 mod hidden_dialog_slot;
@@ -48,6 +49,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+use crate::shell::file_list::HandOver;
 pub(crate) use file_menu_slot::connect_file_menus;
 pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
@@ -1626,6 +1628,9 @@ impl Render for MainView {
                 let open = this.left_panel_open(cx);
                 this.set_left_panel_open(!open, cx);
             }))
+            .on_action(
+                cx.listener(|this, hand: &HandOver, window, cx| this.hand_over(hand.0, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleDetailsPanel, _window, cx| {
                 let open = this.right_panel_open();
                 this.set_right_panel_open(!open, cx);
