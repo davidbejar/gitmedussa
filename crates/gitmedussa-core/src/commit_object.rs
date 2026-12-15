@@ -878,6 +878,7 @@ mod tests {
         );
     }
 
+    /// `Name <>` gives no address: an empty email is no email.
     #[test]
     fn a_trailer_without_an_email_still_names_someone() {
         assert_eq!(
@@ -887,7 +888,7 @@ mod tests {
             [
                 person("Ada Lovelace", None),
                 person("only@mail", Some("only@mail")),
-                person("Bea", Some("")),
+                person("Bea", None),
             ]
         );
     }
