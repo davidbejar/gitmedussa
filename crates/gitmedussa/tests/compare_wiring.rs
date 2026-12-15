@@ -340,3 +340,50 @@ fn with_the_labels_column_open_every_selected_row_is_washed_across_the_whole_wid
     }
     assert!(cx.debug_bounds("narrow-row-3-selected").is_none());
 }
+
+#[gpui::test]
+fn a_comparisons_late_answer_changes_nothing_once_one_commit_is_selected_again(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let (compared, _) = compares(&rig)[0];
+    click(cx, "graph-row-3");
+    rig.details_reply(cx, compared, DetailsReply::Ends(ends()));
+    rig.details_reply(cx, compared, DetailsReply::NoDifferences);
+    rig.details_reply(cx, compared, DetailsReply::FilesFinal(files(true)));
+    let (id, comparison, loading) = rig.panel.read_with(cx, |p, _| {
+        let shown = p.shown().expect("a commit is shown");
+        (
+            shown.summary.id,
+            shown.comparison.is_some(),
+            matches!(shown.files, gitmedussa::Files::Loading),
+        )
+    });
+    assert_eq!(id, oid(3));
+    assert!(!comparison);
+    assert!(loading, "the commit's own list is still awaited");
+}
+
+#[gpui::test]
+fn the_same_ends_with_another_count_before_the_first_answer_keep_waiting_for_that_answer(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let (first, _) = compares(&rig)[0];
+    cmd_click(cx, "graph-row-4");
+    assert_eq!(compares(&rig).len(), 1, "nothing asked again");
+    rig.details_reply(cx, first, DetailsReply::NoDifferences);
+    let (count, none) = rig.panel.read_with(cx, |p, _| {
+        let shown = p.shown().expect("a comparison is shown");
+        (
+            shown.comparison.as_ref().map(|c| c.count),
+            matches!(shown.files, gitmedussa::Files::NoDifferences),
+        )
+    });
+    assert_eq!(count, Some(3));
+    assert!(none, "the first answer is the one shown");
+}
