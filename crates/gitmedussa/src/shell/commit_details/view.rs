@@ -7,7 +7,7 @@
 //! column cannot hold 20,000 file rows without drawing them all.)
 
 use super::glyph::{folder_icon, status_glyph};
-use super::model::{Files, Shown, FILES_STOPPED};
+use super::model::{Compared, Files, Shown, FILES_STOPPED};
 use super::rows::{self, BadgeText, FileRowText, RowText};
 use super::text::{CountsText, Derived, HeaderText};
 use super::tooltip::text_tip;
@@ -85,6 +85,88 @@ impl CommitDetailsPanel {
                     .child(author_row(shown, header))
                     .child(message_card(shown, derived))
                     .child(self.grid(shown, header, cx)),
+            )
+            .child(counts_bar(&derived.counts))
+            .child(self.files_area(shown, derived, cx))
+            .into_any_element()
+    }
+
+    /// The panel with a comparison of several commits selected: the heading, the stash note when
+    /// there is one, the newest end, an arrow, the oldest end, then the files as for a commit.
+    /// `headers` are the newest end's strings and the oldest's.
+    pub(super) fn compare_view(
+        &mut self,
+        shown: &Shown,
+        compared: &Compared,
+        headers: [&HeaderText; 2],
+        derived: &Derived,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let [newest, oldest] = headers;
+        div()
+            .debug_selector(|| "commit-details".into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.emit(PanelPressed)),
+            )
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .debug_selector(|| "details-compare-heading".into())
+                    .flex()
+                    .items_center()
+                    .flex_none()
+                    .h(px(44.))
+                    .pl(px(PAD))
+                    .pr(px(crate::shell::right_panel::HEADER_END))
+                    .border_b_1()
+                    .border_color(theme::border())
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::text())
+                    .child(compared.heading()),
+            )
+            .when_some(shown.stash_note(), |panel, note| {
+                panel.child(
+                    div()
+                        .debug_selector(|| "details-compare-stash-note".into())
+                        .flex_none()
+                        .px(px(PAD))
+                        .pt(px(6.))
+                        .text_size(px(12.))
+                        .text_color(theme::muted())
+                        .child(note),
+                )
+            })
+            .when_some(self.note, |panel, note| panel.child(note_line(note)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(px(2.))
+                    .py(px(10.))
+                    .child(end_line(
+                        "details-compare-newest",
+                        newest,
+                        &shown.summary.subject,
+                    ))
+                    .child(
+                        div()
+                            .debug_selector(|| "details-compare-arrow".into())
+                            .pl(px(PAD + 22.))
+                            .text_size(px(12.))
+                            .text_color(theme::muted())
+                            .child("\u{2191}"),
+                    )
+                    .child(end_line(
+                        "details-compare-oldest",
+                        oldest,
+                        &compared.oldest.subject,
+                    )),
             )
             .child(counts_bar(&derived.counts))
             .child(self.files_area(shown, derived, cx))
@@ -486,6 +568,60 @@ fn header_bar(header: &HeaderText) -> impl IntoElement {
         .child(
             div()
                 .debug_selector(|| "details-relative-date".into())
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(theme::muted())
+                .child(header.relative.clone()),
+        )
+}
+
+/// One end of a comparison on one line: the short id, a small avatar, the first line of the
+/// message and the date.
+fn end_line(
+    selector: &'static str,
+    header: &HeaderText,
+    subject: &SharedString,
+) -> impl IntoElement {
+    div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(PAD))
+        .h(px(26.))
+        .child(
+            div()
+                .flex_none()
+                .font_family(theme::MONO)
+                .text_size(px(12.))
+                .text_color(theme::text())
+                .child(header.short_id.clone()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(18.))
+                .rounded_full()
+                .bg(gpui::rgb(header.avatar))
+                .text_color(gpui::white())
+                .text_size(px(9.))
+                .font_weight(FontWeight::BOLD)
+                .child(header.initials.clone()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(theme::text())
+                .child(subject.clone()),
+        )
+        .child(
+            div()
                 .flex_none()
                 .text_size(px(12.))
                 .text_color(theme::muted())

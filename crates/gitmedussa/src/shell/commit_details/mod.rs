@@ -115,6 +115,9 @@ pub struct CommitDetailsPanel {
     menu_mark: Option<usize>,
     /// The file row under the pointer: it shows the history icon.
     hovered_row: Option<usize>,
+    /// The strings of the oldest end's line while a comparison is shown (the newest end's are
+    /// `header`).
+    oldest_header: Option<HeaderText>,
 }
 
 impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
@@ -137,6 +140,7 @@ impl CommitDetailsPanel {
             note: None,
             menu_mark: None,
             hovered_row: None,
+            oldest_header: None,
         }
     }
 
@@ -173,6 +177,7 @@ impl CommitDetailsPanel {
         cx: &mut Context<Self>,
     ) {
         self.show(newest, generation, now, cx);
+        self.oldest_header = Some(HeaderText::new(&oldest, now));
         if let Some(shown) = self.shown.take() {
             self.shown = Some(Shown::compare(shown.summary, oldest, count, generation));
         }
@@ -341,7 +346,18 @@ impl Render for CommitDetailsPanel {
         // handlers that borrow the panel.
         match (self.shown.take(), self.header.take(), self.derived.take()) {
             (Some(shown), Some(header), Some(derived)) => {
-                let element = self.details_view(&shown, &header, &derived, window, cx);
+                let element = match (&shown.comparison, self.oldest_header.take()) {
+                    (Some(compared), Some(oldest)) => {
+                        let element =
+                            self.compare_view(&shown, compared, [&header, &oldest], &derived, cx);
+                        self.oldest_header = Some(oldest);
+                        element
+                    }
+                    (_, oldest) => {
+                        self.oldest_header = oldest;
+                        self.details_view(&shown, &header, &derived, window, cx)
+                    }
+                };
                 self.shown = Some(shown);
                 self.header = Some(header);
                 self.derived = Some(derived);

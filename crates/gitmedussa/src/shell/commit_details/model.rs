@@ -73,7 +73,7 @@ pub const STASH_UNTRACKED_NOTE: &str = "Untracked files of the stash are not com
 impl Compared {
     /// "Comparing 3 commits".
     pub fn heading(&self) -> String {
-        String::new()
+        format!("Comparing {} commits", self.count)
     }
 }
 
@@ -134,7 +134,19 @@ impl Shown {
     /// graph's flag, not the third parent, which an octopus merge has too) and that end, as the
     /// worker read it, saved untracked files; `None` otherwise.
     pub fn stash_note(&self) -> Option<&'static str> {
-        None
+        let compared = self.comparison.as_ref()?;
+        let Part::Ready(ends) = &compared.ends else {
+            return None;
+        };
+        let untracked = |is_stash: bool, end: &gitmedussa_core::Result<_>| {
+            is_stash
+                && end
+                    .as_ref()
+                    .is_ok_and(|end: &gitmedussa_core::CompareEnd| end.third_parent.is_some())
+        };
+        (untracked(self.summary.is_stash, &ends.newest)
+            || untracked(compared.oldest.is_stash, &ends.oldest))
+        .then_some(STASH_UNTRACKED_NOTE)
     }
 
     /// Takes in one reply of the worker. True when something changed. A reply of another
