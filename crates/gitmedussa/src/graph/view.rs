@@ -709,6 +709,29 @@ impl GraphView {
         Some(summary)
     }
 
+    /// The lane colour (`0xRRGGBB`) the graph draws each commit of `wanted` in, as the rows shown
+    /// now lay it out; a commit that is not loaded, is hidden or reached by no ref is not in the
+    /// answer. One pass over the loaded ids and one single-row lane replay per commit found
+    /// (the rows ascending, so the replay goes on from the last): meant to be asked when the
+    /// blame's commits or the graph's rows change, never per frame.
+    pub fn lane_colours_of(
+        &mut self,
+        wanted: &std::collections::HashSet<gitmedussa_core::ObjectId>,
+    ) -> std::collections::HashMap<gitmedussa_core::ObjectId, u32> {
+        let mut colours = std::collections::HashMap::with_capacity(wanted.len());
+        let Some(session) = self.session.as_mut() else {
+            return colours;
+        };
+        let (store, layout) = session.parts();
+        for (row, id) in store.rows_of_commits(wanted) {
+            layout.fill_window(row..row + 1, &mut self.summary_window);
+            if let Some(node) = self.summary_window.get(0) {
+                colours.insert(id, theme::lane_rgb(node.node_color));
+            }
+        }
+        colours
+    }
+
     /// Looks again for the parents of `summary` that were not found, among the rows loaded since.
     /// True when one was found.
     pub fn resolve_parents(&self, summary: &mut CommitSummary) -> bool {
