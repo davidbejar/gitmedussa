@@ -28,7 +28,21 @@ The co-authors are not part of the history that is loaded.
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0), package 6.
+
+- The tooltip over an avatar shows "Author: name" at once, and "Co-authors: a, b" (names only, comma
+  separated) under it when the commit has co-authors. The co-authors are read after the tooltip shows,
+  through the core's `PeekReader`, and never loaded with the history. An answer for a commit that is no
+  longer hovered is dropped. A message the reader cut short, an absent answer and an error show the author
+  line alone.
+- The details panel has a "Co-authors" line under "Author", laid out as the author line is, for a single
+  selected commit with co-authors (`CommitDetailsPanel::set_co_authors`,
+  `crates/gitmedussa/src/shell/commit_details/mod.rs`). A comparison of several commits shows none and asks
+  for none.
+- The reader answers one commit at a time, so the details panel and the tooltip share it through an arbiter
+  (`crates/gitmedussa/src/graph/peeks.rs`): one request at a time, never superseding the panel's read in
+  flight, each answer routed to the one that asked.
+- Tests: `tests/graph_hover.rs`, `tests/details_co_authors.rs`, and the real `git` in `tests/hover_real.rs`.
 
 ## Related
 

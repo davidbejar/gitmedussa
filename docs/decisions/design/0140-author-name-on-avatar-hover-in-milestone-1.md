@@ -26,7 +26,21 @@ Built in iteration 6 (version 0.6.0); the design was decided in the interview of
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0), package 6.
+
+- Resting the pointer on an avatar of the graph, for 500 ms (GPUI's own tooltip delay), shows a tooltip
+  "Author: name" beside the pointer. It follows the pointer to the avatar of another row at once while it
+  is shown, and goes when the pointer leaves, a button is pressed, the list scrolls, the rows change, the
+  labels or the hidden branches change, or the tab goes to the background. The code is
+  `crates/gitmedussa/src/graph/view/hover.rs` (`hover_move`, `hover_show`, `hover_tip`).
+- The author is drawn with the avatar's initials disc and the name, in the look of the graph's labels.
+- Merge dots, stash rows and the uncommitted row have no tooltip. The one-column graph's node is its
+  avatar, and shows the same tooltip.
+- The graph draws nothing more while nothing is hovered: the listeners are registered by the canvas that
+  already measures the view, and `tests/graph_alloc.rs` keeps its caps (the redraw costs two allocations
+  more than before, inside the slack).
+- Tests: `tests/graph_hover.rs` and `tests/graph_hover_narrow.rs`. Pixel painting of the tooltip is not
+  observable by the test platform and is not tested; its elements and their places are.
 
 ## Related
 

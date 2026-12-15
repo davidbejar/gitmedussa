@@ -170,3 +170,18 @@ fn closing_the_tab_ends_the_reader(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     assert_eq!(peek.log.dropped.get(), 1);
 }
+
+// ---- a tooltip does not wait in a tab that goes to the background -----------------------------
+
+#[gpui::test]
+fn the_tooltip_goes_when_another_tab_is_shown(cx: &mut gpui::TestAppContext) {
+    let (rig, peek, cx) = open_peek(cx);
+    rest_on_avatar(cx, 5);
+    assert!(rig.graph.read_with(cx, |g, _| g.tooltip_shown()));
+    peek.answer_last(cx, &[]);
+    rig.main.update(cx, |m, cx| {
+        m.open_repository(std::path::PathBuf::from("/work/other"), cx)
+    });
+    cx.run_until_parked();
+    assert!(!rig.graph.read_with(cx, |g, _| g.tooltip_shown()));
+}
