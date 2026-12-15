@@ -89,10 +89,10 @@ made no smaller than 1,000 by 600.
 
 | Edge | Default | Smallest | Largest | Notes |
 |---|---|---|---|---|
-| Branches panel (left) | 240 | 180 | 480 | |
-| Details panel (right) | 380 | 280 | 640 | The centre keeps at least 360 |
+| Branches panel (left) | 210 | 180 | 480 | |
+| Details panel (right) | 330 | 280 | 640 | The centre keeps at least 360 |
 | File history: the list of commits | 304 | 220 | 560 | The Diff or File view keeps at least 320 |
-| File history: the blame gutter | 216 | 140 | 400 | The code keeps at least 160. Below about 207 the "ago" is hidden. Shown only with blame on |
+| File history: the blame gutter | 248 | 140 | 400 | The code keeps at least 160. Below about 207 the "ago" is hidden. Shown only with blame on |
 | A collapsed panel's strip | 28 | 28 | 28 | |
 
 ### The graph's columns
@@ -112,15 +112,17 @@ message, the message and the author, the author and the date, and the date and t
 layout has three: labels and graph, graph and message, message and date. The two layouts keep their
 own widths.
 
-A double-click on a column edge resets the columns that edge moves:
+A double-click on a column edge resets the column to the left of that edge:
 
 | Double-click the edge after | It resets |
 |---|---|
-| the labels | the labels and the lanes |
+| the labels | the labels |
 | the lanes | the lanes |
-| the message | the author (the date, in the compact layout) |
-| the author | the author and the date |
-| the date | the date and the SHA |
+| the message | nothing (the message column has no width of its own) |
+| the author | the author |
+| the date | the date |
+
+The SHA column has no edge on its right, so it cannot be reset from an edge.
 
 A reset lanes column goes back to being sized from the history.
 

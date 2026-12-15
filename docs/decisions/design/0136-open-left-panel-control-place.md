@@ -1,12 +1,12 @@
-# DES-0136: Open: should the left panel's collapse control stay in the filter row?
+# DES-0136: Should the left panel's collapse control stay in the filter row?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Panels |
-| Applies from | Not decided |
+| Applies from | Version 0.5.1 (as built; unchanged) |
 
 ## Context
 
@@ -22,7 +22,11 @@ From the roadmap: "Keep, or move it to a row of its own (which costs a row of he
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Keep as built: the control stays at the right end of the filter row.
+
+## As built
+
+Holds as built in 0.5.1; nothing changes.
 
 ## Related
 

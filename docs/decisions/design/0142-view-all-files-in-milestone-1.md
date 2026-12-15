@@ -6,7 +6,7 @@
 | Date | 2026-12-13 |
 | Decided by | The maintainer |
 | Area | Panels |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | The second further feature iteration (version 0.7.0, [ADR-0127](../adr/0127-number-the-second-further-feature-iteration-0-7-0.md)) |
 
 ## Context
 

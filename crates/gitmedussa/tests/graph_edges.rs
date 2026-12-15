@@ -23,7 +23,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const WIDE: (f32, f32) = (1800., 900.);
-const COMPACT: (f32, f32) = (1280., 800.);
+/// 1200 less the default panels (210 and 330) leaves a centre of 660, under the 734 that six
+/// columns need.
+const COMPACT: (f32, f32) = (1200., 800.);
 
 /// The accent colour of the design, `#35d39a`.
 const ACCENT: u32 = 0x35d39a;
@@ -316,6 +318,69 @@ fn check_look(cx: &mut VisualTestContext, edges: &[Edge], why: &str) {
     }
 }
 
+/// The border colour of the design, `#2e333c`.
+const BORDER: u32 = 0x2e333c;
+
+/// The resting marks: the full-height 1 px lines in the border colour, as (left, width).
+fn resting_marks(cx: &mut VisualTestContext) -> Vec<(f32, f32)> {
+    let view = bounds(cx, "graph-view");
+    let (left, right) = (f32::from(view.left()), f32::from(view.right()));
+    let mut found = lines_of(cx, Hsla::from(gpui::rgb(BORDER)));
+    found.retain(|(l, w, _, _)| (w - 1.).abs() < 0.01 && *l >= left && *l <= right);
+    found.into_iter().map(|(l, w, _, _)| (l, w)).collect()
+}
+
+/// At rest every edge has a 1 px line in the border colour over the full height of the view, on
+/// the pixel left of the edge; the one under the pointer shows the accent line instead.
+fn check_resting_marks(cx: &mut VisualTestContext, edges: &[Edge], why: &str) {
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(point(px(2.), px(2.)), None, none);
+    cx.run_until_parked();
+    let marks = resting_marks(cx);
+    assert_eq!(marks.len(), edges.len(), "{why}: {marks:?}");
+    for edge in edges {
+        let middle = f32::from(bounds(cx, edge.strip).center().x);
+        assert!(
+            marks.iter().any(|(l, w, ..)| (l + w - middle).abs() < 0.01),
+            "{why}: {} has a line left of its edge at {middle}: {marks:?}",
+            edge.strip
+        );
+    }
+    let at = on_strip(cx, edges[1].strip);
+    cx.simulate_mouse_move(at, None, none);
+    cx.run_until_parked();
+    assert_eq!(
+        resting_marks(cx).len(),
+        edges.len() - 1,
+        "{why}: the edge under the pointer shows the accent line, not the resting one"
+    );
+    assert_eq!(lines_of(cx, hover_colour()).len(), 1, "{why}");
+}
+
+#[gpui::test]
+fn every_edge_of_the_wide_layout_shows_a_one_px_line_at_rest(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    check_resting_marks(cx, &WIDE_EDGES, "wide");
+}
+
+#[gpui::test]
+fn every_edge_of_the_compact_layout_shows_a_one_px_line_at_rest(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, COMPACT);
+    check_resting_marks(cx, &COMPACT_EDGES, "compact");
+}
+
+#[gpui::test]
+fn the_resting_lines_take_no_layout_width(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let cells = widths(cx, &WIDE_CELLS);
+    // The same widths as before this feature: the six columns share the centre as they did.
+    let slot = w(bounds(cx, "centre-slot"));
+    assert!(
+        (cells.iter().sum::<f32>() + 14. - slot).abs() < 0.6,
+        "{cells:?}"
+    );
+}
+
 #[gpui::test]
 fn each_edge_of_the_wide_layout_shows_a_two_px_accent_line_at_60_percent_under_the_pointer(
     cx: &mut TestAppContext,
@@ -362,63 +427,84 @@ fn while_an_edge_is_dragged_its_line_is_the_accent_colour_at_full_opacity(cx: &m
 
 // ---- a double-click puts the columns back -----------------------------------------------------------
 
-#[gpui::test]
-fn a_double_click_on_an_edge_of_the_wide_layout_puts_back_the_columns_it_moves(
-    cx: &mut TestAppContext,
+/// Drags every edge in `edges`, double-clicks it, and checks that the column to its left is back at
+/// its starting width and that no other column changed because of the double-click. The edge
+/// between the message and what follows has no resettable column on its left (the message column
+/// has no width of its own), so a double-click on it changes nothing.
+fn check_double_clicks(
+    cx: &mut VisualTestContext,
+    edges: &[Edge],
+    cells: &[&'static str],
+    left_of: &[Option<usize>],
 ) {
-    let (view, cx) = open_graph(cx, WIDE);
-    let start = widths(cx, &WIDE_CELLS);
-    for edge in WIDE_EDGES {
+    let start = widths(cx, cells);
+    for (edge, left) in edges.iter().zip(left_of) {
         let at = on_strip(cx, edge.strip);
-        let delta = push(edge.strip);
-        drag_to(cx, at, at.x + px(delta));
-        assert_ne!(widths(cx, &WIDE_CELLS), start, "{} moved", edge.strip);
+        drag_to(cx, at, at.x + px(push(edge.strip)));
+        let dragged = widths(cx, cells);
+        assert_ne!(dragged, start, "{} moved", edge.strip);
         let at = on_strip(cx, edge.strip);
         double_click(cx, at);
-        let after = widths(cx, &WIDE_CELLS);
-        for (i, (a, s)) in after.iter().zip(&start).enumerate() {
-            assert!(
-                (a - s).abs() < 0.6,
-                "{}: {} is {a}, was {s} at the start ({after:?})",
+        let after = widths(cx, cells);
+        match left {
+            Some(i) => assert!(
+                (after[*i] - start[*i]).abs() < 0.6,
+                "{}: {} is {}, was {} at the start",
                 edge.strip,
-                WIDE_CELLS[i]
-            );
+                cells[*i],
+                after[*i],
+                start[*i]
+            ),
+            None => assert_eq!(after, dragged, "{}: nothing is put back", edge.strip),
         }
-        assert_eq!(
-            saved_columns(&view, cx),
-            ColumnWidths::default(),
-            "{}: back to the defaults",
-            edge.strip
-        );
+        // Put everything back for the next edge: every column but the SHA has an edge on its
+        // right, and the message column has no width.
+        for other in edges {
+            let at = on_strip(cx, other.strip);
+            double_click(cx, at);
+        }
     }
 }
 
 #[gpui::test]
-fn a_double_click_in_the_compact_layout_puts_back_the_columns_it_moves(cx: &mut TestAppContext) {
-    let (view, cx) = open_graph(cx, COMPACT);
-    let start = widths(cx, &COMPACT_CELLS);
-    for edge in COMPACT_EDGES {
-        let at = on_strip(cx, edge.strip);
-        let delta = push(edge.strip);
-        drag_to(cx, at, at.x + px(delta));
-        assert_ne!(widths(cx, &COMPACT_CELLS), start, "{} moved", edge.strip);
-        let at = on_strip(cx, edge.strip);
-        double_click(cx, at);
-        let after = widths(cx, &COMPACT_CELLS);
-        for (a, s) in after.iter().zip(&start) {
-            assert!(
-                (a - s).abs() < 0.6,
-                "{}: {after:?} against {start:?}",
-                edge.strip
-            );
-        }
-        assert_eq!(
-            saved_columns(&view, cx),
-            ColumnWidths::default(),
-            "{}",
-            edge.strip
-        );
-    }
+fn a_double_click_on_an_edge_of_the_wide_layout_puts_back_the_column_left_of_it(
+    cx: &mut TestAppContext,
+) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    // Cells: branch-tag, graph, message, author, date, sha; edges sit after the first five.
+    check_double_clicks(
+        cx,
+        &WIDE_EDGES,
+        &WIDE_CELLS,
+        &[Some(0), Some(1), None, Some(3), Some(4)],
+    );
+}
+
+#[gpui::test]
+fn a_double_click_in_the_compact_layout_puts_back_the_column_left_of_the_edge(
+    cx: &mut TestAppContext,
+) {
+    let (_view, cx) = open_graph(cx, COMPACT);
+    check_double_clicks(
+        cx,
+        &COMPACT_EDGES,
+        &COMPACT_CELLS,
+        &[Some(0), Some(1), None],
+    );
+}
+
+#[gpui::test]
+fn a_double_click_on_an_edge_leaves_the_column_on_its_right_as_dragged(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    // Drag the edge after the author column: the author and the date change.
+    let at = on_strip(cx, AUTHOR_DATE.strip);
+    drag_to(cx, at, at.x + px(25.));
+    let dragged = widths(cx, &WIDE_CELLS);
+    let at = on_strip(cx, AUTHOR_DATE.strip);
+    double_click(cx, at);
+    let after = widths(cx, &WIDE_CELLS);
+    assert_ne!(after[3], dragged[3], "the author went back");
+    assert_eq!(after[4], dragged[4], "the date, on its right, stays");
 }
 
 #[gpui::test]
@@ -507,8 +593,12 @@ fn a_double_click_that_began_beside_the_strip_or_on_another_one_resets_nothing(
         after, moved,
         "the control: a double-click on the strip resets"
     );
-    assert_eq!((after.author, after.date), (None, None));
-    assert_eq!((after.labels, after.sha), (moved.labels, moved.sha));
+    // Only the column left of the edge goes back: the author, not the date.
+    assert_eq!(after.author, None);
+    assert_eq!(
+        (after.labels, after.date, after.sha),
+        (moved.labels, moved.date, moved.sha)
+    );
 }
 
 #[gpui::test]
@@ -736,12 +826,13 @@ fn a_release_anywhere_ends_the_drag_and_writes_once(cx: &mut TestAppContext) {
 fn a_double_click_saves_the_defaults_once(cx: &mut TestAppContext) {
     let dir = TempDir::new("edges-reset");
     let (view, cx, count) = open_saving(cx, WIDE, &dir);
-    let at = on_strip(cx, LABELS_GRAPH.strip);
+    // The edge after the message column changes the author column alone.
+    let at = on_strip(cx, MESSAGE_AUTHOR.strip);
     drag_to(cx, at, at.x - px(40.));
     pass_the_pause(cx);
     assert_eq!(writes(&count), 1);
-    assert!(file_columns(&dir).labels.is_some());
-    let at = on_strip(cx, LABELS_GRAPH.strip);
+    assert!(file_columns(&dir).author.is_some());
+    let at = on_strip(cx, AUTHOR_DATE.strip);
     double_click(cx, at);
     assert_eq!(writes(&count), 1, "the pause comes first");
     pass_the_pause(cx);
@@ -800,21 +891,19 @@ fn the_compact_and_the_wide_layout_keep_their_own_widths(cx: &mut TestAppContext
         (wide.date, wide.sha),
         "the wide widths stay"
     );
-    // A reset in the compact layout puts back only the compact column.
+    // The edge before the compact date column has no column of its own on its left (the message
+    // column), so a double-click there puts nothing back.
     let at = on_strip(cx, COMPACT_EDGES[2].strip);
     double_click(cx, at);
-    let after = saved_columns(&view, cx);
-    assert_eq!(after.meta, None);
-    assert_eq!((after.date, after.sha), (wide.date, wide.sha));
-    // And a reset in the wide layout leaves the compact one.
-    let at = on_strip(cx, COMPACT_EDGES[2].strip);
-    drag_to(cx, at, at.x - px(30.));
+    assert_eq!(saved_columns(&view, cx), both);
+    // And a reset in the wide layout puts back the date column (left of the edge) and leaves the
+    // SHA and the compact one.
     cx.simulate_resize(size(px(WIDE.0), px(WIDE.1)));
     cx.run_until_parked();
     let at = on_strip(cx, DATE_SHA.strip);
     double_click(cx, at);
     let last = saved_columns(&view, cx);
-    assert_eq!((last.date, last.sha), (None, None));
+    assert_eq!((last.date, last.sha), (None, wide.sha));
     assert!(last.meta.is_some(), "the compact width stays");
 }
 

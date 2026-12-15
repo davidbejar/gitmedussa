@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2026-12-15) |
+| Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Interaction |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -18,15 +18,15 @@ The record names no alternatives.
 
 ## Decision
 
-Milestone 1 gets arrow keys that move between the files of a commit.
+In the file list of a commit, a stash, the uncommitted changes and a comparison, Up and Down (and J and K) move between the files, and Enter opens a file. The file list keeps the keys after Enter, so Up and Down also switch the open diff. Right or Tab hands the keys to the diff, and Left hands them back to the file list. Left or Esc in the file list goes back to the graph.
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
 
 ## As built
 
-Not built.
+Not built yet.
 
 ## Related
 

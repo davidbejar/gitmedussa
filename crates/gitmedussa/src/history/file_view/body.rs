@@ -287,7 +287,8 @@ impl FileView {
             // row, and not inside the lines that do.
             .children(strip.map(|StripInputs { sizes, room }| {
                 let divider =
-                    Divider::new("blame-divider", &sizes, BLAME_GUTTER, Side::Left, gutter_w);
+                    Divider::new("blame-divider", &sizes, BLAME_GUTTER, Side::Left, gutter_w)
+                        .resting_line();
                 match room {
                     Some(room) => divider.room(room),
                     None => divider,

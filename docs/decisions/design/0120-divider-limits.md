@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0130](0130-open-blame-gutter-default-width.md), [DES-0131](0131-open-edge-double-click-resets-both.md) and [DES-0148](0148-open-default-window-layout.md) |
 | Date | 2026-12-12 |
 | Decided by | The maintainer |
 | Area | Layout |
@@ -30,9 +30,10 @@ The numbers, in points: left panel default 240, minimum 180, maximum 480; right 
 
 ## Related
 
+- Amended on 2026-12-15 by [DES-0130](0130-open-blame-gutter-default-width.md) (gutter default 248), [DES-0131](0131-open-edge-double-click-resets-both.md) (a double click on a graph edge resets only the left column) and [DES-0148](0148-open-default-window-layout.md) (default panels 210 and 330).
 - [DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)
 - [DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md)
-- [DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md)
-- [DES-0130: Open: should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md)
+- [DES-0131: Should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md)
+- [DES-0130: Should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1: decisions of 2026-12-12", row "Limits". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

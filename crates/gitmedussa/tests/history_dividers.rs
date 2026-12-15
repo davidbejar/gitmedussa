@@ -12,7 +12,7 @@ use file_view_common::*;
 use gitmedussa::{HistoryView, ViewKind, SAVE_PAUSE};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
-use gpui::{point, px, size, Pixels, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Hsla, Modifiers, Pixels, TestAppContext, VisualTestContext};
 use session_common::{counting_writer, writes, TempDir};
 use std::time::Duration;
 
@@ -188,10 +188,10 @@ fn a_narrow_window_shows_less_and_keeps_the_saved_width(cx: &mut TestAppContext)
     let (fv, cx) = open_fv(cx, ViewKind::Diff);
     set_saved(&fv, cx, layout_with(LayoutKey::HistoryList, 500.));
     assert_eq!(width(cx, LIST), 500.);
-    // 860 less the left panel (240) and the strip of the right one (28) leaves 592.
+    // 860 less the left panel (240) and the strip of the right one (28) leaves 622.
     cx.simulate_resize(size(px(860.), px(600.)));
     cx.run_until_parked();
-    assert_eq!(width(cx, LIST), 592. - 320.);
+    assert_eq!(width(cx, LIST), 622. - 320.);
     cx.simulate_resize(size(px(500.), px(600.)));
     cx.run_until_parked();
     assert_eq!(width(cx, LIST), 220.);
@@ -287,10 +287,80 @@ fn blaming(cx: &mut TestAppContext, lines: u32) -> (Fv, &mut VisualTestContext, 
     (fv, cx, feed)
 }
 
+/// The painted 1 px quads in the border colour (`#2e333c`) that are as high as the gutter's
+/// strip, as (left, top, height) in points.
+fn border_lines(cx: &mut VisualTestContext) -> Vec<(f32, f32, f32)> {
+    let colour = Hsla::from(gpui::rgb(0x2e333c));
+    let strip_h = f32::from(
+        cx.debug_bounds(GUTTER_STRIP)
+            .expect("the strip")
+            .size
+            .height,
+    );
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                q.background.as_solid().is_some_and(|c| {
+                    (c.h - colour.h).abs() < 0.01
+                        && (c.s - colour.s).abs() < 0.01
+                        && (c.l - colour.l).abs() < 0.01
+                })
+            })
+            .map(|q| {
+                let b = q.bounds;
+                (
+                    b.origin.x.0 / scale,
+                    b.size.width.0 / scale,
+                    b.origin.y.0 / scale,
+                    b.size.height.0 / scale,
+                )
+            })
+            .filter(|(_, w, _, h)| (w - 1.).abs() < 0.01 && (h - strip_h).abs() < 0.6)
+            .map(|(l, _, t, h)| (l, t, h))
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn the_gutter_edge_shows_a_one_px_line_at_rest_and_the_accent_line_under_the_pointer(
+    cx: &mut TestAppContext,
+) {
+    let (_fv, cx, _) = blaming(cx, 100);
+    let gutter = cx.debug_bounds(GUTTER).unwrap();
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(point(px(2.), px(2.)), None, none);
+    cx.run_until_parked();
+    // On the first pixel after the gutter's colour band, which the strip covers.
+    let lines = border_lines(cx);
+    assert!(
+        lines
+            .iter()
+            .any(|(left, ..)| (left - f32::from(gutter.right())).abs() < 0.01),
+        "{lines:?} against the gutter's right edge {:?}",
+        gutter.right()
+    );
+    // It takes no layout width: the gutter keeps its width.
+    assert_eq!(width(cx, GUTTER), 248.);
+    // Under the pointer the accent line takes its place.
+    let strip = centre(cx, GUTTER_STRIP);
+    cx.simulate_mouse_move(strip, None, none);
+    cx.run_until_parked();
+    let lines = border_lines(cx);
+    assert!(
+        !lines
+            .iter()
+            .any(|(left, ..)| (left - f32::from(gutter.right())).abs() < 0.01),
+        "{lines:?}"
+    );
+}
+
 #[gpui::test]
 fn the_gutter_has_its_old_width_and_one_strip_on_its_inner_edge(cx: &mut TestAppContext) {
     let (_fv, cx, _) = blaming(cx, 100);
-    assert_eq!(width(cx, GUTTER), 216.);
+    assert_eq!(width(cx, GUTTER), 248.);
     let strip = cx.debug_bounds(GUTTER_STRIP).expect("the strip is drawn");
     assert_eq!(f32::from(strip.size.width), 6.);
     let gutter = cx.debug_bounds(GUTTER).unwrap();
@@ -364,7 +434,7 @@ fn a_double_click_resets_the_gutter_and_a_drag_is_saved_once(cx: &mut TestAppCon
     assert!((saved - 320.).abs() <= 3.5, "{saved}");
     let at = centre(cx, GUTTER_STRIP);
     double_click(cx, at);
-    assert_eq!(width(cx, GUTTER), 216.);
+    assert_eq!(width(cx, GUTTER), 248.);
     pass_the_pause(cx);
     assert_eq!(writes(&count), 2);
     assert_eq!(snapshot_size(&fv, cx, LayoutKey::BlameGutter), None);
@@ -393,7 +463,7 @@ fn a_settings_file_without_the_key_gives_the_old_gutter(cx: &mut TestAppContext)
     set_saved(&fv, cx, layout_with(LayoutKey::BlameGutter, 250.));
     assert_eq!(width(cx, GUTTER), 250.);
     set_saved(&fv, cx, LayoutSettings::default());
-    assert_eq!(width(cx, GUTTER), 216.);
+    assert_eq!(width(cx, GUTTER), 248.);
 }
 
 #[gpui::test]
@@ -440,7 +510,7 @@ fn an_entry_cuts_the_author_first_then_hides_the_age_and_keeps_the_avatar_and_th
 ) {
     let (fv, cx, _) = blaming(cx, 100);
     let mut authors = Vec::new();
-    for w in [140., 180., 216., 300., 400.] {
+    for w in [140., 180., 207., 300., 400.] {
         with_gutter(&fv, cx, w);
         assert!(drawn(cx, "file-gutter-avatar-0"), "avatar at {w}");
         assert!(drawn(cx, "file-gutter-short-0"), "hash at {w}");

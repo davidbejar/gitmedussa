@@ -2,10 +2,10 @@
 
 Every decision about gitMedussa, one numbered record per decision, in two collections. For engineers and designers who want to know what was decided, when, by whom and why.
 
-There are 276 records:
+There are 285 records:
 
-- 126 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
-- 150 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
+- 129 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
+- 156 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
 
 Both collections use the same status words, the same sections and the same rule for ids. The rest of this page describes the architecture and process records; the [design index](design/index.md) describes its own.
 
@@ -241,6 +241,9 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0124](adr/0124-stacked-letters-of-the-collapsed-strips.md) | Open question: draw the collapsed strips' letters with fewer elements | 2026-12-13 | Open | Performance |
 | [ADR-0125](adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md) | Add further feature iterations to milestone 1 before its code review and documentation iterations | 2026-12-13 | Accepted | Process |
 | [ADR-0126](adr/0126-number-the-first-further-feature-iteration-0-6-0.md) | The first further feature iteration of milestone 1 is version 0.6.0; 1.0.0 comes after the reviews | 2026-12-13 | Accepted | Release |
+| [ADR-0127](adr/0127-number-the-second-further-feature-iteration-0-7-0.md) | The second further feature iteration of milestone 1 is version 0.7.0 | 2026-12-15 | Accepted | Release |
+| [ADR-0128](adr/0128-hide-and-solo-with-an-index-of-visible-rows.md) | Hide and solo with an index of visible rows over the one table | 2026-12-15 | Accepted | Architecture |
+| [ADR-0129](adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md) | One tracked tooltip drawn by the graph, and a separate small reader for co-authors | 2026-12-15 | Accepted | Architecture |
 
 ## Records that do not hold as decided
 
@@ -313,6 +316,8 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0110](adr/0110-keep-an-unreadable-settings-file-as-a-backup.md): Keep an unreadable settings file aside as a backup (Accepted)
 - [ADR-0111](adr/0111-force-the-native-windows-title-bar-dark.md): Force the native Windows title bar dark and colour it to match (Accepted)
 - [ADR-0113](adr/0113-give-each-saved-size-exactly-one-settings-key.md): Give each saved size exactly one settings key (Working choice, not confirmed)
+- [ADR-0128](adr/0128-hide-and-solo-with-an-index-of-visible-rows.md): Hide and solo with an index of visible rows over the one table (Accepted)
+- [ADR-0129](adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md): One tracked tooltip drawn by the graph, and a separate small reader for co-authors (Accepted)
 
 ### Technology
 
@@ -378,6 +383,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0106](adr/0106-version-the-product-from-0-4-0.md): Version the product: `0.<iteration>.0`, one source in `Cargo.toml` (Accepted)
 - [ADR-0107](adr/0107-release-by-pushing-a-version-tag.md): Release by pushing a version tag; a workflow publishes a pre-release (Accepted)
 - [ADR-0126](adr/0126-number-the-first-further-feature-iteration-0-6-0.md): The first further feature iteration of milestone 1 is version 0.6.0; 1.0.0 comes after the reviews (Accepted)
+- [ADR-0127](adr/0127-number-the-second-further-feature-iteration-0-7-0.md): The second further feature iteration of milestone 1 is version 0.7.0 (Accepted)
 
 ### Security
 

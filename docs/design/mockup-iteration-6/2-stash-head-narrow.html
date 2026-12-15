@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>2 Small D2 stash head for the one-column graph</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative;width:980px;height:900px"></div>
+<script>
+const scale = +(new URLSearchParams(location.search).get("scale") || 1);
+// The variants. Each returns the SVG of the head (axis x = 0), and where the grey line above
+// stops and the line below starts.
+const small = { h: 10, stroke: 1.5, dashes: 3, gap: 1.5, tongueScale: 10 / 12 };
+const V = {
+  A: { name: "A  the full D2, unchanged (12 pt)", o: { h: 12 } },
+  B: { name: "B  small (10 pt), tongue only", o: { ...small, eyes: false } },
+  C: { name: "C  small (10 pt), eyes and tongue", o: { ...small, eye: [1.8, 5.3, 0.85] } },
+  D: { name: "D  small (10 pt), outline only", o: { ...small, eyes: false, tongue: false } },
+};
+function head(o, col) {
+  const h = o.h, bottom = Math.round((17 + h / 2) * scale) / scale, top = bottom - h;
+  const ts = o.tongueScale ?? 1;
+  const tip = o.tongue === false ? top : top - 3.27 * ts - 0.6;
+  return { svg: stashHead({ ...o, bottom, colour: col, scale }), upEnd: Math.max(0, Math.floor(tip - 2)), downStart: Math.round(bottom - 1) };
+}
+const ROWS = [["commit", "MO", 0], ["commit", "LB", 1], ["stash", null, 2], ["commit", "KW", 3], ["merge", null, 1], ["commit", "AR", 1]];
+let html = `<div class="abs" style="left:24px;top:16px;font-size:16px;font-weight:600">A small D2 stash head for the one-column graph beside a diff</div>
+<div class="abs" style="left:24px;top:40px;width:900px;font-size:11.5px;line-height:1.45;color:${T.muted}">Rendered at ${scale * 100} %. The strip is narrow.rs as built: 44 pt, a 2 pt grey line, avatar nodes of 22 pt in a 26 pt halo, the stash node 12 pt. The small heads are 10 pt high with a 1.5 pt outline (whole pixels: 2 px at 100 %, 3 px at 200 %); A is the full graph's head at 12 pt, unchanged. The grey line stops 2 pt above the tongue, as the halo of the other nodes stops it.</div>`;
+// Reference: the full graph's stash row (compact layout, rows 2 to 5).
+html += `<div class="abs" style="left:24px;top:96px;font-size:12px;font-weight:600">Reference: the full graph, D2 as built</div>`;
+html += `<div class="abs frame" style="left:24px;top:116px;width:200px;height:136px"><div class="abs" style="left:-184px;top:-34px"><div style="position:relative;width:660px;height:300px">${graphView({ w: 660, h: 300, scale }).html}</div></div></div>`;
+// The strips: today, then A to D.
+const cols = [["Today: dashed square", null], ...Object.entries(V).map(([k, v]) => [v.name, (col) => head(v.o, col)])];
+cols.forEach(([name, fn], i) => {
+  const x = 270 + i * 140;
+  html += `<div class="abs" style="left:${x}px;top:96px;width:130px;font-size:12px;font-weight:600;line-height:1.3">${name}</div>`;
+  html += `<div class="abs frame" style="left:${x}px;top:132px;width:44px;height:208px">${narrowStrip(ROWS, fn)}</div>`;
+});
+// The heads alone, drawn as vectors at 800 % (shape only; the pixels are in the enlargement).
+html += `<div class="abs" style="left:24px;top:380px;font-size:12px;font-weight:600">The heads alone, as vectors at 800 % (shape, not pixels)</div>`;
+const big = [["Today: the dashed square", null], ...Object.entries(V).map(([k, v]) => [k === "A" ? "A = the full graph's D2" : k, v.o])];
+big.forEach(([name, o], i) => {
+  const x = 24 + i * 156;
+  let g;
+  if (!o) g = `<rect x="-5" y="12" width="10" height="10" rx="2" fill="${T.centre}" stroke="${LANES[2]}" stroke-width="2" stroke-dasharray="3 2"/>`;
+  else { const h = o.h; g = stashHead({ ...o, bottom: 17 + h / 2, colour: LANES[2], scale: 2 }); }
+  html += `<div class="abs" style="left:${x}px;top:404px;width:144px;height:200px;background:${T.centre};border-radius:6px"><svg width="144" height="200" viewBox="-9 4 18 25"><rect x="-1" y="22" width="2" height="8" fill="${T.inputBorder}"/>${g}</svg></div><div class="abs" style="left:${x}px;top:610px;font-size:11.5px;color:${T.muted}">${name}</div>`;
+});
+document.getElementById("root").innerHTML = html;
+</script></body></html>

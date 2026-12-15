@@ -30,7 +30,7 @@ Built in iteration 3 ([`graph/view/narrow.rs`](https://github.com/davidbejar/git
 
 ## Related
 
-- [DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md)
+- [DES-0129: Should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md)
 - [DES-0043: A click in the panel while a diff is shown gives the keyboard to the diff](0043-click-gives-keys-to-diff.md)
 
 Source: the former design decisions file, section "Built in iteration 2: proposals the maintainer confirms", row "One-column graph beside the diff". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

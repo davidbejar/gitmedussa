@@ -1,12 +1,12 @@
-# DES-0113: Open: should the blame switches' strip stay above the lines, or go in the header?
+# DES-0113: Should the blame switches' strip stay above the lines, or go in the header?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-12 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-12) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | History and blame |
-| Applies from | Not decided |
+| Applies from | Version 0.5.0 (as built; unchanged) |
 
 ## Context
 
@@ -23,7 +23,11 @@ Open point for the maintainer (not decided): The strip's place (above the lines,
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Keep the blame strip above the lines, where the package's author put it. The switches do not move into the header. This amends the place named in [DES-0106](0106-blame-switches.md) ("in the header beside Show blame").
+
+## As built
+
+Holds as built in 0.5.1; nothing changes.
 
 ## Related
 

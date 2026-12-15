@@ -1,12 +1,12 @@
-# DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?
+# DES-0133: Should dividers stay invisible at rest, or show an always-visible line?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the current look is a working choice of the orchestrator |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Layout |
-| Applies from | Not decided; the working choice is in use since 0.5.1 |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,11 +22,15 @@ From the roadmap: "The alternative is an always-visible line. It would change ev
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Dividers show an always-visible line. At rest it is 1 point wide in the border colour; under the pointer and while dragged it takes the accent (the hover and drag looks of the working choice stay). The line is drawn over the edge and takes no room. The maintainer chose the full-strength line in the mockups, and the existing collapse glyphs of both panels stay.
+
+## As built
+
+Not built yet. In 0.5.1 a divider shows nothing at rest.
 
 ## Related
 
 - [DES-0119: The side panels, the history list, the blame gutter and the graph's columns have draggable edges](0119-draggable-dividers.md)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
+- [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1 (package 4): the side panels, as built", "Dividers can be found"; and item 6 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).
