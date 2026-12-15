@@ -162,6 +162,8 @@ pub struct GraphView {
     /// The widths as they were before the change in progress began (a drag, a reset); `None` when
     /// nothing has changed since the last [`ColumnsSettled`].
     columns_before: Option<Chosen>,
+    /// The edge of the one-column graph is being dragged (it shows the held line).
+    narrow_held: bool,
     /// How the centre's width is shared out, worked out at the start of every frame.
     budget: Budget,
     /// The width of the view as the last frame measured it; 0 until the first frame has.
@@ -248,6 +250,7 @@ impl GraphView {
             hovered_edge: Rc::default(),
             pressed_edge: Rc::default(),
             columns_before: None,
+            narrow_held: false,
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
             layout_width: Cell::new(0.),

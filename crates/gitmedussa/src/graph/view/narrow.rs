@@ -47,7 +47,7 @@ pub(super) struct NarrowDrag;
 /// The strip along the right edge of the graph that grabs it: the resize cursor, a line in the
 /// accent colour under the pointer and while it is held, and a double-click that puts the strip
 /// back. The border of the graph is the line at rest.
-fn edge(cx: &mut Context<GraphView>) -> impl IntoElement {
+fn edge(held: bool, cx: &mut Context<GraphView>) -> impl IntoElement {
     div()
         .id("graph-narrow-edge")
         .debug_selector(|| "graph-narrow-edge".into())
@@ -59,9 +59,21 @@ fn edge(cx: &mut Context<GraphView>) -> impl IntoElement {
         .border_r(px(LINE_W))
         .border_color(gpui::transparent_black())
         .hover(|style| style.border_color(hover_line()))
-        .active(|style| style.border_color(held_line()))
         .cursor_col_resize()
         .block_mouse_except_scroll()
+        // The accent, solid, while the edge is dragged, wherever the pointer is.
+        .when(held, |edge| {
+            edge.child(
+                div()
+                    .debug_selector(|| "graph-narrow-edge-held".into())
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(LINE_W))
+                    .bg(held_line()),
+            )
+        })
         .on_drag(NarrowDrag, |_, _, _, cx| cx.new(|_| EmptyView))
         .on_mouse_down(
             MouseButton::Left,
@@ -155,7 +167,7 @@ impl GraphView {
                 },
             ))
             .child(div().flex_1().min_h_0().child(list))
-            .child(edge(cx))
+            .child(edge(self.narrow_held, cx))
     }
 
     /// The edge of the strip was dragged to `x` from the left of the view: the labels column takes
@@ -166,8 +178,9 @@ impl GraphView {
         if after != before {
             self.columns_before.get_or_insert(before);
             self.chosen.set(after);
-            cx.notify();
         }
+        self.narrow_held = true;
+        cx.notify();
     }
 
     /// A double-click on the edge: the graph goes back to the strip, and the change is saved.
