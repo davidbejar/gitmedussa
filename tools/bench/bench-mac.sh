@@ -358,7 +358,8 @@ else
   # launch on the dataset; the analysis checks that the sample was inside the stretch), so 25 s of 30 s.
   HISTORY_RUNS=3; HISTORY_SECONDS=30; HISTORY_SAMPLE=25
   # The hide-solo launch: idle starts after the load, the choice of the branch (every local branch hidden and shown
-  # once, about 10 s on the dataset) and the repetitions (about 2 s); the analysis checks that the sample was inside.
+  # once, an estimated 10 s on the dataset, not yet measured) and the repetitions (an estimated 2 s); the analysis checks
+  # that the sample was inside the stretch. If it says the sample was taken before the stretch began, raise these two.
   HIDE_RUNS=3; HIDE_SECONDS=30; HIDE_SAMPLE=25
 fi
 CHANGE_RUNS=1

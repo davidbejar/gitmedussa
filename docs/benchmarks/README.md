@@ -406,14 +406,18 @@ the same with and without them, and that a result of an earlier iteration has no
 byte for byte).
 
 **Which branch.** The scenario takes the local branches that are not checked out, in name order, and hides each one in turn and
-shows it again at once (no frame in between, about 10 ms each at 100,000 commits). The branch whose hide removes the most rows from
+shows it again at once (no frame in between; an estimate of about 10 ms each at 100,000 commits, taken from the engine's test measurement and
+not yet measured through the view). The branch whose hide removes the most rows from
 the graph is the one the run measures, the first in name order when several remove as many. That is the choice that makes a hide
 change the most rows, and it is the same branch in every launch of a dataset. A history in which no hide removes a row (every
 branch is reached by `HEAD`, a tag or a stash, all of which stay shown) ends the run with the status `nothing-to-hide` (exit code 6).
 **On `synthetic-100k` a hide changes few rows.** A topic branch is merged into the trunk or still open; a merged one has no commit of
 its own, and in all only 948 of the 100,000 commits (read with plain `git rev-list --branches --remotes --not HEAD --tags` on the
-generated dataset) are reached by no `HEAD`, tag or stash, so no hide or solo can remove more than that; the best single branch of the
-dataset has 35 commits of its own. So these figures are the cost of working out the rows shown again (the layout of the rows that
+generated dataset) are reached by no `HEAD`, tag or stash, so no hide or solo can remove more than that. Counting, for each local
+branch, the commits that no other ref reaches (`git rev-list --count <branch> --not <every other ref>`, the condition of the hide),
+the best single branch of the generated dataset has 35 of its own (`feature/gm-13670-palette`, then 27, 25, 15, 13; 138 of the 399
+local branches other than `main` have at least one), so that is the branch the run is expected to pick; the run's own result names
+the branch it did pick. So these figures are the cost of working out the rows shown again (the layout of the rows that
 stay), not the cost of drawing many fewer rows. The result gives the branch (`hide_branch`) and the rows: all of them
 (`hide_rows_total`), after the hide (`hide_rows_after_hide`) and after the solo (`hide_rows_after_solo`), and the summary prints how
 small the share is.
@@ -441,19 +445,21 @@ runs.
 
 **The memory figure.** After the repetitions the branch is soloed once more, the window waits for the frame, and is idle for
 `--seconds` (30). The result says when the stretch began (`hide_idle_started_ms`, from the first statement of `main`, after the load,
-the choice of the branch, about 10 s on the dataset, and the repetitions, about 2 s), and the analysis counts a memory sample only if it
+the choice of the branch, an estimated 10 s on the dataset (about 800 hide and show calls), and the repetitions, an estimated 2 s), and the analysis counts a memory sample only if it
 lies inside the stretch with one second of room at each end, as for the history figure; a sample outside it is listed ("Not counted") and
 the times still count. It also records the rows shown (`hide_idle_rows_shown`, against `hide_rows_total`) and how many branches were
 hidden (`hide_idle_hidden_branches`), so the figure can be read. The window-buffer (IOSurface) memory of the same sample is in the table of
-window buffers, group "Idle, a branch soloed". The choice of the branch happens before the idle stretch in the same process, so its
+window buffers, group "Idle, a branch soloed". If the choice of the branch takes more than about 21 s, the sample at 25 s falls before the stretch: the summary then says that the memory
+sample was taken before the idle stretch began, and `HIDE_SECONDS` and `HIDE_SAMPLE` in `bench-mac.sh` are to be raised. The choice of the branch
+happens before the idle stretch in the same process, so its
 transient allocations are part of what the memory figure includes; whether they raise it is not known until a run (the allocator on this
 macOS does not return grown buffers). Compare it with the idle gate's figure of the same run.
 
 **Before the result is written** every branch is shown again (a `show_all` with no frame wait), so that `commits` in the result is the
 whole history that the common checks compare. **Failures.** The scenario ends with a status other than `ok` (and the script discards the
 launch) when: no hide removes a row (`nothing-to-hide`, exit 6); a hide left every row shown, a show all left rows hidden, or a call
-changed nothing (`hide-failed`, exit 6); the steps did not finish within 90 s of the load (`timeout`, exit 3, for example when the window is
-hidden and GPUI draws nothing). **Result fields.** Besides the common ones: `idle_seconds`, `hide_branch`, `hide_candidates` (the local
+changed nothing (`hide-failed`, exit 6); the choice of the branch and the steps did not finish within 90 s of the load (`timeout`, exit 3, for example when the window is
+hidden and GPUI draws nothing; the idle stretch is not under this deadline). **Result fields.** Besides the common ones: `idle_seconds`, `hide_branch`, `hide_candidates` (the local
 branches tried), `hide_branch_rows_removed` (rows its hide removed), `hide_reps`, `hide_warmups`, `hide_rows_total`,
 `hide_rows_after_hide`, `hide_rows_after_solo`, the eight arrays above, `hide_idle_rows_shown`, `hide_idle_hidden_branches` and
 `hide_idle_started_ms`. The analysis does not count a launch whose arrays are missing, empty or of different lengths, whose whole-history
