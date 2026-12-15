@@ -28,7 +28,13 @@ Both graphs show the same creature for a stash. The full graph's stash box must 
 
 ## As built
 
-Not built yet. The painting is code the test platform cannot observe (the standing exception of 2026-12-04).
+Built in package 9 of iteration 6, in both graphs from one shape (`graph/stash_snake.rs`, with the head of `graph/stash_head.rs`).
+
+- **The shape.** A quarter-arc body, 6 pt long, leaves the lane line sideways and ends in the D2 head turned 30 degrees. The shape is pure numbers, built once for each scale factor and side and shared by every stash row, and the tests check it without a window.
+- **The full graph.** The box is one-sided: it starts at the lane line's near edge and reaches 15 to 19 pt to the side the head leans to, so it may reach into the neighbouring lane's half. The stash's own lane line starts at the root of the body, below the middle of the row, not at the middle. The turn rule is the orchestrator's reading, as written above: the head looks away from the nearest lane in use in its row, and on a tie an even `stash@{n}` looks left and an odd one right. A stash row therefore carries the `n` of its `stash@{n}`.
+- **The one-column graph.** The dashed square is gone. The tiny snake leans right out of the strip's line, which runs on through the row, and stays inside the 44 pt strip.
+- **Unchanged.** Clicking the snake selects the stash row as before, and the rows of commits and the uncommitted row are as they were.
+- **Painting.** The look at 100 % is for the maintainer to judge in the build, as the decision says. The painting of the body and the head is code the test platform cannot observe (the standing exception of 2026-12-04); the shape, the boxes, the turn and the wiring are tested.
 
 ## Related
 

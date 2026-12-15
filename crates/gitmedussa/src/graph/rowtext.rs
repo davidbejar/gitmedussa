@@ -47,8 +47,10 @@ pub struct RowText {
     pub labels: Box<[LabelText]>,
     /// The widths of the labels, for fitting them in the label column.
     pub label_widths: Box<[f32]>,
-    /// The row is a stash: drawn with a dashed square, and without a chip for its stash entry.
+    /// The row is a stash: drawn with a tiny snake, and without a chip for its stash entry.
     pub is_stash: bool,
+    /// The `n` of the row's `stash@{n}`, as Git numbers it; 0 for a row that is no stash.
+    pub stash_no: u32,
 }
 
 impl RowText {
@@ -60,7 +62,9 @@ impl RowText {
             commit.author_email
         };
         // A stash row is marked by its stash entry, which is no chip.
-        let is_stash = labels.iter().any(|label| label.kind == RefKind::Stash);
+        let stash = labels.iter().find(|label| label.kind == RefKind::Stash);
+        let is_stash = stash.is_some();
+        let stash_no = stash.map_or(0, |label| stash_number(&label.name));
         let labels: Box<[LabelText]> = labels
             .iter()
             .filter(|label| label.kind != RefKind::Stash)
@@ -83,8 +87,17 @@ impl RowText {
             label_widths: labels.iter().map(|l| l.width).collect(),
             labels,
             is_stash,
+            stash_no,
         }
     }
+}
+
+/// The `n` of a ref named `stash@{n}`; 0 for any other shape.
+fn stash_number(name: &str) -> u32 {
+    name.strip_prefix("stash@{")
+        .and_then(|rest| rest.strip_suffix('}'))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
 }
 
 /// How many rows the cache keeps before it starts over.
@@ -201,6 +214,22 @@ mod tests {
         assert_eq!(text.label_widths.len(), 1);
         let plain = RowText::build(&commit(&[], "x"), &[branch("main", true)], NOW);
         assert!(!plain.is_stash);
+    }
+
+    #[test]
+    fn a_stash_row_knows_its_number() {
+        let entry = |name: &str| GitRef {
+            kind: RefKind::Stash,
+            name: name.into(),
+            target: id(0xab),
+            is_checked_out: false,
+        };
+        for (name, n) in [("stash@{0}", 0), ("stash@{3}", 3), ("stash@{12}", 12)] {
+            let text = RowText::build(&commit(&[], "WIP"), &[entry(name)], NOW);
+            assert_eq!(text.stash_no, n, "{name}");
+        }
+        let plain = RowText::build(&commit(&[], "x"), &[branch("main", true)], NOW);
+        assert_eq!(plain.stash_no, 0);
     }
 
     #[test]

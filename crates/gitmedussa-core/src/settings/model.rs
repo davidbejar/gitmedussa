@@ -78,6 +78,9 @@ pub struct ColumnWidths {
     pub sha: Option<f32>,
     /// The date column of the compact layout.
     pub meta: Option<f32>,
+    /// The one-column graph beside an open diff: its width, which shows the labels column when
+    /// it is wider than the strip.
+    pub narrow: Option<f32>,
 }
 
 /// The dividers whose size is saved, by name. The name is the key in the settings file

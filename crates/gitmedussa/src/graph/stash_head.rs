@@ -1,24 +1,21 @@
-//! The marker of a stash row: a lesser snake head, form "D2" of the maintainer's decision of
-//! 2026-12-12. It is the uncommitted head's own shape (see [`super::snake`]) at its full size,
+//! The head of the stash marker: a lesser snake head, form "D2" of the maintainer's decision of
+//! 2026-12-12, which [`super::stash_snake`] turns and puts at the end of a tiny body. It is the
+//! uncommitted head's own shape (see [`super::snake`]) at its full size,
 //! drawn as an outline only: a 2 pt line in the lane colour round a dark interior, the crown solid
 //! from cheek to cheek, the jaw in three dashes that meet the crown with no gap, a forked tongue
 //! above and two eyes in the lane colour. The solid lane line leaves from the chin.
 //!
 //! This file holds the shape as pure numbers, so that the sizes and the pieces are checked
 //! without a window. x is relative to the axis of the head (the middle of the lane line), y is
-//! row-local. The shape depends only on the scale factor, so one is built per scale and shared
-//! by every stash row.
+//! row-local. The shape depends only on the scale factor.
 
-use super::geometry::{device, Rect, LINE_W, ROW_H};
+use super::geometry::{device, LINE_W, ROW_H};
 use super::snake::{shield_curves, Quad, HEAD_H, PRONG, RIGHT, STEM, TONGUE_W};
 use crate::theme;
 use gpui::{
-    canvas, div, point, px, quad, size, BorderStyle, Bounds, Corners, Div, InteractiveElement,
-    LineCap, LineJoin, ParentElement, PathBuilder, PathStyle, Pixels, Rgba, StrokeOptions, Styled,
-    Window,
+    point, px, quad, size, BorderStyle, Bounds, Corners, LineCap, LineJoin, PathBuilder, PathStyle,
+    Pixels, Rgba, StrokeOptions, Window,
 };
-use std::cell::RefCell;
-use std::rc::Rc;
 
 /// A point.
 pub type P = (f32, f32);
@@ -50,15 +47,6 @@ pub struct StashShape {
     pub tongue_top: f32,
     /// Half the width of the head with its outline.
     pub half_w: f32,
-}
-
-/// Where the head's box goes in the row, for a lane line whose middle is at `axis_x`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StashBox {
-    /// The box, row-local, on whole device pixels.
-    pub rect: Rect,
-    /// The x of the axis inside the box.
-    pub axis: f32,
 }
 
 /// The width of the outline in points.
@@ -225,89 +213,18 @@ pub fn build_shape(scale: f32) -> StashShape {
     }
 }
 
-/// The box that holds the head for a lane line whose middle is at `axis_x` at `scale`: whole
-/// device pixels all round, wide enough for the head on both sides of the axis (which sits on a
-/// pixel's middle when the lane line is an odd number of pixels wide), a pixel to spare.
-pub fn stash_box(axis_x: f32, shape: &StashShape, scale: f32) -> StashBox {
-    let half = (shape.half_w * scale).ceil();
-    let left = (axis_x * scale - half).floor();
-    let top = (shape.tongue_top * scale).floor();
-    let rect = Rect {
-        x: left / scale,
-        y: top / scale,
-        w: (2. * half + 2.) / scale,
-        h: shape.bottom - top / scale,
-    };
-    StashBox {
-        rect,
-        axis: axis_x - rect.x,
-    }
-}
-
-thread_local! {
-    static SHAPE: RefCell<Option<(u32, Rc<StashShape>)>> = const { RefCell::new(None) };
-}
-
-/// The shape at `scale`, built once and shared by every stash row.
-pub fn shape_for(scale: f32) -> Rc<StashShape> {
-    SHAPE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        match &*cache {
-            Some((bits, shape)) if *bits == scale.to_bits() => Rc::clone(shape),
-            _ => {
-                let shape = Rc::new(build_shape(scale));
-                *cache = Some((scale.to_bits(), Rc::clone(&shape)));
-                shape
-            }
-        }
-    })
-}
-
-/// The marker box of a stash row: the head in the lane colour `color`, in a box at its place in
-/// the row. `node` names the box and `head` the element inside it, for the tests. The shape of
-/// the paths is not observable on the test platform (the standing exception for painting).
-pub fn stash_marker(
-    shape: Rc<StashShape>,
-    place: StashBox,
-    color: Rgba,
-    node: impl FnOnce() -> String + 'static,
-    head: impl FnOnce() -> String + 'static,
-) -> Div {
-    let rect = place.rect;
-    div()
-        .debug_selector(node)
-        .absolute()
-        .left(px(rect.x))
-        .top(px(rect.y))
-        .w(px(rect.w))
-        .h(px(rect.h))
-        .child(
-            div().debug_selector(head).size_full().child(
-                canvas(
-                    |_, _, _| (),
-                    move |cell, (), window, _| paint_stash(&shape, place, cell, color, window),
-                )
-                .size_full(),
-            ),
-        )
-}
-
-/// Paints the head into `cell`, the box at `place`. Not covered by a test (the standing
-/// exception for painting: GPUI's test platform cannot read paths back); what the paths are made
-/// from is [`StashShape`], which the tests cover. The eyes are quads.
-fn paint_stash(
+/// Paints the head into `cell`, whose top is the row-local y `top` and in which the axis is at
+/// `axis`. Not covered by a test (the standing exception for painting: GPUI's test platform
+/// cannot read paths back); what the paths are made from is [`StashShape`], which the tests
+/// cover. The eyes are quads.
+pub(super) fn paint_stash(
     shape: &StashShape,
-    place: StashBox,
+    (axis, top): (f32, f32),
     cell: Bounds<Pixels>,
     color: Rgba,
     window: &mut Window,
 ) {
-    let at = |(x, y): P| {
-        point(
-            cell.left() + px(place.axis + x),
-            cell.top() + px(y - place.rect.y),
-        )
-    };
+    let at = |(x, y): P| point(cell.left() + px(axis + x), cell.top() + px(y - top));
     // The dark interior.
     let mut inside = PathBuilder::fill();
     let [first, rest @ ..] = shape.fill.as_slice() else {
@@ -364,7 +281,7 @@ fn paint_stash(
 }
 
 /// A stroke `width` wide with the given end caps and round joins.
-fn line(width: f32, cap: LineCap) -> PathBuilder {
+pub(super) fn line(width: f32, cap: LineCap) -> PathBuilder {
     PathBuilder::stroke(px(width)).with_style(PathStyle::Stroke(StrokeOptions {
         line_width: width,
         line_cap: cap,
@@ -376,7 +293,6 @@ fn line(width: f32, cap: LineCap) -> PathBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::geometry::{lane_center, vertical_line};
 
     const SCALES: [f32; 4] = [1., 1.25, 1.5, 2.];
 
@@ -400,11 +316,8 @@ mod tests {
         for scale in SCALES {
             let s = build_shape(scale);
             assert!(!s.fill.is_empty(), "{scale}: empty");
-            let b = stash_box(lane_center(2), &s, scale);
-            assert!(b.rect.y >= 0., "{scale}: tongue cut by the row above");
-            assert!(b.rect.y + b.rect.h <= ROW_H, "{scale}: below the row");
-            assert!(b.rect.y <= s.tongue_top, "{scale}: tongue outside its box");
-            assert!(b.rect.y + b.rect.h >= s.bottom - 1e-3);
+            assert!(s.tongue_top >= 0., "{scale}: tongue cut by the row above");
+            assert!(s.bottom <= ROW_H, "{scale}: below the row");
             let half = s.stroke_w / 2.;
             for &(x, y) in s.fill.iter() {
                 assert!(x.abs() + half <= s.half_w + 1e-3, "{scale}: {x}");
@@ -417,9 +330,6 @@ mod tests {
             for &(x, _) in &s.eyes {
                 assert!(x.abs() + s.eye_r <= s.half_w);
             }
-            // The box holds the head's width on both sides of the axis.
-            assert!(b.axis - s.half_w >= -1e-3, "{scale}: left");
-            assert!(b.axis + s.half_w <= b.rect.w + 1e-3, "{scale}: right");
         }
     }
 
@@ -530,30 +440,6 @@ mod tests {
             let edge = axis_frac + s.tongue[1].0 * scale - s.tongue_w * scale / 2.;
             assert!((edge - edge.round()).abs() < 1e-3, "{scale}: edge {edge}");
         }
-    }
-
-    #[test]
-    fn the_box_is_on_whole_device_pixels_and_centred_on_the_lane_line() {
-        for scale in SCALES {
-            let s = build_shape(scale);
-            for lane in [0, 1, 5] {
-                let line = vertical_line(lane, 0., ROW_H, false, scale);
-                let axis_x = line.x + line.w / 2.;
-                let b = stash_box(axis_x, &s, scale);
-                assert!(whole(b.rect.x, scale) && whole(b.rect.w, scale), "{scale}");
-                assert!(whole(b.rect.y, scale) && whole(b.rect.h, scale), "{scale}");
-                assert!((b.rect.x + b.axis - axis_x).abs() < 1e-3, "{scale}: axis");
-            }
-        }
-    }
-
-    #[test]
-    fn one_shape_is_shared_per_scale() {
-        let a = shape_for(1.5);
-        let b = shape_for(1.5);
-        assert!(Rc::ptr_eq(&a, &b));
-        assert_eq!(*a, build_shape(1.5));
-        assert_ne!(shape_for(2.).bottom, 0.);
     }
 
     /// The largest distance, in points, between the true curves of the centre line at `scale`

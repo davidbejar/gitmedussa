@@ -48,6 +48,7 @@ pub(crate) fn to_settings(live: &Live) -> ViewSettings {
             date: columns.date,
             sha: columns.sha,
             meta: columns.meta,
+            narrow: columns.narrow,
         },
         layout: live.layout,
     }
@@ -81,6 +82,7 @@ pub(crate) fn from_settings(view: &ViewSettings) -> Live {
             date: columns.date,
             sha: columns.sha,
             meta: columns.meta,
+            narrow: columns.narrow,
         },
         layout: view.layout,
     }
@@ -178,6 +180,7 @@ mod tests {
                 date: None,
                 sha: Some(80.),
                 meta: Some(120.),
+                narrow: Some(190.),
             },
             ..Live::default()
         };
@@ -187,6 +190,7 @@ mod tests {
         assert_eq!(view.columns.author, Some(150.5));
         assert_eq!(view.columns.sha, Some(80.));
         assert_eq!(view.columns.meta, Some(120.));
+        assert_eq!(view.columns.narrow, Some(190.));
         assert_eq!(from_settings(&view), live);
     }
 

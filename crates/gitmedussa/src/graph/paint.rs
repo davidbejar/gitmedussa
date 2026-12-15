@@ -2,7 +2,7 @@
 //! lines that change lane as paths. What to paint comes from [`super::geometry`].
 
 use super::geometry::{
-    connector, lane_center, node_square, row_ops, CurveKind, Op, Rect, DOT, DOT_RING, ELBOW,
+    connector, lane_center, node_square, row_ops_from, CurveKind, Op, Rect, DOT, DOT_RING, ELBOW,
     LINE_W, ROW_H,
 };
 use super::view::PaintedRows;
@@ -22,12 +22,14 @@ fn bounds_of(origin: gpui::Point<Pixels>, rect: Rect) -> Bounds<Pixels> {
 
 /// Paints the lanes of commit row `row` into the graph cell `cell`, which is `width` wide, from
 /// the geometry in `painted`. Paints nothing when the row is not in the window (the one-item
-/// measuring calls of the list leave other rows there).
+/// measuring calls of the list leave other rows there). `stash_top` is, for a stash row, where
+/// its own lane line starts (the root of the snake's body).
 pub fn paint_row(
     painted: &PaintedRows,
     row: RowIndex,
     width: f32,
     labelled: bool,
+    stash_top: Option<f32>,
     cell: Bounds<Pixels>,
     window: &mut Window,
 ) {
@@ -49,7 +51,7 @@ pub fn paint_row(
     }
     // The arcs of the row, one path for each colour (rule P3), painted after the quads.
     let mut arcs: [Option<PathBuilder>; 8] = Default::default();
-    row_ops(&graph_row, scale, width, |op| match op {
+    row_ops_from(&graph_row, scale, width, stash_top, |op| match op {
         Op::Line { rect, color } => {
             window.paint_quad(fill(
                 bounds_of(origin, rect),
@@ -96,7 +98,7 @@ fn round(bounds: Bounds<Pixels>, colour: Hsla) -> gpui::PaintQuad {
 }
 
 /// Adds the arc of one elbow to `path`: the part that is not a straight run (those are quads, see
-/// [`super::geometry::row_ops`]). A slant is a single straight stroke. Not covered by a test:
+/// [`super::geometry::row_ops_from`]). A slant is a single straight stroke. Not covered by a test:
 /// GPUI's test platform cannot read paths back, so the look is checked by eye.
 fn add_arc(
     path: &mut PathBuilder,
