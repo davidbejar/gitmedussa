@@ -27,7 +27,7 @@ use crate::graph::text::{avatar_color, initials};
 use crate::theme;
 use gitmedussa_core::{CoAuthors, CommitRows, ObjectId, PeekAnswer};
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, AnyElement, Context, DispatchPhase,
+    anchored, App, deferred, div, point, prelude::*, px, AnyElement, Context, DispatchPhase,
     EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseExitEvent, MouseMoveEvent, Pixels, Point,
     SharedString, Task, WeakEntity, Window,
 };
@@ -37,6 +37,10 @@ use std::time::Duration;
 /// How long the pointer rests on a zone before the tooltip shows: the delay of GPUI's tooltips,
 /// which every other tooltip of the application follows.
 pub const HOVER_DELAY: Duration = Duration::from_millis(500);
+
+/// How many co-authors the tooltip names: a commit message can carry thousands of trailers, and
+/// the tooltip is built again with every frame while it shows. The rest is counted ("and 32 more").
+pub const MAX_CO_AUTHORS_SHOWN: usize = 8;
 
 /// Where the tooltip sits from the pointer.
 const OFFSET: (f32, f32) = (10., 18.);
@@ -91,6 +95,8 @@ struct Epoch {
     refs: u32,
     hidden: u32,
     narrow: bool,
+    /// Whether the uncommitted-changes row is the first row: it shifts every other row by one.
+    wip: bool,
 }
 
 /// The state of the tooltip, one per graph.
@@ -104,8 +110,9 @@ pub(super) struct Hover {
     pointer: Point<Pixels>,
     /// Where the tooltip is drawn from: the pointer when the tooltip showed or moved.
     anchor: Point<Pixels>,
-    /// The co-authors of the target's commit, once read.
+    /// The first co-authors of the target's commit, once read, and how many more there are.
     co_authors: Vec<SharedString>,
+    co_authors_more: usize,
     /// What the last [`PeekWanted`] said.
     wanted: Option<ObjectId>,
 }
@@ -120,7 +127,26 @@ impl GraphView {
     /// The one pair of listeners of the tooltip, registered in the paint of the canvas: every
     /// move of the pointer, and its leaving the window. A move that is not over the area ends the
     /// tooltip; one over it is worked out from geometry ([`GraphView::hover_move`]).
-    pub(super) fn hover_listen(hitbox: Hitbox, view: WeakEntity<GraphView>, window: &mut Window) {
+    pub(super) fn hover_listen(
+        hitbox: Hitbox,
+        view: WeakEntity<GraphView>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // A pointer that is not over the view as it is drawn now ends a tooltip that shows or
+        // waits: a key was pressed (GPUI counts nothing as hovered after one), a modal opened
+        // over the view, or the window lost the keyboard. A mouse move does not tell of these.
+        if !hitbox.is_hovered(window) {
+            let waiting = view
+                .read_with(cx, |this, _| this.hover.target.is_some())
+                .unwrap_or(false);
+            if waiting {
+                let view = view.clone();
+                cx.defer(move |cx| {
+                    view.update(cx, |this, cx| this.hover_clear(true, cx)).ok();
+                });
+            }
+        }
         let exited = view.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
@@ -181,6 +207,7 @@ impl GraphView {
             scroll,
         });
         self.hover.co_authors.clear();
+        self.hover.co_authors_more = 0;
         self.hover.delay = None;
         if self.hover.shown {
             // Already showing: follow the pointer to the new zone without waiting.
@@ -237,6 +264,7 @@ impl GraphView {
         self.hover.shown = false;
         self.hover.delay = None;
         self.hover.co_authors.clear();
+        self.hover.co_authors_more = 0;
         self.hover_say(None, cx);
         if was_shown && notify {
             cx.notify();
@@ -262,6 +290,7 @@ impl GraphView {
             refs: self.refs_seen,
             hidden: self.session.as_ref().map_or(0, |s| s.hidden_version()),
             narrow: self.narrow,
+            wip: self.list_map().has_wip,
         }
     }
 
@@ -282,14 +311,23 @@ impl GraphView {
             return;
         }
         // A cut message and an answer that is absent leave the author line alone.
-        let names: Vec<SharedString> = match answer {
+        let (names, more): (Vec<SharedString>, usize) = match answer {
             PeekAnswer::CoAuthors(CoAuthors::Known(people)) => {
-                people.into_iter().map(|p| p.name.into()).collect()
+                let more = people.len().saturating_sub(MAX_CO_AUTHORS_SHOWN);
+                let names = people
+                    .into_iter()
+                    .take(MAX_CO_AUTHORS_SHOWN)
+                    .map(|p| p.name.into())
+                    .collect();
+                (names, more)
             }
-            PeekAnswer::CoAuthors(CoAuthors::MessageTruncated) | PeekAnswer::Absent => Vec::new(),
+            PeekAnswer::CoAuthors(CoAuthors::MessageTruncated) | PeekAnswer::Absent => {
+                (Vec::new(), 0)
+            }
         };
-        if names != self.hover.co_authors {
+        if names != self.hover.co_authors || more != self.hover.co_authors_more {
             self.hover.co_authors = names;
+            self.hover.co_authors_more = more;
             cx.notify();
         }
     }
@@ -314,7 +352,11 @@ impl GraphView {
         if target.zone.has_author() {
             lines.push(format!("Author: {}", target.text.author));
             if !self.hover.co_authors.is_empty() {
-                lines.push(format!("Co-authors: {}", self.hover.co_authors.join(", ")));
+                let mut line = format!("Co-authors: {}", self.hover.co_authors.join(", "));
+                if self.hover.co_authors_more > 0 {
+                    line.push_str(&format!(", and {} more", self.hover.co_authors_more));
+                }
+                lines.push(line);
             }
         }
         if target.zone.has_labels() && !target.text.labels.is_empty() {
@@ -416,6 +458,7 @@ impl GraphView {
                         target.text.initials.clone(),
                         target.text.avatar,
                     )),
+                    0,
                 )
                 .into_any_element(),
             );
@@ -431,6 +474,7 @@ impl GraphView {
                                 avatar_color(name),
                             )
                         }),
+                        self.hover.co_authors_more,
                     )
                     .into_any_element(),
                 );
@@ -523,19 +567,23 @@ impl NodeHit {
     }
 }
 
-/// A caption and, after it, people each with a small disc of initials, separated by commas.
+/// A caption and, after it, people each with a small disc of initials, separated by commas, and
+/// `more` others that are only counted. The line wraps at the tooltip's width, a person never
+/// breaking in two; a name wider than the tooltip is cut.
 fn person_line(
     selector: &'static str,
     caption: &'static str,
     people: impl Iterator<Item = (SharedString, SharedString, u32)>,
+    more: usize,
 ) -> gpui::Div {
     let mut line = div()
         .debug_selector(move || selector.into())
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(px(6.))
-        .h(px(20.))
-        .whitespace_nowrap()
+        .gap_x(px(6.))
+        .gap_y(px(2.))
+        .min_h(px(20.))
         .child(
             div()
                 .flex_none()
@@ -543,12 +591,27 @@ fn person_line(
                 .child(format!("{caption}:")),
         );
     for (i, (name, letters, colour)) in people.enumerate() {
-        if i > 0 {
-            line = line.child(div().flex_none().text_color(theme::muted()).child(","));
-        }
-        line = line
-            .child(initials_disc(&letters, colour, 16., 7.))
-            .child(div().flex_none().child(name));
+        line = line.child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .whitespace_nowrap()
+                .when(i > 0, |person| {
+                    person.child(div().flex_none().text_color(theme::muted()).child(","))
+                })
+                .child(initials_disc(&letters, colour, 16., 7.))
+                .child(div().flex_none().max_w(px(380.)).truncate().child(name)),
+        );
+    }
+    if more > 0 {
+        line = line.child(
+            div()
+                .flex_none()
+                .text_color(theme::muted())
+                .child(format!(", and {more} more")),
+        );
     }
     line
 }
