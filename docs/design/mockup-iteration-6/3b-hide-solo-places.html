@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>3b Hide and solo: left panel, menus, details panel, status bar</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative;width:1440px;height:1100px"></div>
+<script>
+const st = new URLSearchParams(location.search).get("style") || "A";
+let h = `<div class="abs" style="left:24px;top:16px;font-size:16px;font-weight:600">Hide and solo: where the controls go (icon style ${st})</div>
+<div class="abs" style="left:24px;top:40px;width:1200px;font-size:11.5px;line-height:1.45;color:${T.muted}">Local and remote branches only: tags and stashes get no eye. The left panel has no header of its own; its top row is the filter box with the collapse control at its right end (shell/left_panel/mod.rs:43), so "Show all" is drawn in that row, and the filter box gives up the room.</div>`;
+const PH = 680;
+// 1. The panel with one row hovered, one hidden (two hidden in all), one soloed, and "Show all".
+h += `<div class="abs" style="left:24px;top:84px;font-size:12px;font-weight:600">Left panel</div><div class="abs" style="left:24px;top:100px;width:250px;font-size:11px;line-height:1.35;color:${T.muted}">hovered: hide-solo; hidden: user-guide and origin/fix/tab-order; soloed: release/0.5</div>`;
+h += `<div class="abs frame" style="left:24px;top:134px;width:240px;height:${PH}px">${leftPanel(240, PH, { style: st, hover: 6, hidden: [3, 14], solo: [9], showAll: true })}</div>`;
+// 2. Open question: while a branch is soloed, do the other branch rows dim?
+h += `<div class="abs" style="left:300px;top:84px;font-size:12px;font-weight:600">The same with a solo only</div><div class="abs" style="left:300px;top:100px;width:250px;font-size:11px;color:${T.muted}">open: the other branch rows drawn dimmed while one is soloed</div>`;
+h += `<div class="abs frame" style="left:300px;top:134px;width:240px;height:${PH}px">${leftPanel(240, PH, { style: st, solo: [9], soloDims: true, showAll: true })}</div>`;
+// 3. The right-click menu on a branch row.
+h += `<div class="abs" style="left:576px;top:84px;font-size:12px;font-weight:600">Right-click on a branch row</div>`;
+h += `<div class="abs frame" style="left:576px;top:134px;width:420px;height:340px"><div class="abs" style="left:0;top:0;width:420px;height:340px;background:${T.centre}"></div>${leftPanel(240, 340, { style: st, menuMark: 5, hidden: [3], showAll: true })}${contextMenu([["Hide", "hi"], ["Solo"], "-", ["Show all"]], 150, 218)}${pointer(146, 204)}</div>`;
+// 4. The right-click menu on a label in the graph (compact layout, the labels column).
+h += `<div class="abs" style="left:576px;top:494px;font-size:12px;font-weight:600">Right-click on a label in the graph</div>`;
+h += `<div class="abs frame" style="left:576px;top:520px;width:420px;height:320px"><div class="abs" style="left:0;top:-102px"><div style="position:relative;width:660px;height:400px">${graphView({ w: 660, h: 400, selected: "a9" }).html}</div></div>
+  <div class="abs" style="left:7px;top:${8 * 34 - 102 + 6}px;width:146px;height:22px;border-radius:6px;border:1px solid ${rgba(T.accent, 0.7)};background:${rgba(T.accent, 0.14)}"></div>
+  ${contextMenu([["Hide"], ["Solo", "hi"], "-", ["Show all", "off"]], 96, 8 * 34 - 102 + 24)}${pointer(92, 8 * 34 - 102 + 10)}</div>`;
+h += `<div class="abs" style="left:576px;top:848px;width:420px;font-size:11px;color:${T.muted};line-height:1.4">"Show all" is greyed when nothing is hidden or soloed. The ring marks the label the menu is about, as the file menu marks its row (theme.rs target_fill, target_ring).</div>`;
+// 5. The details panel: a row of the commit's branch labels under the 44 pt header, each with its
+// own eye and solo icon. Drawn at the default width (380) and at the minimum (280).
+const lane = LANES[LAID.rows[0].col];
+const labelsRow = (w) => (y) => {
+  const item = (name, kind, hidden) => `<div style="display:flex;align-items:center;gap:4px;${""}">
+    <div style="${hidden ? "opacity:.42" : ""}">${chip(name, kind, lane)}</div>
+    <div style="width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center">${glyph(st, hidden ? "hidden" : "eye", 14, hidden ? T.muted : T.muted, T.rightPanel)}</div>
+    <div style="width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center">${glyph(st, "solo", 14, T.muted, T.rightPanel)}</div></div>`;
+  return `<div class="abs" style="left:0;top:${y}px;width:${w}px;padding:10px 16px 0;display:flex;flex-wrap:wrap;gap:6px 12px">${item("feature/hide-solo", "branch", false)}${item("origin/feature/hide-solo", "remote", true)}</div>`;
+};
+h += `<div class="abs" style="left:1032px;top:84px;font-size:12px;font-weight:600">Details panel, 380 pt (default)</div>`;
+h += `<div class="abs frame" style="left:1032px;top:134px;width:380px;height:340px">${detailsPanel(380, 340, { labelsRow: labelsRow(380), labelsRowH: 66 })}</div>`;
+h += `<div class="abs" style="left:1032px;top:494px;font-size:12px;font-weight:600">Details panel, 280 pt (minimum)</div>`;
+h += `<div class="abs frame" style="left:1032px;top:520px;width:280px;height:320px">${detailsPanel(280, 320, { labelsRow: labelsRow(280), labelsRowH: 66 })}</div>`;
+h += `<div class="abs" style="left:1032px;top:848px;width:380px;font-size:11px;color:${T.muted};line-height:1.4">The details panel shows no branch labels today (shell/commit_details/view.rs: header, author, message, grid, files). The row under the header is new. Second label drawn hidden.</div>`;
+// 6. The status bar.
+h += `<div class="abs" style="left:24px;top:920px;font-size:12px;font-weight:600">Status bar</div>`;
+const note = (t) => `<div style="display:flex;align-items:center;gap:6px;color:${T.text}">${glyph(st, t.startsWith("Solo") ? "solo" : "hidden", 13, t.startsWith("Solo") ? T.accent : T.muted, T.background)}${t}</div>`;
+h += `<div class="abs frame" style="left:24px;top:944px;width:1280px;height:26px">${statusBar(1280, 0, note("2 branches hidden"))}</div>`;
+h += `<div class="abs frame" style="left:24px;top:986px;width:1280px;height:26px">${statusBar(1280, 0, note("Solo: release/0.5"))}</div>`;
+h += `<div class="abs" style="left:24px;top:1022px;width:900px;font-size:11px;color:${T.muted};line-height:1.4">The note follows the commit count, in the text colour, with the icon of its state. The second line is a proposal for a solo; the decision names only the hidden count.</div>`;
+document.getElementById("root").innerHTML = h;
+</script></body></html>
