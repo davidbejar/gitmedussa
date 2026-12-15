@@ -61,7 +61,7 @@ fn loaded(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
         );
     });
     cx.run_until_parked();
-    for label in ["REMOTE", "origin", "STASHES", "TAGS"] {
+    for label in ["REMOTE", "STASHES", "TAGS"] {
         click_label(&view, cx, label);
     }
     (
