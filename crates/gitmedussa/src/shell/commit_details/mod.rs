@@ -31,7 +31,9 @@ use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
 use gitmedussa_core::GitRef;
-use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
+use gitmedussa_core::{
+    ChangeStatus, CoAuthors, DetailsEvent, Generation, ObjectId, PeekAnswer, RowIndex,
+};
 use gpui::{
     Context, EventEmitter, FocusHandle, IntoElement, Render, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
@@ -127,7 +129,16 @@ pub struct CommitDetailsPanel {
     oldest_header: Option<HeaderText>,
     /// The branches and tags of the commit shown, and whether each is hidden in the graph.
     labels: Vec<(GitRef, bool)>,
+    /// The names of the commit shown's co-authors, once the co-author reader has answered, and
+    /// the line that shows them.
+    co_authors: Vec<String>,
+    co_authors_more: usize,
+    co_authors_text: Option<SharedString>,
 }
+
+/// How many co-authors the line names: a message can carry thousands of trailers, and the line is
+/// one row of the panel. The rest is counted ("and 70 more").
+const MAX_CO_AUTHORS_SHOWN: usize = 30;
 
 impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
@@ -193,6 +204,9 @@ impl CommitDetailsPanel {
             hovered_row: None,
             oldest_header: None,
             labels: Vec::new(),
+            co_authors: Vec::new(),
+            co_authors_more: 0,
+            co_authors_text: None,
         }
     }
 
@@ -206,6 +220,9 @@ impl CommitDetailsPanel {
         cx: &mut Context<Self>,
     ) {
         self.menu_mark = None;
+        self.co_authors.clear();
+        self.co_authors_more = 0;
+        self.co_authors_text = None;
         self.header = Some(HeaderText::new(&summary, now));
         self.committer_text = None;
         self.hovered_row = None;
@@ -290,6 +307,9 @@ impl CommitDetailsPanel {
         self.header = None;
         self.derived = None;
         self.committer_text = None;
+        self.co_authors.clear();
+        self.co_authors_more = 0;
+        self.co_authors_text = None;
         if self.shown.take().is_some() {
             cx.notify();
         }
@@ -312,6 +332,55 @@ impl CommitDetailsPanel {
             self.labels = labels;
             cx.notify();
         }
+    }
+
+    /// The co-author reader answered for `commit`: if it is the commit shown, its co-authors are
+    /// shown in a line of their own (nothing when there are none, when the message was cut, or
+    /// when the answer is absent). A comparison shows none.
+    pub fn set_co_authors(&mut self, commit: ObjectId, answer: PeekAnswer, cx: &mut Context<Self>) {
+        let shown = self
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.summary.id == commit && s.comparison.is_none());
+        if !shown {
+            return;
+        }
+        let (names, more): (Vec<String>, usize) = match answer {
+            PeekAnswer::CoAuthors(CoAuthors::Known(people)) => {
+                let more = people.len().saturating_sub(MAX_CO_AUTHORS_SHOWN);
+                let names = people
+                    .into_iter()
+                    .take(MAX_CO_AUTHORS_SHOWN)
+                    .map(|p| p.name)
+                    .collect();
+                (names, more)
+            }
+            PeekAnswer::CoAuthors(CoAuthors::MessageTruncated) | PeekAnswer::Absent => {
+                (Vec::new(), 0)
+            }
+        };
+        if names != self.co_authors || more != self.co_authors_more {
+            self.co_authors_text = (!names.is_empty()).then(|| {
+                let mut text = names.join(", ");
+                if more > 0 {
+                    text.push_str(&format!(", and {more} more"));
+                }
+                text.into()
+            });
+            self.co_authors = names;
+            self.co_authors_more = more;
+            cx.notify();
+        }
+    }
+
+    /// The names of the co-authors of the commit shown, once read; empty otherwise.
+    pub fn co_authors(&self) -> &[String] {
+        &self.co_authors
+    }
+
+    /// The text of the "Co-authors" line, when there is one.
+    pub fn co_authors_text(&self) -> Option<&str> {
+        self.co_authors_text.as_deref()
     }
 
     /// The labels of the commit shown, with whether each is hidden.

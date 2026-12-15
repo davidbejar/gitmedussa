@@ -19,6 +19,11 @@ use std::sync::{Arc, Mutex};
 
 /// The reads of the work tree of one repository.
 pub trait WorkTreePort: Send + Sync {
+    /// The repository this port has opened, if it has: never opens one. The co-author reader
+    /// borrows it (its `git` is already checked); a port that opens nothing gives `None`.
+    fn opened_repository(&self) -> Option<Repository> {
+        None
+    }
     /// [`read_status`], with Git's runs started by `origin`.
     fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>>;
     /// [`untracked_files`]: the files of one untracked folder, at most `limit`, with Git's runs
@@ -131,6 +136,13 @@ impl RealWorkTree {
 }
 
 impl WorkTreePort for RealWorkTree {
+    fn opened_repository(&self) -> Option<Repository> {
+        self.repository
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
         read_status(&self.repository()?.with_origin(origin))
     }

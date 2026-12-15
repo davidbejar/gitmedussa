@@ -28,7 +28,29 @@ No extra work at load time and no extra reader until the first hover. The cache 
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0), package 6.
+
+- **One tracked tooltip.** `GraphView` holds one `Hover` state (`graph/view/hover.rs`). One pair of mouse
+  listeners (move, and the pointer leaving the window) is registered by the canvas that already measures
+  the graph's view, with one hitbox; the row and the zone (avatar, "+N" chip, one-column node) are
+  worked out from the pointer's position and the scroll offset (`graph/hover_zone.rs`), so no row element
+  gets a handler and rows are not rebuilt for the tooltip. The tooltip is a deferred, anchored element at
+  the pointer. The request for co-authors goes out when the tooltip shows, not for every row crossed.
+- **A separate small reader.** `real_peek()` (`graph/wiring.rs`) makes the core `PeekReader` of a tab, with
+  its LRU of 256, one per open repository tab; the scope that owns it ends it when the tab closes. Its
+  opener does not start Git: it borrows the `Repository` the work-tree port has already opened
+  (`WorkTreePort::opened_repository`, a non-opening accessor), so the reader runs on an already checked
+  `Git` with the `Refresh` origin. If the repository is not open yet the answer is "absent" and the next
+  hover asks again.
+- **The status bar stays quiet.** The engine reports the stop of a `Refresh` read as "Git did not answer.
+  Refresh stopped." with the command's name only. `GitSilence::apply` ignores that event for the reader's
+  command, `git cat-file --batch` (`shell/git_prompt.rs`, `HOVER_READ_COMMAND`). The engine was not changed.
+  Known loss: a stopped refresh read of the work tree's diff runs the same command and raises no note either;
+  that read shows its own error. A change to the engine (a field naming the origin's purpose in the event)
+  would remove the loss.
+- Tests: the stand-in reader in `tests/peek_common/mod.rs`, `tests/graph_hover.rs`,
+  `tests/graph_hover_narrow.rs`, `tests/details_co_authors.rs` (closing the tab ends the reader, the
+  tooltip goes with a tab sent to the background) and `tests/hover_real.rs` (real `git`).
 
 ## Related
 

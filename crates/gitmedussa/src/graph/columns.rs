@@ -115,8 +115,8 @@ pub struct Chosen {
     pub sha: Option<f32>,
     /// The date column of the compact layout.
     pub meta: Option<f32>,
-    /// The one-column graph beside an open diff: its whole width, the strip and the labels
-    /// column to its right.
+    /// The one-column graph beside an open diff: its whole width, the labels column and, at the
+    /// right end against the diff, the strip.
     pub narrow: Option<f32>,
 }
 
@@ -176,7 +176,7 @@ pub fn narrow_room(centre: f32) -> f32 {
 }
 
 /// The width of the one-column graph beside an open diff: the strip and, when the user has dragged
-/// its edge, the labels column to its right.
+/// its edge, the labels column to its left.
 pub fn narrow_width(chosen: &Chosen) -> f32 {
     chosen
         .narrow
