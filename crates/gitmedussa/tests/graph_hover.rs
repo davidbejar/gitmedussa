@@ -493,9 +493,7 @@ fn the_keys_that_move_the_selection_hide_it_too(cx: &mut TestAppContext) {
     for keys in ["down", "j", "k", "pagedown", "home", "end"] {
         let (rig, cx) = open(cx);
         // The graph has the keys, as after a click on a row elsewhere.
-        let focus = rig
-            .graph
-            .read_with(cx, |g, cx| gpui::Focusable::focus_handle(g, cx));
+        let focus = rig.graph.read_with(cx, gpui::Focusable::focus_handle);
         cx.update(|window, cx| window.focus(&focus, cx));
         rest_on_avatar(cx, 3);
         wait(cx, DELAY);
