@@ -28,7 +28,7 @@ use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
 use crate::shell::file_menu::FileMenuRequested;
 use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
-use gpui::{Context, EventEmitter, Task, UniformListScrollHandle};
+use gpui::{Context, EventEmitter, FocusHandle, Task, UniformListScrollHandle};
 use std::sync::Arc;
 
 /// The user chose a file of one of the lists: its diff should open.
@@ -113,6 +113,8 @@ pub struct UncommittedPanel {
     history: bool,
     /// The tracked row under the pointer: it shows the history icon.
     hovered: Option<(List, usize)>,
+    /// The keyboard focus of the three lists.
+    files_focus: FocusHandle,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
@@ -124,8 +126,9 @@ impl EventEmitter<FileMenuRequested> for UncommittedPanel {}
 
 impl UncommittedPanel {
     /// A panel with nothing to show. Cheap: it is made when the window is.
-    pub fn new(_cx: &mut Context<Self>) -> UncommittedPanel {
+    pub fn new(cx: &mut Context<Self>) -> UncommittedPanel {
         UncommittedPanel {
+            files_focus: cx.focus_handle(),
             port: None,
             snapshot: None,
             layout: FileLayout::default(),
@@ -144,6 +147,11 @@ impl UncommittedPanel {
             history: false,
             hovered: None,
         }
+    }
+
+    /// The keyboard focus of the three lists.
+    pub fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
     }
 
     /// Whether the last read of the status was stopped because Git did not answer. The panel then

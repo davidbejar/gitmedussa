@@ -14,7 +14,7 @@ use crate::shell::commit_details::FileLayout;
 use crate::shell::file_menu::FileMenuRequested;
 use crate::shell::uncommitted::WorkTreePort;
 use gitmedussa_core::{FileRequest, ObjectId, Stash};
-use gpui::{Context, EventEmitter, SharedString, Task, UniformListScrollHandle};
+use gpui::{Context, EventEmitter, FocusHandle, SharedString, Task, UniformListScrollHandle};
 use model::{build_rows, header, Header, Listing, Row};
 use std::sync::Arc;
 
@@ -69,6 +69,8 @@ pub struct StashPanel {
     reading: Option<Task<()>>,
     /// The entry the open right-click menu is about (see [`menu`]).
     menu_mark: Option<usize>,
+    /// The keyboard focus of the file list.
+    files_focus: FocusHandle,
 }
 
 impl EventEmitter<StashFileChosen> for StashPanel {}
@@ -77,8 +79,9 @@ impl EventEmitter<FileMenuRequested> for StashPanel {}
 
 impl StashPanel {
     /// A panel with nothing to show.
-    pub fn new(_cx: &mut Context<Self>) -> StashPanel {
+    pub fn new(cx: &mut Context<Self>) -> StashPanel {
         StashPanel {
+            files_focus: cx.focus_handle(),
             port: None,
             shown: None,
             layout: FileLayout::Path,
@@ -86,6 +89,11 @@ impl StashPanel {
             reading: None,
             menu_mark: None,
         }
+    }
+
+    /// The keyboard focus of the file list.
+    pub fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
     }
 
     /// Gives the panel the port of the repository now open (or `None`): what was shown is
