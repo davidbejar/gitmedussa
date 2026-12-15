@@ -318,6 +318,66 @@ fn check_look(cx: &mut VisualTestContext, edges: &[Edge], why: &str) {
     }
 }
 
+/// The border colour of the design, `#2e333c`.
+const BORDER: u32 = 0x2e333c;
+
+/// The resting marks: the full-height 1 px lines in the border colour, as (left, width).
+fn resting_marks(cx: &mut VisualTestContext) -> Vec<(f32, f32)> {
+    let view = bounds(cx, "graph-view");
+    let (left, right) = (f32::from(view.left()), f32::from(view.right()));
+    let mut found = lines_of(cx, Hsla::from(gpui::rgb(BORDER)));
+    found.retain(|(l, w, _, _)| (w - 1.).abs() < 0.01 && *l >= left && *l <= right);
+    found.into_iter().map(|(l, w, _, _)| (l, w)).collect()
+}
+
+/// At rest every edge has a 1 px line in the border colour over the full height of the view, on
+/// the pixel left of the edge; the one under the pointer shows the accent line instead.
+fn check_resting_marks(cx: &mut VisualTestContext, edges: &[Edge], why: &str) {
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(point(px(2.), px(2.)), None, none);
+    cx.run_until_parked();
+    let marks = resting_marks(cx);
+    assert_eq!(marks.len(), edges.len(), "{why}: {marks:?}");
+    for edge in edges {
+        let middle = f32::from(bounds(cx, edge.strip).center().x);
+        assert!(
+            marks.iter().any(|(l, w, ..)| (l + w - middle).abs() < 0.51),
+            "{why}: {} has a line left of its edge at {middle}: {marks:?}",
+            edge.strip
+        );
+    }
+    let at = on_strip(cx, edges[1].strip);
+    cx.simulate_mouse_move(at, None, none);
+    cx.run_until_parked();
+    assert_eq!(
+        resting_marks(cx).len(),
+        edges.len() - 1,
+        "{why}: the edge under the pointer shows the accent line, not the resting one"
+    );
+    assert_eq!(lines_of(cx, hover_colour()).len(), 1, "{why}");
+}
+
+#[gpui::test]
+fn every_edge_of_the_wide_layout_shows_a_one_px_line_at_rest(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    check_resting_marks(cx, &WIDE_EDGES, "wide");
+}
+
+#[gpui::test]
+fn every_edge_of_the_compact_layout_shows_a_one_px_line_at_rest(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, COMPACT);
+    check_resting_marks(cx, &COMPACT_EDGES, "compact");
+}
+
+#[gpui::test]
+fn the_resting_lines_take_no_layout_width(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let cells = widths(cx, &WIDE_CELLS);
+    // The same widths as before this feature: the six columns share the centre as they did.
+    let slot = w(bounds(cx, "centre-slot"));
+    assert!((cells.iter().sum::<f32>() + 14. - slot).abs() < 0.6, "{cells:?}");
+}
+
 #[gpui::test]
 fn each_edge_of_the_wide_layout_shows_a_two_px_accent_line_at_60_percent_under_the_pointer(
     cx: &mut TestAppContext,
