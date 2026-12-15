@@ -161,6 +161,32 @@ impl CommitDetailsPanel {
         cx.notify();
     }
 
+    /// Shows a comparison just selected: `count` commits, from `oldest` to `newest`; the worker's
+    /// replies for `generation` fill in the ends and the files. `now` is the time for the dates.
+    pub fn show_comparison(
+        &mut self,
+        newest: CommitSummary,
+        oldest: CommitSummary,
+        count: u32,
+        generation: Generation,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) {
+        self.show(newest, generation, now, cx);
+        if let Some(shown) = self.shown.take() {
+            self.shown = Some(Shown::compare(shown.summary, oldest, count, generation));
+        }
+    }
+
+    /// The comparison shown has the same ends and now `count` commits: only the header changes.
+    pub fn set_comparison_count(&mut self, count: u32, cx: &mut Context<Self>) {
+        let compared = self.shown.as_mut().and_then(|s| s.comparison.as_mut());
+        if let Some(compared) = compared.filter(|c| c.count != count) {
+            compared.count = count;
+            cx.notify();
+        }
+    }
+
     /// Takes in a reply of the worker; replies of other generations are dropped.
     pub fn apply(&mut self, event: DetailsEvent, cx: &mut Context<Self>) {
         if let Some(shown) = &mut self.shown {

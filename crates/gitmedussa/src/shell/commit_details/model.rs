@@ -164,8 +164,15 @@ impl Shown {
                     Files::Failed(quiet(&error))
                 };
             }
-            // The replies of a comparison: this view of one commit never asks for one.
-            DetailsReply::Ends(_) | DetailsReply::NoDifferences => return false,
+            // The replies of a comparison: a view of one commit never asks for one.
+            DetailsReply::Ends(ends) => match &mut self.comparison {
+                Some(compared) => compared.ends = Part::Ready(ends),
+                None => return false,
+            },
+            DetailsReply::NoDifferences if self.comparison.is_some() => {
+                self.files = Files::NoDifferences;
+            }
+            DetailsReply::NoDifferences => return false,
         }
         true
     }

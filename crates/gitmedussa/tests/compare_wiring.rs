@@ -98,7 +98,11 @@ fn the_replies_of_an_earlier_comparison_are_dropped(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     click(cx, "graph-row-2");
     cmd_click(cx, "graph-row-5");
-    assert_eq!(compares(&rig).len(), 1, "the first comparison was asked for");
+    assert_eq!(
+        compares(&rig).len(),
+        1,
+        "the first comparison was asked for"
+    );
     let (first, _) = compares(&rig)[0];
     cmd_click(cx, "graph-row-7");
     let (second, _) = compares(&rig)[1];
