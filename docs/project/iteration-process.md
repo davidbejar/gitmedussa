@@ -88,6 +88,10 @@ file (`src/graph/layout.rs`, 2,040 commits, one rename) and described in the
 [benchmark document](../benchmarks/README.md#file-history-and-blame-recorded-not-gated). The three gates above stay
 the only gates, and the three-attempt rule is unchanged.
 
+From iteration 6 the benchmark records, also without a gate, the time of a hide, of a solo and of "Show all" of one branch, the idle
+memory while branches are hidden, and the time of one full lane-colour lookup of the blamed commits on the history launch. They are
+described in the [benchmark document](../benchmarks/README.md#hide-solo-and-show-all-recorded-not-gated).
+
 There are no timing checks in CI. CI builds and tests. The main agent itself runs one benchmark
 script on the Mac at the end of each iteration, and the figures are committed to the repository
 (PROPOSAL: under `docs/benchmarks/`; settled in iteration 0, package f).

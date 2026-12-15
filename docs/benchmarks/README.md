@@ -377,6 +377,88 @@ the committed `summary.md` of iteration 3 shows the older gate limits. A test co
 re-rendering. A `summary.md` of this iteration or later has the section "File history and blame (RECORDED, NOT GATED)" after the iteration 4
 figures.
 
+**Lane-colour lookup of the blamed commits (added in iteration 6, recorded, not gated).** A reviewer asked what the lookup
+that colours the blame gutter's bands costs on a history that is not a straight line: the 2.65 ms measured before was on a linear
+chain. After the idle stretch of each `history` launch, so that the five times and the memory sample above are what they were, the
+product times one full lane-colour lookup: the call the File view makes through its `LaneLookup`, `GraphView::lane_colours_of`,
+asked once for every distinct commit of the complete blame, over the graph of the 100,000-commit dataset as it is laid out then. It
+is the same call the view makes when blame results arrive or the graph's rows change (`crates/gitmedussa/src/history/file_view/lanes.rs`),
+never one per frame, and no extra launch is made: each of the three launches gives one figure (`history_lane_lookup_ms`). Beside it
+the result says how many distinct commits were asked (`history_lane_lookup_commits`), how many the graph had a lane for
+(`history_lane_lookup_found`) and how many rows the graph had (`history_lane_lookup_rows`). **Is the graph branchy?** Yes: the
+dataset has 12,153 merges (526 of them octopus), up to 24 topic branches open at the same time and 150 unmerged branches, so the lane
+replay passes through many lanes. But the blamed commits are all on the trunk: only trunk commits carry the long file (see "The long
+file of the dataset"), so the lookup asks about commits of one line in a branchy graph, not about commits on many branches. A history
+whose blamed commits sit on many side branches is not measured. The figure is in its own table of `summary.md` and in the history
+table of the results page, and only when the launch has it.
+
+## Hide, solo and show all (recorded, not gated)
+
+By the maintainer's decision for iteration 6 the three gates stay exactly as they are (first rows under 350 ms, idle memory under
+120 MB, growth under 10 %), the five file history and blame figures stay, and the benchmark records, without any gate, four more
+figures: the time of a hide, of a solo and of "Show all", and the idle memory while branches are hidden. They are one launch of the
+product's `hide-solo` scenario, repeated 3 times, planned **last** (after the `history` launches), only when there is a dataset
+(it needs no long file), and under `recorded_plan` in `machine.json` (not `plan`). So they are kept out of every gate, group
+figure, problem, verdict, comparison and the exit code, valid or not; a launch that fails is only discarded (`DISCARD` or `GAVE UP`)
+and the summary says **NOT MEASURED** with the reason, in its own section "Hide, solo and show all (RECORDED, NOT GATED)" and its
+own key `recorded.hide_solo` in `summary.json`. The tests of the analysis check that gates, verdict and every other figure are
+the same with and without them, and that a result of an earlier iteration has no such section (its `summary.md` re-renders
+byte for byte).
+
+**Which branch.** The scenario takes the local branches that are not checked out, in name order, and hides each one in turn and
+shows it again at once (no frame in between, about 10 ms each at 100,000 commits). The branch whose hide removes the most rows from
+the graph is the one the run measures, the first in name order when several remove as many. That is the choice that makes a hide
+change the most rows, and it is the same branch in every launch of a dataset. A history in which no hide removes a row (every
+branch is reached by `HEAD`, a tag or a stash, all of which stay shown) ends the run with the status `nothing-to-hide` (exit code 6).
+**On `synthetic-100k` a hide changes few rows.** A topic branch is merged into the trunk or still open; a merged one has no commit of
+its own, and in all only 948 of the 100,000 commits (read with plain `git rev-list --branches --remotes --not HEAD --tags` on the
+generated dataset) are reached by no `HEAD`, tag or stash, so no hide or solo can remove more than that; the best single branch of the
+dataset has 35 commits of its own. So these figures are the cost of working out the rows shown again (the layout of the rows that
+stay), not the cost of drawing many fewer rows. The result gives the branch (`hide_branch`) and the rows: all of them
+(`hide_rows_total`), after the hide (`hide_rows_after_hide`) and after the solo (`hide_rows_after_solo`), and the summary prints how
+small the share is.
+
+**What each figure measures.** In the real window, with the installed `git`, after the repository is loaded and its first rows are
+presented (the gates' gateway). One discarded repetition, then 5 timed ones, inside each launch; the summary pools the 3 launches (15
+samples a step) and gives median, min and max (the worst is the max):
+
+| Figure | Result fields | From | To |
+|---|---|---|---|
+| Hide a branch | `hide_ms` (and `hide_call_ms`) | just before `GraphView::hide(branch)` | the end of the next frame presented with the new rows (the call alone for `hide_call_ms`) |
+| Show all, after the hide | `show_all_after_hide_ms` (and `show_all_after_hide_call_ms`) | just before `GraphView::show_all` | the same |
+| Solo a branch | `solo_ms` (and `solo_call_ms`) | just before `GraphView::solo(branch)` | the same |
+| Show all, after the solo | `show_all_after_solo_ms` (and `show_all_after_solo_call_ms`) | just before `GraphView::show_all` | the same |
+| Idle memory while branches are hidden | the `idle` sample of the launch | | the physical footprint from `/usr/bin/footprint` and the resident size from `ps`, read from outside 25 s after launch, with the branch soloed (every other local and remote-tracking branch hidden) and nothing happening |
+
+The four steps run in that order in each repetition (hide, show all, solo, show all), each followed by a rest of 50 ms so that the next
+starts from a quiet window. The clock is `std::time::Instant`. The frame is "presented with the new rows" in the sense of the other
+figures: the hook `on_first_rows_presented` is armed in the same update as the call, after it, so no frame with the old rows can
+satisfy it, and it runs from a deferred effect of the frame that drew the rows, after the platform's `present()` returned (rule A6 of the
+GPUI rules); the moment is taken in the hook itself, not polled. The figure is therefore the call (the engine's recomputation of the
+shown rows, which was measured at about 10 ms at 100,000 commits and about 2,200 refs in a test) plus up to one frame (about 8.3 ms
+at 120 Hz) plus the frame's own draw; the call alone is recorded beside it for the engine's share. Nothing else is read while a step
+runs.
+
+**The memory figure.** After the repetitions the branch is soloed once more, the window waits for the frame, and is idle for
+`--seconds` (30). The result says when the stretch began (`hide_idle_started_ms`, from the first statement of `main`, after the load,
+the choice of the branch, about 10 s on the dataset, and the repetitions, about 2 s), and the analysis counts a memory sample only if it
+lies inside the stretch with one second of room at each end, as for the history figure; a sample outside it is listed ("Not counted") and
+the times still count. It also records the rows shown (`hide_idle_rows_shown`, against `hide_rows_total`) and how many branches were
+hidden (`hide_idle_hidden_branches`), so the figure can be read. The window-buffer (IOSurface) memory of the same sample is in the table of
+window buffers, group "Idle, a branch soloed". The choice of the branch happens before the idle stretch in the same process, so its
+transient allocations are part of what the memory figure includes; whether they raise it is not known until a run (the allocator on this
+macOS does not return grown buffers). Compare it with the idle gate's figure of the same run.
+
+**Before the result is written** every branch is shown again (a `show_all` with no frame wait), so that `commits` in the result is the
+whole history that the common checks compare. **Failures.** The scenario ends with a status other than `ok` (and the script discards the
+launch) when: no hide removes a row (`nothing-to-hide`, exit 6); a hide left every row shown, a show all left rows hidden, or a call
+changed nothing (`hide-failed`, exit 6); the steps did not finish within 90 s of the load (`timeout`, exit 3, for example when the window is
+hidden and GPUI draws nothing). **Result fields.** Besides the common ones: `idle_seconds`, `hide_branch`, `hide_candidates` (the local
+branches tried), `hide_branch_rows_removed` (rows its hide removed), `hide_reps`, `hide_warmups`, `hide_rows_total`,
+`hide_rows_after_hide`, `hide_rows_after_solo`, the eight arrays above, `hide_idle_rows_shown`, `hide_idle_hidden_branches` and
+`hide_idle_started_ms`. The analysis does not count a launch whose arrays are missing, empty or of different lengths, whose whole-history
+row count is not the result's `commits`, or whose hide removed no row.
+
 ## The refs dataset (recorded, not gated)
 
 By the maintainer's decision of 2026-12-06 the three speed gates keep running on the unchanged
@@ -536,7 +618,8 @@ automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view`
 measurements of the automatic refresh"), recorded and not gated too, and then, from iteration 4, 3 `search`, 3
 `idle-tabs` and 10 `first-rows-restored` launches (see "Search, tabs and restored tabs"), recorded and not gated as well, and then,
 from iteration 5, 3 `history` launches of 30 s on the dataset's long file (see "File history and blame"), recorded and not gated, an estimated
-3 minutes more.
+3 minutes more, and then, from iteration 6, 3 `hide-solo` launches of 30 s on the dataset (see "Hide, solo and show all"), recorded and not
+gated, an estimated 2 minutes more.
 
 Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see
 "The refs dataset"), `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
@@ -612,9 +695,9 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | Field | Meaning |
 |---|---|
 | `schema_version` | 1 |
-| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view`, `search`, `idle-tabs`, `first-rows-restored`, `history` |
+| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view`, `search`, `idle-tabs`, `first-rows-restored`, `history`, `hide-solo` |
 | `product_version` | the package version |
-| `status` | `ok`; `history-not-shown` and `file-view-failed` (`history` only: the history did not open or has no entries, or the File side showed no text or no complete blame: exit code 6); `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run) and `tab-not-opened` (`idle-tabs` only: a folder given as a tab did not become a new tab): exit code 6. Only `ok` counts. |
+| `status` | `ok`; `history-not-shown` and `file-view-failed` (`history` only: the history did not open or has no entries, or the File side showed no text or no complete blame: exit code 6); `nothing-to-hide` and `hide-failed` (`hide-solo` only: no hide removes a row, or a hide, solo or show all did not change the rows shown as it should: exit code 6); `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run) and `tab-not-opened` (`idle-tabs` only: a folder given as a tab did not become a new tab): exit code 6. Only `ok` counts. |
 | `dataset` | the name given with `--dataset`, `null` for none; `synthetic-100k` for the gates. Never the folder. |
 | `commits` | the number of commits the run loaded (the load's own total, checked against the rows); `null` without a repository, and in every non-ok result. The gates require it to equal `dataset.commits` of `machine.json`. |
 | `first_frame_ms`, `since_launch_ms`, `main_start_after_launch_ms` | as defined above; `null` without a frame, and the last two `null` without a launcher epoch |
@@ -649,6 +732,11 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `history_first_entry_ms`, `history_list_complete_ms` | `history`: milliseconds from the request to open the history to the first entry shown and to the list complete and shown |
 | `history_text_ms`, `history_first_blame_ms`, `history_blame_complete_ms` | `history`: milliseconds from the request for the File side with the blame on to the text shown, the first blame result shown and the blame complete and shown |
 | `history_blame_settle_ms`, `history_idle_started_ms` | `history`: the product's wait before a blame starts (200), and the moment the idle stretch began, in milliseconds from the first statement of `main`; `idle_seconds` is as for `idle` |
+| `history_lane_lookup_ms`, `history_lane_lookup_commits`, `history_lane_lookup_found`, `history_lane_lookup_rows` | `history` (from iteration 6): the time of one full lane-colour lookup of the blamed commits after the blame is complete, the distinct commits asked, how many had a lane, and the rows of the graph |
+| `hide_branch`, `hide_candidates`, `hide_branch_rows_removed`, `hide_reps`, `hide_warmups` | `hide-solo`: the branch measured (a name in the dataset), the local branches tried to find it, the rows its hide removes, and the timed and discarded repetitions |
+| `hide_rows_total`, `hide_rows_after_hide`, `hide_rows_after_solo`, `hide_idle_rows_shown`, `hide_idle_hidden_branches`, `hide_idle_started_ms` | `hide-solo`: the rows shown with nothing hidden, after the hide and after the solo; the rows shown and the branches hidden during the idle stretch; the moment that stretch began, in milliseconds from the first statement of `main` (`idle_seconds` is as for `idle`) |
+| `hide_ms`, `solo_ms`, `show_all_after_hide_ms`, `show_all_after_solo_ms` | `hide-solo`: arrays, one number per timed repetition: from just before the call to the end of the next frame presented with the new rows |
+| `hide_call_ms`, `solo_call_ms`, `show_all_after_hide_call_ms`, `show_all_after_solo_call_ms` | `hide-solo`: arrays, the same repetitions: the call alone, from just before it to its end |
 | `error` | non-ok results only: a fixed message, never the text of a Git error (it can name the folder) |
 
 The schema version stays 1: the fields above were added, and none changed meaning. The `scenario`
