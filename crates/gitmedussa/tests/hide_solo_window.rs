@@ -358,3 +358,101 @@ fn a_click_on_a_hidden_branch_row_neither_jumps_nor_asks(cx: &mut TestAppContext
     assert_eq!(dialog(&rig, cx), None);
     assert_eq!(rig.graph.read_with(cx, |g, _| g.selected_commit_id()), None);
 }
+
+/// Selects commit `k` as a click would and lets the details panel settle.
+fn select(rig: &Rig, cx: &mut VisualTestContext, k: u32) {
+    rig.graph
+        .update_in(cx, |g, window, cx| g.select_commit_id(&oid(k), window, cx));
+    cx.run_until_parked();
+}
+
+fn labels(rig: &Rig, cx: &mut VisualTestContext) -> Vec<(String, bool)> {
+    let details = rig.main.read_with(cx, |m, _| m.details().unwrap());
+    details.read_with(cx, |d, _| {
+        d.labels()
+            .iter()
+            .map(|(r, hidden)| (r.name.clone(), *hidden))
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn the_details_panel_lists_the_labels_of_the_commit_under_the_message(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 2);
+    assert_eq!(labels(&rig, cx), [("origin/main".to_string(), false)]);
+    let row = bounds(cx, "details-labels".into());
+    let message = bounds(cx, "details-message".into());
+    assert!(row.top() >= message.bottom(), "under the message");
+    let files = cx.debug_bounds("details-files");
+    if let Some(files) = files {
+        assert!(row.bottom() <= files.top(), "before the file list");
+    }
+    // A branch chip carries a hide and a solo icon.
+    assert!(cx.debug_bounds("details-label-0").is_some());
+    assert!(cx.debug_bounds("details-label-hide-0").is_some());
+    assert!(cx.debug_bounds("details-label-solo-0").is_some());
+}
+
+#[gpui::test]
+fn a_tag_chip_has_no_icons_and_a_commit_without_labels_has_no_row(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 9);
+    assert_eq!(labels(&rig, cx), [("v1.0".to_string(), false)]);
+    assert!(cx.debug_bounds("details-label-0").is_some());
+    assert!(cx.debug_bounds("details-label-hide-0").is_none());
+    assert!(cx.debug_bounds("details-label-solo-0").is_none());
+    select(&rig, cx, 3);
+    assert!(labels(&rig, cx).is_empty());
+    assert!(cx.debug_bounds("details-labels").is_none());
+}
+
+#[gpui::test]
+fn the_icons_of_a_chip_hide_it_and_solo_it_and_the_chip_shows_it_is_hidden(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 2);
+    let at = bounds(cx, "details-label-hide-0".into()).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    let remote = git_ref(RefKind::RemoteBranch, "origin/main", 2, false);
+    assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&remote)));
+    assert_eq!(labels(&rig, cx), [("origin/main".to_string(), true)]);
+    // The same icon shows it again.
+    let at = bounds(cx, "details-label-hide-0".into()).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_hidden(&remote)));
+    let at = bounds(cx, "details-label-solo-0".into()).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 2);
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_hidden(&remote)));
+}
+
+#[gpui::test]
+fn many_labels_wrap_in_the_row(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    // Fill the 380 point panel: the chips must not run out of it.
+    let many: Vec<_> = (0..12)
+        .map(|i| {
+            (
+                git_ref(RefKind::Tag, &format!("release-candidate-{i}"), 2, false),
+                false,
+            )
+        })
+        .collect();
+    select(&rig, cx, 3);
+    let details = rig.main.read_with(cx, |m, _| m.details().unwrap());
+    details.update(cx, |d, cx| d.set_labels(many, cx));
+    cx.run_until_parked();
+    let row = bounds(cx, "details-labels".into());
+    let first = bounds(cx, "details-label-0".into());
+    let last = bounds(cx, "details-label-11".into());
+    assert!(
+        last.top() > first.top(),
+        "the chips run on to a second line"
+    );
+    assert!(last.right() <= row.right());
+}
