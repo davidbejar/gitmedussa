@@ -3,7 +3,8 @@
 
 use crate::graph::CommitSummary;
 use gitmedussa_core::{
-    CommitObject, DetailsEvent, DetailsReply, Error, FileListing, Generation, Signature,
+    CommitObject, CompareEnds, DetailsEvent, DetailsReply, Error, FileListing, Generation,
+    Signature,
 };
 use gpui::SharedString;
 
@@ -49,6 +50,31 @@ pub enum Files {
     Failed(SharedString),
     /// Git did not answer and the run was stopped: the panel says so and how to try again.
     Stopped,
+    /// A comparison whose two ends have the same tree: nothing to list.
+    NoDifferences,
+}
+
+/// What a comparison of several selected commits adds to [`Shown`], whose summary is then the
+/// newest end's: the file list, its diffs, and the file history and blame go by that commit.
+#[derive(Clone, Debug)]
+pub struct Compared {
+    /// How many commits are selected.
+    pub count: u32,
+    /// What the store knew of the oldest end at the click.
+    pub oldest: CommitSummary,
+    /// Both ends as the worker read them: the summary lines and a stash's untracked files.
+    pub ends: Part<Box<CompareEnds>>,
+}
+
+/// The note under the header of a comparison when an end is a stash row that saved untracked
+/// files, which a comparison of the stash commit's tree does not include.
+pub const STASH_UNTRACKED_NOTE: &str = "Untracked files of the stash are not compared.";
+
+impl Compared {
+    /// "Comparing 3 commits".
+    pub fn heading(&self) -> String {
+        format!("Comparing {} commits", self.count)
+    }
 }
 
 /// The selected commit as the panel shows it.
@@ -65,6 +91,8 @@ pub struct Shown {
     /// The file the user clicked, as an index into the list; it survives the arrival of the
     /// line counts, which keep the order.
     pub selected_file: Option<usize>,
+    /// Set when this is a comparison of several commits; `summary` is then the newest end.
+    pub comparison: Option<Box<Compared>>,
 }
 
 fn quiet(error: &Error) -> SharedString {
@@ -80,7 +108,45 @@ impl Shown {
             commit: Part::Loading,
             files: Files::Loading,
             selected_file: None,
+            comparison: None,
         }
+    }
+
+    /// A comparison just selected, from `oldest` to `newest`, of `count` selected commits, with
+    /// nothing from the worker yet.
+    pub fn compare(
+        newest: CommitSummary,
+        oldest: CommitSummary,
+        count: u32,
+        generation: Generation,
+    ) -> Shown {
+        Shown {
+            comparison: Some(Box::new(Compared {
+                count,
+                oldest,
+                ends: Part::Loading,
+            })),
+            ..Shown::new(newest, generation)
+        }
+    }
+
+    /// [`STASH_UNTRACKED_NOTE`] when this is a comparison with an end that is a stash row (the
+    /// graph's flag, not the third parent, which an octopus merge has too) and that end, as the
+    /// worker read it, saved untracked files; `None` otherwise.
+    pub fn stash_note(&self) -> Option<&'static str> {
+        let compared = self.comparison.as_ref()?;
+        let Part::Ready(ends) = &compared.ends else {
+            return None;
+        };
+        let untracked = |is_stash: bool, end: &gitmedussa_core::Result<_>| {
+            is_stash
+                && end
+                    .as_ref()
+                    .is_ok_and(|end: &gitmedussa_core::CompareEnd| end.third_parent.is_some())
+        };
+        (untracked(self.summary.is_stash, &ends.newest)
+            || untracked(compared.oldest.is_stash, &ends.oldest))
+        .then_some(STASH_UNTRACKED_NOTE)
     }
 
     /// Takes in one reply of the worker. True when something changed. A reply of another
@@ -128,8 +194,15 @@ impl Shown {
                     Files::Failed(quiet(&error))
                 };
             }
-            // The replies of a comparison: this view of one commit never asks for one.
-            DetailsReply::Ends(_) | DetailsReply::NoDifferences => return false,
+            // The replies of a comparison: a view of one commit never asks for one.
+            DetailsReply::Ends(ends) => match &mut self.comparison {
+                Some(compared) => compared.ends = Part::Ready(ends),
+                None => return false,
+            },
+            DetailsReply::NoDifferences if self.comparison.is_some() => {
+                self.files = Files::NoDifferences;
+            }
+            DetailsReply::NoDifferences => return false,
         }
         true
     }
@@ -297,6 +370,115 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn oldest() -> CommitSummary {
+        CommitSummary {
+            row: 9,
+            id: ObjectId::from_bytes([9; 20]),
+            ..summary()
+        }
+    }
+
+    fn ends() -> gitmedussa_core::CompareEnds {
+        gitmedussa_core::CompareEnds {
+            oldest: Err(failure()),
+            newest: Err(failure()),
+        }
+    }
+
+    #[test]
+    fn a_comparison_takes_its_ends_and_its_files() {
+        let mut shown = Shown::compare(summary(), oldest(), 4, 7);
+        assert!(shown.apply(event(7, DetailsReply::Ends(Box::new(ends())))));
+        let compared = shown.comparison.as_ref().expect("a comparison");
+        assert_eq!((compared.count, compared.oldest.row), (4, 9));
+        assert!(matches!(compared.ends, Part::Ready(_)));
+        assert!(shown.apply(event(7, DetailsReply::FilesFinal(listing(true)))));
+        assert!(matches!(
+            shown.files,
+            Files::Listed {
+                counts: Counts::Known,
+                ..
+            }
+        ));
+    }
+
+    fn end(id: ObjectId, third_parent: Option<ObjectId>) -> gitmedussa_core::CompareEnd {
+        gitmedussa_core::CompareEnd {
+            id,
+            author: None,
+            subject: String::new(),
+            third_parent,
+        }
+    }
+
+    fn with_ends(
+        newest_stash: bool,
+        oldest_stash: bool,
+        newest_third: bool,
+        oldest_third: bool,
+    ) -> Shown {
+        let newest = CommitSummary {
+            is_stash: newest_stash,
+            ..summary()
+        };
+        let older = CommitSummary {
+            is_stash: oldest_stash,
+            ..oldest()
+        };
+        let third = |on: bool| on.then(|| ObjectId::from_bytes([1; 20]));
+        let mut shown = Shown::compare(newest.clone(), older.clone(), 2, 7);
+        shown.apply(event(
+            7,
+            DetailsReply::Ends(Box::new(gitmedussa_core::CompareEnds {
+                oldest: Ok(end(older.id, third(oldest_third))),
+                newest: Ok(end(newest.id, third(newest_third))),
+            })),
+        ));
+        shown
+    }
+
+    #[test]
+    fn the_heading_counts_the_selected_commits() {
+        let shown = Shown::compare(summary(), oldest(), 3, 7);
+        let compared = shown.comparison.as_ref().expect("a comparison");
+        assert_eq!(compared.heading(), "Comparing 3 commits");
+    }
+
+    #[test]
+    fn the_stash_note_shows_only_for_a_stash_end_with_untracked_files() {
+        assert_eq!(
+            with_ends(true, false, true, false).stash_note(),
+            Some(STASH_UNTRACKED_NOTE)
+        );
+        assert_eq!(
+            with_ends(false, true, false, true).stash_note(),
+            Some(STASH_UNTRACKED_NOTE)
+        );
+        // A stash without untracked files, and an octopus merge (a third parent, no stash).
+        assert_eq!(with_ends(true, true, false, false).stash_note(), None);
+        assert_eq!(with_ends(false, false, true, true).stash_note(), None);
+        // Before the ends are read, and for one commit: nothing.
+        assert_eq!(Shown::compare(summary(), oldest(), 2, 7).stash_note(), None);
+        assert_eq!(Shown::new(summary(), 7).stash_note(), None);
+    }
+
+    #[test]
+    fn a_comparison_of_identical_trees_has_no_differences() {
+        let mut shown = Shown::compare(summary(), oldest(), 2, 7);
+        assert!(shown.apply(event(7, DetailsReply::NoDifferences)));
+        assert!(matches!(shown.files, Files::NoDifferences));
+    }
+
+    #[test]
+    fn a_comparison_drops_the_replies_of_another_generation() {
+        let mut shown = Shown::compare(summary(), oldest(), 2, 7);
+        assert!(!shown.apply(event(6, DetailsReply::Ends(Box::new(ends())))));
+        assert!(!shown.apply(event(6, DetailsReply::NoDifferences)));
+        let compared = shown.comparison.as_ref().expect("a comparison");
+        assert!(matches!(compared.ends, Part::Loading));
+        assert!(matches!(shown.files, Files::Loading));
     }
 
     #[test]

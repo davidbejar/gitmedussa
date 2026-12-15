@@ -54,7 +54,10 @@ pub struct FileSelected {
     pub index: usize,
     /// The commit that is shown.
     pub commit: ObjectId,
-    /// The commit's first parent, which the file was compared with; `None` for a root commit.
+    /// What the file was compared with: the commit's first parent (`None` for a root commit),
+    /// or, for a comparison of several commits, its oldest end (`commit` is then the newest). For
+    /// the caller's bookkeeping: the two sides of the diff are read from `old_blob` and
+    /// `new_blob`.
     pub first_parent: Option<ObjectId>,
     /// The path after the commit (for a deleted file, before it), as bytes.
     pub path: Vec<u8>,
@@ -116,6 +119,9 @@ pub struct CommitDetailsPanel {
     menu_mark: Option<usize>,
     /// The file row under the pointer: it shows the history icon.
     hovered_row: Option<usize>,
+    /// The strings of the oldest end's line while a comparison is shown (the newest end's are
+    /// `header`).
+    oldest_header: Option<HeaderText>,
     /// The branches and tags of the commit shown, and whether each is hidden in the graph.
     labels: Vec<(GitRef, bool)>,
 }
@@ -141,6 +147,7 @@ impl CommitDetailsPanel {
             note: None,
             menu_mark: None,
             hovered_row: None,
+            oldest_header: None,
             labels: Vec::new(),
         }
     }
@@ -164,6 +171,33 @@ impl CommitDetailsPanel {
         self.derived = Some(Derived::new(&shown));
         self.shown = Some(shown);
         cx.notify();
+    }
+
+    /// Shows a comparison just selected: `count` commits, from `oldest` to `newest`; the worker's
+    /// replies for `generation` fill in the ends and the files. `now` is the time for the dates.
+    pub fn show_comparison(
+        &mut self,
+        newest: CommitSummary,
+        oldest: CommitSummary,
+        count: u32,
+        generation: Generation,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) {
+        self.show(newest, generation, now, cx);
+        self.oldest_header = Some(HeaderText::new(&oldest, now));
+        if let Some(shown) = self.shown.take() {
+            self.shown = Some(Shown::compare(shown.summary, oldest, count, generation));
+        }
+    }
+
+    /// The comparison shown has the same ends and now `count` commits: only the header changes.
+    pub fn set_comparison_count(&mut self, count: u32, cx: &mut Context<Self>) {
+        let compared = self.shown.as_mut().and_then(|s| s.comparison.as_mut());
+        if let Some(compared) = compared.filter(|c| c.count != count) {
+            compared.count = count;
+            cx.notify();
+        }
     }
 
     /// Takes in a reply of the worker; replies of other generations are dropped.
@@ -286,7 +320,11 @@ impl CommitDetailsPanel {
         let event = FileSelected {
             index,
             commit: shown.summary.id,
-            first_parent: shown.summary.parents.first().map(|p| p.id),
+            // A comparison's files are compared with its oldest end.
+            first_parent: match &shown.comparison {
+                Some(compared) => Some(compared.oldest.id),
+                None => shown.summary.parents.first().map(|p| p.id),
+            },
             path: file.path().to_vec(),
             old_path: file.old_path().map(<[u8]>::to_vec),
             status: file.status(),
@@ -335,7 +373,18 @@ impl Render for CommitDetailsPanel {
         // handlers that borrow the panel.
         match (self.shown.take(), self.header.take(), self.derived.take()) {
             (Some(shown), Some(header), Some(derived)) => {
-                let element = self.details_view(&shown, &header, &derived, window, cx);
+                let element = match (&shown.comparison, self.oldest_header.take()) {
+                    (Some(compared), Some(oldest)) => {
+                        let element =
+                            self.compare_view(&shown, compared, [&header, &oldest], &derived, cx);
+                        self.oldest_header = Some(oldest);
+                        element
+                    }
+                    (_, oldest) => {
+                        self.oldest_header = oldest;
+                        self.details_view(&shown, &header, &derived, window, cx)
+                    }
+                };
                 self.shown = Some(shown);
                 self.header = Some(header);
                 self.derived = Some(derived);

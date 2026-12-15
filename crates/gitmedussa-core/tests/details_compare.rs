@@ -499,3 +499,93 @@ fn a_request_for_a_commit_supersedes_a_comparison_in_progress_and_the_other_way_
     assert_eq!(kinds(&new_events), ["ends", "files", "final"]);
     assert!(heartbeat_stops(&s.bin.join("heartbeat")));
 }
+
+// ---- the blobs of a comparison's files -------------------------------------------------------
+
+/// The blob `revision:path` names, `None` when the commit has no such path.
+fn blob_at(root: &Path, revision: &str, path: &str) -> Option<ObjectId> {
+    let out = std::process::Command::new(system_git())
+        .current_dir(root)
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{revision}:{path}"),
+        ])
+        .output()
+        .expect("git runs");
+    out.status
+        .success()
+        .then(|| ObjectId::from_hex(String::from_utf8_lossy(&out.stdout).trim()).unwrap())
+}
+
+/// The diff view opens a file of a comparison from the blobs of the list: the oldest end's blob
+/// on the old side and the newest end's on the new side, for a modified, an added, a deleted, a
+/// renamed and a binary file, across commits in between that also touched them.
+#[test]
+fn every_file_of_a_comparison_goes_from_the_oldest_ends_blob_to_the_newest_ends() {
+    let dir = TempDir::new("cmp-blobs");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    let long: String = (1..=40)
+        .map(|i| format!("line {i} of the moved file\n"))
+        .collect();
+    write(&root, "kept.txt", "one\n");
+    write(&root, "gone.txt", "bye\n");
+    write(&root, "old name.txt", &long);
+    std::fs::write(root.join("picture.bin"), [0u8, 1, 2, 0, 255, 0, 7]).unwrap();
+    git(&root, ["add", "-A"]);
+    git(&root, ["commit", "-q", "-m", "Oldest"]);
+    let oldest = rev(&root, "HEAD");
+    // A commit in between touches every file once more.
+    write(&root, "kept.txt", "one\ntwo\n");
+    std::fs::write(root.join("picture.bin"), [0u8, 9, 9, 0, 255, 0]).unwrap();
+    git(&root, ["commit", "-q", "-a", "-m", "Between"]);
+    write(&root, "kept.txt", "one\ntwo\nthree\n");
+    std::fs::remove_file(root.join("gone.txt")).unwrap();
+    std::fs::remove_file(root.join("old name.txt")).unwrap();
+    write(&root, "new name.txt", &format!("{long}one more line\n"));
+    write(&root, "added.txt", "fresh\n");
+    std::fs::write(root.join("picture.bin"), [0u8, 3, 3, 0, 255, 0, 1, 1]).unwrap();
+    git(&root, ["add", "-A"]);
+    git(&root, ["commit", "-q", "-m", "Newest"]);
+    let newest = rev(&root, "HEAD");
+
+    let events = harness(&root).compare(oldest, newest);
+    let listing = final_list(&events);
+    let mut seen = Vec::new();
+    for file in listing.files().iter() {
+        let path = String::from_utf8_lossy(file.path()).into_owned();
+        let old_path = file
+            .old_path()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .unwrap_or_else(|| path.clone());
+        assert_eq!(
+            file.old_blob(),
+            blob_at(&root, oldest.to_hex().as_str(), &old_path),
+            "the old side of {path} is the oldest end's"
+        );
+        assert_eq!(
+            file.new_blob(),
+            blob_at(&root, newest.to_hex().as_str(), &path),
+            "the new side of {path} is the newest end's"
+        );
+        if path == "picture.bin" {
+            assert_eq!(file.line_counts(), gitmedussa_core::LineCounts::Binary);
+        }
+        seen.push((path, old_path, file.status()));
+    }
+    let row = |p: &str, o: &str, s| (p.to_string(), o.to_string(), s);
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        seen,
+        [
+            row("added.txt", "added.txt", ChangeStatus::Added),
+            row("gone.txt", "gone.txt", ChangeStatus::Deleted),
+            row("kept.txt", "kept.txt", ChangeStatus::Modified),
+            row("new name.txt", "old name.txt", ChangeStatus::Renamed),
+            row("picture.bin", "picture.bin", ChangeStatus::Modified),
+        ]
+    );
+}

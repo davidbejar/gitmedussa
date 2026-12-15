@@ -91,6 +91,15 @@ impl Frozen {
     }
 }
 
+/// The commits of a selection of several before a rebuild, by id: selected again at their rows of
+/// the new graph once its load ends; those it does not have leave the selection.
+#[derive(Clone, Debug)]
+pub(super) struct WantedSeveral {
+    ids: Vec<ObjectId>,
+    anchor: Option<ObjectId>,
+    last: Option<ObjectId>,
+}
+
 /// A commit to select once the new graph has it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Wanted {
@@ -213,7 +222,25 @@ impl GraphView {
                 Some(Selection::Commit(row)) => old.rows().commit(row).map(|c| (row, c.id)),
                 _ => None,
             };
-            self.frozen = self.freeze(&mut old, kept.map(|(row, _)| row));
+            if let Some(Selection::Several(comparison)) = self.selected {
+                // Converted to ids once, here; the rows of the old graph mean nothing after, so
+                // nothing is selected until the load ends (as for one commit kept): a Shift-click
+                // or a key meanwhile never starts from an old row.
+                let rows = old.rows();
+                let id = |row: RowIndex| rows.commit(row).map(|c| c.id);
+                self.wanted_several = Some(WantedSeveral {
+                    ids: self.picked.rows().filter_map(id).collect(),
+                    anchor: self.anchor.and_then(id),
+                    last: self.last_clicked.and_then(id),
+                });
+                self.frozen = self.freeze(&mut old, Some(comparison.newest));
+                self.selected = None;
+                self.summary_stale = true;
+            } else {
+                self.frozen = self.freeze(&mut old, kept.map(|(row, _)| row));
+            }
+            // The rows a Shift-click starts from and Up and Down go on from are the old graph's.
+            self.forget_picked();
             if let Some((_, id)) = kept {
                 self.selected = None;
                 self.summary_stale = true;
@@ -309,6 +336,9 @@ impl GraphView {
         }
         if self.frozen.is_none() {
             self.find_wanted(open, cx);
+            if !open {
+                self.find_wanted_several(cx);
+            }
         }
         if self.rebuilding && !open {
             self.rebuilding = false;
@@ -349,6 +379,50 @@ impl GraphView {
         self.place = None;
         self.resolve_head();
         cx.notify();
+    }
+
+    /// Selects again the commits of a selection of several that the ended load has, at their new
+    /// rows, and emits [`SelectionChanged`] (`None` when it has none of them). A load that failed
+    /// part way may not have reached them: they stay wanted, for the next refresh.
+    fn find_wanted_several(&mut self, cx: &mut Context<Self>) {
+        let failed = self
+            .session
+            .as_ref()
+            .is_some_and(|session| matches!(session.status(), LoadStatus::Failed(_)));
+        if failed {
+            return;
+        }
+        let (Some(wanted), Some(session)) = (self.wanted_several.take(), self.session.as_ref())
+        else {
+            return;
+        };
+        // One pass over the new rows against a set of the ids: a lookup by id scans the rows
+        // (`row_of_commit`), which for every id of a long range would be quadratic.
+        let rows = session.rows();
+        let ids: std::collections::HashSet<ObjectId> = wanted.ids.into_iter().collect();
+        let mut set = super::picked::RowSet::default();
+        let (mut anchor, mut last) = (None, None);
+        for row in 0..rows.row_count() {
+            let Some(id) = rows.commit(row).map(|c| c.id) else {
+                continue;
+            };
+            if ids.contains(&id) {
+                set.insert(row);
+            }
+            if wanted.anchor == Some(id) {
+                anchor = Some(row);
+            }
+            if wanted.last == Some(id) {
+                last = Some(row);
+            }
+        }
+        self.anchor = anchor;
+        self.last_clicked = last;
+        self.take_picked(set, cx);
+        if self.selected.is_none() {
+            // Nothing was selected while the load ran: `take_picked` saw no change to tell.
+            cx.emit(SelectionChanged(None));
+        }
     }
 
     /// Selects the wanted commit once it is loaded; when the load ended without it, selects
@@ -396,20 +470,30 @@ impl GraphView {
     }
 
     /// A press on commit row `row`, the `click_count`th of a run of clicks: see `press_row`; on
-    /// a frozen row it selects its commit once loaded.
+    /// a frozen row a plain press selects its commit once loaded, and a Cmd- or Shift-press does
+    /// nothing.
     pub(super) fn click_commit(
         &mut self,
         row: RowIndex,
         click_count: usize,
+        modifiers: gpui::Modifiers,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(frozen) = self.frozen.as_mut() else {
-            self.press_row(Selection::Commit(row), click_count, window, cx);
+        if self.frozen.is_none() {
+            self.press_row(Selection::Commit(row), click_count, modifiers, window, cx);
+            return;
+        }
+        // A Cmd- or Shift-click on a picture of the old rows changes nothing: the rows it would
+        // add are not loaded yet, and the selection it would add to is kept by commit.
+        let modified = modifiers.shift || modifiers.secondary(cx);
+        let Some(frozen) = self.frozen.as_mut().filter(|_| !modified) else {
+            window.focus(&self.focus, cx);
             return;
         };
         if let Some(id) = frozen.id(row) {
             frozen.selected = Some(row);
+            self.wanted_several = None;
             self.wanted = Some(Wanted {
                 id,
                 kept: false,
@@ -430,6 +514,7 @@ impl GraphView {
         if let Some(frozen) = self.frozen.as_mut() {
             frozen.selected = frozen.index.get(id).map(|&i| frozen.first + i as RowIndex);
         }
+        self.wanted_several = None;
         self.wanted = Some(Wanted {
             id: *id,
             kept: false,

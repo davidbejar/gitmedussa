@@ -265,7 +265,13 @@ impl GraphView {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                                this.press_row(Selection::Wip, event.click_count, window, cx)
+                                this.press_row(
+                                    Selection::Wip,
+                                    event.click_count,
+                                    event.modifiers,
+                                    window,
+                                    cx,
+                                )
                             }),
                         )
                         .into_any_element()
@@ -297,7 +303,7 @@ impl GraphView {
                             };
                             let selected = match &self.frozen {
                                 Some(frozen) => frozen.selected == Some(row),
-                                None => self.selected == Some(Selection::Commit(row)),
+                                None => super::row_selected(self.selected, &self.picked, row),
                             };
                             let lane_color: Hsla = theme::lane_color(color).into();
                             let mark = if searching {
@@ -363,7 +369,13 @@ impl GraphView {
                                     MouseButton::Left,
                                     cx.listener(
                                         move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                            this.click_commit(row, event.click_count, window, cx)
+                                            this.click_commit(
+                                                row,
+                                                event.click_count,
+                                                event.modifiers,
+                                                window,
+                                                cx,
+                                            )
                                         },
                                     ),
                                 )

@@ -13,6 +13,9 @@
 //!   [`RefreshEvent::RowsMoved`] tells whoever holds rows of it (the details panel, its row and
 //!   its parents' rows, which move even when its own row does not); one that is hidden is
 //!   deselected, with [`SelectionChanged`]`(None)`;
+//! - a selection of several keeps its commits that stay shown, at their new rows, and loses those
+//!   that are hidden; fewer than two left is one commit or none ([`SelectionChanged`] when it
+//!   changed);
 //! - the anchor row (the selected commit when it is on screen, else the top row; the row at the
 //!   scroll position when no frame was drawn since the rows last changed) keeps its place on
 //!   screen when it stays shown; when it is hidden, the first shown row after it (or, failing
@@ -22,6 +25,7 @@
 //!   again for the anchor; while branches are hidden, a rebuild stays frozen until the new load's
 //!   refs say which rows are shown.
 
+use super::picked::RowSet;
 use super::{GraphView, RefreshEvent, Selection, SelectionChanged};
 use crate::graph::geometry::{Item, ROW_H};
 use gitmedussa_core::{CommitRows, GitRef, HiddenRefs, ObjectId, RowIndex, ShownRows};
@@ -44,6 +48,9 @@ pub(super) struct Standing {
     versions: (u32, u32),
     /// The selected commit: its row then and its table row.
     selected: Option<(RowIndex, RowIndex)>,
+    /// The table rows of a selection of several, and of its anchor and its row last clicked;
+    /// `None` without such a selection.
+    picked: Option<(RowSet, Option<RowIndex>, Option<RowIndex>)>,
     anchor: Option<Anchor>,
 }
 
@@ -200,6 +207,7 @@ impl GraphView {
             return Some(Standing {
                 versions,
                 selected: None,
+                picked: None,
                 anchor: None,
             });
         }
@@ -226,9 +234,17 @@ impl GraphView {
             }
             None => self.top_anchor(rows),
         };
+        let picked = (!self.picked.is_empty()).then(|| {
+            (
+                self.picked.map(|row| rows.table_row(row)),
+                self.anchor.and_then(|row| rows.table_row(row)),
+                self.last_clicked.and_then(|row| rows.table_row(row)),
+            )
+        });
         Some(Standing {
             versions,
             selected,
+            picked,
             anchor,
         })
     }
@@ -312,9 +328,22 @@ impl GraphView {
         };
         let rows = session.rows();
         let selected = standing.selected.map(|(_, table)| rows.shown_row(table));
+        let shown = |row: RowIndex| rows.shown_row(row);
+        let picked = standing.picked.map(|(table, anchor, last)| {
+            (
+                table.map(shown),
+                anchor.and_then(shown),
+                last.and_then(shown),
+            )
+        });
         let anchor = standing
             .anchor
             .and_then(|anchor| Some((landmark(rows, &anchor)?, anchor.on_screen)));
+        if picked.is_none() {
+            // Not a selection of several: the rows a Shift-click would start from are old rows
+            // (one selected commit is the anchor wherever it now is).
+            (self.anchor, self.last_clicked) = (None, None);
+        }
         match selected {
             Some(Some(row)) => {
                 // Its parents' rows moved even when its own did not.
@@ -327,6 +356,13 @@ impl GraphView {
                 cx.emit(SelectionChanged(None));
             }
             _ => {}
+        }
+        // A selection of several keeps its commits that stay shown, at their new rows.
+        if let Some((set, anchor, last)) = picked {
+            self.anchor = anchor;
+            self.last_clicked = last;
+            self.picked.clear();
+            self.take_picked(set, cx);
         }
         if let Some((row, on_screen)) = anchor {
             let top = (self.list_map().index_of(row) as f32 * ROW_H - on_screen).max(0.);

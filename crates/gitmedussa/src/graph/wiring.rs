@@ -6,8 +6,8 @@ use super::session::{LoadStatus, Session};
 use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
-    unix_now, ColumnsSettled, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection,
-    SelectionChanged, VisibilityChanged,
+    unix_now, ColumnsSettled, Comparison, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent,
+    Selection, SelectionChanged, VisibilityChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
@@ -30,8 +30,8 @@ use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
-    DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
-    LoadOptions, ObjectId, RefKind, RunOrigin,
+    CompareRequest, DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest,
+    Generation, Git, LoadOptions, ObjectId, RefKind, RunOrigin,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Subscription, Task, Window, WindowHandle,
@@ -52,6 +52,8 @@ pub type StartLoad = Rc<dyn Fn(&Path, RunOrigin) -> Session>;
 pub trait DetailsPort {
     /// [`DetailsWorker::request`].
     fn request(&self, request: DetailsRequest) -> Generation;
+    /// [`DetailsWorker::request_compare`].
+    fn request_compare(&self, request: CompareRequest) -> Generation;
     /// [`DetailsWorker::supersede`].
     fn supersede(&self) -> Generation;
     /// [`DetailsWorker::request_file`].
@@ -65,6 +67,10 @@ pub trait DetailsPort {
 impl DetailsPort for DetailsWorker {
     fn request(&self, request: DetailsRequest) -> Generation {
         DetailsWorker::request(self, request)
+    }
+
+    fn request_compare(&self, request: CompareRequest) -> Generation {
+        DetailsWorker::request_compare(self, request)
     }
 
     fn supersede(&self) -> Generation {
@@ -702,10 +708,62 @@ fn start_status_read(main: &mut MainView, id: PageId, cx: &mut Context<MainView>
     }
 }
 
-/// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
-/// back to the graph. What it listens to goes into `subscriptions`.
+/// Shows the comparison of several selected commits in page `id`'s details panel: one request
+/// to the worker from the oldest end to the newest. The same ends with another count change only
+/// the header; an open diff follows to the new file list as it does for another commit.
+fn show_comparison(
+    main: &mut MainView,
+    id: PageId,
+    graph: &Entity<GraphView>,
+    comparison: Comparison,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let ends = graph.update(cx, |graph, _| {
+        Some((
+            graph.commit_summary(comparison.oldest)?,
+            graph.commit_summary(comparison.newest)?,
+        ))
+    });
+    let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) else {
+        return;
+    };
+    let Some((oldest, newest)) = ends else {
+        details.worker.supersede();
+        details.panel.update(cx, |panel, cx| panel.clear(cx));
+        main.clear_page_diff(id, window, cx);
+        return;
+    };
+    let shown_ends = details.panel.read(cx).shown().and_then(|shown| {
+        let compared = shown.comparison.as_ref()?;
+        Some((compared.oldest.id, shown.summary.id))
+    });
+    if shown_ends == Some((oldest.id, newest.id)) {
+        let panel = details.panel.clone();
+        panel.update(cx, |panel, cx| {
+            panel.set_comparison_count(comparison.count, cx)
+        });
+        return;
+    }
+    if !file_diff::follow(main, id, cx) {
+        main.clear_page_diff(id, window, cx);
+    }
+    let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) else {
+        return;
+    };
+    let generation = details.worker.request_compare(CompareRequest {
+        oldest: oldest.id,
+        newest: newest.id,
+    });
+    details.panel.update(cx, |panel, cx| {
+        panel.show_comparison(newest, oldest, comparison.count, generation, unix_now(), cx)
+    });
+    file_diff::park(main, id, generation);
+}
+
 /// Gives `panel` the branches and tags that point at the commit `graph` has selected, with
-/// whether each is hidden; none when no commit is selected.
+/// whether each is hidden; none when no commit is selected, nor for several (a comparison shows
+/// no chips).
 fn feed_labels(
     graph: &Entity<GraphView>,
     panel: &Entity<crate::shell::commit_details::CommitDetailsPanel>,
@@ -732,6 +790,8 @@ fn feed_labels(
     panel.update(cx, |panel, cx| panel.set_labels(labels, cx));
 }
 
+/// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
+/// back to the graph. What it listens to goes into `subscriptions`.
 fn connect_details(
     id: PageId,
     panels: &PagePanels,
@@ -759,6 +819,14 @@ fn connect_details(
             feed_labels(graph, &noted, cx);
             if let Some(page) = main.page_mut(id) {
                 page.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
+            }
+            if let Some(Selection::Several(comparison)) = event.0 {
+                if let Some(page) = main.page_mut(id) {
+                    page.set_stash_shown(false, cx);
+                }
+                stash_panel.update(cx, |panel, cx| panel.clear(cx));
+                show_comparison(main, id, graph, comparison, window, cx);
+                return;
             }
             let summary = match event.0 {
                 Some(Selection::Commit(row)) => {

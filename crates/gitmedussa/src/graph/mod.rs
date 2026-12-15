@@ -39,8 +39,8 @@ pub(crate) use uncommitted::{
 pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
 pub(crate) use view::SharedColumns;
 pub use view::{
-    bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
-    VisibilityChanged,
+    bind_keys, Comparison, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection,
+    SelectionChanged, VisibilityChanged,
 };
 pub use wiring::{
     open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
