@@ -678,3 +678,54 @@ fn a_new_load_starts_with_nothing_hidden(cx: &mut TestAppContext) {
     assert_eq!(t.graph.read_with(t.cx, |g, _| g.hidden_count()), 0);
     assert_eq!(t.rows(), TOTAL);
 }
+
+#[gpui::test]
+fn a_rebuild_that_drops_a_deleted_hidden_branch_says_so(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    assert!(t.hide(&feature()));
+    let before = t.changes();
+    // The history differs and the feature is gone from the refs: a rebuild whose load forgets
+    // the hidden branch. The left panel's eyes must hear of it.
+    let total = TOTAL - 1;
+    let mut events = commits(0, total);
+    events.push(LoadEvent::RefsKnown(vec![main_branch()]));
+    events.push(LoadEvent::Finished {
+        total,
+        stashes_unresolved: false,
+    });
+    let (tx, s) = session(events);
+    std::mem::forget(tx);
+    t.graph.update(t.cx, |g, cx| g.rebuild(s, cx));
+    t.settle();
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.hidden_count()), 0);
+    assert_eq!(t.rows(), total);
+    assert!(
+        t.changes() > before,
+        "no VisibilityChanged for the dropped branch"
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_whose_refs_come_late_and_drop_the_hidden_branch_says_so(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    assert!(t.hide(&feature()));
+    let before = t.changes();
+    let total = TOTAL - 1;
+    let (tx, s) = session(commits(0, total));
+    t.graph.update(t.cx, |g, cx| g.rebuild(s, cx));
+    t.settle();
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.hidden_count()), 1);
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![main_branch()]))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total,
+        stashes_unresolved: false,
+    })
+    .unwrap();
+    t.settle();
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.hidden_count()), 0);
+    assert!(
+        t.changes() > before,
+        "no VisibilityChanged for the dropped branch"
+    );
+}
