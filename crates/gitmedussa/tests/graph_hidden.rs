@@ -16,7 +16,8 @@ use gitmedussa::{
     SelectionChanged, Session, StartState, VisibilityChanged,
 };
 use gitmedussa_core::{
-    CommitBatch, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId, RefKind, RowIndex,
+    CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
+    RowIndex,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
@@ -52,8 +53,20 @@ fn parents_of(k: u32, total: u32) -> Vec<u32> {
 
 /// The commits `first..total` of the history, as one batch, newest first.
 fn commits(first: u32, total: u32) -> Vec<LoadEvent<CommitBatch>> {
-    let mut builder = gitmedussa_core::CommitBatchBuilder::new();
-    for k in first..total {
+    vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        batch(&mut CommitBatchBuilder::new(), first..total, total),
+    ]
+}
+
+/// The commits `rows` of the history of `total` commits, as one batch. The batches of one load
+/// come from one builder.
+fn batch(
+    builder: &mut CommitBatchBuilder,
+    rows: std::ops::Range<u32>,
+    total: u32,
+) -> LoadEvent<CommitBatch> {
+    for k in rows {
         let parents: Vec<ObjectId> = parents_of(k, total).into_iter().map(oid).collect();
         let subject = format!("Commit number {k}");
         builder.push(CommitView {
@@ -66,10 +79,7 @@ fn commits(first: u32, total: u32) -> Vec<LoadEvent<CommitBatch>> {
             subject: &subject,
         });
     }
-    vec![
-        LoadEvent::Opened(info(false, CommitGraph::Single)),
-        LoadEvent::Commits(builder.take_batch()),
-    ]
+    LoadEvent::Commits(builder.take_batch())
 }
 
 fn feature() -> GitRef {
@@ -292,6 +302,47 @@ fn hiding_soloing_and_showing_all_change_the_rows_and_say_so(cx: &mut TestAppCon
     let hidden = t.graph.update(t.cx, |g, cx| g.hide_all(&remotes, cx));
     t.settle();
     assert!(!hidden, "branches that are not among the refs are not kept");
+}
+
+#[gpui::test]
+fn a_whole_remote_is_hidden_at_once(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    let remotes = [
+        branch("origin/feature", 1, false),
+        branch("origin/main", 0, false),
+    ]
+    .map(|mut r| {
+        r.kind = RefKind::RemoteBranch;
+        r
+    });
+    let mut refs = vec![main_branch(), feature()];
+    refs.extend(remotes.iter().cloned());
+    refresh_with(&mut t, refs);
+    let hidden = t.graph.update(t.cx, |g, cx| g.hide_all(&remotes, cx));
+    t.settle();
+    assert!(hidden);
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.hidden_count(), 2);
+        assert!(remotes.iter().all(|r| g.is_hidden(r)));
+    });
+    assert_eq!(t.rows(), TOTAL, "the local branches keep every commit");
+    let again = t.graph.update(t.cx, |g, cx| g.hide_all(&remotes, cx));
+    assert!(!again);
+}
+
+#[gpui::test]
+fn a_label_comes_and_goes_with_its_branch_when_the_rows_stay(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    assert!(t.hide(&feature()));
+    assert!(t.cx.debug_bounds("graph-row-0-label-0").is_some(), "main");
+    // Main is HEAD: hiding it keeps every row, only its label goes.
+    assert!(t.hide(&main_branch()));
+    assert_eq!(t.rows(), TOTAL - HIDDEN_ROWS);
+    assert!(t.cx.debug_bounds("graph-row-0-label-0").is_none());
+    let shown = t.graph.update(t.cx, |g, cx| g.unhide(&main_branch(), cx));
+    t.settle();
+    assert!(shown);
+    assert!(t.cx.debug_bounds("graph-row-0-label-0").is_some());
 }
 
 #[gpui::test]
@@ -567,6 +618,53 @@ fn a_rebuild_whose_refs_come_late_stays_frozen_until_they_come(cx: &mut TestAppC
     assert_eq!(t.selected_id(), Some(oid(60)));
     assert_eq!(t.selection(), Some(Selection::Commit(shown_row(60))));
     assert_eq!(t.top(), top);
+}
+
+#[gpui::test]
+fn a_frozen_graph_keeps_its_lanes_when_the_refs_of_the_rebuild_come(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    assert!(t.hide(&feature()));
+    t.select(shown_row(60));
+    let painted = |t: &mut Shown<'_>| {
+        t.graph.read_with(t.cx, |g, _| {
+            let painted = g.painted_rows();
+            (
+                painted.first,
+                painted.window.len(),
+                painted.window.max_width(),
+            )
+        })
+    };
+    let before = painted(&mut t);
+    assert!(before.1 > 0);
+    // The refs come after the first rows, which do not reach the selected commit yet: they
+    // change the rows shown while the graph is frozen.
+    let total = TOTAL - 1;
+    let mut builder = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        batch(&mut builder, 0..30, total),
+    ]);
+    t.graph.update(t.cx, |g, cx| g.rebuild(s, cx));
+    t.settle();
+    assert!(t.graph.read_with(t.cx, |g, _| g.is_frozen()));
+    assert_eq!(painted(&mut t), before);
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![main_branch(), feature()]))
+        .unwrap();
+    t.settle();
+    assert!(t.graph.read_with(t.cx, |g, _| g.is_frozen()));
+    assert_eq!(painted(&mut t), before, "the frozen rows keep their lanes");
+    tx.unbounded_send(batch(&mut builder, 30..total, total))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total,
+        stashes_unresolved: false,
+    })
+    .unwrap();
+    t.settle();
+    assert!(!t.graph.read_with(t.cx, |g, _| g.is_frozen()));
+    assert_eq!(t.selected_id(), Some(oid(60)));
+    assert_eq!(t.selection(), Some(Selection::Commit(shown_row(60))));
 }
 
 #[gpui::test]
