@@ -144,8 +144,7 @@ fn a_merge_is_a_small_filled_dot_without_an_avatar(cx: &mut TestAppContext) {
     assert!(!present(cx, "narrow-row-1-merge"));
 }
 
-#[gpui::test]
-fn a_stash_is_a_small_dashed_square(cx: &mut TestAppContext) {
+fn with_a_stash() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
     let mut events = history_from(&[&[1], &[2], &[3], &[4], &[]], true);
     events.push(LoadEvent::RefsKnown(vec![GitRef {
         kind: RefKind::Stash,
@@ -153,11 +152,38 @@ fn a_stash_is_a_small_dashed_square(cx: &mut TestAppContext) {
         target: oid(1),
         is_checked_out: false,
     }]));
-    let (rig, cx) = open_with(cx, events);
+    events
+}
+
+#[gpui::test]
+fn a_stash_is_a_tiny_snake_and_not_a_node(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
     open_diff(&rig, cx);
-    assert!(present(cx, "narrow-row-1-stash"));
+    assert!(present(cx, "narrow-row-1-stash"), "the snake's box");
+    assert!(present(cx, "narrow-row-1-stash-head"), "its head");
     assert!(!present(cx, "narrow-row-0-stash"));
     assert!(!present(cx, "narrow-row-1-avatar"));
+    assert!(!present(cx, "narrow-row-1-node"), "no node on the line");
+}
+
+#[gpui::test]
+fn the_tiny_snake_leans_right_out_of_the_line_and_stays_inside_the_strip(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    let strip = cx.debug_bounds("graph-narrow").expect("the strip");
+    let row = cx.debug_bounds(row(1)).expect("the row");
+    let snake = cx.debug_bounds("narrow-row-1-stash").expect("the box");
+    // The line's middle is 22 points from the strip's left edge.
+    let axis = f32::from(strip.left()) + 22.;
+    let near = f32::from(snake.left()) - axis;
+    let far = f32::from(snake.right()) - axis;
+    assert!((-0.5..=2.5).contains(&near), "starts at the line: {near}");
+    assert!(
+        (15. ..=19.5).contains(&far),
+        "reaches about 18 points: {far}"
+    );
+    assert!(snake.right() <= strip.right(), "{snake:?} in {strip:?}");
+    assert!(snake.top() >= row.top() && snake.bottom() <= row.bottom());
 }
 
 // ---- shared scroll position and selection ------------------------------------------------------
