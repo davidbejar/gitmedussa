@@ -1248,6 +1248,7 @@ impl GraphView {
                 (lane_center(marker) - lane_center(lane)).abs()
             });
         let taper = taper_len(head.map(|h| head_distance(h.row, snake_bottom, across_len)));
+        let view = cx.weak_entity();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
@@ -1319,6 +1320,7 @@ impl GraphView {
                                 // `row + 1`.
                                 link_d: row_distance(row as usize + 1, snake_bottom),
                                 taper,
+                                view: &view,
                                 link_across: drawn
                                     .and_then(|drawn| drawn.across)
                                     .filter(|_| head_row == Some(row))
@@ -1755,6 +1757,8 @@ struct CommitRow<'a> {
     /// In `HEAD`'s row, when the link comes down in a column of its own: the x of the column
     /// and of `HEAD`'s lane, joined by the tail across the row.
     link_across: Option<(f32, f32)>,
+    /// The view, for the right-click on a branch label.
+    view: &'a gpui::WeakEntity<GraphView>,
 }
 
 fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
@@ -1809,7 +1813,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .right_0()
                 .bg(lane_color.opacity(0.075)),
         )
-        .child(labels_cell(row, text, lane_color, p.plan.labels))
+        .child(labels_cell(row, text, lane_color, p.plan.labels, p.view))
         .child(
             div()
                 .debug_selector(move || format!("graph-row-{row}-graph"))
@@ -2023,7 +2027,13 @@ fn initials_disc(initials: &SharedString, colour: u32, size: f32, font: f32) -> 
 }
 
 /// The label column of a row: the chips that fit and, when some do not, a "+N" chip.
-fn labels_cell(row: RowIndex, text: &RowText, lane_color: Hsla, width: f32) -> gpui::Div {
+fn labels_cell(
+    row: RowIndex,
+    text: &RowText,
+    lane_color: Hsla,
+    width: f32,
+    view: &gpui::WeakEntity<GraphView>,
+) -> gpui::Div {
     const PAD: f32 = 8.;
     let fit = fit_labels(&text.label_widths, width - 2. * PAD);
     let last = fit.shown.saturating_sub(1);
@@ -2046,7 +2056,7 @@ fn labels_cell(row: RowIndex, text: &RowText, lane_color: Hsla, width: f32) -> g
                     } else {
                         label.width
                     };
-                    label_chip(row, i, label, width, lane_color)
+                    label_chip(row, i, label, width, lane_color, view)
                 }),
         )
         .when(fit.hidden > 0, |cell| {
@@ -2074,7 +2084,10 @@ fn label_chip(
     label: &LabelText,
     width: f32,
     lane_color: Hsla,
+    view: &gpui::WeakEntity<GraphView>,
 ) -> gpui::Div {
+    let branch = matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch);
+    let (view, kind, name) = (view.clone(), label.kind, label.name.clone());
     let filled = label.checked_out || label.kind == RefKind::Head;
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
@@ -2110,6 +2123,17 @@ fn label_chip(
             FontWeight::BOLD
         } else {
             FontWeight::MEDIUM
+        })
+        .when(branch, |chip| {
+            // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
+            chip.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                view.update(cx, |graph, cx| {
+                    graph.request_branch_menu(kind, &name, event.position, cx)
+                })
+                .ok();
+            })
         })
         .child(div().min_w_0().truncate().child(label.name.clone()))
 }

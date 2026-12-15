@@ -29,8 +29,8 @@ use crate::graph::GraphView;
 use crate::shell::text_input::{TextInput as FilterInput, TextInputEvent};
 use futures::StreamExt as _;
 use gitmedussa_core::panel::{
-    filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
-    PanelModel, PanelRow, RowKind, Tracking, TrackingPolicy,
+    filter_model, flatten_into, FilterResult, FoldKey, FoldState, NodeKind, PanelCounts,
+    PanelEntry, PanelModel, PanelRow, RowKind, Tracking, TrackingPolicy,
 };
 use gitmedussa_core::{GitRef, ObjectId, RefKind, Result, RunOrigin};
 use gpui::{
@@ -39,7 +39,7 @@ use gpui::{
 };
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -133,6 +133,14 @@ pub struct PanelView {
     tracking: Tracking,
     tracking_outcome: TrackingOutcome,
     rows: Vec<PanelRow>,
+    /// Which rows are hidden branches (or remotes whose branches are all hidden); one flag per
+    /// row, taken again whenever the rows or the hidden set change, never in a frame.
+    hidden_rows: Vec<bool>,
+    /// The local and the remote-tracking branches the graph hides, by full name.
+    hidden_local: HashSet<String>,
+    hidden_remote: HashSet<String>,
+    /// The row the pointer is over; its eye shows.
+    hover: Option<usize>,
     selected: Option<ObjectId>,
     /// The graph to read refs from once a frame has been drawn (see [`PanelView::refs_available`]).
     refs_from: Option<WeakEntity<GraphView>>,
@@ -167,6 +175,8 @@ pub struct PanelView {
 }
 
 impl EventEmitter<PanelEvent> for PanelView {}
+impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for PanelView {}
+impl EventEmitter<crate::shell::branch_visibility::BranchMenuRequested> for PanelView {}
 
 impl PanelView {
     /// A panel with no repository and the real Git.
@@ -206,6 +216,10 @@ impl PanelView {
             tracking: Tracking::empty(),
             tracking_outcome: TrackingOutcome::Waiting,
             rows: Vec::new(),
+            hidden_rows: Vec::new(),
+            hidden_local: HashSet::new(),
+            hidden_remote: HashSet::new(),
+            hover: None,
             selected: None,
             refs_from: None,
             refs_seen: 0,
@@ -427,6 +441,197 @@ impl PanelView {
         }
     }
 
+    /// Tells the panel which branches the graph hides, as kind and name. Rows of hidden
+    /// branches are drawn dimmed with a closed eye.
+    pub fn set_hidden(&mut self, hidden: &[(RefKind, String)], cx: &mut Context<Self>) {
+        let of_kind = |kind: RefKind| -> HashSet<String> {
+            hidden
+                .iter()
+                .filter(|(k, _)| *k == kind)
+                .map(|(_, name)| name.clone())
+                .collect()
+        };
+        let (local, remote) = (
+            of_kind(RefKind::LocalBranch),
+            of_kind(RefKind::RemoteBranch),
+        );
+        if local == self.hidden_local && remote == self.hidden_remote {
+            return;
+        }
+        self.hidden_local = local;
+        self.hidden_remote = remote;
+        self.flag_hidden_rows();
+        cx.notify();
+    }
+
+    /// True when row `ix` is a hidden branch (or a remote whose branches are all hidden).
+    pub fn row_hidden(&self, ix: usize) -> bool {
+        self.hidden_rows.get(ix).copied().unwrap_or(false)
+    }
+
+    /// How many branches are hidden, as the graph last said.
+    pub fn hidden_count(&self) -> usize {
+        self.hidden_local.len() + self.hidden_remote.len()
+    }
+
+    /// What the row under the filter box says while something is hidden: "1 branch hidden",
+    /// "3 branches hidden"; `None` while nothing is.
+    pub fn hidden_note(&self) -> Option<String> {
+        crate::shell::branch_visibility::hidden_text(self.hidden_count())
+    }
+
+    /// Takes the flags of the rows again from the hidden set.
+    fn flag_hidden_rows(&mut self) {
+        let mut flags = std::mem::take(&mut self.hidden_rows);
+        flags.clear();
+        flags.extend(self.rows.iter().map(|row| {
+            match row.kind {
+                RowKind::Branch => row
+                    .full_name
+                    .as_ref()
+                    .is_some_and(|name| self.hidden_local.contains(name)),
+                RowKind::RemoteBranch => row
+                    .full_name
+                    .as_ref()
+                    .is_some_and(|name| self.hidden_remote.contains(name)),
+                // Nothing hidden (the usual case): no group is looked into, and nothing is built.
+                RowKind::RemoteGroup => {
+                    !self.hidden_remote.is_empty() && self.remote_all_hidden(&row.label)
+                }
+                _ => false,
+            }
+        }));
+        self.hidden_rows = flags;
+    }
+
+    /// True when the remote `name` has branches and every one is hidden. Builds nothing.
+    fn remote_all_hidden(&self, name: &str) -> bool {
+        let Some(group) = self.model.remotes.iter().find(|group| group.name == name) else {
+            return false;
+        };
+        let mut branches = group
+            .tree
+            .nodes()
+            .iter()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Ref(entry) => Some(&entry.full_name),
+                NodeKind::Folder(_) => None,
+            });
+        let mut any = false;
+        branches.all(|branch| {
+            any = true;
+            self.hidden_remote.contains(branch)
+        }) && any
+    }
+
+    /// The branches of the remote `name`, from the model (a folded or filtered group has no rows
+    /// of its own for them).
+    fn remote_branches(&self, name: &str) -> Vec<GitRef> {
+        let Some(group) = self.model.remotes.iter().find(|group| group.name == name) else {
+            return Vec::new();
+        };
+        group
+            .tree
+            .nodes()
+            .iter()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Ref(entry) => Some(GitRef {
+                    kind: RefKind::RemoteBranch,
+                    name: entry.full_name.clone(),
+                    target: entry.target,
+                    is_checked_out: false,
+                }),
+                NodeKind::Folder(_) => None,
+            })
+            .collect()
+    }
+
+    /// The branch row `row` stands for, as the graph names it; `None` for rows that are no
+    /// local or remote-tracking branch.
+    pub(super) fn branch_of(row: &PanelRow) -> Option<GitRef> {
+        let kind = match row.kind {
+            RowKind::Branch => RefKind::LocalBranch,
+            RowKind::RemoteBranch => RefKind::RemoteBranch,
+            _ => return None,
+        };
+        Some(GitRef {
+            kind,
+            name: row.full_name.clone()?,
+            target: row.target?,
+            is_checked_out: row.is_checked_out,
+        })
+    }
+
+    /// Whether row `ix` can carry an eye: a local or remote branch, or a remote with branches.
+    pub(super) fn has_eye(&self, ix: usize) -> bool {
+        self.rows.get(ix).is_some_and(|row| match row.kind {
+            RowKind::Branch | RowKind::RemoteBranch => true,
+            RowKind::RemoteGroup => row.count.unwrap_or(0) > 0,
+            _ => false,
+        })
+    }
+
+    /// The row under the pointer changed.
+    pub(super) fn set_hover(&mut self, ix: usize, over: bool, cx: &mut Context<Self>) {
+        let hover = if over {
+            Some(ix)
+        } else if self.hover == Some(ix) {
+            None
+        } else {
+            return;
+        };
+        if self.hover != hover {
+            self.hover = hover;
+            cx.notify();
+        }
+    }
+
+    /// The row the pointer is over.
+    pub(super) fn hovered_row(&self) -> Option<usize> {
+        self.hover
+    }
+
+    /// A right-click on the branch row `ix`: asks the window for the menu.
+    pub(super) fn menu_requested(
+        &mut self,
+        ix: usize,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(branch) = self.rows.get(ix).and_then(Self::branch_of) {
+            cx.emit(crate::shell::branch_visibility::BranchMenuRequested { position, branch });
+        }
+    }
+
+    /// A click on the eye of row `ix`: hide the branch, or show it when it is hidden; a remote's
+    /// row does the same for all its branches.
+    pub(super) fn eye_clicked(&mut self, ix: usize, cx: &mut Context<Self>) {
+        use crate::shell::branch_visibility::BranchCommand;
+        let Some(row) = self.rows.get(ix) else {
+            return;
+        };
+        let hidden = self.row_hidden(ix);
+        let command = match row.kind {
+            RowKind::RemoteGroup => {
+                let branches = self.remote_branches(&row.label);
+                if branches.is_empty() {
+                    return;
+                }
+                if hidden {
+                    BranchCommand::ShowAllOf(branches)
+                } else {
+                    BranchCommand::HideAll(branches)
+                }
+            }
+            _ => match Self::branch_of(row) {
+                Some(branch) if hidden => BranchCommand::Show(branch),
+                Some(branch) => BranchCommand::Hide(branch),
+                None => return,
+            },
+        };
+        cx.emit(command);
+    }
+
     /// The rows as the list draws them.
     pub fn rows(&self) -> &[PanelRow] {
         &self.rows
@@ -512,6 +717,15 @@ impl PanelView {
             &self.tracking,
             &mut self.rows,
         );
+        self.flag_hidden_rows();
+        // The hover is the row's slot under the pointer, and the rows' ids are their indexes: a
+        // pointer that has not moved is over the same slot, whatever row it holds now. Only a slot
+        // that is gone is let go. (Clearing it would leave the eye gone until the pointer left
+        // the slot and came back: the slot's own hover state does not change, so it is not told
+        // again.)
+        if self.hover.is_some_and(|ix| ix >= self.rows.len()) {
+            self.hover = None;
+        }
     }
 
     fn scroll_to_top(&self) {
@@ -747,6 +961,10 @@ impl PanelView {
         let Some(row) = self.rows.get(ix) else {
             return;
         };
+        // A hidden branch is not in the graph: its row jumps nowhere and asks nothing.
+        if self.row_hidden(ix) && Self::branch_of(row).is_some() {
+            return;
+        }
         if let (Some(key), Some(open)) = (row.fold.clone(), row.open) {
             self.toggle(key, open, cx);
         } else if matches!(

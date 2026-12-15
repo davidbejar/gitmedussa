@@ -226,6 +226,8 @@ impl GraphView {
         let link_color: Hsla = theme::lane_color(head.map_or(HEAD_LANE, |h| h.color)).into();
         // The tail is as thin as it gets where it reaches the commit's circle.
         let taper = taper_len(head_row.map(|row| head_distance(row, bottom_y(scale), 0.)));
+        // The label cells ask this view for the menu of Hide, Solo and Show all.
+        let view = cx.weak_entity();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
@@ -343,7 +345,9 @@ impl GraphView {
                                         .h(px(ROW_H))
                                         .flex()
                                         .items_center()
-                                        .child(labels_cell(row, &text, lane_color, labels_w)),
+                                        .child(labels_cell(
+                                            row, &text, lane_color, labels_w, &view,
+                                        )),
                                 )
                             })
                             .child(if stash {

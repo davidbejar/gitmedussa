@@ -656,6 +656,40 @@ fn a_double_click_on_the_edge_puts_the_strip_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_right_click_on_a_branch_label_of_the_labels_column_opens_the_hide_and_solo_menu(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open_with(cx, with_a_branch());
+    open_diff(&rig, cx);
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().left());
+    drag_edge(cx, left + 200.);
+    let at = cx
+        .debug_bounds("graph-row-1-label-0")
+        .expect("the branch label in the labels column")
+        .center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    let menu = rig
+        .main
+        .read_with(cx, |m, _| m.file_menu())
+        .expect("the menu of Hide, Solo and Show all opens, as on the full graph's labels");
+    let words: Vec<String> = menu.read_with(cx, |menu, _| {
+        menu.state()
+            .items()
+            .iter()
+            .map(|i| i.label.to_string())
+            .collect()
+    });
+    assert_eq!(words, ["Hide", "Solo", "Show all"]);
+    // Hide: the branch's label is not drawn in this column any more.
+    let at = cx.debug_bounds("context-menu-item-0").unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!present(cx, "graph-row-1-label-0"));
+}
+
+#[gpui::test]
 fn the_width_stays_when_the_diff_is_closed_and_opened_again(cx: &mut TestAppContext) {
     let (rig, cx) = open_with(cx, with_a_stash());
     open_diff(&rig, cx);

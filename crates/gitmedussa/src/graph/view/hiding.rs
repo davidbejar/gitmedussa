@@ -39,6 +39,7 @@ use gpui::{Context, EventEmitter};
 pub struct VisibilityChanged;
 
 impl EventEmitter<VisibilityChanged> for GraphView {}
+impl EventEmitter<crate::shell::branch_visibility::BranchMenuRequested> for GraphView {}
 
 /// Where the view stood before the rows shown may change, by table row, which a change of the
 /// rows shown does not move.
@@ -83,6 +84,49 @@ impl GraphView {
                 .count()
                 > 0
         })
+    }
+
+    /// Shows every branch of `branches` again at once (a whole remote). True when any was hidden.
+    pub fn unhide_all(&mut self, branches: &[GitRef], cx: &mut Context<Self>) -> bool {
+        self.change_hidden(cx, |hidden, _| {
+            // Every branch, not only up to the first that was hidden.
+            branches
+                .iter()
+                .filter(|branch| hidden.remove(branch))
+                .count()
+                > 0
+        })
+    }
+
+    /// The hidden branches, by kind and name (`main`, `origin/main`), in a stable order.
+    pub fn hidden_branches(&self) -> Vec<(gitmedussa_core::RefKind, String)> {
+        self.session.as_ref().map_or_else(Vec::new, |session| {
+            session
+                .hidden()
+                .iter()
+                .map(|(kind, name)| (kind, name.to_string()))
+                .collect()
+        })
+    }
+
+    /// A right-click on the label of the branch `name` (of `kind`) at `position`: asks for the
+    /// menu of Hide, Solo and Show all. Nothing for a ref that is no branch or is not listed.
+    pub(crate) fn request_branch_menu(
+        &mut self,
+        kind: gitmedussa_core::RefKind,
+        name: &str,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(branch) = self
+            .refs()
+            .iter()
+            .find(|r| r.kind == kind && r.name == name && HiddenRefs::can_hide(r))
+            .cloned()
+        else {
+            return;
+        };
+        cx.emit(crate::shell::branch_visibility::BranchMenuRequested { position, branch });
     }
 
     /// Shows the branch `branch` again. True when it was hidden.

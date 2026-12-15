@@ -12,9 +12,11 @@ use crate::history::ViewKind;
 use crate::overlay::menu_view::{ContextMenu, MenuEvent};
 use crate::overlay::{keep_focus, Restore};
 use crate::page::{PageId, PagePanels};
+use crate::shell::branch_visibility::{self, menu_command, menu_items, BranchMenuRequested};
 use crate::shell::file_menu::{
     FileMenuAction, FileMenuRequested, FileMenuTarget, RowMark, ACTIONS,
 };
+use gitmedussa_core::GitRef;
 use gpui::{AppContext as _, ClipboardItem, Context, Entity, Focusable, Subscription, Window};
 
 /// What the window keeps for the file menu.
@@ -22,14 +24,24 @@ pub(super) struct FileMenuSlot {
     open: Option<Open>,
 }
 
+/// What the open menu is about.
+#[derive(Clone)]
+enum Target {
+    /// A file row: History, Blame, Copy path.
+    File(FileMenuTarget),
+    /// A branch: Hide or Show, Solo, Show all. `hidden` is whether it was hidden when the menu
+    /// opened.
+    Branch { branch: GitRef, hidden: bool },
+}
+
 /// The menu while it is open.
 struct Open {
     /// The tab it belongs to.
     page: PageId,
     menu: Entity<ContextMenu>,
-    target: FileMenuTarget,
-    /// The row shown as its target.
-    mark: RowMark,
+    target: Target,
+    /// The row shown as its target (a file menu only).
+    mark: Option<RowMark>,
     restore: Restore,
     _subscription: Subscription,
 }
@@ -79,8 +91,51 @@ impl MainView {
         self.file_menu.open = Some(Open {
             page: id,
             menu,
-            target: request.target,
-            mark: request.mark,
+            target: Target::File(request.target),
+            mark: Some(request.mark),
+            restore,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Opens the menu of Hide, Solo and Show all for the branch a right-click named, in page
+    /// `id`. Which items work is decided now, from what the graph hides.
+    pub(crate) fn open_branch_menu(
+        &mut self,
+        id: PageId,
+        request: BranchMenuRequested,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_active(id) {
+            return;
+        }
+        let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) else {
+            return;
+        };
+        let (hidden, any_hidden) = {
+            let graph = graph.read(cx);
+            (graph.is_hidden(&request.branch), graph.hidden_count() > 0)
+        };
+        self.close_file_menu(window, cx);
+        let restore = Restore::capture(window, cx, &self.focus);
+        let items = menu_items(hidden, any_hidden);
+        let position = request.position;
+        let menu = cx.new(|cx| ContextMenu::new(items, position, window, cx));
+        let subscription =
+            cx.subscribe_in(&menu, window, |this, _, event: &MenuEvent, window, cx| {
+                this.file_menu_event(*event, window, cx)
+            });
+        window.focus(&menu.focus_handle(cx), cx);
+        self.file_menu.open = Some(Open {
+            page: id,
+            menu,
+            target: Target::Branch {
+                branch: request.branch,
+                hidden,
+            },
+            mark: None,
             restore,
             _subscription: subscription,
         });
@@ -90,7 +145,9 @@ impl MainView {
     /// Closes the menu and gives the keyboard back to what had it.
     pub(crate) fn close_file_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = self.file_menu.open.take() {
-            self.clear_row_mark(open.page, &open.mark, cx);
+            if let Some(mark) = &open.mark {
+                self.clear_row_mark(open.page, mark, cx);
+            }
             open.restore.give_back(window, cx);
             cx.notify();
         }
@@ -100,7 +157,9 @@ impl MainView {
     /// taken by the page that is shown now.
     pub(crate) fn drop_file_menu(&mut self, cx: &mut Context<Self>) {
         if let Some(open) = self.file_menu.open.take() {
-            self.clear_row_mark(open.page, &open.mark, cx);
+            if let Some(mark) = &open.mark {
+                self.clear_row_mark(open.page, mark, cx);
+            }
             cx.notify();
         }
     }
@@ -137,12 +196,27 @@ impl MainView {
         match event {
             MenuEvent::Closed => self.close_file_menu(window, cx),
             MenuEvent::Chosen(index) => {
-                let target = self.file_menu.open.as_ref().map(|open| open.target.clone());
+                let open = self
+                    .file_menu
+                    .open
+                    .as_ref()
+                    .map(|open| (open.page, open.target.clone()));
                 // The menu goes and the keyboard is back first, as with the finder: what the
                 // choice opens takes the keyboard from there.
                 self.close_file_menu(window, cx);
-                if let Some(target) = target {
-                    self.run_file_menu_item(&target, index, window, cx);
+                match open {
+                    Some((_, Target::File(target))) => {
+                        self.run_file_menu_item(&target, index, window, cx)
+                    }
+                    Some((page, Target::Branch { branch, hidden })) => {
+                        if let (Some(command), Some(graph)) = (
+                            menu_command(index, &branch, hidden),
+                            self.page(page).and_then(|page| page.graph.clone()),
+                        ) {
+                            branch_visibility::apply(&graph, &command, cx);
+                        }
+                    }
+                    None => {}
                 }
             }
         }
