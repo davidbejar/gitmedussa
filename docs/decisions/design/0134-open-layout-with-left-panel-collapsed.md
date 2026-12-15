@@ -1,12 +1,12 @@
-# DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?
+# DES-0134: Should the graph choose its layout from the room it really has when the left panel is collapsed?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Layout |
-| Applies from | Not decided |
+| Applies from | Version 0.5.1 (as built; unchanged) |
 
 ## Context
 
@@ -22,11 +22,15 @@ From the roadmap: "That would switch layout when a panel is collapsed."
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Keep today's rule: the layout is chosen as if both panels were open.
+
+## As built
+
+Holds as built in 0.5.1; nothing changes.
 
 ## Related
 
-- [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
+- [DES-0077: Should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
 - [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1 (package 4): the side panels, as built", working choice on the graph's layout; and item 7 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

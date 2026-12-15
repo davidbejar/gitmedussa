@@ -1,12 +1,12 @@
-# DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?
+# DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Graph |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,12 +22,16 @@ The roadmap names the two answers, a header or a visible resting mark, and state
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+The compact layout gets resting marks, not a header: the divider lines of [DES-0133](0133-open-divider-look.md) are always visible. A mockup came first and is in [the iteration 6 mockups](../../design/mockup-iteration-6/README.md), picture 1(b); the maintainer chose variant A, the line at full strength.
+
+## As built
+
+Not built yet. In 0.5.1 the compact layout has neither header nor mark.
 
 ## Related
 
-- [DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md)
+- [DES-0133: Should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md)
 - [DES-0012: A graph row shows labels, graph, message and relative date; author, date and SHA columns can be switched on](0012-graph-row-early-style.md)
-- [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
+- [DES-0077: Should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1 (package 6): the graph's column edges, as built", "Not changed, and open for the maintainer"; and item 5 of the [roadmap's open points of fix round 0.5.1](../../project/iterations/fix-round-0-5-1.md#open-points-for-the-maintainer-fix-round-051). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

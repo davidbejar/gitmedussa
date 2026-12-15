@@ -18,6 +18,20 @@ bit odd, and asked whether a tiny body could branch out of the lane: shorter tha
 popping out of it. Picture 2c draws that in the one-column graph, and picture 2d shows the stash
 rows of the full graph upright, turned right, turned left, mixed, and as the tiny snake.
 
+## Chosen by the maintainer
+
+The maintainer's choices of 2026-12-15, in short. They are recorded as
+[DES-0133](../../decisions/design/0133-open-divider-look.md),
+[DES-0155](../../decisions/design/0155-stash-marker-tiny-snake.md) and the records they link.
+
+- **Divider lines:** at full strength (1(b) variant A).
+- **Icon style:** B (a closed eye for hidden, a viewfinder for solo).
+- **Tooltip style:** A (small initials avatars and the graph's own label chips).
+- **Stash marker, one-column graph:** sheet 2c variant D (a quarter arc, 6 pt body, head at 30°).
+  The maintainer typed "D"; that it means 2c D is the orchestrator's reading.
+- **Stash marker, full graph:** sheet 2d panel 6 (the tiny snake, mixed left and right).
+  Softness at 100 % is accepted and is judged in the build.
+
 ## How they are drawn
 
 Every picture is an HTML page in this folder. All the pages use `mockup.css` (the theme colours)

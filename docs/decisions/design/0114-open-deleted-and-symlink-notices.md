@@ -1,12 +1,12 @@
-# DES-0114: Open: what should the File view show for a deleted file and for a symlink?
+# DES-0114: What should the File view show for a deleted file and for a symlink?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-12 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-12) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | History and blame |
-| Applies from | Not decided |
+| Applies from | Version 0.5.0 (as built; unchanged) |
 
 ## Context
 
@@ -23,7 +23,11 @@ Open point for the maintainer (not decided): The notice for a Deleted row, and a
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Keep both notices: "File deleted" for a row that deleted the file, and a notice with the target for a symlink.
+
+## As built
+
+Holds as built in 0.5.0; nothing changes.
 
 ## Related
 

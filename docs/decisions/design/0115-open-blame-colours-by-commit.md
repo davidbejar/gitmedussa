@@ -1,12 +1,12 @@
-# DES-0115: Open: should blame colours follow the commit id, or the graph lane or the run as in the mockup?
+# DES-0115: Should blame colours follow the commit id, or the graph lane or the run as in the mockup?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-12 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-12) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | History and blame |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -23,7 +23,11 @@ Open point for the maintainer (not decided): Colours chosen by commit id rather 
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+The colour of a blame band comes from the graph lane of the commit; the background comes from the commit id. A commit with no lane gets a grey band. The band colours follow the graph: they are recoloured when the graph changes or when something is hidden.
+
+## As built
+
+Not built yet. In 0.5.1 both band and background come from the commit id.
 
 ## Related
 

@@ -58,7 +58,7 @@ Moved whole to the [file history screen note](notes/file-history-screen.md). Its
 
 ### The File view and the blame as built (iteration 5, package 6)
 
-Moved whole to the [File view and blame note](notes/file-view-and-blame.md). Its open points are [DES-0113: Open: should the blame switches' strip stay above the lines, or go in the header?](../decisions/design/0113-open-blame-strip-place.md), [DES-0114: Open: what should the File view show for a deleted file and for a symlink?](../decisions/design/0114-open-deleted-and-symlink-notices.md), [DES-0115: Open: should blame colours follow the commit id, or the graph lane or the run as in the mockup?](../decisions/design/0115-open-blame-colours-by-commit.md) and [DES-0116: Open: should a change of a blame switch keep the old gutter until the new run is complete?](../decisions/design/0116-open-keep-old-gutter.md); the pinned entry was settled by [DES-0125: A blame entry stays pinned at the top of the gutter when its first line scrolls off](../decisions/design/0125-pinned-blame-entry.md).
+Moved whole to the [File view and blame note](notes/file-view-and-blame.md). Its open points are [DES-0113: Should the blame switches' strip stay above the lines, or go in the header?](../decisions/design/0113-open-blame-strip-place.md), [DES-0114: What should the File view show for a deleted file and for a symlink?](../decisions/design/0114-open-deleted-and-symlink-notices.md), [DES-0115: Should blame colours follow the commit id, or the graph lane or the run as in the mockup?](../decisions/design/0115-open-blame-colours-by-commit.md) and [DES-0116: Should a change of a blame switch keep the old gutter until the new run is complete?](../decisions/design/0116-open-keep-old-gutter.md); the pinned entry was settled by [DES-0125: A blame entry stays pinned at the top of the gutter when its first line scrolls off](../decisions/design/0125-pinned-blame-entry.md).
 
 ### The "Uncommitted changes" row as built (iteration 5, package 4)
 
@@ -86,11 +86,11 @@ Moved whole to the [shared divider note](notes/shared-divider.md). The decisions
 
 ## Fix round 0.5.1 (package 6): the graph's column edges, as built
 
-Moved whole to the [graph column edges note](notes/graph-column-edges.md). Its open points are [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](../decisions/design/0132-open-compact-layout-header.md) and [DES-0131: Open: should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](../decisions/design/0131-open-edge-double-click-resets-both.md).
+Moved whole to the [graph column edges note](notes/graph-column-edges.md). Its open points are [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](../decisions/design/0132-open-compact-layout-header.md) and [DES-0131: Should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](../decisions/design/0131-open-edge-double-click-resets-both.md).
 
 ## Fix round 0.5.1 (package 4): the side panels, as built
 
-Moved whole to the [side panels note](notes/side-panels.md). The decisions are [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](../decisions/design/0122-collapsible-side-panels.md) and [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](../decisions/design/0123-panel-shortcuts.md); its open question is [DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](../decisions/design/0128-open-manual-details-choice-persists.md).
+Moved whole to the [side panels note](notes/side-panels.md). The decisions are [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](../decisions/design/0122-collapsible-side-panels.md) and [DES-0123: Cmd+B / Ctrl+B toggles the left panel and Cmd+Alt+B / Ctrl+Alt+B the right panel](../decisions/design/0123-panel-shortcuts.md); its open question is [DES-0128: Should a details panel closed or opened by hand stay so across selection changes and restarts?](../decisions/design/0128-open-manual-details-choice-persists.md).
 
 ## Fix round 0.5.1 (package 5): the dividers of the file history screen, as built
 

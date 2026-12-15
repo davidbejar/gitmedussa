@@ -38,6 +38,6 @@ Not judged without eyes, the roadmap says: how the strip, the stacked label and 
 
 - [DES-0089: The right panel opens and closes in one frame, with no slide animation](0089-no-right-panel-slide.md)
 - [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)
-- [DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md)
+- [DES-0128: Should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Right panel, collapsible". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

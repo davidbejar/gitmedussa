@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0155](0155-stash-marker-tiny-snake.md) |
 | Date | 2026-12-12 |
 | Decided by | The maintainer (the form D2); the build's details are working choices |
 | Area | Graph |
@@ -36,9 +36,10 @@ Painting is not observable on the test platform: the paths were not seen on a sc
 
 ## Related
 
+- Amended on 2026-12-15 by [DES-0155](0155-stash-marker-tiny-snake.md): the full graph's stash marker becomes a tiny snake leaning out of the lane (sheet 2d panel 6); the D2 head is replaced there.
 - [DES-0071: The uncommitted-changes row is a snake: the logo's head on a banded, tapering tail in the lane colour](0071-wip-snake-head-and-tail.md)
 - [DES-0053: Each stash is its own row in the graph, attached to the commit it was made on](0053-stash-rows-in-graph.md)
 - [DES-0075: Stash rows carry a "STASH" badge in front of their message](0075-stash-badge.md)
-- [DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md)
+- [DES-0129: Should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Stash rows, a lesser snake head (fix round 0.5.1)", and section "Fix round 0.5.1: decisions of 2026-12-12", row "Stash rows". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

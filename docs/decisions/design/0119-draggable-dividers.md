@@ -36,7 +36,7 @@ The look of the hover and held lines was tested headless only. To look at, on th
 
 - [DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes](0120-divider-limits.md)
 - [DES-0121: Panel sizes and collapsed states are saved, one set for all tabs, across restarts](0121-sizes-saved-one-set.md)
-- [DES-0133: Open: should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
+- [DES-0133: Should dividers stay invisible at rest, or show an always-visible line?](0133-open-divider-look.md)
+- [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1: decisions of 2026-12-12", row "Dividers". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

@@ -31,7 +31,7 @@ A size is saved once at the end of a drag, not while it moves, and a size equal 
 ## Related
 
 - [DES-0087: Open tabs, recent repositories and view choices are saved between launches](0087-saved-between-launches.md)
-- [DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md)
+- [DES-0128: Should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md)
 - [DES-0120: Each divider has limits and resets on a double-click, and a narrow window shrinks panels without changing saved sizes](0120-divider-limits.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1: decisions of 2026-12-12", row "Saved state". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

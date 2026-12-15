@@ -1,12 +1,12 @@
-# DES-0116: Open: should a change of a blame switch keep the old gutter until the new run is complete?
+# DES-0116: Should a change of a blame switch keep the old gutter until the new run is complete?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-12 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-12) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | History and blame |
-| Applies from | Not decided |
+| Applies from | Version 0.5.0 (as built; unchanged) |
 
 ## Context
 
@@ -22,7 +22,11 @@ The record states the alternative, for the maintainer to choose: "keep the old g
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Clear the gutter and stream the new run's results as they arrive, as built.
+
+## As built
+
+Holds as built in 0.5.0; nothing changes.
 
 ## Related
 
