@@ -226,8 +226,8 @@ impl GraphView {
         let link_color: Hsla = theme::lane_color(head.map_or(HEAD_LANE, |h| h.color)).into();
         // The tail is as thin as it gets where it reaches the commit's circle.
         let taper = taper_len(head_row.map(|row| head_distance(row, bottom_y(scale), 0.)));
-        // The merge of the hide and solo menu with this column: the label cells need the view.
-        let view = gpui::WeakEntity::new_invalid();
+        // The label cells ask this view for the menu of Hide, Solo and Show all.
+        let view = cx.weak_entity();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
