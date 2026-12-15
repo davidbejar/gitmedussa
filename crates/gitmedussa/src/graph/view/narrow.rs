@@ -204,8 +204,8 @@ impl GraphView {
         let searching = self.frozen.is_none() && self.search.is_active();
         self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
-        // The room the labels column has right of the strip (its border takes a point).
-        let labels_w = narrow_shown(&self.chosen.get(), self.measured_width.get()) - NARROW_W - 1.;
+        // The room the labels column has left of the strip, which keeps the right end.
+        let labels_w = narrow_shown(&self.chosen.get(), self.measured_width.get()) - NARROW_W;
         let place = self.place.filter(|_| map.has_wip);
         let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);
@@ -219,7 +219,7 @@ impl GraphView {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
                     // The tail to `HEAD` leaves the flat bottom of the snake head.
-                    let snake = snake_head(LINE_X + 1., scale);
+                    let snake = snake_head(LINE_X + labels_w + 1., scale);
                     let strip = Strip {
                         up: false,
                         up_linked: false,
@@ -234,6 +234,7 @@ impl GraphView {
                         div()
                             .debug_selector(|| "narrow-wip-row".into())
                             .when(selected, |r| r.bg(selected_background())),
+                        labels_w,
                         strip,
                         Name::Wip,
                         selected,
@@ -297,6 +298,7 @@ impl GraphView {
                                     mark,
                                     selected,
                                 ),
+                                labels_w,
                                 strip,
                                 Name::Row(row),
                                 selected,
@@ -317,7 +319,7 @@ impl GraphView {
                                 r.child(
                                     div()
                                         .absolute()
-                                        .left(px(NARROW_W))
+                                        .left_0()
                                         .top_0()
                                         .h(px(ROW_H))
                                         .flex()
@@ -327,9 +329,16 @@ impl GraphView {
                             })
                             .child(if stash {
                                 // The line runs on through the row: the stash branches off it.
-                                stash_marker(row, lane_color, scale)
+                                stash_marker(row, lane_color, scale, labels_w)
                             } else {
-                                node(kind, lane_color, Some(&text), Name::Row(row), Some(row))
+                                node(
+                                    kind,
+                                    lane_color,
+                                    Some(&text),
+                                    Name::Row(row),
+                                    Some(row),
+                                    labels_w,
+                                )
                             });
                             element
                                 .id(("narrow-row", row as usize))
@@ -397,6 +406,7 @@ struct Strip {
 /// A row of the strip: its height, the selection wash and the line above and below the node.
 fn strip_row(
     base: gpui::Div,
+    shift: f32,
     strip: Strip,
     name: Name,
     selected: bool,
@@ -408,7 +418,7 @@ fn strip_row(
             // The tail of the snake: bands, tapering, centred on the line.
             down_piece(
                 move || format!("{}-link-{which}", name.prefix()),
-                LINE_X + 1.,
+                LINE_X + shift + 1.,
                 (top, len),
                 (d, strip.taper),
                 color.into(),
@@ -416,7 +426,7 @@ fn strip_row(
         } else {
             div()
                 .absolute()
-                .left(px(LINE_X))
+                .left(px(LINE_X + shift))
                 .top(px(top))
                 .h(px(len))
                 .w(px(2.))
@@ -457,6 +467,7 @@ fn node(
     text: Option<&Rc<RowText>>,
     name: Name,
     row: Option<RowIndex>,
+    shift: f32,
 ) -> gpui::Div {
     let d = match kind {
         Kind::Commit => COMMIT_D,
@@ -490,7 +501,7 @@ fn node(
     div()
         .debug_selector(move || format!("{}-node", name.prefix()))
         .absolute()
-        .left(px(LINE_X + 1. - halo / 2.))
+        .left(px(LINE_X + shift + 1. - halo / 2.))
         .top(px(MID - halo / 2.))
         .size(px(halo))
         .flex()
@@ -503,9 +514,9 @@ fn node(
 
 /// The marker of a stash row: the tiny snake of [`crate::graph::stash_snake`], leaning right out
 /// of the line, in the lane colour. The line runs on through the row.
-fn stash_marker(row: RowIndex, color: Hsla, scale: f32) -> gpui::Div {
+fn stash_marker(row: RowIndex, color: Hsla, scale: f32, shift: f32) -> gpui::Div {
     let shape = tiny_for(scale, Side::Right);
-    let place = tiny_box(LINE_X + 1., &shape, scale);
+    let place = tiny_box(LINE_X + shift + 1., &shape, scale);
     tiny_marker(
         shape,
         place,
