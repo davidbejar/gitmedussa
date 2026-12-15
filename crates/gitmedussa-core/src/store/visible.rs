@@ -58,44 +58,75 @@ impl HiddenRefs {
 
     /// True for the refs that can be hidden: local and remote-tracking branches.
     pub fn can_hide(r: &GitRef) -> bool {
-        let _ = r;
-        false
+        matches!(r.kind, RefKind::LocalBranch | RefKind::RemoteBranch)
+    }
+
+    /// Where `r` is, or would go, in `names`.
+    fn find(&self, r: &GitRef) -> Result<usize, usize> {
+        self.names
+            .binary_search_by(|(kind, name)| (*kind, name.as_str()).cmp(&(r.kind, r.name.as_str())))
     }
 
     /// True when `r` is hidden.
     pub fn contains(&self, r: &GitRef) -> bool {
-        let _ = r;
-        false
+        !self.names.is_empty() && HiddenRefs::can_hide(r) && self.find(r).is_ok()
     }
 
     /// Hides `r`. False, and nothing changes, when it was hidden already or cannot be hidden.
     pub fn insert(&mut self, r: &GitRef) -> bool {
-        let _ = r;
-        false
+        if !HiddenRefs::can_hide(r) {
+            return false;
+        }
+        match self.find(r) {
+            Ok(_) => false,
+            Err(at) => {
+                self.names.insert(at, (r.kind, r.name.clone()));
+                true
+            }
+        }
     }
 
     /// Shows `r` again. False when it was not hidden.
     pub fn remove(&mut self, r: &GitRef) -> bool {
-        let _ = r;
-        false
+        match self.find(r) {
+            Ok(at) => {
+                self.names.remove(at);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     /// Shows everything. False when nothing was hidden.
     pub fn clear(&mut self) -> bool {
-        false
+        let had = !self.names.is_empty();
+        self.names.clear();
+        had
     }
 
     /// Hides every branch of `refs` but `keep`, and shows `keep`. A branch made later is not
     /// among them: it is shown. True when the set changed.
     pub fn solo(&mut self, refs: &[GitRef], keep: &GitRef) -> bool {
-        let _ = (refs, keep);
-        false
+        let mut names: Vec<(RefKind, String)> = refs
+            .iter()
+            .filter(|r| HiddenRefs::can_hide(r) && !(r.kind == keep.kind && r.name == keep.name))
+            .map(|r| (r.kind, r.name.clone()))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        let changed = names != self.names;
+        self.names = names;
+        changed
     }
 
     /// Forgets the hidden branches that are not among `refs` (deleted since). True when one was.
     pub fn retain_listed(&mut self, refs: &[GitRef]) -> bool {
-        let _ = refs;
-        false
+        let before = self.names.len();
+        self.names.retain(|(kind, name)| {
+            refs.iter()
+                .any(|r| r.kind == *kind && r.name.as_str() == name.as_str())
+        });
+        self.names.len() != before
     }
 
     /// How many branches are hidden.
@@ -169,11 +200,67 @@ impl VisibleRows {
     pub fn extend(&mut self, table: &CommitTable) -> Range<RowIndex> {
         let start = self.len();
         let end = table.row_count();
-        for row in self.decided..end {
-            self.rows.push(row);
+        if end <= self.decided {
+            return start..start;
+        }
+        if self.decided == 0 {
+            // The refs are where the pass starts: hidden branches lead to hidden rows, every
+            // other ref (the checked-out branch even when hidden: it is HEAD) to shown rows.
+            for r in table.refs() {
+                let by = if self.hidden.contains(r) && !r.is_checked_out {
+                    BY_HIDDEN
+                } else {
+                    BY_SHOWN
+                };
+                *self.awaited.entry(r.target).or_insert(0) |= by;
+            }
+            // The rows loaded now, at once: the rows of a finished load in one allocation.
+            self.rows.reserve_exact(end as usize);
+        }
+        self.bits.resize((end as usize).div_ceil(64), 0);
+        let from = self.decided;
+        for (first, batch) in table.batches_from(from) {
+            let skip = from.saturating_sub(first) as usize;
+            for (i, id) in batch.ids.iter().enumerate().skip(skip) {
+                let row = first + i as RowIndex;
+                let by = self.awaited.remove(id).unwrap_or(0);
+                let shown = by != BY_HIDDEN;
+                if shown {
+                    self.rows.push(row);
+                    if let Some(word) = self.bits.get_mut((row / 64) as usize) {
+                        *word |= 1 << (row % 64);
+                    }
+                }
+                let pass = if shown { BY_SHOWN } else { BY_HIDDEN };
+                for parent in batch.parents_of(i) {
+                    *self.awaited.entry(*parent).or_insert(0) |= pass;
+                }
+            }
         }
         self.decided = end;
+        self.take_labels(table);
         start..self.len()
+    }
+
+    /// Takes the labels of the table's labelled rows not taken yet: those of shown rows, without
+    /// the hidden branches.
+    fn take_labels(&mut self, table: &CommitTable) {
+        while let Some((row, refs)) = table.labelled_row(self.labels_taken) {
+            if row >= self.decided {
+                break;
+            }
+            self.labels_taken += 1;
+            let Some(shown) = self.shown_row(row) else {
+                continue;
+            };
+            let start = self.label_refs.len();
+            self.label_refs
+                .extend(refs.iter().filter(|r| !self.hidden.contains(r)).cloned());
+            let len = self.label_refs.len() - start;
+            if len > 0 {
+                self.labels.push((shown, start as u32, len as u32));
+            }
+        }
     }
 
     /// A number no other index of this process has (never 0).
@@ -229,14 +316,30 @@ impl VisibleRows {
     /// The shown-bits of the table rows `64 * word .. 64 * word + 64` (bit `k` is row
     /// `64 * word + k`); all set for rows not decided.
     pub fn word(&self, word: usize) -> u64 {
-        let _ = word;
-        u64::MAX
+        let first = word as u64 * 64;
+        let decided = u64::from(self.decided);
+        if first >= decided {
+            return u64::MAX;
+        }
+        let bits = self.bits.get(word).copied().unwrap_or(0);
+        match decided - first {
+            n if n >= 64 => bits,
+            n => bits | (u64::MAX << n),
+        }
     }
 
     /// The labels of shown row `row`, the hidden branches left out, in display order.
     pub fn labels(&self, row: RowIndex) -> &[GitRef] {
-        let _ = row;
-        &[]
+        let Ok(i) = self.labels.binary_search_by_key(&row, |(r, _, _)| *r) else {
+            return &[];
+        };
+        let Some(&(_, start, len)) = self.labels.get(i) else {
+            return &[];
+        };
+        let start = start as usize;
+        self.label_refs
+            .get(start..start + len as usize)
+            .unwrap_or_default()
     }
 
     /// The heap bytes held (allocated).
@@ -283,21 +386,24 @@ impl<'a> ShownRows<'a> {
 
     /// The table row of shown row `row`; `None` past the shown rows.
     pub fn table_row(&self, row: RowIndex) -> Option<RowIndex> {
-        let _ = row;
-        None
+        match self.visible {
+            None => (row < self.table.row_count()).then_some(row),
+            Some(visible) => visible.table_row(row),
+        }
     }
 
     /// The shown row of table row `row`; `None` when it is hidden or not loaded.
     pub fn shown_row(&self, row: RowIndex) -> Option<RowIndex> {
-        let _ = row;
-        None
+        match self.visible {
+            None => (row < self.table.row_count()).then_some(row),
+            Some(visible) => visible.shown_row(row),
+        }
     }
 
     /// The shown row of the commit `id`; `None` when it is not loaded or hidden. Costs what
     /// [`CommitTable::row_of_commit`] costs.
     pub fn row_of_commit(&self, id: &ObjectId) -> Option<RowIndex> {
-        let _ = id;
-        None
+        self.shown_row(self.table.row_of_commit(id)?)
     }
 
     /// Every ref of the load, hidden branches included.
@@ -320,15 +426,24 @@ impl<'a> From<&'a CommitTable> for ShownRows<'a> {
 
 impl CommitRows for ShownRows<'_> {
     fn row_count(&self) -> RowIndex {
-        self.table.row_count()
+        match self.visible {
+            None => self.table.row_count(),
+            Some(visible) => visible.len(),
+        }
     }
 
     fn commit(&self, row: RowIndex) -> Option<CommitView<'_>> {
-        self.table.commit(row)
+        match self.visible {
+            None => self.table.commit(row),
+            Some(visible) => self.table.commit(visible.table_row(row)?),
+        }
     }
 
     fn labels(&self, row: RowIndex) -> &[GitRef] {
-        self.table.labels(row)
+        match self.visible {
+            None => self.table.labels(row),
+            Some(visible) => visible.labels(row),
+        }
     }
 }
 

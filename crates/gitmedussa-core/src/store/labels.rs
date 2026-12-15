@@ -139,6 +139,18 @@ impl Labels {
             .unwrap_or_default()
     }
 
+    /// The `i`th loaded row with labels (rows ascending), and its labels in display order.
+    pub(super) fn labelled_row(&self, i: usize) -> Option<(RowIndex, &[GitRef])> {
+        let (row, span) = self.rows.get(i)?;
+        let start = span.start as usize;
+        Some((
+            *row,
+            self.refs
+                .get(start..start + span.len as usize)
+                .unwrap_or_default(),
+        ))
+    }
+
     /// The heap bytes held.
     pub(super) fn heap_bytes(&self) -> usize {
         self.refs.capacity() * size_of::<GitRef>()
