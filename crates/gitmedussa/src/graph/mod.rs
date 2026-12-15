@@ -5,6 +5,7 @@
 mod columns;
 pub(crate) mod file_diff;
 mod geometry;
+mod hover_zone;
 mod ignored_reads;
 mod paint;
 pub(crate) mod peeks;
