@@ -631,6 +631,23 @@ mod tests {
     }
 
     #[test]
+    fn solo_of_a_tag_or_a_stash_is_refused_as_hiding_one_is() {
+        let refs = vec![
+            checked_out("main", 0),
+            local("feature", 1),
+            tag("v1", 2),
+            git_ref(RefKind::Stash, "stash@{0}", 3, false),
+            git_ref(RefKind::Head, "HEAD", 0, false),
+        ];
+        let mut hidden = hiding(&[&refs[1]]);
+        let before = hidden.clone();
+        for other in &refs[2..] {
+            assert!(!hidden.solo(&refs, other), "solo of {}", other.name);
+            assert_eq!(hidden, before, "solo of {} changed the set", other.name);
+        }
+    }
+
+    #[test]
     fn a_hidden_branch_that_was_deleted_drops_out() {
         let mut hidden = hiding(&[&local("gone", 1), &local("kept", 2)]);
         assert!(hidden.retain_listed(&[local("kept", 5), tag("gone", 1)]));
