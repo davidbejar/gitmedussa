@@ -440,8 +440,28 @@ impl<'a> ShownRows<'a> {
         &self,
         wanted: &std::collections::HashSet<ObjectId, S>,
     ) -> Vec<(RowIndex, ObjectId)> {
-        let _ = wanted;
-        Vec::new()
+        let mut found = Vec::with_capacity(wanted.len());
+        if wanted.is_empty() {
+            return found;
+        }
+        for (first, batch) in self.table.batches_from(0) {
+            for (i, id) in batch.ids.iter().enumerate() {
+                if !wanted.contains(id) {
+                    continue;
+                }
+                let Some(row) = RowIndex::try_from(i)
+                    .ok()
+                    .and_then(|i| self.shown_row(first + i))
+                else {
+                    continue;
+                };
+                found.push((row, *id));
+                if found.len() == wanted.len() {
+                    return found;
+                }
+            }
+        }
+        found
     }
 
     /// The shown row of the commit `id`; `None` when it is not loaded or hidden. Costs what
