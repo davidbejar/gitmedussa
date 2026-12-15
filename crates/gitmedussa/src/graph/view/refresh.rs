@@ -453,6 +453,7 @@ impl GraphView {
         };
         if let Some(id) = frozen.id(row) {
             frozen.selected = Some(row);
+            self.wanted_several = None;
             self.wanted = Some(Wanted {
                 id,
                 kept: false,
