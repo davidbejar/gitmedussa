@@ -311,6 +311,11 @@ impl CommitDetailsPanel {
         &self.co_authors
     }
 
+    /// The text of the "Co-authors" line, when there is one.
+    pub fn co_authors_text(&self) -> Option<&str> {
+        self.co_authors_text.as_deref()
+    }
+
     /// The labels of the commit shown, with whether each is hidden.
     pub fn labels(&self) -> &[(GitRef, bool)] {
         &self.labels

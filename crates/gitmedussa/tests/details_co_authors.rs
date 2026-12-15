@@ -43,6 +43,20 @@ fn selecting_a_commit_asks_for_its_co_authors_and_shows_them_under_the_author(
 }
 
 #[gpui::test]
+fn a_very_long_list_is_cut_to_what_one_line_can_use(cx: &mut gpui::TestAppContext) {
+    let (rig, peek, cx) = open_peek(cx);
+    click(cx, "graph-row-3");
+    let many: Vec<String> = (0..100).map(|n| format!("Contributor {n}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    peek.answer_last(cx, &many);
+    assert_eq!(names(&rig, cx).len(), 30, "the first thirty are kept");
+    let line = rig.panel.read_with(cx, |p, _| p.co_authors_text().map(str::to_owned));
+    let line = line.expect("a line");
+    assert!(line.starts_with("Contributor 0, Contributor 1, "), "{line}");
+    assert!(line.ends_with("Contributor 29, and 70 more"), "{line}");
+}
+
+#[gpui::test]
 fn a_commit_without_co_authors_has_no_line(cx: &mut gpui::TestAppContext) {
     let (rig, peek, cx) = open_peek(cx);
     click(cx, "graph-row-3");
