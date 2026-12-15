@@ -186,6 +186,116 @@ fn results_that_arrive_ask_only_for_their_new_commits_and_a_graph_change_asks_fo
     assert_eq!(asked.borrow().len(), 3, "nothing changed: nothing asked");
 }
 
+/// A straight history of 15 commits, still loading: the first 5 are in, no `Finished` yet. The
+/// builder serves the whole load.
+fn loading() -> (
+    gitmedussa_core::CommitBatchBuilder,
+    Vec<LoadEvent<CommitBatch>>,
+) {
+    let mut builder = gitmedussa_core::CommitBatchBuilder::new();
+    let events = vec![
+        LoadEvent::Opened(info(false, gitmedussa_core::CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 15)),
+        LoadEvent::RefsKnown(vec![branch("main", 0, true)]),
+    ];
+    (builder, events)
+}
+
+/// Sends commits `first..first + count` of the 15 to the loading graph.
+fn more_commits(
+    fv: &Fv,
+    cx: &mut VisualTestContext,
+    builder: &mut gitmedussa_core::CommitBatchBuilder,
+    first: u32,
+    count: u32,
+) {
+    let batch = chain_batch(builder, first, count, 15);
+    fv.rig
+        .loads
+        .unbounded_send(LoadEvent::Commits(batch))
+        .unwrap();
+    cx.run_until_parked();
+    let rows = fv.rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(rows, first + count, "the rows were loaded");
+}
+
+type Asked = std::rc::Rc<std::cell::RefCell<Vec<usize>>>;
+
+/// Replaces the lookup by one that counts what it is asked and answers `answer` for all of it.
+fn counting(fv: &Fv, cx: &mut VisualTestContext, answer: Option<u32>) -> Asked {
+    let asked: Asked = Default::default();
+    let log = std::rc::Rc::clone(&asked);
+    fv.view.update(cx, |v, cx| {
+        v.set_lane_lookup(
+            Some(std::rc::Rc::new(move |wanted, _| {
+                log.borrow_mut().push(wanted.len());
+                answer
+                    .map(|colour| wanted.iter().map(|id| (*id, colour)).collect())
+                    .unwrap_or_default()
+            })),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    asked
+}
+
+#[gpui::test]
+fn rows_that_load_cost_nothing_when_every_band_has_its_lane(cx: &mut gpui::TestAppContext) {
+    let (mut builder, events) = loading();
+    let (fv, cx) = blamed(cx, events);
+    let asked = counting(&fv, cx, Some(0x112233));
+    assert_eq!(*asked.borrow(), [3]);
+    more_commits(&fv, cx, &mut builder, 5, 5);
+    more_commits(&fv, cx, &mut builder, 10, 5);
+    assert_eq!(
+        *asked.borrow(),
+        [3],
+        "an appended row cannot change the lane of a row above it"
+    );
+}
+
+#[gpui::test]
+fn while_the_graph_loads_commits_without_a_lane_are_asked_again_rarely_and_once_it_is_done(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (mut builder, events) = loading();
+    let (fv, cx) = blamed(cx, events);
+    let asked = counting(&fv, cx, None);
+    assert_eq!(*asked.borrow(), [3]);
+    more_commits(&fv, cx, &mut builder, 5, 5);
+    more_commits(&fv, cx, &mut builder, 10, 5);
+    assert_eq!(
+        *asked.borrow(),
+        [3],
+        "a few rows: not worth a scan of the table"
+    );
+    fv.rig
+        .loads
+        .unbounded_send(LoadEvent::Finished {
+            total: 15,
+            stashes_unresolved: false,
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), [3, 3], "the load is done: one more try");
+}
+
+#[gpui::test]
+fn a_replaced_graph_asks_for_every_commit_again(cx: &mut gpui::TestAppContext) {
+    let (fv, cx) = blamed(cx, fork_events());
+    let asked = counting(&fv, cx, Some(0x112233));
+    let graph = fv.rig.graph.clone();
+    let (tx, session) = gitmedussa::Session::injected();
+    for event in fork_events() {
+        tx.unbounded_send(event).unwrap();
+    }
+    graph.update(cx, |g, cx| g.rebuild(session, cx));
+    cx.run_until_parked();
+    assert_eq!(asked.borrow().first(), Some(&3));
+    assert!(asked.borrow().len() >= 2, "{:?}", asked.borrow());
+}
+
 /// The cost of the lookup at the benchmark's scale: 100,000 commits, 2,040 of them blamed.
 /// Run by hand: `cargo test -p gitmedussa --release --test file_view_lanes -- --ignored --nocapture`.
 #[gpui::test]
