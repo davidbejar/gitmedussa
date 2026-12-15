@@ -83,6 +83,27 @@ pub struct CommitObject {
     pub lossy: bool,
 }
 
+/// Someone a `Co-authored-by: Name <email>` trailer names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoAuthor {
+    /// The name: the value before its `<`, trimmed. When the trailer gives only `<email>`, the
+    /// email, so that a name is always there to show.
+    pub name: String,
+    /// The address between `<` and `>`; `None` when the trailer gives none.
+    pub email: Option<String>,
+}
+
+/// The co-authors of a commit, as its message's final trailer block names them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoAuthors {
+    /// The message was read whole: whoever its `Co-authored-by` trailers name (often nobody), in
+    /// their order, each once.
+    Known(Vec<CoAuthor>),
+    /// The message was cut ([`CommitObject::truncated`]): its real final trailer block may be
+    /// in the part that was not read, so nobody is named rather than a guess.
+    MessageTruncated,
+}
+
 impl CommitObject {
     /// Parses the bytes of a commit object. `input_truncated` is true when `bytes` is only the
     /// start of the object (it was larger than [`MAX_COMMIT_READ`]).
@@ -164,6 +185,11 @@ impl CommitObject {
         commit.subject = subject;
         commit.body = body;
         commit
+    }
+
+    /// The people the message's `Co-authored-by` trailers name. See [`CoAuthors`].
+    pub fn co_authors(&self) -> CoAuthors {
+        CoAuthors::Known(Vec::new())
     }
 
     /// The bytes of heap memory this value holds, for a cache that is bounded by size.
@@ -583,6 +609,231 @@ mod tests {
         let c = CommitObject::parse(&object(IDENTITIES, "Subject\n\nBody"), true);
         assert!(c.truncated);
         assert_eq!(c.body, "Body");
+    }
+
+    // ---- co-authors ------------------------------------------------------------------------
+
+    fn with_body(body: &str) -> CommitObject {
+        CommitObject {
+            subject: "Subject".into(),
+            body: body.into(),
+            ..CommitObject::default()
+        }
+    }
+
+    fn person(name: &str, email: Option<&str>) -> CoAuthor {
+        CoAuthor {
+            name: name.into(),
+            email: email.map(Into::into),
+        }
+    }
+
+    fn known(body: &str) -> Vec<CoAuthor> {
+        match with_body(body).co_authors() {
+            CoAuthors::Known(people) => people,
+            CoAuthors::MessageTruncated => panic!("not truncated"),
+        }
+    }
+
+    #[test]
+    fn a_body_of_trailers_names_its_co_authors_in_order() {
+        assert_eq!(
+            known("Co-authored-by: Ada Lovelace <ada@example.org>\nCo-authored-by: Grace Hopper <grace@example.org>"),
+            [
+                person("Ada Lovelace", Some("ada@example.org")),
+                person("Grace Hopper", Some("grace@example.org")),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_key_is_read_without_regard_to_case_or_space_before_the_colon() {
+        assert_eq!(
+            known("co-authored-by: A <a@x>\nCO-AUTHORED-BY: B <b@x>\nCo-Authored-By : C <c@x>\nCo-authored-by:D <d@x>"),
+            [
+                person("A", Some("a@x")),
+                person("B", Some("b@x")),
+                person("C", Some("c@x")),
+                person("D", Some("d@x")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_trailer_without_an_email_still_names_someone() {
+        assert_eq!(
+            known(
+                "Co-authored-by: Ada Lovelace\nCo-authored-by: <only@mail>\nCo-authored-by: Bea <>"
+            ),
+            [
+                person("Ada Lovelace", None),
+                person("only@mail", Some("only@mail")),
+                person("Bea", Some("")),
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicates_are_named_once_where_they_first_appear() {
+        assert_eq!(
+            known(
+                "Co-authored-by: Ada <ada@x>\nCo-authored-by: Bob <bob@x>\n\
+                 Co-authored-by: Ada <ada@x>\nCo-authored-by: Ada L. <ADA@X>\n\
+                 Co-authored-by: Bob\nCo-authored-by: Cy"
+            ),
+            [
+                person("Ada", Some("ada@x")),
+                person("Bob", Some("bob@x")),
+                person("Cy", None)
+            ]
+        );
+    }
+
+    #[test]
+    fn other_trailers_are_not_co_authors() {
+        assert_eq!(
+            known("Signed-off-by: S <s@x>\nReviewed-by: R <r@x>\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))]
+        );
+    }
+
+    #[test]
+    fn only_the_final_paragraph_can_hold_trailers() {
+        assert_eq!(
+            known("Co-authored-by: Early <e@x>\n\nSome closing words."),
+            []
+        );
+        assert_eq!(
+            known("Co-authored-by: Early <e@x>\n\nCo-authored-by: Late <l@x>"),
+            [person("Late", Some("l@x"))]
+        );
+    }
+
+    #[test]
+    fn a_final_paragraph_with_prose_is_no_trailer_block_unless_git_wrote_part_of_it() {
+        assert_eq!(known("Some words\nCo-authored-by: C <c@x>"), []);
+        // A Git-made trailer and at least a quarter of the lines trailers: a trailer block.
+        assert_eq!(
+            known("Some words\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))]
+        );
+        assert_eq!(
+            known("w1\nw2\nw3\nw4\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))],
+            "two trailers and four other lines: 2 x 3 >= 4"
+        );
+        assert_eq!(
+            known("w1\nw2\nw3\nw4\nw5\nw6\nw7\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>"),
+            [],
+            "two trailers and seven other lines"
+        );
+        assert_eq!(
+            known("Prose\n(cherry picked from commit 1234)\nCo-authored-by: C <c@x>"),
+            [person("C", Some("c@x"))]
+        );
+    }
+
+    #[test]
+    fn a_folded_trailer_is_unfolded() {
+        assert_eq!(
+            known("Co-authored-by: Ada\n  Lovelace <ada@x>\nCo-authored-by: B <b@x>"),
+            [
+                person("Ada Lovelace", Some("ada@x")),
+                person("B", Some("b@x"))
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_that_are_not_trailers_name_nobody() {
+        assert_eq!(known("Co-authored-by Ada <a@x>"), []);
+        assert_eq!(known("Co authored-by: Ada <a@x>"), []);
+        assert_eq!(known(" Co-authored-by: Ada <a@x>"), []);
+        assert_eq!(known("Co-authored-by:"), []);
+        assert_eq!(known("Co-authored-by:   "), []);
+    }
+
+    #[test]
+    fn no_body_means_no_co_authors_and_the_subject_never_holds_trailers() {
+        let commit = CommitObject {
+            subject: "Co-authored-by: A <a@x>".into(),
+            ..CommitObject::default()
+        };
+        assert_eq!(commit.co_authors(), CoAuthors::Known(Vec::new()));
+        assert_eq!(known(""), []);
+    }
+
+    #[test]
+    fn a_truncated_message_says_so_instead_of_guessing() {
+        let commit = CommitObject {
+            truncated: true,
+            ..with_body("Co-authored-by: A <a@x>")
+        };
+        assert_eq!(commit.co_authors(), CoAuthors::MessageTruncated);
+    }
+
+    /// Git's own reading of the final trailer block: `git log
+    /// --format=%(trailers:key=Co-authored-by,valueonly,unfold)`, against the parse of the same
+    /// commit object.
+    #[test]
+    fn the_trailer_block_is_the_one_git_finds() {
+        use crate::test_support::{git, TempDir};
+        let dir = TempDir::new("co-authors-git");
+        let root = dir.path().join("r");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, ["init", "-q"]);
+        let messages = [
+            "S\n\nCo-authored-by: A <a@x>\nCo-authored-by: B\n",
+            "S\n\nCo-authored-by: Early <e@x>\n\nClosing words.\n",
+            "S\n\nWords\nCo-authored-by: C <c@x>\n",
+            "S\n\nWords\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>\n",
+            "S\n\nw1\nw2\nw3\nw4\nw5\nw6\nw7\nSigned-off-by: S <s@x>\nCo-authored-by: C <c@x>\n",
+            "S\n\nw\n(cherry picked from commit 1234)\nCo-authored-by: C <c@x>\n",
+            "S\n\nCo-authored-by: Ada\n  Lovelace <ada@x>\nco-AUTHORED-by : B <b@x>\n",
+            "S\n\nCo-authored-by Ada <a@x>\n",
+            "S\n\nBody\n\nCo-authored-by: A <a@x>\n# a comment\nCo-authored-by: B <b@x>\n# end\n",
+            "S\n\nCo-authored-by: A <a@x>\n\nConflicts:\n\tfile.txt\n",
+            "Co-authored-by: Subject <s@x>\n",
+            "S\nCo-authored-by: Same paragraph <s@x>\n",
+        ];
+        for message in messages {
+            let file = dir.path().join("message.txt");
+            std::fs::write(&file, message).unwrap();
+            let file = file.to_str().unwrap();
+            git(
+                &root,
+                [
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "--cleanup=verbatim",
+                    "-F",
+                    file,
+                ],
+            );
+            let object = git(&root, ["cat-file", "commit", "HEAD"]);
+            let parsed = CommitObject::parse(object.as_bytes(), false);
+            let ours: Vec<String> = match parsed.co_authors() {
+                CoAuthors::Known(people) => people
+                    .iter()
+                    .map(|p| match &p.email {
+                        Some(email) => format!("{} <{email}>", p.name),
+                        None => p.name.clone(),
+                    })
+                    .collect(),
+                CoAuthors::MessageTruncated => panic!("not truncated"),
+            };
+            let theirs = git(
+                &root,
+                [
+                    "log",
+                    "-1",
+                    "--format=%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x0a)",
+                ],
+            );
+            let theirs: Vec<&str> = theirs.lines().filter(|l| !l.is_empty()).collect();
+            assert_eq!(ours, theirs, "{message:?}");
+        }
     }
 
     #[test]
