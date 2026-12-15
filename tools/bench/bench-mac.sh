@@ -126,7 +126,7 @@ while [ $# -gt 0 ]; do
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,90p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,100p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
