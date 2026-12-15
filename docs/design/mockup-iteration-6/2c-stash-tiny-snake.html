@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>2c The stash as a tiny snake in the one-column graph</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative;width:1340px;height:900px"></div>
+<script>
+// The maintainer (third round): "not only the head but a tiny body would branch out, not really
+// long enough to grant another branch lane, but tiny, yet still popping out a bit out of the lane".
+// Each variant: a short body leaving the strip's line, ending in the full D2 head (12 pt) turned
+// to the right. The head's middle is (hx, hy) from the line's middle and the row's top.
+const scale = +(new URLSearchParams(location.search).get("scale") || 1);
+const HY = 15;
+const V = {
+  A: { name: "A  quarter arc, 30°", o: { body: "arc", hx: 11, hy: HY, rotate: 30 } },
+  B: { name: "B  quarter arc, longer, 30°", o: { body: "arc", hx: 13, hy: HY, rotate: 30 } },
+  C: { name: "C  S-curve, 30°", o: { body: "s", hx: 11, hy: HY, rotate: 30, drop: 7 } },
+  D: { name: "D  straight stub, 30°", o: { body: "stub", hx: 11, hy: HY, rotate: 30, drop: 2 } },
+  E: { name: "E  quarter arc, dashed, 30°", o: { body: "arc", hx: 11, hy: HY, rotate: 30, dashed: true } },
+  F: { name: "F  quarter arc, 45°", o: { body: "arc", hx: 11, hy: HY, rotate: 45 } },
+  G: { name: "G  quarter arc, due right", o: { body: "arc", hx: 11, hy: 17, rotate: 90, drop: 1 } },
+  H: { name: "H  level stub on whole pixels, 30°", o: { body: "flat", hx: 11, hy: HY, rotate: 30 } },
+};
+const ROWS = [["commit", "MO", 0], ["commit", "LB", 1], ["stash", null, 2], ["commit", "KW", 3], ["merge", null, 1], ["commit", "AR", 1]];
+// The strip's line runs on through a tiny-snake row: the body grows out of it.
+const tinyFn = (o) => (col) => { const t = tinyStash({ ...o, colour: col, scale }); return { svg: t.svg, upEnd: 17, downStart: 17 }; };
+const headFn = (o) => (col) => { const t = turnedHead({ ...o, h: 12, bottom: Math.round(23 * scale) / scale, colour: col, scale }); return { svg: t.svg, upEnd: t.upEnd - 2, downStart: t.downStart + 2 }; };
+const diff = (h) => {
+  const lines = ["@@ -12,7 +12,9 @@", "  fn row_tail(&self", "-     Tail::eye(r", "+     match row.s", "+         State::", "+         State::", "+         _ => Ta"];
+  return `<div class="abs" style="left:44px;top:0;width:52px;height:${h}px;background:${T.centre}">${lines.map((l, i) => `<div class="abs mono" style="left:0;top:${46 + i * 20}px;width:52px;height:20px;line-height:20px;padding-left:8px;font-size:12px;white-space:pre;overflow:hidden;background:${l[0] === "+" ? "#17281e" : l[0] === "-" ? "#2b1a1e" : l[0] === "@" ? T.toolbar : T.centre}">${esc(l)}</div>`).join("")}<div class="abs" style="left:0;top:0;width:52px;height:46px;background:${T.leftPanel};border-bottom:1px solid ${T.border}"></div></div>`;
+};
+let h = `<div class="abs" style="left:24px;top:16px;font-size:16px;font-weight:600">The stash as a tiny snake in the one-column graph (rendered at ${scale * 100} %)</div>
+<div class="abs" style="left:24px;top:40px;width:1260px;font-size:11.5px;line-height:1.45;color:${T.muted}">A short body leaves the strip's line and ends in the full D2 head (12 pt) leaning to the right. The body is measured from the edge of the 2 pt line to the chin; a lane is 30 pt wide (graph/geometry.rs LANE_W), so none of them reads as a lane. The strip's line runs on through the row, since the stash now branches off it instead of sitting on it.</div>`;
+const cols = [["Today: dashed square", null, null], ["2b D: head only, 30°", null, { rotate: 30 }], ...Object.values(V).map((v) => [v.name, v.o, null])];
+cols.forEach(([name, o, head], i) => {
+  const x = 24 + i * 128;
+  let note = "";
+  if (o) { const t = tinyStash({ ...o, colour: "#000", scale }); note = `body ≈ ${t.bodyLen.toFixed(0)} pt, head ${t.clearLeft.toFixed(1)} pt off the line`; }
+  h += `<div class="abs" style="left:${x}px;top:92px;width:122px;font-size:12px;font-weight:600;line-height:1.3">${name}<div style="font-weight:400;font-size:10.5px;color:${T.muted};margin-top:3px">${note}</div></div>`;
+  const fn = o ? tinyFn(o) : head ? headFn(head) : null;
+  h += `<div class="abs frame" style="left:${x}px;top:158px;width:96px;height:208px">${diff(208)}${narrowStrip(ROWS, fn)}</div>`;
+});
+h += `<div class="abs" style="left:24px;top:396px;font-size:12px;font-weight:600">The same, as vectors at about 400 % (shape, not pixels), the strip's line in grey</div>`;
+cols.slice(1).forEach(([name, o, head], i) => {
+  const x = 24 + (i + 1) * 128;
+  let g;
+  if (o) g = `<rect x="-1" y="0" width="2" height="34" fill="${T.inputBorder}"/>` + tinyStash({ ...o, colour: LANES[2], scale: 2 }).svg;
+  else { const t = turnedHead({ ...head, h: 12, bottom: 23, colour: LANES[2], scale: 2 }); g = `<rect x="-1" y="0" width="2" height="${t.upEnd - 2}" fill="${T.inputBorder}"/><rect x="-1" y="${t.downStart + 2}" width="2" height="20" fill="${T.inputBorder}"/>` + t.svg; }
+  h += `<div class="abs" style="left:${x}px;top:416px;width:120px;height:272px;background:${T.centre};border-radius:6px"><svg width="120" height="272" viewBox="-8 0 30 34" preserveAspectRatio="xMidYMid meet">${g}</svg></div><div class="abs" style="left:${x}px;top:694px;font-size:11.5px;color:${T.muted}">${name.split("  ")[0].split(":")[0]}</div>`;
+});
+document.getElementById("root").innerHTML = h;
+</script></body></html>

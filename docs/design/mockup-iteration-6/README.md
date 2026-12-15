@@ -13,6 +13,11 @@ show their icon at the left of the text. The window pictures now show the existi
 controls, the tab bar and the toolbar as the code draws them. Picture 2b is new: the full D2 head,
 turned to the right, for the one-column graph.
 
+**Third round (2026-12-15).** Stash heads only. The maintainer found 2b D (30°) the best, but a
+bit odd, and asked whether a tiny body could branch out of the lane: shorter than a lane, yet
+popping out of it. Picture 2c draws that in the one-column graph, and picture 2d shows the stash
+rows of the full graph upright, turned right, turned left, mixed, and as the tiny snake.
+
 ## How they are drawn
 
 Every picture is an HTML page in this folder. All the pages use `mockup.css` (the theme colours)
@@ -126,6 +131,85 @@ and the tongue becomes two or three grey pixels. At 200 % all of them read.
 None of the turned heads touches the line or the diff. The tongue reaches at most about 10 pt right
 of the line's middle (at 90°), and the strip's border is 21 pt away.
 
+### 2c. The stash as a tiny snake in the one-column graph (third round)
+
+[`png/2c-stash-tiny-100.png`](png/2c-stash-tiny-100.png),
+[`png/2c-stash-tiny-200.png`](png/2c-stash-tiny-200.png),
+[`png/2c-stash-tiny-100-zoom500.png`](png/2c-stash-tiny-100-zoom500.png)
+
+A short body leaves the strip's line and ends in the full D2 head (12 pt), leaning to the right.
+The strip's line runs on through the stash row, since the stash now branches off it instead of
+sitting on it. Each variant is shown in the strip with the line above and below and the open diff
+beside it, next to today's dashed square and 2b D (the head alone at 30°), and as a vector. The body
+is measured from the edge of the 2 pt line to the chin. A lane is 30 pt wide, so none of these
+bodies reads as a lane.
+
+- **A: a quarter arc, about 8 pt, head at 30° (recommended).** It reads at once as a small snake
+  rising out of the line, and the head sits 3.4 pt clear of the line, so nothing overlaps.
+- **B: a quarter arc, about 10 pt, head at 30°.** It is clearer still at 200 %, but the head ends
+  about 2 pt from the strip's right edge.
+- **C: an S-curve, about 8 pt, head at 30°.** It leaves along the line, then bends out. At 100 %
+  its lower bend merges with the line.
+- **D: a straight stub, about 7 pt, head at 30°.** This is the shortest body that keeps a 30° head
+  off the line. It reads more like a peg than a body.
+- **E: as A, with the body dashed (2 on, 1.5 off), the stash line style.**
+- **F: as A, with the head at 45°.**
+- **G: as A, with the head due right (90°),** for comparison. Its body is only about 4 pt.
+- **H: a level stub on whole pixels, about 7 pt, head at 30°.** This is the snapping trick: the body
+  runs level on whole pixels and turns into the chin only in its last point.
+
+A 4 pt body cannot be drawn with a head at 30°. The head reaches about 6 pt to the left of its
+middle, so its middle must be about 10 pt from the line's middle before it clears the line.
+
+Which survive at 100 % (see the zoom):
+
+- **G survives whole.** Its head is a quarter turn, so it is as crisp as 2b A. Its short body is
+  level.
+- **H keeps a crisp body,** but its head smears exactly as 2b D does.
+- **A, B, D and F** have bodies that step a pixel at a time, which is acceptable, but their heads
+  smear like 2b D. In F the eyes merge with the outline.
+- **C** loses its lower bend in the grey line.
+- **E is worse than a solid body.** At 100 % the dashes break into two or three loose dots that no
+  longer read as a body.
+
+Does a body make it better or worse? It is better for recognition: the head is off the line, so
+the line no longer runs into the tongue or the outline. The shape also reads as a creature leaning
+out, rather than as a blurred node on the line. A body does not fix the smear, because the smear is
+in the head. Snapping helps only where a stroke is level or upright (H's body, G's whole head).
+The one complete fix at 30° would be a hand-hinted shape for 100 %, drawn pixel by pixel. The
+product does not do that for any shape today.
+
+At 200 % every variant reads, and A, B, D and H look almost alike.
+
+### 2d. Stash heads in the full graph (third round)
+
+[`png/2d-stash-full-100.png`](png/2d-stash-full-100.png),
+[`png/2d-stash-full-200.png`](png/2d-stash-full-200.png)
+
+This is a history with five stashes among five lanes (`COMMITS2` in `parts.js`), drawn six ways.
+In the full graph a stash starts its own lane, so in the tiny-snake panels the lane's own line
+bends into the body.
+
+1. Today's head, upright.
+2. Turned right, 30° (2b D).
+3. Turned left, 30°.
+4. Mixed. **Rule drawn:** a head looks away from the nearest neighbouring lane in use in its row.
+   When both sides are equally near, stash@{n} with an even n looks left and with an odd n looks
+   right. In this history stash@{2} and stash@{4} look left and the other three look right.
+5. The tiny snake from 2c A, all turned right.
+6. The tiny snake, mixed by the same rule.
+
+- **First choice: 5, if the tiny snake is taken for the one-column graph.** Both graphs would then
+  show the same creature, and in the full graph the body is simply the stash's lane bending into
+  its head.
+- **Otherwise: 2.** One direction everywhere reads as one kind of mark, and the 30° lean was the
+  maintainer's pick.
+
+The mixed panels (4 and 6) look restless. The rule cannot mean much with this layout: a new lane
+takes the lowest free lane, so the lane to the left of a stash is almost always in use. "Away from
+the nearest lane" therefore turns nearly every head right, and only the tie rule makes a mix.
+Turned left, the 30° tongue points at the lanes that are already busy.
+
 ### 3. Hiding and soloing a branch
 
 | Picture | Files |
@@ -221,7 +305,23 @@ Variants:
     (2b A and B) keeps that, but any other angle cannot, which is why C to F blur at 100 %. The
     turned shape would also need its own box and halo in the strip, and the jaw moved in A is a
     new rule for where the dashes go.
-12. **Not covered by the decisions, and drawn as a guess or left out:**
+12. **The tiny snake does not fit today's one-column stash node.** The strip's stash is a dashed,
+    rounded `div` (`graph/view/narrow.rs:392`), 12 pt (`narrow.rs:39`), centred on the line
+    (`narrow.rs:411`). The tiny snake needs a painted shape (a canvas, as `stash_marker` in
+    `graph/stash_head.rs:269`) in a box that starts at the line and reaches 17.6 pt right of its
+    middle for A (19.6 for B, 21.3 for G). The strip is 44 pt wide (`narrow.rs:27`) with the line's
+    middle at 22, so A leaves about 4 pt and B about 2 pt. The lines above and below already meet at
+    the row's middle (`narrow.rs:198`), so they can run on through the row.
+13. **The tiny snake does not fit the full graph's stash box.** `stash_box` is symmetric about the
+    lane's axis and only as wide as the head (`graph/stash_head.rs:231`, `half_w` at
+    `stash_head.rs:211`). The view checks only half a mark's width against the graph column
+    (`graph/view.rs:1556`). The tiny snake needs a one-sided box that reaches about 18 pt from the
+    axis, past the 15 pt half-lane, into the neighbouring lane's half (12 pt short of its line). The
+    stash lane's line must also start at the body's root, about 6 pt below the row's middle, not at
+    the middle.
+14. **A mixed rule needs the neighbouring lanes of the row,** which the row model has. With the
+    lowest-free-lane layout, though, the rule mostly falls back to its tie-break (see 2d).
+15. **Not covered by the decisions, and drawn as a guess or left out:**
     - what a solo does to the rows of other branches in the left panel (the second panel);
     - whether hiding and soloing at once is possible, and what the graph shows then (not drawn);
     - what the right-click menu offers on a tag's label, since tags cannot be hidden;

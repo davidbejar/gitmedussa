@@ -52,6 +52,26 @@ const COMMITS = [
   { id: "a20", p: ["a21"], who: "MO", s: "Draw the stash head as an outline", d: "1 week ago", sha: "93fd1c2" },
   { id: "a21", p: [], who: "SP", s: "Start the 0.5.1 fix round", d: "2 weeks ago", sha: "e71a6d0" },
 ];
+// A second history for sheet 2d: five stashes among the ordinary lanes (stash@{0} at the top).
+const COMMITS2 = [
+  { id: "b1", p: ["b4"], who: "MO", s: "Draw the crossed eye for hidden branches", d: "12 minutes ago", sha: "4be91c0", labels: [["feature/hide-solo", "branch"]] },
+  { id: "t1", p: ["b4"], stash: true, s: "On feature/hide-solo: menu icons", d: "20 minutes ago", sha: "a71c3e0", who: "MO" },
+  { id: "b2", p: ["b5"], who: "LB", s: "Explain hiding and soloing in the guide", d: "1 hour ago", sha: "c03d7a2", labels: [["docs/user-guide", "branch"]] },
+  { id: "b3", p: ["b6"], who: "KW", s: "Stop the tab ghost from flickering", d: "2 hours ago", sha: "e5c2290", labels: [["fix/tab-order", "branch"]] },
+  { id: "b4", p: ["b7"], who: "MO", s: "Keep hidden branches across restarts", d: "2 hours ago", sha: "9e1f4b8" },
+  { id: "t2", p: ["b6"], stash: true, s: "On fix/tab-order: tab drag ghost", d: "3 hours ago", sha: "77ab01d", who: "KW" },
+  { id: "b5", p: ["b7", "b8"], who: "AR", s: "Merge pull request #212 from feature/blame-gutter", d: "5 hours ago", sha: "0d4e8f1", labels: [["main", "head"], ["origin/main", "remote"]] },
+  { id: "b6", p: ["b9"], who: "KW", s: "Name the tab under the pointer", d: "yesterday", sha: "b819d03" },
+  { id: "t3", p: ["b8"], stash: true, s: "On feature/blame-gutter: wider gutter", d: "yesterday", sha: "5d02b9e", who: "TL" },
+  { id: "b8", p: ["b10"], who: "TL", s: "Let the blame gutter grow to 400", d: "yesterday", sha: "61c0aa4", labels: [["feature/blame-gutter", "branch"]] },
+  { id: "t5", p: ["b11"], stash: true, s: "WIP on main: co-author tooltip", d: "2 days ago", sha: "e40b6a3", who: "AR" },
+  { id: "b7", p: ["b10"], who: "AR", s: "Read co-authors when the pointer rests", d: "yesterday", sha: "3f77c1e" },
+  { id: "b9", p: ["b10"], who: "KW", s: "Order tabs by last use", d: "2 days ago", sha: "fa30b57" },
+  { id: "t4", p: ["b10"], stash: true, s: "WIP on main: benchmark notes", d: "2 days ago", sha: "c8e14f2", who: "SP" },
+  { id: "b10", p: ["b11"], who: "SP", s: "Measure the graph at 100,000 commits", d: "2 days ago", sha: "2c9de6f" },
+  { id: "b11", p: ["b12"], who: "LB", s: "Tidy the changelog", d: "3 days ago", sha: "5e6f210" },
+  { id: "b12", p: [], who: "MO", s: "Save the panel sizes once for all tabs", d: "3 days ago", sha: "19b3f5e" },
+];
 const initials = (who) => who;
 
 // ---------------------------------------------------------------- geometry (graph/geometry.rs)
@@ -97,7 +117,7 @@ function layout(commits) {
 }
 
 // The SVG of the lines of one row, `w` wide.
-function rowLines(r, w, labelled) {
+function rowLines(r, w, labelled, downFrom) {
   const mid = G.ROW_H / 2, E = G.ELBOW, H = G.ROW_H;
   let s = "";
   const line = (x, y0, y1, c) => { s += `<rect x="${x - 1}" y="${y0}" width="2" height="${y1 - y0}" fill="${LANES[c]}"/>`; };
@@ -115,7 +135,7 @@ function rowLines(r, w, labelled) {
     line(laneX(i), mid, H, l.c);
   });
   if (r.before[r.node] && r.before[r.node].id === r.c.id) line(laneX(r.node), 0, mid, r.col);
-  if (r.after[r.node]) line(laneX(r.node), mid, H, r.col);
+  if (r.after[r.node]) line(laneX(r.node), downFrom ?? mid, H, r.col);
   const nx = laneX(r.node);
   for (const t of r.into) {
     const x = laneX(t.from), dir = x > nx ? -1 : 1;
@@ -227,7 +247,33 @@ function turnedHead(o) {
   const ys = near.map(([y, pad]) => [y - pad, y + pad]);
   const upEnd = Math.floor(Math.min(...ys.map((v) => v[0]), cy));
   const downStart = Math.ceil(Math.max(...ys.map((v) => v[1]), cy));
-  return { svg: stashHead(o), upEnd, downStart };
+  const all = outline.concat(tongue);
+  const bounds = { minX: Math.min(...all.map((q) => q[0])) - sw / 2, maxX: Math.max(...all.map((q) => q[0])) + sw / 2, minY: Math.min(...all.map((q) => q[1])) - sw / 2, maxY: Math.max(...all.map((q) => q[1])) + sw / 2 };
+  return { svg: stashHead(o), upEnd, downStart, bounds };
+}
+
+// A stash as a tiny snake: a short body that leaves a lane line (whose middle is x = 0) and ends
+// in the D2 head turned `rotate` degrees, its middle at (hx, hy). body: "arc" leaves the line
+// sideways and bends up into the head's axis; "s" leaves along the line, then bends out and back;
+// "stub" is straight, with a bend at the chin; "flat" runs level on whole pixels, then turns into the chin. dashed: the body in 2 on, 1.5 off.
+function tinyStash(o) {
+  const th = ((o.rotate || 0) * Math.PI) / 180, sn = Math.sin(th), cs = Math.cos(th);
+  const H = [o.hx, o.hy], u = [sn, -cs];
+  const chin = [H[0] - 6 * sn, H[1] + 6 * cs];
+  const into = [chin[0] - u[0] * 1, chin[1] - u[1] * 1]; // one point inside, under the fill
+  let P0, c1, c2;
+  if (o.body === "s") { P0 = [0, chin[1] + (o.drop ?? 9)]; c1 = [0, P0[1] - 5]; c2 = [chin[0] - u[0] * 5, chin[1] - u[1] * 5]; }
+  else if (o.body === "flat") { P0 = [0, Math.round(chin[1])]; c1 = [chin[0] * 0.75, P0[1]]; c2 = c1; }
+  else if (o.body === "stub") { P0 = [0, chin[1] + (o.drop ?? 3)]; c1 = P0; c2 = chin; }
+  else { P0 = [0, chin[1] + (o.drop ?? 3)]; c1 = [chin[0] * 0.55, P0[1]]; c2 = [chin[0] - u[0] * 2.5, chin[1] - u[1] * 2.5]; }
+  const bez = (t) => { const v = 1 - t; return [0, 1].map((k) => v * v * v * P0[k] + 3 * v * v * t * c1[k] + 3 * v * t * t * c2[k] + t * t * t * chin[k]); };
+  // The visible length: from where the body leaves the 2 pt line (x = 1) to the chin.
+  let len = 0, prev = bez(0);
+  for (let i = 1; i <= 200; i++) { const q = bez(i / 200); if (Math.abs(q[0]) > 1 || Math.abs(prev[0]) > 1) len += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q; }
+  const head = turnedHead({ h: 12, bottom: o.hy + 6, rotate: o.rotate, colour: o.colour, scale: o.scale ?? 1, tongueScale: o.tongueScale });
+  const d = `M${P0[0]} ${P0[1]} C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${chin[0]} ${chin[1]} L${into[0]} ${into[1]}`;
+  const body = `<path d="${d}" fill="none" stroke="${o.colour}" stroke-width="2" ${o.dashed ? 'stroke-dasharray="2 1.5"' : ""}/>`;
+  return { svg: body + `<g transform="translate(${o.hx},0)">${head.svg}</g>`, bodyLen: len, from: P0[1], clearLeft: o.hx + head.bounds.minX - 1, right: o.hx + head.bounds.maxX, top: head.bounds.minY };
 }
 
 // ---------------------------------------------------------------- small elements
@@ -425,10 +471,10 @@ const COLS = { LABEL_W: 184, AUTHOR_W: 132, DATE_W: 104, SHA_W: 68, META_W: 108,
 const LAID = layout(COMMITS);
 
 // Plans the columns of a centre `w` wide (graph/columns.rs).
-function plan(w) {
+function plan(w, laid = LAID) {
   const wideMin = 184 + 72 + 160 + 132 + 104 + 68 + 14;
   const mode = w >= wideMin ? "wide" : "compact";
-  const graph = Math.min(240, Math.max(72, LAID.lanes * G.LANE_W + 2 * G.PAD));
+  const graph = Math.min(240, Math.max(72, laid.lanes * G.LANE_W + 2 * G.PAD));
   const labels = COLS.LABEL_W;
   const meta = mode === "wide" ? COLS.AUTHOR_W + COLS.DATE_W + COLS.SHA_W : COLS.META_W;
   const message = w - labels - graph - meta - COLS.RIGHT_PAD;
@@ -461,7 +507,8 @@ function labelsCell(labels, lane, width, opts = {}) {
 // opts: { w, h, rows (number to draw), selected (commit id), restLines: alpha or 0, edgeState:
 // { index, kind: "hover"|"held" }, labelDim: [names], hiddenLanes }
 function graphView(opts) {
-  const p = plan(opts.w);
+  const laid = opts.laid || LAID;
+  const p = plan(opts.w, laid);
   const H = opts.h;
   let s = `<div class="abs" style="left:${opts.x || 0}px;top:${opts.y || 0}px;width:${opts.w}px;height:${H}px;background:${T.centre};overflow:hidden">`;
   let top = 0;
@@ -472,7 +519,7 @@ function graphView(opts) {
       ${cell(0, p.labels, "Branch / tag", 12)}${cell(p.labels, p.graph, "Graph", 8)}${cell(p.labels + p.graph, p.message, "Commit message", 12)}${cell(a, COLS.AUTHOR_W, "Author", 8)}${cell(a + COLS.AUTHOR_W, COLS.DATE_W, "Date", 8)}${cell(a + COLS.AUTHOR_W + COLS.DATE_W, COLS.SHA_W, "SHA", 8)}</div>`;
     top = 30;
   }
-  const rows = LAID.rows.slice(0, Math.ceil((H - top) / G.ROW_H) + 1);
+  const rows = laid.rows.slice(0, Math.ceil((H - top) / G.ROW_H) + 1);
   rows.forEach((r, i) => {
     const y = top + i * G.ROW_H, c = r.c, lane = LANES[r.col];
     const sel = opts.selected === c.id;
@@ -482,8 +529,12 @@ function graphView(opts) {
     const nx = laneX(r.node);
     s += `<div class="abs" style="left:${p.labels + nx}px;top:0;right:0;height:34px;background:${rgba(lane, 0.075)}"></div>`;
     s += labelsCell(c.labels, lane, p.labels);
-    s += `<div class="abs" style="left:${p.labels}px;top:0;width:${p.graph}px;height:34px;overflow:hidden"><svg class="abs" width="${p.graph}" height="34" style="left:0;top:0">${rowLines(r, p.graph, !!(c.labels && c.labels.length))}</svg>`;
-    if (c.stash) s += `<svg class="abs" width="${p.graph}" height="34" style="left:0;top:0"><g transform="translate(${nx},0)">${stashHead({ bottom: 23, colour: lane, scale: opts.scale || 1, ...(opts.stashForm || {}) })}</g></svg>`;
+    // A stash's form: opts.stashFor(row, index) may give { tiny: {...} } or head options.
+    const form = c.stash ? (opts.stashFor ? opts.stashFor(r, i) : opts.stashForm || {}) : null;
+    const tiny = form && form.tiny ? tinyStash({ ...form.tiny, colour: lane, scale: opts.scale || 1 }) : null;
+    s += `<div class="abs" style="left:${p.labels}px;top:0;width:${p.graph}px;height:34px;overflow:hidden"><svg class="abs" width="${p.graph}" height="34" style="left:0;top:0">${rowLines(r, p.graph, !!(c.labels && c.labels.length), tiny ? tiny.from : undefined)}</svg>`;
+    if (tiny) s += `<svg class="abs" width="${p.graph}" height="34" style="left:0;top:0"><g transform="translate(${nx},0)">${tiny.svg}</g></svg>`;
+    else if (c.stash) s += `<svg class="abs" width="${p.graph}" height="34" style="left:0;top:0"><g transform="translate(${nx},0)">${stashHead({ bottom: 23, colour: lane, scale: opts.scale || 1, ...form })}</g></svg>`;
     else if (r.merge) s += `<div class="abs" style="left:${nx - 7.5}px;top:${9.5}px;width:15px;height:15px;border-radius:50%;background:${T.centre};display:flex;align-items:center;justify-content:center"><div style="width:10px;height:10px;border-radius:50%;background:${lane}"></div></div>`;
     else s += avatarNode(c.who, lane, nx - 13, 4);
     s += `</div>`;

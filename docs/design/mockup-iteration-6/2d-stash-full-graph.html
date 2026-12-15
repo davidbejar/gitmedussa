@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>2d Stash heads in the full graph</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative;width:1880px;height:860px"></div>
+<script>
+// The full graph only, a history with five stashes among the ordinary lanes (COMMITS2 in
+// parts.js), drawn six ways. Each panel shows the graph column and the start of the messages.
+const scale = +(new URLSearchParams(location.search).get("scale") || 1);
+const laid = layout(COMMITS2);
+const stashNo = new Map(laid.rows.filter((r) => r.c.stash).map((r, n) => [r.c.id, n]));
+// The rule for panel 4: look away from the nearest neighbouring lane in use in the stash's row
+// (a line above or below the row's middle); when both are equally near, stash@{n} with an even
+// n looks left and an odd n looks right.
+function turnsLeft(r) {
+  const used = (i) => !!(r.before[i] || r.after[i]);
+  let dl = Infinity, dr = Infinity;
+  for (let i = r.node - 1; i >= 0; i--) if (used(i)) { dl = r.node - i; break; }
+  for (let i = r.node + 1; i < laid.lanes; i++) if (used(i)) { dr = i - r.node; break; }
+  if (dl !== dr) return dr < dl;
+  return stashNo.get(r.c.id) % 2 === 0;
+}
+const tinyR = { body: "arc", hx: 11, hy: 15, rotate: 30 };
+const tinyL = { body: "arc", hx: -11, hy: 15, rotate: -30 };
+const PANELS = [
+  ["1  Today's head, upright", () => ({})],
+  ["2  Turned right, 30° (2b D)", () => ({ rotate: 30 })],
+  ["3  Turned left, 30°", () => ({ rotate: -30 })],
+  ["4  Mixed, by the rule below", (r) => ({ rotate: turnsLeft(r) ? -30 : 30 })],
+  ["5  Tiny snake, right (2c A)", () => ({ tiny: tinyR })],
+  ["6  Tiny snake, mixed", (r) => ({ tiny: turnsLeft(r) ? tinyL : tinyR })],
+];
+const W = 900, GH = 30 + laid.rows.length * G.ROW_H, p = plan(W, laid);
+const PW = 290;
+let h = `<div class="abs" style="left:24px;top:16px;font-size:16px;font-weight:600">Stash heads in the full graph (rendered at ${scale * 100} %)</div>
+<div class="abs" style="left:24px;top:40px;width:1820px;font-size:11.5px;line-height:1.45;color:${T.muted}">Five stashes (stash@{0} to stash@{4}, top to bottom) among five lanes. Rule in panels 4 and 6: a head looks away from the nearest neighbouring lane in use in its row; when both sides are equally near (here three of the five), stash@{n} with an even n looks left, an odd n right. With the product's lane choice (a new lane takes the lowest free one, graph/layout), the left neighbour is almost always in use, so a pure "away from the crowd" rule turns nearly every head right; the tie rule is what makes the mix.</div>`;
+PANELS.forEach(([name, fn], i) => {
+  const x = 24 + i * (PW + 16);
+  h += `<div class="abs" style="left:${x}px;top:96px;font-size:12px;font-weight:600">${name}</div>`;
+  h += `<div class="abs frame" style="left:${x}px;top:118px;width:${PW}px;height:${GH}px"><div class="abs" style="left:${-(p.labels - 4)}px;top:0"><div style="position:relative;width:${W}px;height:${GH}px">${graphView({ w: W, h: GH, laid, scale, stashFor: (r) => fn(r) }).html}</div></div></div>`;
+});
+const notes = laid.rows.filter((r) => r.c.stash).map((r) => `stash@{${stashNo.get(r.c.id)}} lane ${r.node}: ${turnsLeft(r) ? "left" : "right"}`).join(" · ");
+h += `<div class="abs" style="left:24px;top:${130 + GH}px;font-size:11.5px;color:${T.muted}">Panels 4 and 6 as drawn: ${notes}</div>`;
+document.getElementById("root").innerHTML = h;
+</script></body></html>
