@@ -1,12 +1,12 @@
-# DES-0148: Open: what should change so that the default window does not open in the compact graph layout?
+# DES-0148: What should change so that the default window does not open in the compact graph layout?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Layout |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -31,14 +31,18 @@ The options below are the ones that follow from the figures above. The maintaine
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this. The maintainer placed it in milestone 1 as a topic to resolve.
+Narrower default panels: 210 points for the left panel and 330 for the details panel, which leaves a centre of 740 points (above the 734 the wide layout needs). The window stays 1,280 points wide. [ADR-0050](../adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md) is not changed. The default sizes of [DES-0120](0120-divider-limits.md) change; the minimum and maximum stand.
+
+## As built
+
+Not built yet. In 0.5.1 the defaults are 240 and 380.
 
 ## Related
 
 - [ADR-0050: Switch the graph to a compact layout below 734 px](../adr/0050-switch-the-graph-to-a-compact-layout-below-734-px.md)
-- [DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
-- [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
+- [DES-0077: Should collapsing the right panel switch the graph to its wide layout?](0077-open-layout-when-right-panel-collapses.md)
+- [DES-0134: Should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)
+- [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 - [ADR-0125: Add further feature iterations to milestone 1 before its code review and documentation iterations](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)
 
 Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The figures are those of the user guide for version 0.5.1.

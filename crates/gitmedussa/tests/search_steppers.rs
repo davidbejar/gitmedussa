@@ -375,13 +375,13 @@ fn in_a_wide_window_the_count_keeps_its_texts(cx: &mut TestAppContext) {
 fn the_count_changes_form_where_the_graph_changes_layout(cx: &mut TestAppContext) {
     let (shown, cx) = repository(cx, whole_load(30, 30, false));
     type_in_box(&shown, "number 1", cx);
-    // The default panels are 240 and 380 wide: the centre is 734 wide, the least the wide layout
-    // takes, in a window 1354 wide.
-    resize(1354., cx);
+    // The default panels are 210 and 330 wide: the centre is 734 wide, the least the wide layout
+    // takes, in a window 1274 wide.
+    resize(1274., cx);
     assert_eq!(shown_count(&shown, cx).as_deref(), Some("11 matches"));
-    resize(1353., cx);
+    resize(1273., cx);
     assert_eq!(shown_count(&shown, cx).as_deref(), Some("0/11"));
-    resize(1354., cx);
+    resize(1274., cx);
     assert_eq!(
         shown_count(&shown, cx).as_deref(),
         Some("11 matches"),

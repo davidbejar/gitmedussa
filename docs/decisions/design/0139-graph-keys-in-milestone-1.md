@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2026-12-15) |
+| Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Graph |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -18,15 +18,15 @@ The record names no alternatives.
 
 ## Decision
 
-Milestone 1 gets J and K to move through the graph, and keys to jump to the first and the last commit. Which keys exactly jump is not decided.
+Milestone 1 gets these keys in the graph: J and K for the next and the previous commit (as Down and Up); Cmd+Up and Cmd+Down on the Mac, and Ctrl+Home and Ctrl+End on Windows, for the first and the last commit; and plain Home and End, Page Up and Page Down.
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
 
 ## As built
 
-Not built. Up and Down move the selection.
+Not built yet.
 
 ## Related
 

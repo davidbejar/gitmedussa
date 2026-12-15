@@ -4,14 +4,14 @@ use super::divider::{model, Limits, Pane, Spec};
 use gitmedussa_core::settings::LayoutKey;
 use gpui::SharedString;
 
-/// The left panel's width when the window opens (the mockup's 240 px).
-pub const LEFT_DEFAULT: f32 = 240.;
+/// The left panel's width when the window opens (210 points).
+pub const LEFT_DEFAULT: f32 = 210.;
 /// The narrowest the left panel may be dragged to.
 pub const LEFT_MIN: f32 = 180.;
 /// The widest the left panel may be dragged to.
 pub const LEFT_MAX: f32 = 480.;
-/// The right panel's width when the window opens (the mockup's 380 px).
-pub const RIGHT_DEFAULT: f32 = 380.;
+/// The right panel's width when the window opens (330 points).
+pub const RIGHT_DEFAULT: f32 = 330.;
 /// The narrowest the right panel may be dragged to.
 pub const RIGHT_MIN: f32 = 280.;
 /// The widest the right panel may be dragged to.
@@ -172,12 +172,12 @@ mod tests {
 
     #[test]
     fn the_centre_keeps_its_minimum() {
-        // 1280 - 380 (right) - 360 (centre) leaves 540 for the left panel: its maximum applies.
+        // 1280 - 330 (right) - 360 (centre) leaves 590 for the left panel: its maximum applies.
         assert_eq!(clamp_left(5000., 1280., RIGHT_DEFAULT), LEFT_MAX);
-        // 1000 - 380 - 360 leaves 260.
-        assert_eq!(clamp_left(5000., 1000., RIGHT_DEFAULT), 260.);
-        // 1000 - 240 - 360 leaves 400.
-        assert_eq!(clamp_right(5000., 1000., LEFT_DEFAULT), 400.);
+        // 1000 - 330 - 360 leaves 310.
+        assert_eq!(clamp_left(5000., 1000., RIGHT_DEFAULT), 310.);
+        // 1000 - 210 - 360 leaves 430.
+        assert_eq!(clamp_right(5000., 1000., LEFT_DEFAULT), 430.);
     }
 
     #[test]

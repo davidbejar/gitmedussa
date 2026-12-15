@@ -15,6 +15,8 @@ exclude_docs: |
   assets/screens/README.md
   # The mockups load web fonts from another host; the site makes no request to a third party.
   design/mockup/*.html
+  # The iteration 6 mockup pages are the sources of their pictures; the README shows the pictures.
+  design/mockup-iteration-6/*.html
 
 theme:
   name: material
@@ -171,6 +173,8 @@ nav:
                   - decisions/adr/0110-keep-an-unreadable-settings-file-as-a-backup.md
                   - decisions/adr/0111-force-the-native-windows-title-bar-dark.md
                   - decisions/adr/0113-give-each-saved-size-exactly-one-settings-key.md
+                  - decisions/adr/0128-hide-and-solo-with-an-index-of-visible-rows.md
+                  - decisions/adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md
               - Technology:
                   - decisions/adr/0013-write-the-core-in-rust.md
                   - decisions/adr/0014-let-the-git-program-do-the-git-work.md
@@ -228,6 +232,7 @@ nav:
                   - decisions/adr/0106-version-the-product-from-0-4-0.md
                   - decisions/adr/0107-release-by-pushing-a-version-tag.md
                   - decisions/adr/0126-number-the-first-further-feature-iteration-0-6-0.md
+                  - decisions/adr/0127-number-the-second-further-feature-iteration-0-7-0.md
               - Security:
                   - decisions/adr/0045-never-run-external-diff-programs-or-textconv.md
                   - decisions/adr/0070-never-run-programs-a-repository-names.md
@@ -423,6 +428,12 @@ nav:
               - decisions/design/0148-open-default-window-layout.md
               - decisions/design/0149-read-only-features-after-milestone-1.md
               - decisions/design/0150-open-ai-coding-tool-beside-the-terminal.md
+              - decisions/design/0151-one-column-graph-edge-and-labels-column.md
+              - decisions/design/0152-labels-hover-over-a-plus-chip.md
+              - decisions/design/0153-co-authors-in-tooltip-and-details.md
+              - decisions/design/0154-hidden-commit-dialog.md
+              - decisions/design/0155-stash-marker-tiny-snake.md
+              - decisions/design/0156-multi-selection-and-comparison.md
               - As-built notes:
                   - design/notes/blame-from-changed-file-and-search-box.md
                   - design/notes/file-context-menu.md
@@ -483,6 +494,7 @@ nav:
               - project/iterations/fix-round-0-4-1.md
               - project/iterations/iteration-5.md
               - project/iterations/fix-round-0-5-1.md
+              - project/iterations/iteration-6.md
               - project/iterations/code-review-and-documentation.md
           - project/roadmap-source-map.md
   - Records (being reorganised):
@@ -492,6 +504,7 @@ nav:
       - Design decisions: design/decisions.md
       - Logo: design/logo/README.md
       - Mockups: design/mockup/README.md
+      - Mockups for iteration 6: design/mockup-iteration-6/README.md
       - Benchmarks: benchmarks/README.md
       - Research:
           - research/desktop-git-client-stack-options.md

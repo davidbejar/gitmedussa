@@ -147,18 +147,19 @@ impl Chosen {
     }
 }
 
-/// The widths after a double-click on `divider`, in the layout `mode`: the columns the divider
-/// moves go back to their defaults. The graph column goes back to being chosen from the history,
-/// not to a width. Every other width stays as it was.
+/// The widths after a double-click on `divider`, in the layout `mode`: the column to the left of
+/// the divider goes back to its default (the graph column to being chosen from the history, not
+/// to a width). Every other width stays as it was. The message column has no width of its own, so
+/// its divider (`MessageRight`) puts nothing back, and the SHA column, which has no divider on
+/// its right, cannot be put back from an edge.
 pub fn reset(chosen: &Chosen, divider: Divider, mode: Mode) -> Chosen {
     let mut out = *chosen;
     match (divider, mode) {
-        (Divider::LabelsGraph, _) => (out.labels, out.graph) = (None, None),
+        (Divider::LabelsGraph, _) => out.labels = None,
         (Divider::GraphMessage, _) => out.graph = None,
-        (Divider::MessageRight, Mode::Wide) => out.author = None,
-        (Divider::MessageRight, Mode::Compact) => out.meta = None,
-        (Divider::AuthorDate, Mode::Wide) => (out.author, out.date) = (None, None),
-        (Divider::DateSha, Mode::Wide) => (out.date, out.sha) = (None, None),
+        (Divider::MessageRight, _) => {}
+        (Divider::AuthorDate, Mode::Wide) => out.author = None,
+        (Divider::DateSha, Mode::Wide) => out.date = None,
         // The layout has no such divider.
         (Divider::AuthorDate | Divider::DateSha, Mode::Compact) => {}
     }
@@ -1181,6 +1182,14 @@ mod tests {
 
     // ---- the double-click on a divider and the defaults ----------------------------------------
 
+    const ALL: [Divider; 5] = [
+        Divider::LabelsGraph,
+        Divider::GraphMessage,
+        Divider::MessageRight,
+        Divider::AuthorDate,
+        Divider::DateSha,
+    ];
+
     fn all_dragged() -> Chosen {
         Chosen {
             labels: Some(150.),
@@ -1193,7 +1202,7 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_puts_back_the_columns_the_divider_moves_and_no_other() {
+    fn a_double_click_puts_back_the_column_left_of_the_divider_and_no_other() {
         let all = all_dragged();
         let cases = [
             (
@@ -1201,7 +1210,6 @@ mod tests {
                 Mode::Wide,
                 Chosen {
                     labels: None,
-                    graph: None,
                     ..all
                 },
             ),
@@ -1210,38 +1218,22 @@ mod tests {
                 Mode::Wide,
                 Chosen { graph: None, ..all },
             ),
-            (
-                Divider::MessageRight,
-                Mode::Wide,
-                Chosen {
-                    author: None,
-                    ..all
-                },
-            ),
+            // The message column has no width of its own to put back.
+            (Divider::MessageRight, Mode::Wide, all),
             (
                 Divider::AuthorDate,
                 Mode::Wide,
                 Chosen {
                     author: None,
-                    date: None,
                     ..all
                 },
             ),
-            (
-                Divider::DateSha,
-                Mode::Wide,
-                Chosen {
-                    date: None,
-                    sha: None,
-                    ..all
-                },
-            ),
+            (Divider::DateSha, Mode::Wide, Chosen { date: None, ..all }),
             (
                 Divider::LabelsGraph,
                 Mode::Compact,
                 Chosen {
                     labels: None,
-                    graph: None,
                     ..all
                 },
             ),
@@ -1250,14 +1242,20 @@ mod tests {
                 Mode::Compact,
                 Chosen { graph: None, ..all },
             ),
-            (
-                Divider::MessageRight,
-                Mode::Compact,
-                Chosen { meta: None, ..all },
-            ),
+            (Divider::MessageRight, Mode::Compact, all),
         ];
         for (divider, mode, want) in cases {
             assert_eq!(reset(&all, divider, mode), want, "{divider:?} in {mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_sha_column_cannot_be_put_back_from_an_edge() {
+        let all = all_dragged();
+        for divider in ALL {
+            for mode in [Mode::Wide, Mode::Compact] {
+                assert_eq!(reset(&all, divider, mode).sha, all.sha, "{divider:?}");
+            }
         }
     }
 

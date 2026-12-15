@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>1a Dividers at rest, wide graph layout</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative"></div>
+<script>
+// The wide layout needs a centre of at least 734 pt (graph/columns.rs WIDE_CENTRE_MIN); with both
+// side panels at their defaults (240 + 380) that is a window of 1520 pt for this history.
+const W = 1520, H = 900, L = 240, R = 380, C = W - L - R;
+let p;
+const win = windowHtml({ w: W, h: H, y: 30, left: L, right: R,
+  centre: (w, h) => { const g = graphView({ w, h, selected: "a1", restAlpha: 1 }); p = g.plan; return g.html; } });
+const names = ["labels | graph", "graph | message", "message | author", "author | date", "date | SHA"];
+document.getElementById("root").innerHTML = win + markers([[L - 1, "left panel"], ...p.edges.map((x, i) => [L + x - 1, names[i]]), [L + C, "right panel"]], 12);
+</script></body></html>

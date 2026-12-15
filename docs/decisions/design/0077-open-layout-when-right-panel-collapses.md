@@ -1,12 +1,12 @@
-# DES-0077: Open: should collapsing the right panel switch the graph to its wide layout?
+# DES-0077: Should collapsing the right panel switch the graph to its wide layout?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-10 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-10) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Layout |
-| Applies from | Not decided |
+| Applies from | Version 0.5.1 (as built; unchanged) |
 
 ## Context
 
@@ -25,12 +25,16 @@ The same question returned for the left panel in fix round 0.5.1 ([DES-0134](013
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Keep today's rule: the layout is chosen as if both panels were open, so collapsing the right panel never switches it.
+
+## As built
+
+Holds as built in 0.5.1; nothing changes.
 
 ## Related
 
 - [DES-0076: The right panel collapses to a thin "Details" strip when nothing is selected](0076-right-panel-collapsible.md)
-- [DES-0134: Open: should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
+- [DES-0134: Should the graph choose its layout from the room it really has when the left panel is collapsed?](0134-open-layout-with-left-panel-collapsed.md)
+- [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Right panel, collapsible", working choice (4). Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

@@ -1,12 +1,12 @@
-# DES-0128: Open: should a details panel closed or opened by hand stay so across selection changes and restarts?
+# DES-0128: Should a details panel closed or opened by hand stay so across selection changes and restarts?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Panels |
-| Applies from | Not decided |
+| Applies from | Version 0.5.1 (as built; unchanged) |
 
 ## Context
 
@@ -24,7 +24,11 @@ From the roadmap: "Yes: the right panel's collapse is saved and kept, and the au
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Keep today's rule: the manual choice ends at the next selection change, and nothing is saved for the right panel.
+
+## As built
+
+Holds as built in 0.5.1; nothing changes.
 
 ## Related
 

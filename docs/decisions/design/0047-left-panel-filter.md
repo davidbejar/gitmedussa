@@ -31,6 +31,6 @@ The filter is [`panel/filter.rs`](https://github.com/davidbejar/gitmedussa/blob/
 ## Related
 
 - [DES-0045: The left panel is built whole: four sections with counts, folding, remote groups, branch folders, a filter and a tick](0045-left-panel-content.md)
-- [DES-0136: Open: should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md)
+- [DES-0136: Should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md)
 
 Source: the former design decisions file, section "Iteration 3: left panel, uncommitted changes, automatic refresh", row "Filter". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

@@ -113,7 +113,7 @@ fn a_double_click_puts_the_width_back_to_the_default_and_saves_it(cx: &mut TestA
     assert!(width(rig.cx, "right-panel") > px(450.));
     let at = handle(rig.cx);
     double_click(rig.cx, at);
-    assert_eq!(width(rig.cx, "right-panel"), px(380.));
+    assert_eq!(width(rig.cx, "right-panel"), px(330.));
     assert_eq!(writes(&count), 1, "the pause comes first");
     pass_the_pause(&mut rig);
     assert_eq!(writes(&count), 2);
@@ -136,10 +136,10 @@ fn a_narrow_window_shows_less_and_leaves_the_saved_width_as_it_was(cx: &mut Test
     let mut rig = open_start(cx, false, start_from(&dir.store()));
     open_the_panel(&mut rig);
     assert_eq!(width(rig.cx, "right-panel"), px(600.));
-    // 1000 - 240 - 360 leaves 400 for the right panel.
+    // 1000 - 210 - 360 leaves 430 for the right panel.
     rig.cx.simulate_resize(size(px(1000.), px(600.)));
     rig.cx.run_until_parked();
-    assert_eq!(width(rig.cx, "right-panel"), px(400.));
+    assert_eq!(width(rig.cx, "right-panel"), px(430.));
     // Narrower than the minimums: the minimum, and still the saved width.
     rig.cx.simulate_resize(size(px(300.), px(600.)));
     rig.cx.run_until_parked();
@@ -186,8 +186,8 @@ fn a_drag_in_a_narrow_window_stops_where_the_centre_would_be_squeezed(cx: &mut T
     let from = handle(rig.cx);
     press_and_move(rig.cx, from, &[point(px(0.), from.y)]);
     release(rig.cx, point(px(0.), from.y));
-    // 900 - 240 - 360 leaves 300.
-    assert_eq!(width(rig.cx, "right-panel"), px(300.));
+    // 900 - 210 - 360 leaves 330.
+    assert_eq!(width(rig.cx, "right-panel"), px(330.));
     assert!(width(rig.cx, "centre-slot") >= px(360.) - px(0.5));
 }
 
@@ -231,7 +231,7 @@ fn the_left_panel_is_not_squeezed_by_a_drag_of_the_right_one(cx: &mut TestAppCon
     let from = handle(rig.cx);
     press_and_move(rig.cx, from, &[point(px(0.), from.y)]);
     release(rig.cx, point(px(0.), from.y));
-    // 1000 - 240 - 360 leaves 400 for the right panel; the left keeps its 240.
-    assert_eq!(width(rig.cx, "left-panel"), px(240.));
-    assert_eq!(width(rig.cx, "right-panel"), px(400.));
+    // 1000 - 210 - 360 leaves 430 for the right panel; the left keeps its 210.
+    assert_eq!(width(rig.cx, "left-panel"), px(210.));
+    assert_eq!(width(rig.cx, "right-panel"), px(430.));
 }

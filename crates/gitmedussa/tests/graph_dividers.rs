@@ -46,7 +46,9 @@ fn open_graph(
 }
 
 const WIDE: (f32, f32) = (1800., 900.);
-const COMPACT: (f32, f32) = (1280., 800.);
+/// 1200 less the default panels (210 and 330) leaves a centre of 660, under the 734 that six
+/// columns need.
+const COMPACT: (f32, f32) = (1200., 800.);
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
     cx.debug_bounds(selector)

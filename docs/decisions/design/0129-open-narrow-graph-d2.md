@@ -1,12 +1,12 @@
-# DES-0129: Open: should the one-column graph beside a diff get the D2 stash head too?
+# DES-0129: Should the one-column graph beside a diff get the D2 stash head too?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Graph |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,7 +22,11 @@ From the roadmap: "Yes: its marker is a smaller, separate drawing and would need
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Yes: the one-column graph gets a stash marker of the same family as the full graph's. The form was first put as a small D2 head and was then replaced, in the same interview, by the tiny snake of [DES-0155](0155-stash-marker-tiny-snake.md). A mockup came first.
+
+## As built
+
+Not built yet. In 0.5.1 the one-column graph keeps its dashed square.
 
 ## Related
 
