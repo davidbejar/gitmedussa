@@ -331,6 +331,45 @@ fn a_whole_remote_is_hidden_at_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_whole_remote_is_shown_again_at_once_and_the_hidden_names_can_be_read(cx: &mut TestAppContext) {
+    let mut t = show(cx);
+    let remotes = [
+        branch("origin/feature", 1, false),
+        branch("origin/main", 0, false),
+    ]
+    .map(|mut r| {
+        r.kind = RefKind::RemoteBranch;
+        r
+    });
+    let mut refs = vec![main_branch(), feature()];
+    refs.extend(remotes.iter().cloned());
+    refresh_with(&mut t, refs);
+    t.graph.update(t.cx, |g, cx| g.hide_all(&remotes, cx));
+    t.hide(&feature());
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(
+            g.hidden_branches(),
+            vec![
+                (RefKind::LocalBranch, "feature".to_string()),
+                (RefKind::RemoteBranch, "origin/feature".to_string()),
+                (RefKind::RemoteBranch, "origin/main".to_string()),
+            ]
+        );
+    });
+    let before = t.changes();
+    let shown = t.graph.update(t.cx, |g, cx| g.unhide_all(&remotes, cx));
+    t.settle();
+    assert!(shown);
+    assert_eq!(t.changes(), before + 1, "one change for the whole remote");
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.hidden_count(), 1);
+        assert!(g.is_hidden(&feature()));
+    });
+    let again = t.graph.update(t.cx, |g, cx| g.unhide_all(&remotes, cx));
+    assert!(!again);
+}
+
+#[gpui::test]
 fn a_label_comes_and_goes_with_its_branch_when_the_rows_stay(cx: &mut TestAppContext) {
     let mut t = show(cx);
     assert!(t.hide(&feature()));
