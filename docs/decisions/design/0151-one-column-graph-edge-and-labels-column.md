@@ -24,7 +24,7 @@ The one-column graph gets a draggable edge that reveals the labels column. The w
 
 ## Consequences
 
-A user can read the branch and tag labels of the commits beside a diff without closing the diff. The exact limits of the edge are not stated in the source.
+The exact limits of the edge are not stated in the source.
 
 ## As built
 

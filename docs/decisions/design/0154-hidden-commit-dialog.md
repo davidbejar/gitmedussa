@@ -12,7 +12,7 @@ This record says what happens when something asks the graph to show a commit tha
 
 ## Context
 
-With hiding and soloing ([DES-0138](0138-hide-and-solo-branches-in-milestone-1.md)), a commit can be absent from the graph although a jump ("Show in graph" from the file history, the finder, the left panel) wants it.
+With hiding and soloing ([DES-0138](0138-hide-and-solo-branches-in-milestone-1.md)), a commit can be absent from the graph although a jump ("Show in graph" and the like) wants it.
 
 ## Options considered
 

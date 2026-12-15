@@ -24,7 +24,7 @@ Hovering the "+1" chip lists all the labels of the commit, in both the full grap
 
 ## Consequences
 
-All labels can be read without widening the column.
+The labels of a commit are listed on hover.
 
 ## As built
 
