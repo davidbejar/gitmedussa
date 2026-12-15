@@ -84,6 +84,16 @@
 # dataset (`--file`, see prepare-dataset.sh); a dataset without the long file has no history launch. The memory
 # is a gate-style reading, the times are the product's own (Instant, to the end of the presenting frame).
 #
+# From iteration 6 (the maintainer's decision, recorded, not gated) four more figures are recorded the same way,
+# after all the ones above, as one launch of the product's `hide-solo` scenario, repeated (`hide-solo` in
+# recorded_plan): the time of a hide, of a solo and of "Show all" (after a hide and after a solo) of one local
+# branch of the dataset, each from the call to the end of the next frame presented with the new rows, and the
+# idle memory while branches are hidden (the branch soloed; footprint read from outside at a fixed time inside
+# the idle stretch, the window-buffer memory beside it), with the rows shown against the rows of the whole
+# history. Unlike `history` it needs no long file. The history launch also records one full lane-colour
+# lookup of the blamed commits (`history_lane_lookup_*`), no extra launch. A figure that could not be taken
+# is discarded and reported NOT MEASURED; it never fails a gate or the script.
+#
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
 # `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
@@ -338,6 +348,7 @@ if [ $QUICK -eq 1 ]; then
   AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
   SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12; RESTORED_RUNS=2
   HISTORY_RUNS=1; HISTORY_SECONDS=20; HISTORY_SAMPLE=16
+  HIDE_RUNS=1; HIDE_SECONDS=20; HIDE_SAMPLE=16
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
@@ -346,6 +357,9 @@ else
   # The history launch: idle starts when the list, the text and the blame are all shown (estimated at 5 to 10 s after
   # launch on the dataset; the analysis checks that the sample was inside the stretch), so 25 s of 30 s.
   HISTORY_RUNS=3; HISTORY_SECONDS=30; HISTORY_SAMPLE=25
+  # The hide-solo launch: idle starts after the load, the choice of the branch (every local branch hidden and shown
+  # once, about 10 s on the dataset) and the repetitions (about 2 s); the analysis checks that the sample was inside.
+  HIDE_RUNS=3; HIDE_SECONDS=30; HIDE_SAMPLE=25
 fi
 CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
@@ -400,6 +414,9 @@ plan_main() {
     if [ -n "$DS_LONG" ]; then
       echo "history|history|$DATASET_ARGS --file $DS_LONG --seconds $HISTORY_SECONDS|$HISTORY_RUNS|$((HISTORY_SECONDS + 20))|idle:$HISTORY_SAMPLE"
     fi
+    # Iteration 6, recorded and not gated, planned under `recorded_plan` too and last: a hide, a solo and a show
+    # all of one branch timed to the frame, then the idle memory with the branch soloed. Any dataset with branches.
+    echo "hide-solo|hide-solo|$DATASET_ARGS --seconds $HIDE_SECONDS|$HIDE_RUNS|$((HIDE_SECONDS + 40))|idle:$HIDE_SAMPLE"
   fi
 }
 PAUSE=3
@@ -488,7 +505,7 @@ write_machine() {  # $1 = start | end
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
   DS_LONG="$DS_LONG" DS_LONG_OLD="$DS_LONG_OLD" DS_LONG_LINES="$DS_LONG_LINES" DS_LONG_COMMITS="$DS_LONG_COMMITS" \
-  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" RESTORED_RUNS="$RESTORED_RUNS" HISTORY_RUNS="$HISTORY_RUNS" \
+  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" RESTORED_RUNS="$RESTORED_RUNS" HISTORY_RUNS="$HISTORY_RUNS" HIDE_RUNS="$HIDE_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
@@ -578,6 +595,8 @@ else:
             "first-rows-restored": int(os.environ["RESTORED_RUNS"]),
             # Iteration 5: only a dataset with the long file has the history launch.
             **({"history": int(os.environ["HISTORY_RUNS"])} if os.environ.get("DS_LONG") else {}),
+            # Iteration 6: the hide, solo and show all launch, on any dataset.
+            "hide-solo": int(os.environ["HIDE_RUNS"]),
         } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
