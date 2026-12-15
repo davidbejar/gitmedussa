@@ -25,7 +25,7 @@ use crate::shell::divider::{
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
 use gpui::{
-    div, prelude::*, px, uniform_list, AnyElement, Context, DragMoveEvent, EmptyView, Hsla,
+    canvas, div, prelude::*, px, uniform_list, AnyElement, Context, DragMoveEvent, EmptyView, Hsla,
     MouseButton, MouseDownEvent, MouseUpEvent, Window,
 };
 use std::ops::Range;
@@ -34,9 +34,9 @@ use std::rc::Rc;
 /// The width of the strip, border included (the mockup's 44 px).
 pub use crate::graph::columns::NARROW_W;
 /// The x of the line down the strip, row-local (the mockup's `left: 21px`).
-const LINE_X: f32 = 21.;
+pub(super) const LINE_X: f32 = 21.;
 /// The y where the upper line ends and the lower one starts: the middle of the row.
-const MID: f32 = ROW_H / 2.;
+pub(super) const MID: f32 = ROW_H / 2.;
 /// The lane colour of the tail and the snake head of the work-tree row (the mockup's head
 /// colour).
 const HEAD_LANE: u8 = 2;
@@ -87,10 +87,10 @@ fn edge(held: bool, cx: &mut Context<GraphView>) -> impl IntoElement {
 
 /// The size of a commit node and a merge dot. The work-tree row has a snake head instead, see
 /// [`crate::graph::snake`], and a stash a tiny snake, see [`crate::graph::stash_snake`].
-const COMMIT_D: f32 = 22.;
+pub(super) const COMMIT_D: f32 = 22.;
 const MERGE_D: f32 = 10.;
 /// The ring of the background colour around a node, on each side.
-const HALO: f32 = 2.;
+pub(super) const HALO: f32 = 2.;
 
 /// What a narrow row draws, taken from the row model.
 #[derive(Clone, Copy)]
@@ -115,6 +115,7 @@ impl GraphView {
     }
 
     pub(super) fn render_narrow(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.hover_validate(cx);
         let len = self.list_len();
         let list = uniform_list(
             "graph-narrow-rows",
@@ -166,8 +167,25 @@ impl GraphView {
                     }
                 },
             ))
-            .child(div().flex_1().min_h_0().child(list))
+            .child(
+                div()
+                    .debug_selector(|| "graph-narrow-list".into())
+                    .flex_1()
+                    .min_h_0()
+                    .child(list),
+            )
+            // The tooltip's listeners (see `hover`), on a canvas of the strip's size.
+            .child({
+                let view = cx.weak_entity();
+                canvas(
+                    |bounds, window, _| GraphView::hover_hitbox(bounds, window),
+                    move |_, hitbox, window, _| GraphView::hover_listen(hitbox, view, window),
+                )
+                .absolute()
+                .size_full()
+            })
             .child(edge(self.narrow_held, cx))
+            .children(self.hover_tip())
     }
 
     /// The edge of the strip was dragged to `x` from the left of the view: the labels column takes

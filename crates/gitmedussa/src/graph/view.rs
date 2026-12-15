@@ -248,6 +248,8 @@ pub struct GraphView {
     /// How the last planned commit rows are marked by the search; filled only while a search is
     /// active, in one reused buffer.
     marks: Vec<(RowIndex, RowMark)>,
+    /// The tooltip over avatars and the "+N" chip (see [`hover`]).
+    hover: hover::Hover,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -312,6 +314,7 @@ impl GraphView {
             stashes_seen: 0,
             search: GraphSearch::default(),
             marks: Vec::new(),
+            hover: hover::Hover::default(),
         }
     }
 
@@ -323,6 +326,7 @@ impl GraphView {
     /// What is already queued is applied at once, without waiting, so that a load started before
     /// the window existed has its first rows in the first frame.
     pub fn start(&mut self, mut session: Session, cx: &mut Context<Self>) {
+        self.hover_clear(false, cx);
         self.clear();
         session.drain_now();
         self.refs_seen = session.refs_version();
@@ -355,6 +359,7 @@ impl GraphView {
     /// position, the selection and the cached texts are gone. Emits nothing: the owner that calls
     /// it resets what it shows itself.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
+        self.hover_clear(false, cx);
         self.clear();
         cx.notify();
     }
@@ -1047,6 +1052,7 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hover_clear(true, cx);
         let ended = self.ended_by_press.take();
         if modifiers.shift || modifiers.secondary(cx) {
             let row = match selection {
@@ -1421,10 +1427,12 @@ impl Render for GraphView {
 
 impl GraphView {
     fn render_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.hover_validate(cx);
         self.plan(window);
         let plan = self.budget;
         let held = self.held;
         let measured = Rc::clone(&self.measured_width);
+        let hover_view = cx.weak_entity();
         let len = self.list_len();
         if self.row_count() > 0 && !self.first_rows_hooks.is_empty() {
             // Deferred effects run after the frame has been presented (GPUI rules A6).
@@ -1462,6 +1470,7 @@ impl GraphView {
             )
             .child(
                 // Measures the view: a change of width makes the next frame share it out again.
+                // It also holds the tooltip's listeners, which cost no element of their own.
                 canvas(
                     move |bounds, window, cx| {
                         let width = f32::from(bounds.size.width);
@@ -1470,8 +1479,9 @@ impl GraphView {
                             let view = window.current_view();
                             cx.defer(move |cx| cx.notify(view));
                         }
+                        GraphView::hover_hitbox(bounds, window)
                     },
-                    |_, _, _, _| {},
+                    move |_, hitbox, window, _| GraphView::hover_listen(hitbox, hover_view, window),
                 )
                 .absolute()
                 .size_full(),
@@ -1499,6 +1509,7 @@ impl GraphView {
                 Rc::clone(&self.pressed_edge),
                 cx.weak_entity(),
             ))
+            .children(self.hover_tip())
     }
 }
 
@@ -2090,6 +2101,24 @@ fn label_chip(
 ) -> gpui::Div {
     let branch = matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch);
     let (view, kind, name) = (view.clone(), label.kind, label.name.clone());
+    chip(label, width, lane_color)
+        .debug_selector(move || format!("graph-row-{row}-label-{index}"))
+        .when(branch, |chip| {
+            // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
+            chip.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                view.update(cx, |graph, cx| {
+                    graph.request_branch_menu(kind, &name, event.position, cx)
+                })
+                .ok();
+            })
+        })
+}
+
+/// The look of a label chip, without a place or a handler: the graph's own, which the tooltip of
+/// the "+N" chip draws again.
+fn chip(label: &LabelText, width: f32, lane_color: Hsla) -> gpui::Div {
     let filled = label.checked_out || label.kind == RefKind::Head;
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
@@ -2108,7 +2137,6 @@ fn label_chip(
         )
     };
     div()
-        .debug_selector(move || format!("graph-row-{row}-label-{index}"))
         .flex_none()
         .w(px(width))
         .h(px(20.))
@@ -2125,17 +2153,6 @@ fn label_chip(
             FontWeight::BOLD
         } else {
             FontWeight::MEDIUM
-        })
-        .when(branch, |chip| {
-            // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
-            chip.on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-                view.update(cx, |graph, cx| {
-                    graph.request_branch_menu(kind, &name, event.position, cx)
-                })
-                .ok();
-            })
         })
         .child(div().min_w_0().truncate().child(label.name.clone()))
 }

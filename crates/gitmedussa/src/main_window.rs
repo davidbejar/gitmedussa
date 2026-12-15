@@ -1106,6 +1106,10 @@ impl MainView {
     /// ends). Only the refresh schedule changes: selecting a tab ([`MainView::select_page`])
     /// does the rest.
     pub fn deactivate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        // A tooltip of the graph does not wait there until the tab is shown again.
+        if let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) {
+            graph.update(cx, |graph, cx| graph.hide_tooltip(cx));
+        }
         crate::graph::page_shown(self, id, false, cx);
     }
 
