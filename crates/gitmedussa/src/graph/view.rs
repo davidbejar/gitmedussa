@@ -38,6 +38,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod edges;
 use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
+mod hiding;
+pub use hiding::VisibilityChanged;
 mod narrow;
 mod refresh;
 mod searching;
