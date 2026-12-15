@@ -49,6 +49,12 @@ pub(crate) fn apply(graph: &Entity<GraphView>, command: &BranchCommand, cx: &mut
     });
 }
 
+/// What the panel and the status bar say while `count` branches are hidden: "1 branch hidden",
+/// "3 branches hidden"; `None` while none is.
+pub fn hidden_text(_count: usize) -> Option<String> {
+    None
+}
+
 /// The items of the right-click menu on a branch: "Hide" ("Show" when `hidden`), "Solo" and
 /// "Show all", each with its icon. "Show all" works only while something (`any_hidden`) is.
 pub fn menu_items(hidden: bool, any_hidden: bool) -> Vec<MenuItem> {
@@ -113,6 +119,14 @@ mod tests {
         assert_eq!(items[0].icon, Some(Icon::Eye));
         let none = menu_items(false, false);
         assert!(none[0].enabled && none[1].enabled && !none[2].enabled);
+    }
+
+    #[test]
+    fn the_hidden_count_is_said_in_the_singular_for_one() {
+        assert_eq!(hidden_text(0), None);
+        assert_eq!(hidden_text(1).as_deref(), Some("1 branch hidden"));
+        assert_eq!(hidden_text(2).as_deref(), Some("2 branches hidden"));
+        assert_eq!(hidden_text(120).as_deref(), Some("120 branches hidden"));
     }
 
     #[test]

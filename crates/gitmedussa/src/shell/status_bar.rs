@@ -46,14 +46,17 @@ pub fn incomplete_note(
 /// and `status` is the commit text.
 ///
 /// `note` is a lasting note after them, such as a refresh that was stopped. `incomplete` is the
-/// note of the partial graph (see [`incomplete_note`]).
+/// note of the partial graph (see [`incomplete_note`]). `hidden` says how many branches the graph
+/// hides, while some are.
 pub fn status_bar(
     repository: SharedString,
     branch: SharedString,
     status: SharedString,
     note: Option<SharedString>,
+    hidden: Option<SharedString>,
     incomplete: Option<AnyElement>,
 ) -> impl IntoElement {
+    let _ = &hidden;
     div()
         .debug_selector(|| "status-bar".into())
         .flex()

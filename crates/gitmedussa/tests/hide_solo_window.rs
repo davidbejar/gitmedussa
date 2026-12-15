@@ -226,3 +226,29 @@ fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_n
     right_click_on(cx, "graph-row-9-label-0".into());
     assert_eq!(menu_words(&rig, cx), None);
 }
+
+#[gpui::test]
+fn the_status_bar_says_how_many_branches_are_hidden_while_some_are(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    assert!(cx.debug_bounds("status-hidden").is_none());
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+    assert!(cx
+        .debug_bounds("status-hidden-text:1 branch hidden")
+        .is_some());
+    let commits = bounds(cx, "status-commits".into());
+    let note = bounds(cx, "status-hidden".into());
+    assert!(note.left() >= commits.right(), "after the commit count");
+    let icon = bounds(cx, "status-hidden-icon".into());
+    assert!(icon.right() <= note.right() && icon.left() >= note.left());
+    let remote = git_ref(RefKind::RemoteBranch, "origin/main", 2, false);
+    rig.graph.update(cx, |g, cx| g.hide(&remote, cx));
+    cx.run_until_parked();
+    assert!(cx
+        .debug_bounds("status-hidden-text:2 branches hidden")
+        .is_some());
+    rig.graph.update(cx, |g, cx| g.show_all(cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("status-hidden").is_none());
+}

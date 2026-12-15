@@ -1672,6 +1672,12 @@ impl Render for MainView {
                 self.note()
                     .filter(|note| !matches!(note, Note::Incomplete))
                     .map(Note::shared),
+                current
+                    .and_then(|page| page.graph.as_ref())
+                    .and_then(|graph| {
+                        crate::shell::branch_visibility::hidden_text(graph.read(cx).hidden_count())
+                    })
+                    .map(SharedString::from),
                 self.note()
                     .filter(|note| matches!(note, Note::Incomplete))
                     .map(|_| {
