@@ -6,6 +6,7 @@ use super::{UncommittedPanel, UncommittedPressed};
 use crate::graph::operation_notice;
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_list;
 use crate::theme;
 use gitmedussa_core::split_path;
 use gpui::{
@@ -158,7 +159,16 @@ impl Render for UncommittedPanel {
                         .child(STOPPED_NOTE),
                 )
             })
-            .children(sections)
+            .child(file_list::attach(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .children(sections),
+                &self.files_focus,
+                cx,
+            ))
             .when_some(filtered, |panel, filtered| {
                 panel.child(
                     div()
@@ -436,7 +446,10 @@ impl UncommittedPanel {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_row_hover(list, n, *hovered, cx)
             }))
-            .on_click(cx.listener(move |this, _, _, cx| this.choose_file(list, &path, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.choose_file(list, &path, cx);
+                file_list::keep_keys(window, cx);
+            }))
             .child(glyph(entry.mark()))
             .child(
                 div()
@@ -493,7 +506,10 @@ impl UncommittedPanel {
             .cursor_pointer()
             .hover(|style| style.bg(theme::chip()))
             .when(selected, |d| d.bg(theme::chip()))
-            .on_click(cx.listener(move |this, _, _, cx| this.choose_file(list, &click_path, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.choose_file(list, &click_path, cx);
+                file_list::keep_keys(window, cx);
+            }))
             .child(glyph(mark))
             .child(
                 div()

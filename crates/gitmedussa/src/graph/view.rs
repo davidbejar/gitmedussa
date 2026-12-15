@@ -40,6 +40,8 @@ mod edges;
 use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
 mod hiding;
 pub use hiding::VisibilityChanged;
+mod hover;
+pub use hover::PeekWanted;
 mod narrow;
 mod picked;
 mod refresh;
@@ -49,20 +51,86 @@ mod searching;
 /// views of its repositories: they are one choice for the whole window, not one per repository.
 pub(crate) type SharedColumns = Rc<Cell<Chosen>>;
 
-actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
+actions!(graph_view, [CloseOpenDiff]);
+
+/// A key that moves the selection over the list rows. One action with data for all of them, so
+/// that the view registers one listener for the six keys: every listener is an allocation in
+/// every frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = graph_view, no_json)]
+pub struct MoveSelection(pub Jump);
+
+/// Where a [`MoveSelection`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jump {
+    /// The row above (newer).
+    Previous,
+    /// The row below (older).
+    Next,
+    /// The first row.
+    First,
+    /// The last row.
+    Last,
+    /// A page up.
+    PageUp,
+    /// A page down.
+    PageDown,
+}
+
+/// The key that selects the first row of the graph besides Home: Cmd+Up on macOS, Ctrl+Home
+/// elsewhere (DES-0139). A function of the platform so that a test can read both.
+const fn first_row_key(mac: bool) -> &'static str {
+    if mac {
+        "cmd-up"
+    } else {
+        "ctrl-home"
+    }
+}
+
+/// The key that selects the last row of the graph besides End: Cmd+Down on macOS, Ctrl+End
+/// elsewhere (DES-0139).
+const fn last_row_key(mac: bool) -> &'static str {
+    if mac {
+        "cmd-down"
+    } else {
+        "ctrl-end"
+    }
+}
+
+const FIRST_ROW_KEY: &str = first_row_key(cfg!(target_os = "macos"));
+const LAST_ROW_KEY: &str = last_row_key(cfg!(target_os = "macos"));
 
 /// Binds the keys of the graph view: up and down move the selection, and Escape closes the diff
 /// beside the one-column graph or, in the full graph, clears the selection. Call once at start-up
 /// (and in tests).
 pub fn bind_keys(cx: &mut App) {
+    // The keys of the file lists and the diff's Left key travel with the graph's: every window
+    // that binds one needs the other.
+    crate::shell::file_list::bind_keys(cx);
     cx.bind_keys([
-        KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
-        KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("up", MoveSelection(Jump::Previous), Some(KEY_CONTEXT)),
+        KeyBinding::new("down", MoveSelection(Jump::Next), Some(KEY_CONTEXT)),
+        KeyBinding::new("k", MoveSelection(Jump::Previous), Some(KEY_CONTEXT)),
+        KeyBinding::new("j", MoveSelection(Jump::Next), Some(KEY_CONTEXT)),
+        KeyBinding::new("home", MoveSelection(Jump::First), Some(KEY_CONTEXT)),
+        KeyBinding::new(FIRST_ROW_KEY, MoveSelection(Jump::First), Some(KEY_CONTEXT)),
+        KeyBinding::new("end", MoveSelection(Jump::Last), Some(KEY_CONTEXT)),
+        KeyBinding::new(LAST_ROW_KEY, MoveSelection(Jump::Last), Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", MoveSelection(Jump::PageUp), Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", MoveSelection(Jump::PageDown), Some(KEY_CONTEXT)),
         KeyBinding::new("escape", CloseOpenDiff, Some(KEY_CONTEXT)),
     ]);
 }
 
 const KEY_CONTEXT: &str = "GraphView";
+
+/// How a key moves the selection over the list rows.
+#[derive(Clone, Copy)]
+enum Move {
+    By(isize),
+    First,
+    Last,
+}
 
 /// Emitted once for every drain of the loader's channel that changed something, and when a new
 /// load starts: the owner of the status bar reads the view's counters and status.
@@ -246,6 +314,8 @@ pub struct GraphView {
     /// How the last planned commit rows are marked by the search; filled only while a search is
     /// active, in one reused buffer.
     marks: Vec<(RowIndex, RowMark)>,
+    /// The tooltip over avatars and the "+N" chip (see [`hover`]).
+    hover: hover::Hover,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -310,6 +380,7 @@ impl GraphView {
             stashes_seen: 0,
             search: GraphSearch::default(),
             marks: Vec::new(),
+            hover: hover::Hover::default(),
         }
     }
 
@@ -321,6 +392,7 @@ impl GraphView {
     /// What is already queued is applied at once, without waiting, so that a load started before
     /// the window existed has its first rows in the first frame.
     pub fn start(&mut self, mut session: Session, cx: &mut Context<Self>) {
+        self.hover_clear(false, cx);
         self.clear();
         session.drain_now();
         self.refs_seen = session.refs_version();
@@ -353,6 +425,7 @@ impl GraphView {
     /// position, the selection and the cached texts are gone. Emits nothing: the owner that calls
     /// it resets what it shows itself.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
+        self.hover_clear(false, cx);
         self.clear();
         cx.notify();
     }
@@ -1045,6 +1118,7 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hover_clear(true, cx);
         let ended = self.ended_by_press.take();
         if modifiers.shift || modifiers.secondary(cx) {
             let row = match selection {
@@ -1088,6 +1162,13 @@ impl GraphView {
     /// Moves the selection `delta` list rows, keeping it in view. With nothing selected, the
     /// first list row is selected.
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.move_selection_to(Move::By(delta), cx);
+    }
+
+    /// Moves the selection as `movement` says over the list rows, keeping it in view. With
+    /// nothing selected a move by rows and the first-row key select the first list row. Constant
+    /// work: the list map knows the rows shown, and nothing is scanned.
+    fn move_selection_to(&mut self, movement: Move, cx: &mut Context<Self>) {
         if self.frozen.is_some() {
             return; // the rows on screen are not the rows of the store
         }
@@ -1101,9 +1182,13 @@ impl GraphView {
             Selection::Commit(row) => map.index_of(row),
             Selection::Several(_) => self.last_clicked.map_or(0, |row| map.index_of(row)),
         });
-        let next = match current {
-            None => 0,
-            Some(index) => (index as isize + delta).clamp(0, len as isize - 1) as usize,
+        let last = len - 1;
+        let next = match (movement, current) {
+            (Move::Last, _) => last,
+            (Move::First, _) | (Move::By(_), None) => 0,
+            (Move::By(delta), Some(index)) => {
+                (index as isize + delta).clamp(0, last as isize) as usize
+            }
         };
         let selection = match map.item(next) {
             Item::Wip => Selection::Wip,
@@ -1123,6 +1208,12 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// How many rows a page key moves: the rows in view, less one so that one stays in common.
+    fn page_rows(&self) -> isize {
+        let height = f32::from(self.scroll.0.borrow().base_handle.bounds().size.height);
+        ((height / ROW_H).floor() as isize - 1).max(1)
     }
 
     /// A Cmd-press on commit `row`: it joins the selection, or leaves it when it was in it. The
@@ -1191,17 +1282,16 @@ impl GraphView {
         self.summary_stale = false;
     }
 
-    fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_selection(1, cx);
-    }
-
-    fn select_previous(
-        &mut self,
-        _: &SelectPrevious,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.move_selection(-1, cx);
+    /// A [`MoveSelection`] key.
+    fn jump(&mut self, jump: &MoveSelection, _window: &mut Window, cx: &mut Context<Self>) {
+        match jump.0 {
+            Jump::Previous => self.move_selection(-1, cx),
+            Jump::Next => self.move_selection(1, cx),
+            Jump::First => self.move_selection_to(Move::First, cx),
+            Jump::Last => self.move_selection_to(Move::Last, cx),
+            Jump::PageUp => self.move_selection(-self.page_rows(), cx),
+            Jump::PageDown => self.move_selection(self.page_rows(), cx),
+        }
     }
 
     /// The rows of the list for `range` (list indices). `scale` is the window's scale factor.
@@ -1419,10 +1509,12 @@ impl Render for GraphView {
 
 impl GraphView {
     fn render_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.hover_validate(cx);
         self.plan(window);
         let plan = self.budget;
         let held = self.held;
         let measured = Rc::clone(&self.measured_width);
+        let hover_view = cx.weak_entity();
         let len = self.list_len();
         if self.row_count() > 0 && !self.first_rows_hooks.is_empty() {
             // Deferred effects run after the frame has been presented (GPUI rules A6).
@@ -1446,8 +1538,7 @@ impl GraphView {
             .flex_col()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(Self::select_next))
-            .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(Self::jump))
             .on_action(
                 cx.listener(|this, _: &CloseOpenDiff, window, cx| this.clear_selection(window, cx)),
             )
@@ -1460,6 +1551,7 @@ impl GraphView {
             )
             .child(
                 // Measures the view: a change of width makes the next frame share it out again.
+                // It also holds the tooltip's listeners, which cost no element of their own.
                 canvas(
                     move |bounds, window, cx| {
                         let width = f32::from(bounds.size.width);
@@ -1468,8 +1560,11 @@ impl GraphView {
                             let view = window.current_view();
                             cx.defer(move |cx| cx.notify(view));
                         }
+                        GraphView::hover_hitbox(bounds, window)
                     },
-                    |_, _, _, _| {},
+                    move |_, hitbox, window, cx| {
+                        GraphView::hover_listen(hitbox, hover_view, window, cx)
+                    },
                 )
                 .absolute()
                 .size_full(),
@@ -1497,6 +1592,7 @@ impl GraphView {
                 Rc::clone(&self.pressed_edge),
                 cx.weak_entity(),
             ))
+            .children(self.hover_tip())
     }
 }
 
@@ -2088,6 +2184,24 @@ fn label_chip(
 ) -> gpui::Div {
     let branch = matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch);
     let (view, kind, name) = (view.clone(), label.kind, label.name.clone());
+    chip(label, width, lane_color)
+        .debug_selector(move || format!("graph-row-{row}-label-{index}"))
+        .when(branch, |chip| {
+            // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
+            chip.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                view.update(cx, |graph, cx| {
+                    graph.request_branch_menu(kind, &name, event.position, cx)
+                })
+                .ok();
+            })
+        })
+}
+
+/// The look of a label chip, without a place or a handler: the graph's own, which the tooltip of
+/// the "+N" chip draws again.
+fn chip(label: &LabelText, width: f32, lane_color: Hsla) -> gpui::Div {
     let filled = label.checked_out || label.kind == RefKind::Head;
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
@@ -2106,7 +2220,6 @@ fn label_chip(
         )
     };
     div()
-        .debug_selector(move || format!("graph-row-{row}-label-{index}"))
         .flex_none()
         .w(px(width))
         .h(px(20.))
@@ -2123,17 +2236,6 @@ fn label_chip(
             FontWeight::BOLD
         } else {
             FontWeight::MEDIUM
-        })
-        .when(branch, |chip| {
-            // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
-            chip.on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-                view.update(cx, |graph, cx| {
-                    graph.request_branch_menu(kind, &name, event.position, cx)
-                })
-                .ok();
-            })
         })
         .child(div().min_w_0().truncate().child(label.name.clone()))
 }
@@ -2164,5 +2266,29 @@ mod sha_cell_tests {
         let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
         assert_eq!(narrow.size.width, px(30.));
         assert_eq!(narrow.size.height, one.size.height, "{narrow:?} {one:?}");
+    }
+}
+
+#[cfg(test)]
+mod row_key_tests {
+    use super::{first_row_key, last_row_key};
+    use gpui::Keystroke;
+
+    #[test]
+    fn the_first_and_last_row_keys_are_cmd_up_and_down_on_a_mac_and_ctrl_home_and_end_elsewhere() {
+        assert_eq!(first_row_key(true), "cmd-up");
+        assert_eq!(last_row_key(true), "cmd-down");
+        assert_eq!(first_row_key(false), "ctrl-home");
+        assert_eq!(last_row_key(false), "ctrl-end");
+    }
+
+    #[test]
+    fn every_platform_spelling_parses_and_carries_a_modifier() {
+        for mac in [true, false] {
+            for key in [first_row_key(mac), last_row_key(mac)] {
+                let stroke = Keystroke::parse(key).unwrap_or_else(|e| panic!("{key}: {e}"));
+                assert!(stroke.modifiers.modified(), "{key} has a modifier");
+            }
+        }
     }
 }

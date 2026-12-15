@@ -30,7 +30,13 @@ Each row also has a faint wash of its lane's colour behind it.
 ## Select a commit and move around
 
 - **Click** a row to select it. The details panel opens with its details.
-- **Up** and **Down** select the row above or below.
+- **Down** (or **J**) selects the row below, **Up** (or **K**) the row above. **Home** selects the
+  first row and **End** the last (so do **Cmd+Up** and **Cmd+Down** on macOS, and **Ctrl+Home**
+  and **Ctrl+End** on Windows). **Page Up** and **Page Down** move a page: the rows in view, less
+  one. With branches hidden, the keys move over the rows shown. These keys work when the graph has
+  the keyboard: click a row to give it the keyboard. With nothing selected, a move key selects the
+  first row. The first row is **Uncommitted changes** when there is one. See
+  [Keyboard shortcuts](shortcuts.md#in-the-graph).
 - **Escape** closes an open diff; pressed again, it clears the selection, and the details panel
   collapses to a narrow strip at the right edge of the window.
 - **Click the selected row** to clear the selection. With a diff open, that click closes the diff
@@ -41,16 +47,6 @@ Each row also has a faint wash of its lane's colour behind it.
   finder, the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens (see
   [Search and the finder](search-and-finder.md)). To find a commit by its message, author or
   hash, use [Search commits](search-and-finder.md#find-a-commit).
-
-<!-- verify against build: p5 -->
-More keys move the selection when the graph has the keyboard:
-
-| What it does | macOS | Windows |
-|---|---|---|
-| Select the row below or above | **J**, **K** (as **Down** and **Up**) | **J**, **K** |
-| Select the first commit | **Cmd+Up** or **Home** | **Ctrl+Home** or **Home** |
-| Select the last commit | **Cmd+Down** or **End** | **Ctrl+End** or **End** |
-| Move a page down or up | **Page Down**, **Page Up** | **Page Down**, **Page Up** |
 
 While a diff of a commit's file is open, selecting another commit keeps the diff open and shows the
 same file in that commit, when that commit changed it; otherwise the diff closes. Selecting the
@@ -90,7 +86,8 @@ commit itself made are not included. What the panel shows is in
 To go back to one commit:
 
 - **Click** any row: only that row is selected.
-- **Up** or **Down** select one commit, the row below or above the last one you clicked.
+- **Down** or **Up** (or **J** or **K**) select one commit: the row below or above the last one you
+  clicked.
 - **Escape** clears the whole selection. With a diff open, the first **Escape** closes the diff.
 
 While several commits are selected, **Copy the commit hash** in the finder is greyed out, and the
@@ -107,13 +104,18 @@ A commit's circle shows the author's initials on a coloured disc, ringed in the 
 The initials come from the author's name, or from the email address when there is no name, or
 **?** when there is neither. No pictures are downloaded.
 
-<!-- verify against build: p6 -->
-Hover over a circle to see who made the commit: a tooltip says **Author:** and the name, and, when
-the commit message names co-authors (`Co-authored-by:` lines), **Co-authors:** and their names. The
-co-authors are read when you hover, for that one commit only.
+Rest the pointer on a circle for half a second to see who made the commit: a tooltip says
+**Author:** and the name. When the commit message ends with `Co-authored-by:` lines, a second line says **Co-authors:** and their names, each once, up to eight, then **and 3
+more** (for example). The names come from the trailers; their email addresses are not shown. A
+message longer than 256 KB names none. The co-authors are read when you hover, for that one
+commit, and not with the history, so they appear a moment after the author.
+
+The tooltip goes away when you press a key, scroll, click, move the pointer off the circle or
+switch tabs.
 
 A **merge** commit is drawn as a small dot instead of a circle with initials. The line to the
-merged branch leaves the dot sideways, with one bend, into that branch's lane.
+merged branch leaves the dot sideways, with one bend, into that branch's lane. A merge commit and
+a stash have no circle, so the dot and the stash's snake show no author tooltip.
 
 Lines never move sideways between commits. As a result the graph can be wider than it needs to be;
 packing lanes more tightly is an open question for a later version.
@@ -132,8 +134,8 @@ commit:
 - When the chips do not fit, a **+N** chip says how many more there are. Widen the column to see
   them ([Panels and layout](panels-and-layout.md)), or find the name in the branches panel.
 
-<!-- verify against build: p6 -->
-Hover over a **+N** chip to see every label of the commit in a tooltip.
+Rest the pointer on a **+N** chip to see every label of the commit in a tooltip, one chip each,
+with the same tooltip delay of half a second.
 
 The label of a hidden branch is not drawn ([Hide and solo branches](hide-and-solo.md)).
 
@@ -219,9 +221,9 @@ points wide, so the diff gets the room. Its right edge can be dragged:
 - The width is remembered across restarts. It is one setting for the whole window, so it stays
   when you close the diff and open another, in every tab.
 
-<!-- verify against build: p6 -->
-In the one-column graph the commit's circle is the avatar: hovering it shows one tooltip with the
-author and co-authors, then the commit's labels.
+In the one-column graph the commit's circle is the avatar. Resting the pointer on it, or on the
+**+N** chip of the labels column when it is open, shows one tooltip with the author and the
+co-authors, then the commit's labels.
 
 ## On a very large history
 

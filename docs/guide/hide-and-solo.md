@@ -17,7 +17,8 @@ Any of these hides a local or remote branch:
   choose **Hide**.
 - **The details panel.** When the selected commit has branch labels, the panel lists them as chips
   under the message. Each branch chip has two small icons: the eye hides the branch, the
-  viewfinder solos it. Their tooltips say **Hide from the graph** and **Show only this branch**.
+  viewfinder solos it. Their tooltips say **Hide from the graph** and **Show only this branch**; on a
+  hidden branch the eye's tooltip says **Show in the graph**.
 
 ## Solo a branch
 
@@ -86,6 +87,8 @@ match; show the branches again to find it.
 
 ## What is remembered
 
-Hidden branches belong to the repository's tab while it is open. They stay hidden when the
-repository changes and the graph is read again, and when you switch tabs. They are not saved:
-when gitMedussa starts again, every branch is shown. A hidden branch that is deleted is forgotten.
+Hidden branches belong to the repository's tab while it is open: each tab has its own. They stay
+hidden when the repository changes and the graph is read again, and when you switch to another tab
+and back, because switching tabs does not read the graph again. They are not saved: when
+gitMedussa starts again, or the tab is closed and opened again, every branch is shown. A hidden
+branch that is deleted is forgotten.

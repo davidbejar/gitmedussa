@@ -42,6 +42,10 @@ will be reached through your existing Git credentials and SSH keys, with no acco
   until you drag the column wider.
 - There is no right-click menu on commits, tags or tabs, and nothing can be dragged. The only
   right-click menus are on branches (**Hide**, **Solo**, **Show all**) and on changed files.
+- Co-authors are the names of the `Co-authored-by:` lines in the final block of trailers of a
+  commit message, each name once, and only that block counts. A message over 256 KB names none.
+  They show in the tooltip of the commit's circle (at most eight names) and in the details panel
+  (at most 30); a merge commit and a stash have no such tooltip.
 - A comparison of several commits is always from the oldest to the newest end; the
   **Uncommitted changes** row cannot be one of them.
 - Two tabs with the same folder name look the same on the tab bar (hover over a tab for its

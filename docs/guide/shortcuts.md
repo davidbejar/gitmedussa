@@ -40,42 +40,54 @@ card is open, the other keys in this table do nothing, except **Cmd+Q**, which s
 
 ## In the graph
 
-These work when the graph has the keyboard (click a row to give it the keyboard).
+These work when the graph has the keyboard (click a row to give it the keyboard). With branches
+hidden they move over the rows shown.
 
-| What it does | macOS and Windows |
-|---|---|
-| Select the row above or below (with several commits selected: go back to one) | **Up**, **Down** |
-| Close the open diff; pressed again, clear the selection (all of it, when several are selected) | **Escape** |
-
-<!-- verify against build: p5 -->
 | What it does | macOS | Windows |
 |---|---|---|
-| Select the row below or above | **J**, **K** | **J**, **K** |
-| Select the first commit | **Cmd+Up**, **Home** | **Ctrl+Home**, **Home** |
-| Select the last commit | **Cmd+Down**, **End** | **Ctrl+End**, **End** |
-| Move the selection a page | **Page Down**, **Page Up** | **Page Down**, **Page Up** |
+| Select the row below (older) | **Down**, **J** | **Down**, **J** |
+| Select the row above (newer) | **Up**, **K** | **Up**, **K** |
+| Select the first row (the top one) | **Home**, **Cmd+Up** | **Home**, **Ctrl+Home** |
+| Select the last row (the bottom one) | **End**, **Cmd+Down** | **End**, **Ctrl+End** |
+| Move the selection a page (the rows in view, less one) | **Page Up**, **Page Down** | **Page Up**, **Page Down** |
+| Close the open diff; pressed again, clear the selection | **Escape** | **Escape** |
 
-## In a file list of the details panel
+From several selected commits, a move goes on from the row last clicked and selects one commit.
+When the **Search commits** box or the finder has the keyboard, the letters **J** and **K** are
+typed there and move nothing.
 
-<!-- verify against build: p5 -->
-These work in the file lists of a commit, a stash, the uncommitted changes and a comparison, when
-the list has the keyboard.
+## In a file list
+
+The list of changed files of a commit, of a comparison of several commits, of a stash and of the
+uncommitted changes. A click on a file gives its list the keyboard; the list keeps it after it
+opens the file's diff. A click on a folder row or on blank space in the panel gives the keyboard
+back to the graph or the open diff.
 
 | What it does | macOS and Windows |
 |---|---|
-| Select the file below or above | **Down**, **Up**, **J**, **K** |
-| Open the selected file's diff; the list keeps the keys | **Enter** |
-| Hand the keys to the open diff | **Right**, **Tab** |
-| Take the keys back from the diff | **Left** |
-| Give the keys back to the graph | **Left**, **Escape** |
+| Mark the next or the previous file | **Down**, **J** and **Up**, **K** |
+| Open the marked file's diff | **Enter** |
+| With a diff open, show the diff of the file marked | (the same **Up**, **Down**, **J**, **K**) |
+| Give the keyboard to the open diff | **Right**, **Tab** |
+| Go back to the graph; the diff stays open | **Left** |
+| Close the open diff and go back to the graph | **Escape** |
+
+Folder rows of the tree are skipped. In the diff, **Left** gives the keyboard back to the file
+list.
 
 ## In a diff
+
+These keys work when the diff has the keyboard: after **Right** or **Tab** in the file list, or a
+click in the diff. Right after a click on a file the list still has the keyboard, so **Page Up**,
+**Page Down**, **Home** and **End** do nothing yet, and **Up** and **Down** move to another file
+instead of scrolling.
 
 | What it does | macOS and Windows |
 |---|---|
 | Scroll a line | **Up**, **Down** |
 | Scroll a page | **Page Up**, **Page Down** |
 | Go to the start or the end | **Home**, **End** |
+| Give the keyboard back to the file list | **Left** |
 | Close the diff | **Escape** |
 
 ## On the file history screen
@@ -157,4 +169,6 @@ In the finder, **Escape** closes the finder at once, whatever is typed.
 | Right-click a file in the details panel | Opens the menu with **File history**, **File blame** and **Copy file path** |
 | Double-click a divider | Puts it back to its default size; between two of the graph's columns, the column on its left ([Panels and layout](panels-and-layout.md)) |
 | Drag the right edge of the one-column graph beside a diff | Opens a labels column on the left of the lanes ([The commit graph](graph.md#the-one-column-graph-beside-a-diff)) |
+| Rest the pointer on a commit's circle in the graph for half a second | A tooltip with **Author:** and, when the message names them, **Co-authors:**. Not on a merge dot or a stash ([The commit graph](graph.md#lines-lanes-and-colours)) |
+| Rest the pointer on a **+N** chip in the graph for half a second | A tooltip with every label of the commit ([The commit graph](graph.md#branch-and-tag-labels)) |
 | Click a **Branches** or **Details** strip | Opens that panel |

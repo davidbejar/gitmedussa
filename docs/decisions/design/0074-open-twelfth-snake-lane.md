@@ -29,7 +29,7 @@ The automatic growth stays at 360 points, not 372. Lanes beyond the width shown 
 
 ## As built
 
-Not built yet. In 0.5.1 a snake lane beyond the room uses the fallback. This amends [DES-0073](0073-graph-grows-to-360-for-snake.md).
+Built in iteration 6 (version 0.6.0), in `crates/gitmedussa/src/graph/columns.rs`. The automatic width of the graph column is the width of the lanes loaded so far or of the snake's lane, whichever is wider (12 points plus 30 for each lane), between 72 and 360 points (`auto_graph_width`, `GRAPH_AUTO_MAX`); 360 points show eleven lanes in full. Lanes beyond the column are drawn in their real place and clipped at its edge. The edge can be dragged to 720 points, or further when the history needs more (`graph_max`). The code has no fallback that draws a snake lane on the last visible lane any more. This amends [DES-0073](0073-graph-grows-to-360-for-snake.md). Tests: the unit tests of `columns.rs` (`auto_graph_width`, `graph_max`) and `tests/graph_edges.rs`.
 
 ## Related
 

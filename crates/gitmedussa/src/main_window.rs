@@ -1,6 +1,7 @@
 //! The main window.
 
 mod about_slot;
+pub(crate) mod file_list_keys;
 mod file_menu_slot;
 mod finder_slot;
 mod hidden_dialog_slot;
@@ -48,6 +49,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+use crate::shell::file_list::HandOver;
 pub(crate) use file_menu_slot::connect_file_menus;
 pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
@@ -1106,6 +1108,10 @@ impl MainView {
     /// ends). Only the refresh schedule changes: selecting a tab ([`MainView::select_page`])
     /// does the rest.
     pub fn deactivate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        // A tooltip of the graph does not wait there until the tab is shown again.
+        if let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) {
+            graph.update(cx, |graph, cx| graph.hide_tooltip(cx));
+        }
         crate::graph::page_shown(self, id, false, cx);
     }
 
@@ -1626,6 +1632,9 @@ impl Render for MainView {
                 let open = this.left_panel_open(cx);
                 this.set_left_panel_open(!open, cx);
             }))
+            .on_action(
+                cx.listener(|this, hand: &HandOver, window, cx| this.hand_over(hand.0, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleDetailsPanel, _window, cx| {
                 let open = this.right_panel_open();
                 this.set_right_panel_open(!open, cx);
@@ -1692,6 +1701,9 @@ impl Render for MainView {
         let about = self.about_layer(window, cx);
         let hidden_dialog = self.hidden_dialog_layer(window, cx);
         let file_menu = self.file_menu_layer(window, cx);
+        // A file list that is not drawn (the right panel is collapsed) cannot keep the keyboard:
+        // the keys would be looked up at the root, where no key of the window works.
+        self.leave_hidden_file_list(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.

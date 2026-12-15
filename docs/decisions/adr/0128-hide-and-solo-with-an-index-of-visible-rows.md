@@ -29,7 +29,7 @@ The largest rework of the iteration. Staffing: the index is written by Opus at h
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0). The core keeps the hidden set (`HiddenRefs`, `crates/gitmedussa-core/src/store/visible.rs`) and the index of the rows shown over the one table of rows; the graph reads the rows through it (`graph/session.rs`, `graph/view/hiding.rs`, `GraphView::hide`, `unhide`, `hide_all`, `unhide_all`, `solo`, `show_all`). A commit stays when a shown branch, a tag, a stash or `HEAD` reaches it. Solo hides every other local and remote-tracking branch and keeps no state of its own. The set is kept across a refresh and a rebuild, a deleted branch drops out, a new load starts with nothing hidden, and nothing is saved across launches. The lanes are laid out again for the rows shown. Tests: `tests/graph_hidden.rs`, `tests/graph_session_hidden.rs` and the unit tests of `visible.rs`.
 
 ## Related
 

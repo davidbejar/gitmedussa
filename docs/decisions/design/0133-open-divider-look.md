@@ -26,7 +26,7 @@ Dividers show an always-visible line. At rest it is 1 point wide in the border c
 
 ## As built
 
-Not built yet. In 0.5.1 a divider shows nothing at rest.
+Built in iteration 6 (version 0.6.0), in `crates/gitmedussa/src/shell/divider/handle.rs` and the graph's `view/edges.rs`. A divider shows a line at rest: `REST_WIDTH` of 1 point in the border colour (`rest_line`), drawn over the edge without taking room (`resting_line`), where the pane has no border of its own; the side panels keep their own border as the rest line. Under the pointer the line is `LINE_WIDTH` of 2 points in the accent at 60 % (`hover_line`); while dragged it is the accent, solid (`held_line`). The grab area stays 6 points wide. The existing collapse glyphs are unchanged. The look is pixel painting, which the test platform cannot observe; the places and the states are tested in `tests/divider_host.rs`, `tests/graph_dividers.rs` and `tests/graph_edges.rs`.
 
 ## Related
 

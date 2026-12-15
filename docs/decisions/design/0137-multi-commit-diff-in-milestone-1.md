@@ -26,7 +26,7 @@ Built in iteration 6 (version 0.6.0); the design was decided in the interview of
 
 ## As built
 
-Not built yet.
+Built in iteration 6 (version 0.6.0). The selection, the request, the panel and the actions are described under "As built" in [DES-0156](0156-multi-selection-and-comparison.md). In short: Cmd-click (Ctrl-click on Windows) and Shift-click select two or more commits or stash rows; the details panel shows one comparison from the oldest selected commit to the newest, found by row, with the oldest commit's own changes left out, gaps and branches ignored, and no notice. The panel's heading is "Comparing N commits" and it shows both ends. The "Uncommitted changes" row cannot be selected with others. Tests: `tests/graph_multi_select.rs`, `tests/compare_wiring.rs`, `tests/compare_panel.rs`.
 
 ## Related
 

@@ -30,8 +30,10 @@ Click a commit in the graph. The details panel opens on the right with:
   **3 added**, **5 modified**, **0 deleted**), and how many were renamed when there are any.
 - **The changed files**, with the number of files over the list.
 
-<!-- verify against build: p6 -->
-When the message names co-authors (`Co-authored-by:` lines), a **Co-authors** line lists them.
+When the message ends with `Co-authored-by:` lines, a **Co-authors** line lists the names, each
+once, up to 30, then **and 12 more** (for example). It appears a moment after the rest, because the
+co-authors are read when the commit is selected and not with the history. A message longer than
+256 KB names none. A comparison of several commits has no such line.
 
 A merge commit is compared with its first parent: the files listed are what the merge brought into
 that branch.
@@ -51,6 +53,18 @@ The **Path** and **Tree** switch above the list chooses how the files are laid o
 - **Tree**: a row for each folder, then its files.
 
 The choice is remembered, separately for commits, for uncommitted changes and for stashes.
+
+**Keys.** A click on a file gives its list the keyboard (a click on a folder row or on blank space
+in the panel gives it back to the graph or the open diff). With the list holding the keyboard,
+**Down** (or **J**) and **Up** (or **K**) mark the next and the previous file, skipping folder
+rows; **Enter** opens the marked file's diff; with a diff open, moving to another file opens that
+file's diff, and the list keeps the keyboard. **Right** or **Tab** gives the keyboard to the open
+diff, **Left** goes back to the graph (the diff stays open), and **Escape** closes the diff and
+goes back to the graph. See [Keyboard shortcuts](shortcuts.md#in-a-file-list). The lists of a
+comparison, a stash and the uncommitted changes work the same. You can also use the mouse, or the
+**FILES** group of gitMedussa's finder (the box over the window that **Cmd+P** (macOS) or
+**Ctrl+P** (Windows) opens; not the macOS Finder; see
+[Search and the finder](search-and-finder.md#jump-with-the-finder)).
 
 ## See your uncommitted changes
 
@@ -73,14 +87,10 @@ folder has changes). The details panel shows how many changes there are in all, 
   with a custom text encoding) is still listed when Git reports that it changed. Its diff says it
   is not available.
 
-Click a file to see its diff.
-
-<!-- verify against build: p5 -->
-You can also move to a file with the keys ([Move between files with the
-keys](#move-between-files-with-the-keys)).
-
-Nothing here can stage, unstage or discard: those
-actions are planned for milestone 2, which adds writing ([What is not there yet](limits.md)).
+Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
+planned for milestone 2, which adds writing ([What is not there yet](limits.md)).
+The file lists here have the same keys and the same finder group as the other lists (see
+[The list of changed files](#the-list-of-changed-files)).
 
 ## See what a stash holds
 
@@ -136,8 +146,8 @@ shrinks to a one-column graph beside it.
 A diff shows one file at a time. To see another file of the same commit, click it in the details
 panel.
 
-<!-- verify against build: p5 -->
-Or move to it with the keys below.
+You can also move between the files with the keys: **Down** and **Up** while the list has the
+keyboard (see [the file list's keys](shortcuts.md#in-a-file-list)).
 
 The diff's header shows the kind of change, the path (for a rename, the old path, an arrow, then
 the new path), a **History** button that opens the [file's history](file-history-and-blame.md)
@@ -150,24 +160,14 @@ Selecting another commit keeps the diff open and shows the same file in that com
 commit changed it; otherwise the diff closes. Selecting the **Uncommitted changes** row, a stash or
 nothing closes the diff, and so does selecting anything while a stash's file is shown.
 
-In the diff, **Up** and **Down** scroll a line, **Page Up** and **Page Down** a page, and **Home**
-and **End** go to the start and the end, when the diff has the keyboard.
+To scroll the diff with the keyboard, the diff must have the keyboard: press **Right** or **Tab**
+in the file list, or click in the diff. Then **Up** and **Down** scroll a line, **Page Up** and
+**Page Down** a page, and **Home** and **End** go to the start and the end. **Left** gives the
+keyboard back to the file list.
 
-### Move between files with the keys
-
-<!-- verify against build: p5 -->
-When a file list of a commit, a stash, the uncommitted changes or a comparison has the keyboard:
-
-| What it does | macOS and Windows |
-|---|---|
-| Select the file below or above | **Down**, **Up**, or **J**, **K** |
-| Open the selected file's diff | **Enter** |
-| Hand the keys to the open diff | **Right** or **Tab** |
-| Take the keys back from the diff to the file list | **Left** |
-| Give the keys back to the graph | **Left** or **Escape** in the file list |
-
-After **Enter** the file list keeps the keys, so **Up** and **Down** switch the open diff from one
-file to the next.
+Right after a click on a file, the file list still has the keyboard, not the diff: **Page Up**,
+**Page Down**, **Home** and **End** then do nothing, and **Up** and **Down** move to the previous
+or next file instead of scrolling. Press **Right** or **Tab** first.
 
 ## Choose how a diff looks
 
