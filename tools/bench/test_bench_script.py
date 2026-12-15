@@ -189,16 +189,17 @@ class Script(unittest.TestCase):
                       GROWTH_END="285", AHEAD_RUNS="3", CPU_RUNS="2", CPU_SECONDS="50", CPU_START="12", CPU_END="42",
                       CHANGE_COPY="/w/c", DATASET_NAME="synthetic-100k", SEARCH_RUNS="3", TABS_RUNS="3", TABS_SECONDS="35",
                       TABS_SAMPLE="30", TAB_B="/w/b", TAB_C="/w/c2", RESTORED_RUNS="10", DIFF_RUNS="1", DIFF_ARGS="",
-                      HISTORY_RUNS="3", HISTORY_SECONDS="30", HISTORY_SAMPLE="25")
+                      HISTORY_RUNS="3", HISTORY_SECONDS="30", HISTORY_SAMPLE="25", HIDE_RUNS="3", HIDE_SECONDS="30",
+                      HIDE_SAMPLE="25")
         values.update(env)
         done = subprocess.run(["bash", "-c", body + "\nplan_main"], capture_output=True, text=True, env=values)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.splitlines()
 
-    def test_the_history_launch_is_planned_last_with_the_long_file_and_the_idle_sample(self):
+    def test_the_history_launch_is_planned_after_the_restored_launch_with_the_long_file_and_the_idle_sample(self):
         lines = self.plan_run()
-        self.assertEqual(lines[-1], "history|history|--repo /data/set --dataset synthetic-100k --file src/graph/layout.rs --seconds 30|3|50|idle:25")
-        self.assertEqual(lines[-2].split("|")[0], "first-rows-restored")
+        self.assertEqual(lines[-2], "history|history|--repo /data/set --dataset synthetic-100k --file src/graph/layout.rs --seconds 30|3|50|idle:25")
+        self.assertEqual(lines[-3].split("|")[0], "first-rows-restored")
 
     def test_a_dataset_without_the_long_file_plans_no_history_launch(self):
         names = [l.split("|")[0] for l in self.plan_run(DS_LONG="")]
@@ -210,14 +211,51 @@ class Script(unittest.TestCase):
         self.assertNotIn("history", names)
 
     def test_the_other_plan_lines_are_the_same_with_and_without_the_history_launch(self):
-        with_history = self.plan_run()
+        with_history = [l for l in self.plan_run() if not l.startswith("history|")]
         without = self.plan_run(DS_LONG="")
-        self.assertEqual(with_history[:-1], without)
+        self.assertEqual(with_history, without)
 
     def test_a_recorded_only_run_plans_the_history_launch_too(self):
         lines = self.plan_run(RECORDED_ONLY="1")
-        self.assertEqual([l.split("|")[0] for l in lines][-1], "history")
+        self.assertEqual([l.split("|")[0] for l in lines][-2:], ["history", "hide-solo"])
         self.assertNotIn("first-rows", [l.split("|")[0] for l in lines])
+
+    # ---- iteration 6: the hide, solo and show all figures (recorded, not gated) --------------------
+
+    def test_the_header_names_the_hide_solo_launch_as_recorded_and_not_gated(self):
+        header = text().split("set -u")[0].lower()
+        for needle in ("hide-solo", "show all", "branches are hidden", "not gated"):
+            self.assertIn(needle, header)
+
+    def test_the_hide_solo_launch_is_planned_last_on_the_dataset_with_its_idle_sample(self):
+        lines = self.plan_run()
+        self.assertEqual(lines[-1], "hide-solo|hide-solo|--repo /data/set --dataset synthetic-100k --seconds 30|3|70|idle:25")
+
+    def test_the_hide_solo_launch_does_not_need_the_long_file(self):
+        lines = self.plan_run(DS_LONG="")
+        self.assertEqual(lines[-1].split("|")[0], "hide-solo")
+
+    def test_a_run_without_a_dataset_plans_no_hide_solo_launch(self):
+        names = [l.split("|")[0] for l in self.plan_run(HAVE_DATASET="0")]
+        self.assertNotIn("hide-solo", names)
+
+    def test_every_line_before_the_hide_solo_launch_is_the_one_the_previous_iteration_planned(self):
+        lines = self.plan_run()
+        self.assertEqual([l.split("|")[0] for l in lines[:-1]][-2:], ["first-rows-restored", "history"])
+        self.assertEqual(lines[:-1], self.plan_run(HIDE_RUNS="9", HIDE_SECONDS="99")[:-1])
+
+    def test_the_memory_sample_of_the_hide_solo_launch_is_inside_its_idle_stretch(self):
+        body = text()
+        self.assertIn("HIDE_RUNS=3; HIDE_SECONDS=30; HIDE_SAMPLE=25", body)
+        self.assertIn("HIDE_RUNS=1; HIDE_SECONDS=20; HIDE_SAMPLE=16", body)
+
+    def test_the_hide_solo_launch_is_planned_under_the_recorded_plan_not_the_gate_plan(self):
+        body = text()
+        machine = body.split("write_machine() {")[1].split("PYEOF")[1]
+        recorded = machine.split('"recorded_plan"')[1].split("\n        \"scroll_seconds\"")[0]
+        self.assertIn('"hide-solo": int(os.environ["HIDE_RUNS"])', recorded)
+        plan = machine.split("plan = {")[1].split("}")[0]
+        self.assertNotIn("hide-solo", plan)
 
     def test_the_memory_sample_of_the_history_launch_is_inside_its_idle_stretch(self):
         body = text()
