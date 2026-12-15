@@ -372,6 +372,46 @@ fn the_about_action_replaces_the_dialog_and_keeps_the_branches_hidden(cx: &mut T
 }
 
 #[gpui::test]
+fn switching_tabs_closes_the_dialog_and_it_does_not_wait_for_the_tab(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert!(dialog(&rig, cx).is_some());
+    let first = rig.main.read_with(cx, |m, _| m.tabs()[0].id);
+    cx.update(|window, app| {
+        rig.main.update(app, |main, cx| {
+            let id = main.add_page(std::path::PathBuf::from("/work/other"), cx);
+            main.select_page(id, window, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None, "the other tab shows no dialog");
+    assert!(cx.debug_bounds("hidden-dialog").is_none());
+    cx.update(|window, app| {
+        rig.main
+            .update(app, |main, cx| main.select_page(first, window, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None, "and it did not wait for the tab");
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+}
+
+#[gpui::test]
+fn closing_the_tab_with_the_dialog_open_drops_the_dialog(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    hide_feature(&rig, cx);
+    jump_by_finder(cx, "feature/a");
+    assert!(dialog(&rig, cx).is_some());
+    let first = rig.main.read_with(cx, |m, _| m.tabs()[0].id);
+    rig.main.update(cx, |main, cx| {
+        main.close_tab(first, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(dialog(&rig, cx), None);
+    assert!(cx.debug_bounds("hidden-dialog").is_none());
+}
+
+#[gpui::test]
 fn a_jump_to_a_shown_commit_opens_no_dialog(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     hide_feature(&rig, cx);
