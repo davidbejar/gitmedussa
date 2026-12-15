@@ -91,7 +91,10 @@ RESTORED_PLAN_NAME = "first-rows-restored"
 # decision 13): four times and the idle memory with the history open. One plan name, recorded beside the
 # gates, never gated. A result of an older iteration has no such launch and no such section.
 HISTORY_PLAN_NAME = "history"
-RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME, SEARCH_PLAN_NAME, TABS_PLAN_NAME, RESTORED_PLAN_NAME, HISTORY_PLAN_NAME)
+# Iteration 6 records the time of a hide, a solo and a show all of one branch and the idle memory while branches are
+# hidden the same way (crates/gitmedussa/src/bench/hide_solo.rs). One plan name, recorded beside the gates, never gated.
+HIDE_PLAN_NAME = "hide-solo"
+RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME, SEARCH_PLAN_NAME, TABS_PLAN_NAME, RESTORED_PLAN_NAME, HISTORY_PLAN_NAME, HIDE_PLAN_NAME)
 # The times of a history launch, in the order they happen: the key of the summary and the field of the result.
 # The first two are from the request to open the screen, the last three from the request for the File side.
 HISTORY_TIME_KEYS = (
@@ -1090,6 +1093,11 @@ def window_buffers_section(idle_launches, tab_launches, history_launches=()):
     }
 
 
+def hide_solo_section(launches, machine):
+    section = recorded_base("hide_solo", "Hide, solo and show all", HIDE_PLAN_NAME, machine, [], [])
+    return not_measured(section, "not built yet")
+
+
 def recorded_sections(launches, machine):
     """The three speed measurements of iteration 3, recorded and never gated: from the launches of
     their own plan names. A launch that failed or does not count leaves its section NOT MEASURED with
@@ -1107,6 +1115,9 @@ def recorded_sections(launches, machine):
     plan = machine.get("recorded_plan")
     if any(l.get("scenario") == HISTORY_PLAN_NAME for l in launches) or (isinstance(plan, dict) and HISTORY_PLAN_NAME in plan):
         sections["history"] = history_section(launches, machine)
+    # Iteration 6: the same for the hide, solo and show all launch.
+    if any(l.get("scenario") == HIDE_PLAN_NAME for l in launches) or (isinstance(plan, dict) and HIDE_PLAN_NAME in plan):
+        sections["hide_solo"] = hide_solo_section(launches, machine)
     return sections
 
 
