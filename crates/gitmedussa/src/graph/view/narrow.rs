@@ -209,7 +209,7 @@ impl GraphView {
                             };
                             let selected = match &self.frozen {
                                 Some(frozen) => frozen.selected == Some(row),
-                                None => self.selected == Some(Selection::Commit(row)),
+                                None => super::row_selected(self.selected, &self.picked, row),
                             };
                             let lane_color: Hsla = theme::lane_color(color).into();
                             let mark = if searching {
