@@ -701,7 +701,14 @@ impl PanelView {
             &mut self.rows,
         );
         self.flag_hidden_rows();
-        self.hover = None;
+        // The hover is the row's slot under the pointer, and the rows' ids are their indexes: a
+        // pointer that has not moved is over the same slot, whatever row it holds now. Only a slot
+        // that is gone is let go. (Clearing it would leave the eye gone until the pointer left
+        // the slot and came back: the slot's own hover state does not change, so it is not told
+        // again.)
+        if self.hover.is_some_and(|ix| ix >= self.rows.len()) {
+            self.hover = None;
+        }
     }
 
     fn scroll_to_top(&self) {
