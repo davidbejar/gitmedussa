@@ -812,3 +812,143 @@ fn a_jump_while_frozen_wins_over_the_selection_of_several_from_before(cx: &mut T
         Some(Selection::Commit(250))
     );
 }
+
+/// Commits 7 and 9 of the chain `5..305` (rows 2 and 4, the anchor on row 4), then a rebuild with
+/// five new commits on top, thawed but with its load kept open: the selection of several waits
+/// for the load's end.
+fn several_then_thawed(t: &mut Shown<'_>) -> Thawed {
+    t.click_row(2, false);
+    t.click_row(4, true);
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(4, 2, 2)
+    );
+    let mut events = load(0, 305, 50, main_at(0));
+    let rest = events.split_off(3); // Opened and two batches of 50
+    let (tx, s) = session(events);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(!t.frozen(), "the screen's rows are in: the freeze ended");
+    Thawed { tx, rest }
+}
+
+#[gpui::test]
+fn a_shift_click_while_a_rebuild_loads_never_starts_from_a_row_of_the_old_graph(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 5, 305);
+    let rest = several_then_thawed(&mut t);
+    // Row 4 was commit 9 in the old graph; in the new one it is commit 4, which nobody picked.
+    let at =
+        t.cx.debug_bounds(leak("graph-row-12".to_string()))
+            .expect("drawn")
+            .center();
+    t.cx.simulate_click(at, gpui::Modifiers::shift());
+    t.cx.run_until_parked();
+    let picked = t.picked(0..305);
+    assert!(
+        picked.iter().all(|&row| row >= 9),
+        "rows {picked:?}: no commit above the anchor's (commit 9, now row 9) is picked"
+    );
+    // The click stands once the load ends.
+    let now = t.graph.read_with(t.cx, |g, _| g.selection());
+    rest.send_rest(&mut t);
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.selection()), now);
+}
+
+#[gpui::test]
+fn a_repository_started_during_a_rebuild_does_not_select_the_old_selection_of_several(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 5, 305);
+    let _rest = several_then_thawed(&mut t);
+    t.selections.borrow_mut().clear();
+    // The same history, opened anew in the same view (its ids are the old selection's), its
+    // load ending after the start.
+    let mut events = load(0, 305, 50, main_at(0));
+    let rest = events.split_off(3);
+    let (tx, s) = session(events);
+    t.graph.update(t.cx, |g, cx| g.start(s, cx));
+    t.cx.run_until_parked();
+    Thawed { tx, rest }.send_rest(&mut t);
+    assert!(t.graph.read_with(t.cx, |g, _| g.load_finished()));
+    // And the new repository's own first rebuild (a refresh) finds nothing from before either.
+    let (_tx2, s) = session(load(0, 305, 50, main_at(0)));
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.selection()), None);
+    assert!(
+        t.selections.borrow().is_empty(),
+        "nothing from before is selected: {:?}",
+        t.selections.borrow()
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_that_fails_before_a_selection_of_several_keeps_it_wanted(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    // Commits 255 and 258: far below the rows the failing load reaches.
+    t.scroll_to(250);
+    t.click_row(250, false);
+    t.click_row(253, true);
+    t.scroll_to(0);
+    let mut events = load(0, 305, 50, main_at(0));
+    let _rest = events.split_off(3);
+    let (tx, s) = session(events);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(!t.frozen());
+    t.selections.borrow_mut().clear();
+    let error = Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    };
+    tx.unbounded_send(LoadEvent::Failed(error)).unwrap();
+    t.cx.run_until_parked();
+    assert!(
+        t.selections.borrow().is_empty(),
+        "a failed load drops nothing: {:?}",
+        t.selections.borrow()
+    );
+    // The next refresh's rebuild finds both, as they were.
+    let (_tx, s) = session(load(0, 305, 50, main_at(0)));
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        several(258, 255, 2)
+    );
+}
+
+/// Commits 155 and 158 (rows 152 and 155 of the chain `3..300`), frozen by a rebuild, then a
+/// click with `shift` or Cmd (Ctrl) on frozen row 154, then the rest of the load.
+fn modified_click_on_a_frozen_row(cx: &mut TestAppContext, shift: bool) -> Option<Selection> {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    t.click_row(152, false);
+    t.click_row(155, true);
+    let tx = freeze_at_150_without_rest(&mut t);
+    let row = t.cx.debug_bounds("graph-row-154").expect("a frozen row");
+    let m = if shift {
+        gpui::Modifiers::shift()
+    } else {
+        t.cx.update(|_, cx| gpui::Modifiers::secondary_key(cx))
+    };
+    t.cx.simulate_click(row.center(), m);
+    t.cx.run_until_parked();
+    send_rest(&tx);
+    t.cx.run_until_parked();
+    t.graph.read_with(t.cx, |g, _| g.selection())
+}
+
+// The modified click on a picture of the old rows does nothing: the commits stay picked, at
+// their new rows.
+#[gpui::test]
+fn a_cmd_click_on_a_frozen_row_keeps_the_selection_of_several(cx: &mut TestAppContext) {
+    assert_eq!(modified_click_on_a_frozen_row(cx, false), several(158, 155, 2));
+}
+
+#[gpui::test]
+fn a_shift_click_on_a_frozen_row_keeps_the_selection_of_several(cx: &mut TestAppContext) {
+    assert_eq!(modified_click_on_a_frozen_row(cx, true), several(158, 155, 2));
+}
