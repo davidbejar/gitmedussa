@@ -20,7 +20,7 @@ Working choices, not decisions:
 
 - (1) the mock-up's rule for the number of dashes (5 on, 2 off) gives three dashes of about 3.9 points at scales 1, 1.5 and 2 (the jaw is about 16 points long) and two dashes at 1.25, so the number is fixed at three with 2 points between them, and the dashes come out 3.7 to 3.9 points long, not 5; at 100% scaling a dash is 4 pixels with 2 pixels between;
 - (2) the dashes and the crown have flat ends so that they meet exactly on the cheeks;
-- (3) the one-column graph beside a diff keeps its small dashed square for stashes (its marker is a smaller, separate drawing);
+- (3) the one-column graph beside a diff keeps its small dashed square for stashes (its marker is a smaller, separate drawing); *changed in 0.6.0: the square is gone, and both graphs mark a stash with the tiny snake of [DES-0155](../../decisions/design/0155-stash-marker-tiny-snake.md)*;
 - (4) the box of the head is about 14 points wide and from the tip of the tongue (about 7.2 points from the top of the row) to the chin.
 
 Painting is not observable on the test platform: the paths were not seen on a screen.

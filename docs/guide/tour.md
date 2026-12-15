@@ -1,6 +1,6 @@
 # A tour of the window
 
-This page shows what gitMedussa 0.5.1 is, how to open a repository, and what each part of the
+This page shows what gitMedussa 0.6.0 is, how to open a repository, and what each part of the
 window is for. Read it first if you have just installed gitMedussa.
 
 ## What gitMedussa is, and what it is not
@@ -9,7 +9,7 @@ gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows 
 repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
 history and blame of a file, with several repositories open in tabs. It is built to stay fast on repositories of about 100,000 commits (see [The commit graph](graph.md#on-a-very-large-history)). Linux is not supported.
 
-**It cannot change a repository.** Version 0.5.1 cannot commit, stage, check out, fetch, pull or
+**It cannot change a repository.** Version 0.6.0 cannot commit, stage, check out, fetch, pull or
 push. This is its main limit today. The greyed-out buttons and commands you see mark the actions
 planned for later.
 
@@ -32,6 +32,7 @@ is missing today is in [What is not there yet](limits.md).
 
 ## The window at a glance
 
+<!-- picture: replace overview-callouts.png: the window on the demo repository at the 0.6.0 defaults (panels of 210 and 330 points, the wide layout with its header, the tiny stash snakes and the divider lines), with the same six numbered callouts -->
 <figure markdown="span">
   ![The gitMedussa window with its tab bar, toolbar, branches panel, commit graph, collapsed details panel and status bar, numbered 1 to 6](../assets/screens/overview-callouts.png)
   <figcaption>The main window: (1) tabs, (2) toolbar and search, (3) branches panel, (4) commit graph, (5) details panel, here collapsed into its strip, (6) status bar.</figcaption>
@@ -43,7 +44,7 @@ is missing today is in [What is not there yet](limits.md).
 | 2 | **Toolbar** | The repository and branch you are on, the **Refresh** button and the **Search commits** box. |
 | 3 | **Branches panel** (left) | Your local branches, remote branches, stashes and tags. A click jumps to the commit. |
 | 4 | **Commit graph** (centre) | The whole history, one row per commit, with coloured lines for the branches. See [The commit graph](graph.md). |
-| 5 | **Details panel** (right) | What the selected commit, stash or set of uncommitted changes contains. Until you select a commit it is folded to a narrow strip, as in the picture. Click a file there to see its diff. See [Commit details and diffs](commit-details-and-diff.md). |
+| 5 | **Details panel** (right) | What the selected commit, stash or set of uncommitted changes contains, or the comparison of several selected commits. Until you select a commit it is folded to a narrow strip, as in the picture. Click a file there to see its diff. See [Commit details and diffs](commit-details-and-diff.md). |
 | 6 | **Status bar** | The repository's folder, the branch, how many commits are loaded, and short notes. |
 
 The interface is dark; there is no light theme.
@@ -131,7 +132,7 @@ From left to right:
 - **The repository and branch.** The name of the repository's folder over the name of the branch
   you are on. It is greyed out: switching branches is not built yet.
 - **Seven greyed-out buttons.** **Undo**, **Redo**, **Pull**, **Push**, **Branch**, **Stash** and
-  **Pop** show where those actions will be; none of them works in 0.5.1.
+  **Pop** show where those actions will be; none of them works in 0.6.0.
 - **Refresh.** Reads the repository again now. You rarely need it, because gitMedussa follows
   changes by itself (see [It keeps itself up to date](#it-keeps-itself-up-to-date)).
 - **Search commits.** Marks the commits that match what you type. See
@@ -141,6 +142,7 @@ From left to right:
 
 ## The branches panel
 
+<!-- picture: replace left-panel.png (optional): the whole window is in the picture, at the old panel widths, with no divider lines and no label chips in the details panel; a new one could show the eye on a hovered branch row -->
 <figure markdown="span">
   ![The branches panel filtered by "feat": local branches in folders with a tick on the current branch, then remote branches and the stashes](../assets/screens/left-panel.png)
   <figcaption>The branches panel: local branches in folders, then remotes, stashes and tags (here narrowed by the filter box to names containing "feat").</figcaption>
@@ -169,6 +171,10 @@ To use it:
   opened, **LOCAL** is open and the other sections are folded. What you fold is remembered for
   each repository.
 - **Type in Filter** to keep only the names that contain your text (ignoring case).
+- **Hide a branch** in the graph with the eye that appears at the right of its row under the
+  pointer, or right-click it for **Hide**, **Solo** and **Show all**. A hidden branch's row is
+  dimmed, and a thin row under **Filter** counts the hidden branches and offers **Show all**. See
+  [Hide and solo branches](hide-and-solo.md).
 - **Hide the whole panel** with the side-bar button at the right of the **Filter** row, or with
   **Cmd+B** (macOS) or **Ctrl+B** (Windows). See [Panels and layout](panels-and-layout.md).
 
@@ -181,7 +187,9 @@ The status bar shows, from left to right:
 - the commits loaded: **Loading commits…**, then a count such as **900 commits loaded…** while the
   history comes in, and the same count without the dots once all of it has arrived;
 - a note when there is something to say, such as
-  **Automatic refresh is off for this repository. Use Refresh.**
+  **Automatic refresh is off for this repository. Use Refresh.**;
+- while branches are hidden in the graph, a closed eye and how many, such as
+  **2 branches hidden**.
 
 The **100%** at the right end is greyed out: zooming is not built.
 
@@ -193,7 +201,7 @@ changed it, or **File blame** to see who last changed each line. See
 
 ## See the version
 
-The About card shows the logo, the name, the version and the build, as **Version 0.5.1** followed
+The About card shows the logo, the name, the version and the build, as **Version 0.6.0** followed
 by a short commit hash in brackets, and a link to the project on GitHub. Open it with
 **gitMedussa > About gitMedussa** on macOS, or with the finder command **About gitMedussa** on both
 systems. **Escape** or a click outside the card closes it.

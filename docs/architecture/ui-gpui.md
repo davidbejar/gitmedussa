@@ -136,8 +136,8 @@ their saved widths (`panels::open_centre` in
 so collapsing a panel never switches the layout. When that width is at least 734 pixels, the graph
 shows six columns with a header (branch and tag labels, graph, message, author, date, SHA).
 Narrower, it uses a compact layout with no header and one relative-date column. With the default
-panel widths (240 and 380), a window of the default 1280 points is therefore compact
-(1280 - 240 - 380 = 660). The column arithmetic is pure
+panel widths (210 and 330), a window of the default 1280 points is therefore wide
+(1280 - 210 - 330 = 740). The column arithmetic is pure
 ([`graph/columns.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/graph/columns.rs))
 and tested without a window.
 

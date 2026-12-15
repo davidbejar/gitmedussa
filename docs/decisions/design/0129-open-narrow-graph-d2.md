@@ -26,7 +26,7 @@ Yes: the one-column graph gets a stash marker of the same family as the full gra
 
 ## As built
 
-Not built yet. In 0.5.1 the one-column graph keeps its dashed square.
+Built in iteration 6 (version 0.6.0), with [DES-0155](0155-stash-marker-tiny-snake.md) (`crates/gitmedussa/src/graph/view/narrow.rs`, `stash_marker`, and `graph/stash_snake.rs`). The dashed square is gone: a stash row of the one-column graph carries the tiny snake, always leaning right out of the strip's line, in the lane colour, inside the 44-point strip. Tests: `tests/graph_narrow.rs` and the shape tests of `stash_snake.rs`. The painting is code the test platform cannot observe.
 
 ## Related
 
