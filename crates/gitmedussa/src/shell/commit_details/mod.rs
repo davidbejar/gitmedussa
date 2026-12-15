@@ -32,7 +32,7 @@ pub use choices::{DetailsChoices, FileLayout};
 use gitmedussa_core::GitRef;
 use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
 use gpui::{
-    Context, EventEmitter, IntoElement, Render, ScrollStrategy, SharedString,
+    Context, EventEmitter, FocusHandle, IntoElement, Render, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
 };
 use model::{Files, Shown};
@@ -112,6 +112,8 @@ pub struct CommitDetailsPanel {
     choices: DetailsChoices,
     /// The scroll position of the file list.
     files_scroll: UniformListScrollHandle,
+    /// The keyboard focus of the file list (a click in the list gives it the keys).
+    files_focus: FocusHandle,
     /// A note above the commit shown ("This commit no longer exists." after a refresh that
     /// selected `HEAD`'s commit in its place), until the user selects something.
     note: Option<&'static str>,
@@ -136,8 +138,9 @@ impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for CommitDeta
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
-    pub fn new(_cx: &mut Context<Self>) -> CommitDetailsPanel {
+    pub fn new(cx: &mut Context<Self>) -> CommitDetailsPanel {
         CommitDetailsPanel {
+            files_focus: cx.focus_handle(),
             shown: None,
             header: None,
             derived: None,
@@ -273,6 +276,11 @@ impl CommitDetailsPanel {
     /// The labels of the commit shown, with whether each is hidden.
     pub fn labels(&self) -> &[(GitRef, bool)] {
         &self.labels
+    }
+
+    /// The keyboard focus of the file list.
+    pub fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
     }
 
     /// The scroll position of the file list (for tests).
