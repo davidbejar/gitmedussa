@@ -183,6 +183,16 @@ pub fn open_full(
     events: Vec<LoadEvent<CommitBatch>>,
     start_work_tree: Option<gitmedussa::StartWorkTree>,
 ) -> (Rig, &mut VisualTestContext) {
+    open_full_peek(cx, events, start_work_tree, None)
+}
+
+/// [`open_full`], with the co-author reader made by `start_peek` when it is given.
+pub fn open_full_peek(
+    cx: &mut TestAppContext,
+    events: Vec<LoadEvent<CommitBatch>>,
+    start_work_tree: Option<gitmedussa::StartWorkTree>,
+    start_peek: Option<gitmedussa::StartPeek>,
+) -> (Rig, &mut VisualTestContext) {
     cx.update(|cx| {
         gitmedussa::bind_graph_keys(cx);
         gitmedussa::bind_diff_keys(cx);
@@ -205,8 +215,17 @@ pub fn open_full(
         made_files.borrow_mut().push(files);
         Box::new(Hand(log))
     });
-    let window = common::open_now(cx, |cx| match start_work_tree {
-        None => open_main_window_with_worker(
+    let window = common::open_now(cx, |cx| match (start_work_tree, start_peek) {
+        (start_work_tree, Some(start_peek)) => gitmedussa::open_main_window_with_peek(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_, _| Session::injected().1),
+            Some(start_worker),
+            start_work_tree,
+            start_peek,
+            cx,
+        ),
+        (None, None) => open_main_window_with_worker(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
             Rc::new(|_, _| Session::injected().1),
@@ -214,7 +233,7 @@ pub fn open_full(
             |_, _| {},
             cx,
         ),
-        Some(start_work_tree) => gitmedussa::open_main_window_with_work_tree(
+        (Some(start_work_tree), None) => gitmedussa::open_main_window_with_work_tree(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
             Rc::new(|_, _| Session::injected().1),
@@ -313,4 +332,13 @@ pub fn text_with(old: &str, new: &str, ignore_whitespace: bool) -> DiffOutcome {
 
 pub fn numbered(n: usize) -> String {
     (1..=n).map(|i| format!("line {i}\n")).collect()
+}
+
+/// [`open_with`], with the co-author reader made by `start_peek`.
+pub fn open_with_peek(
+    cx: &mut TestAppContext,
+    events: Vec<LoadEvent<CommitBatch>>,
+    start_peek: gitmedussa::StartPeek,
+) -> (Rig, &mut VisualTestContext) {
+    open_full_peek(cx, events, None, Some(start_peek))
 }
