@@ -1,0 +1,135 @@
+//! A selection of several commits in the main window asks the details worker for one comparison,
+//! from the oldest selected commit to the newest (DES-0137), and the details panel takes its
+//! replies by generation. The worker is the hand of the diff wiring tests.
+
+#[path = "diff_wiring_common/mod.rs"]
+mod worker;
+
+use gitmedussa_core::{CompareEnds, CompareRequest, DetailsReply, Error};
+use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use worker::*;
+
+fn click_with(cx: &mut VisualTestContext, selector: &'static str, modifiers: Modifiers) {
+    let at = cx.debug_bounds(selector).expect("drawn").center();
+    cx.simulate_click(at, modifiers);
+    cx.run_until_parked();
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    click_with(cx, selector, Modifiers::none());
+}
+
+fn cmd_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let m = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    click_with(cx, selector, m);
+}
+
+fn compares(rig: &Rig) -> Vec<(u64, CompareRequest)> {
+    rig.log().compares.borrow().clone()
+}
+
+/// The comparison the panel shows: the count, the oldest end's id and the newest end's id.
+fn shown_comparison(
+    rig: &Rig,
+    cx: &mut VisualTestContext,
+) -> Option<(u32, gitmedussa_core::ObjectId, gitmedussa_core::ObjectId)> {
+    rig.panel.read_with(cx, |p, _| {
+        let shown = p.shown()?;
+        let c = shown.comparison.as_ref()?;
+        Some((c.count, c.oldest.id, shown.summary.id))
+    })
+}
+
+fn ends() -> Box<CompareEnds> {
+    let failed = || {
+        Err(Error::git_failed(
+            "git cat-file",
+            Some(128),
+            "fatal: bad object",
+        ))
+    };
+    Box::new(CompareEnds {
+        oldest: failed(),
+        newest: failed(),
+    })
+}
+
+#[gpui::test]
+fn two_selected_commits_ask_for_one_comparison_from_the_lower_row_to_the_higher(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let asked = compares(&rig);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0].1,
+        CompareRequest {
+            oldest: oid(5),
+            newest: oid(2),
+        }
+    );
+    assert_eq!(shown_comparison(&rig, cx), Some((2, oid(5), oid(2))));
+    assert!(
+        cx.debug_bounds("right-panel-strip").is_none(),
+        "the panel is open"
+    );
+}
+
+#[gpui::test]
+fn a_commit_added_between_the_ends_changes_the_count_and_asks_nothing_again(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    cmd_click(cx, "graph-row-3");
+    assert_eq!(compares(&rig).len(), 1);
+    assert_eq!(shown_comparison(&rig, cx), Some((3, oid(5), oid(2))));
+    // A new end asks again.
+    cmd_click(cx, "graph-row-7");
+    assert_eq!(compares(&rig).len(), 2);
+    assert_eq!(shown_comparison(&rig, cx), Some((4, oid(7), oid(2))));
+}
+
+#[gpui::test]
+fn the_replies_of_an_earlier_comparison_are_dropped(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    assert_eq!(compares(&rig).len(), 1, "the first comparison was asked for");
+    let (first, _) = compares(&rig)[0];
+    cmd_click(cx, "graph-row-7");
+    let (second, _) = compares(&rig)[1];
+    rig.details_reply(cx, first, DetailsReply::NoDifferences);
+    assert!(cx.debug_bounds("details-files-note").is_none());
+    rig.details_reply(cx, second, DetailsReply::Ends(ends()));
+    rig.details_reply(cx, second, DetailsReply::NoDifferences);
+    let files = rig.panel.read_with(cx, |p, _| {
+        matches!(
+            p.shown().map(|s| &s.files),
+            Some(gitmedussa::Files::NoDifferences)
+        )
+    });
+    assert!(files);
+}
+
+#[gpui::test]
+fn back_to_one_commit_asks_for_its_details_as_before(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let commits_before = rig.log().commits.borrow().len();
+    cmd_click(cx, "graph-row-5");
+    let commits = rig.log().commits.borrow().clone();
+    assert_eq!(commits.len(), commits_before + 1);
+    assert_eq!(
+        commits
+            .last()
+            .and_then(|(_, r)| r.as_ref())
+            .map(|r| r.commit),
+        Some(oid(2))
+    );
+    assert_eq!(shown_comparison(&rig, cx), None);
+}

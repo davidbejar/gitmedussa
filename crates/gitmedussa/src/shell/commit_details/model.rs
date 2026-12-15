@@ -3,7 +3,8 @@
 
 use crate::graph::CommitSummary;
 use gitmedussa_core::{
-    CommitObject, DetailsEvent, DetailsReply, Error, FileListing, Generation, Signature,
+    CommitObject, CompareEnds, DetailsEvent, DetailsReply, Error, FileListing, Generation,
+    Signature,
 };
 use gpui::SharedString;
 
@@ -49,6 +50,20 @@ pub enum Files {
     Failed(SharedString),
     /// Git did not answer and the run was stopped: the panel says so and how to try again.
     Stopped,
+    /// A comparison whose two ends have the same tree: nothing to list.
+    NoDifferences,
+}
+
+/// What a comparison of several selected commits adds to [`Shown`], whose summary is then the
+/// newest end's: the file list, its diffs, and the file history and blame go by that commit.
+#[derive(Clone, Debug)]
+pub struct Compared {
+    /// How many commits are selected.
+    pub count: u32,
+    /// What the store knew of the oldest end at the click.
+    pub oldest: CommitSummary,
+    /// Both ends as the worker read them: the summary lines and a stash's untracked files.
+    pub ends: Part<Box<CompareEnds>>,
 }
 
 /// The selected commit as the panel shows it.
@@ -65,6 +80,8 @@ pub struct Shown {
     /// The file the user clicked, as an index into the list; it survives the arrival of the
     /// line counts, which keep the order.
     pub selected_file: Option<usize>,
+    /// Set when this is a comparison of several commits; `summary` is then the newest end.
+    pub comparison: Option<Box<Compared>>,
 }
 
 fn quiet(error: &Error) -> SharedString {
@@ -80,6 +97,25 @@ impl Shown {
             commit: Part::Loading,
             files: Files::Loading,
             selected_file: None,
+            comparison: None,
+        }
+    }
+
+    /// A comparison just selected, from `oldest` to `newest`, of `count` selected commits, with
+    /// nothing from the worker yet.
+    pub fn compare(
+        newest: CommitSummary,
+        oldest: CommitSummary,
+        count: u32,
+        generation: Generation,
+    ) -> Shown {
+        Shown {
+            comparison: Some(Box::new(Compared {
+                count,
+                oldest,
+                ends: Part::Loading,
+            })),
+            ..Shown::new(newest, generation)
         }
     }
 
@@ -297,6 +333,55 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn oldest() -> CommitSummary {
+        CommitSummary {
+            row: 9,
+            id: ObjectId::from_bytes([9; 20]),
+            ..summary()
+        }
+    }
+
+    fn ends() -> gitmedussa_core::CompareEnds {
+        gitmedussa_core::CompareEnds {
+            oldest: Err(failure()),
+            newest: Err(failure()),
+        }
+    }
+
+    #[test]
+    fn a_comparison_takes_its_ends_and_its_files() {
+        let mut shown = Shown::compare(summary(), oldest(), 4, 7);
+        assert!(shown.apply(event(7, DetailsReply::Ends(Box::new(ends())))));
+        let compared = shown.comparison.as_ref().expect("a comparison");
+        assert_eq!((compared.count, compared.oldest.row), (4, 9));
+        assert!(matches!(compared.ends, Part::Ready(_)));
+        assert!(shown.apply(event(7, DetailsReply::FilesFinal(listing(true)))));
+        assert!(matches!(
+            shown.files,
+            Files::Listed {
+                counts: Counts::Known,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_comparison_of_identical_trees_has_no_differences() {
+        let mut shown = Shown::compare(summary(), oldest(), 2, 7);
+        assert!(shown.apply(event(7, DetailsReply::NoDifferences)));
+        assert!(matches!(shown.files, Files::NoDifferences));
+    }
+
+    #[test]
+    fn a_comparison_drops_the_replies_of_another_generation() {
+        let mut shown = Shown::compare(summary(), oldest(), 2, 7);
+        assert!(!shown.apply(event(6, DetailsReply::Ends(Box::new(ends())))));
+        assert!(!shown.apply(event(6, DetailsReply::NoDifferences)));
+        let compared = shown.comparison.as_ref().expect("a comparison");
+        assert!(matches!(compared.ends, Part::Loading));
+        assert!(matches!(shown.files, Files::Loading));
     }
 
     #[test]

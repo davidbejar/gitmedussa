@@ -208,6 +208,7 @@ impl CommitDetailsPanel {
                 "The changed files could not be listed.",
             ),
             Files::Stopped => note("details-files-note", FILES_STOPPED),
+            Files::NoDifferences => note("details-files-note", "No differences"),
             Files::Listed { listing, .. } if listing.files().is_empty() => {
                 note("details-files-note", "This commit changes no files.")
             }

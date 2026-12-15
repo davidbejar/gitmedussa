@@ -29,8 +29,8 @@ use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
-    DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
-    LoadOptions, ObjectId, RunOrigin,
+    CompareRequest, DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest,
+    Generation, Git, LoadOptions, ObjectId, RunOrigin,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Subscription, Task, Window, WindowHandle,
@@ -51,6 +51,8 @@ pub type StartLoad = Rc<dyn Fn(&Path, RunOrigin) -> Session>;
 pub trait DetailsPort {
     /// [`DetailsWorker::request`].
     fn request(&self, request: DetailsRequest) -> Generation;
+    /// [`DetailsWorker::request_compare`].
+    fn request_compare(&self, request: CompareRequest) -> Generation;
     /// [`DetailsWorker::supersede`].
     fn supersede(&self) -> Generation;
     /// [`DetailsWorker::request_file`].
@@ -64,6 +66,10 @@ pub trait DetailsPort {
 impl DetailsPort for DetailsWorker {
     fn request(&self, request: DetailsRequest) -> Generation {
         DetailsWorker::request(self, request)
+    }
+
+    fn request_compare(&self, request: CompareRequest) -> Generation {
+        DetailsWorker::request_compare(self, request)
     }
 
     fn supersede(&self) -> Generation {

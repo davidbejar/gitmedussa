@@ -14,9 +14,9 @@ use gitmedussa::{
     Session, StartState, StartWorker,
 };
 use gitmedussa_core::{
-    changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, DetailsEvent,
-    DetailsReply, DetailsRequest, DiffOptions, DiffOutcome, FileDiff, FileEvent, FileListing,
-    FileReply, FileRequest, Generation, LoadEvent, ObjectId,
+    changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, CompareRequest,
+    DetailsEvent, DetailsReply, DetailsRequest, DiffOptions, DiffOutcome, FileDiff, FileEvent,
+    FileListing, FileReply, FileRequest, Generation, LoadEvent, ObjectId,
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::cell::{Cell, RefCell};
@@ -30,6 +30,8 @@ pub struct Log {
     file_latest: Cell<Generation>,
     /// Commit requests (`None` for a supersede).
     pub commits: RefCell<Vec<(Generation, Option<DetailsRequest>)>>,
+    /// Comparison requests.
+    pub compares: RefCell<Vec<(Generation, CompareRequest)>>,
     pub files: RefCell<Vec<(Generation, FileRequest)>>,
     pub md5: RefCell<Vec<(Option<Generation>, ObjectId)>>,
     pub releases: Cell<usize>,
@@ -63,6 +65,13 @@ impl DetailsPort for Hand {
             .commits
             .borrow_mut()
             .push((generation, Some(request)));
+        generation
+    }
+
+    fn request_compare(&self, request: CompareRequest) -> Generation {
+        let generation = self.0.next();
+        self.0.file_latest.set(generation);
+        self.0.compares.borrow_mut().push((generation, request));
         generation
     }
 
