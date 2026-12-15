@@ -62,14 +62,55 @@ impl Peeks {
 
     /// `who` wants the co-authors of `commit` (`None`: wants nothing).
     pub fn want(&mut self, who: Asker, commit: Option<ObjectId>) {
-        let _ = (who, commit);
+        match who {
+            Asker::Hover => self.hover = commit,
+            Asker::Panel => self.panel = commit,
+        }
+        self.pump();
     }
 
     /// The reader answered. Returns who the answer is for; an answer that is not for the request
     /// in flight is stale and is for nobody.
     pub fn on_event(&mut self, event: PeekEvent) -> Vec<Routed> {
-        let _ = event;
-        Vec::new()
+        if self.flight.map(|(generation, _)| generation) != Some(event.generation) {
+            return Vec::new();
+        }
+        self.flight = None;
+        let mut routed = Vec::new();
+        for who in [Asker::Panel, Asker::Hover] {
+            let want = match who {
+                Asker::Hover => &mut self.hover,
+                Asker::Panel => &mut self.panel,
+            };
+            if *want == Some(event.commit) {
+                *want = None;
+                routed.push((who, event.commit, event.answer.clone()));
+            }
+        }
+        self.pump();
+        routed
+    }
+
+    /// Sends the next request when none is in flight that someone still wants. The read in
+    /// flight is replaced only when nobody wants its commit any more; with nothing wanted at all
+    /// the reader is told to forget it.
+    fn pump(&mut self) {
+        if let Some((_, commit)) = self.flight {
+            if self.hover == Some(commit) || self.panel == Some(commit) {
+                return;
+            }
+        }
+        match self.hover.or(self.panel) {
+            Some(commit) => {
+                let generation = self.port.request(commit);
+                self.flight = Some((generation, commit));
+            }
+            None => {
+                if self.flight.take().is_some() {
+                    self.port.supersede();
+                }
+            }
+        }
     }
 
     /// The commit `who` wants, if any.
