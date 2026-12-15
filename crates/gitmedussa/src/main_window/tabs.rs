@@ -237,8 +237,9 @@ impl MainView {
             return false;
         };
         self.sync_choices(cx);
-        // A menu belongs to the tab it was opened in.
+        // A menu and the hidden-commit dialog belong to the tab they were opened in.
         self.drop_file_menu(cx);
+        self.drop_hidden_dialog(cx);
         if let Some(old) = self.active {
             self.deactivate_page(old, cx);
         }
@@ -364,6 +365,7 @@ impl MainView {
             self.sync_choices(cx);
         }
         self.drop_file_menu_of(id, cx);
+        self.drop_hidden_dialog_of(id, cx);
         let page = self.pages.remove(index);
         let tab = ClosedTab {
             id,
@@ -411,6 +413,7 @@ impl MainView {
     pub(super) fn close_all_tabs(&mut self, cx: &mut Context<Self>) {
         self.sync_choices(cx);
         self.drop_file_menu(cx);
+        self.drop_hidden_dialog(cx);
         self.active = None;
         while let Some(page) = self.pages.pop() {
             let index = self.pages.len();
@@ -436,6 +439,7 @@ impl MainView {
         let index = self.tab_index(id)?;
         let was_active = self.active == Some(id);
         self.drop_file_menu_of(id, cx);
+        self.drop_hidden_dialog_of(id, cx);
         if was_active {
             self.sync_choices(cx);
             self.active = None;

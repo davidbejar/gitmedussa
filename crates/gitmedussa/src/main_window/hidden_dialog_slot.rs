@@ -97,7 +97,7 @@ impl MainView {
     }
 
     /// Closes the dialog and gives the keyboard back; returns what it was about.
-    fn close_hidden_dialog(
+    pub(super) fn close_hidden_dialog(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -106,6 +106,26 @@ impl MainView {
         open.restore.give_back(window, cx);
         cx.notify();
         Some((open.page, open.commit))
+    }
+
+    /// Drops the dialog without giving the keyboard back: a tab was shown or closed, and the page
+    /// that is shown now takes the keyboard (as with the file menu).
+    pub(super) fn drop_hidden_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.hidden_dialog.open.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// [`MainView::drop_hidden_dialog`] when the dialog is about page `id`.
+    pub(super) fn drop_hidden_dialog_of(&mut self, id: PageId, cx: &mut Context<Self>) {
+        if self
+            .hidden_dialog
+            .open
+            .as_ref()
+            .is_some_and(|open| open.page == id)
+        {
+            self.drop_hidden_dialog(cx);
+        }
     }
 
     /// "Show all": every branch is shown and the jump is made.

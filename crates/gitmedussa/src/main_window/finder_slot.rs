@@ -125,9 +125,9 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The About dialog holds the keyboard and the keys that open the finder do nothing behind
-        // it, as the window's other keys do nothing behind the finder.
-        if self.about_is_open() {
+        // The About dialog and the hidden-commit dialog hold the keyboard and the keys that open
+        // the finder do nothing behind them, as the window's other keys do nothing behind the finder.
+        if self.about_is_open() || self.hidden_dialog().is_some() {
             return;
         }
         self.close_file_menu(window, cx);
