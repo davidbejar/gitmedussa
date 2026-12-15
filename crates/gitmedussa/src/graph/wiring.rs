@@ -761,10 +761,9 @@ fn show_comparison(
     file_diff::park(main, id, generation);
 }
 
-/// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
-/// back to the graph. What it listens to goes into `subscriptions`.
 /// Gives `panel` the branches and tags that point at the commit `graph` has selected, with
-/// whether each is hidden; none when no commit is selected.
+/// whether each is hidden; none when no commit is selected, nor for several (a comparison shows
+/// no chips).
 fn feed_labels(
     graph: &Entity<GraphView>,
     panel: &Entity<crate::shell::commit_details::CommitDetailsPanel>,
@@ -791,6 +790,8 @@ fn feed_labels(
     panel.update(cx, |panel, cx| panel.set_labels(labels, cx));
 }
 
+/// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
+/// back to the graph. What it listens to goes into `subscriptions`.
 fn connect_details(
     id: PageId,
     panels: &PagePanels,
