@@ -297,7 +297,11 @@ impl CommitDetailsPanel {
         let event = FileSelected {
             index,
             commit: shown.summary.id,
-            first_parent: shown.summary.parents.first().map(|p| p.id),
+            // A comparison's files are compared with its oldest end.
+            first_parent: match &shown.comparison {
+                Some(compared) => Some(compared.oldest.id),
+                None => shown.summary.parents.first().map(|p| p.id),
+            },
             path: file.path().to_vec(),
             old_path: file.old_path().map(<[u8]>::to_vec),
             status: file.status(),
