@@ -615,6 +615,17 @@ mod tests {
     }
 
     #[test]
+    fn the_default_window_opens_wide_and_cuts_a_wide_historys_graph_to_fit() {
+        // 1,280 with panels of 210 and 330 leaves a centre of 740, over the threshold of 734.
+        let b = budget(740., 85, &none());
+        assert_eq!(b.mode, Mode::Wide);
+        // The graph gives way first (360 wanted): the labels keep their 184, the message its 160.
+        assert_eq!((b.labels, b.message), (LABEL_W, MESSAGE_MIN));
+        assert_eq!(b.graph, 740. - 14. - 184. - 160. - 132. - 104. - 68.);
+        assert!(b.graph < GRAPH_AUTO_MAX);
+    }
+
+    #[test]
     fn a_wide_history_takes_room_from_the_labels_before_the_graph() {
         // 85 lanes want 360; labels 184 + 360 do not fit next to 160 + 108 + 14 in 660: the
         // labels shrink to their minimum, then the graph gives up what is still missing.
