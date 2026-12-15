@@ -149,3 +149,61 @@ fn bands_are_grey_while_the_graph_loads_and_take_their_colour_when_the_commits_a
         [Some(feature_lane), Some(main_lane), Some(GREY)]
     );
 }
+
+#[gpui::test]
+fn results_that_arrive_ask_only_for_their_new_commits_and_a_graph_change_asks_for_all(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (fv, cx) = blamed(cx, fork_events());
+    let asked: std::rc::Rc<std::cell::RefCell<Vec<usize>>> = Default::default();
+    let log = std::rc::Rc::clone(&asked);
+    fv.view.update(cx, |v, cx| {
+        v.set_lane_lookup(
+            Some(std::rc::Rc::new(move |wanted, _| {
+                log.borrow_mut().push(wanted.len());
+                Default::default()
+            })),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        *asked.borrow(),
+        [3],
+        "a new lookup asks for every blamed commit"
+    );
+    let mut feed = Feed::default();
+    send_blame(&fv.files, cx, feed.commit(2, "Dee", "a.rs", &[(0, 1)]));
+    assert_eq!(*asked.borrow(), [3, 1], "only the commit that arrived");
+    fv.view.update(cx, |v, cx| v.graph_changed(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *asked.borrow(),
+        [3, 1, 4],
+        "after a graph change, all of them again"
+    );
+    cx.run_until_parked();
+    assert_eq!(asked.borrow().len(), 3, "nothing changed: nothing asked");
+}
+
+/// The cost of the lookup at the benchmark's scale: 100,000 commits, 2,040 of them blamed.
+/// Run by hand: `cargo test -p gitmedussa --release --test file_view_lanes -- --ignored --nocapture`.
+#[gpui::test]
+#[ignore = "timing, run by hand"]
+fn the_lookup_of_two_thousand_commits_in_a_hundred_thousand_costs_a_few_milliseconds(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (rig, cx) = open_with(cx, chain(100_000, 100_000));
+    let wanted: std::collections::HashSet<gitmedussa_core::ObjectId> =
+        (0..2_040).map(|n| oid(n * 49)).collect();
+    let started = std::time::Instant::now();
+    let found = rig
+        .graph
+        .update(cx, |graph, _| graph.lane_colours_of(&wanted));
+    let spent = started.elapsed();
+    println!(
+        "lane colours of {} commits in 100,000 rows: {spent:?}",
+        found.len()
+    );
+    assert_eq!(found.len(), wanted.len());
+}

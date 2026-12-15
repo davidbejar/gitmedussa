@@ -87,8 +87,10 @@ The File view scrolls with **Up**, **Down**, **Page Up**, **Page Down**, **Home*
 
 For each block of lines that came from the same commit, the gutter shows the author's initials,
 the author's name, how long ago the commit was made (such as "5h ago") and the commit's short hash.
-A thin coloured band at the gutter's edge marks the block; the colour belongs to the commit, so the
-same commit has the same colour in every file.
+A thin coloured band at the gutter's edge marks the block; its colour is the colour of the commit's
+line in the graph, and it follows the graph: when branches are hidden, soloed or shown again, or the
+graph is refreshed, the bands change to match. A commit the graph does not show (not loaded yet,
+hidden, or not reachable from any branch) has a grey band.
 
 Hover over an entry for the commit's message, its author and date, and, when the lines were moved
 from another file, that file's name. Click an entry to select that commit in the list, when the
