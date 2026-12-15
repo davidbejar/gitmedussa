@@ -323,11 +323,11 @@ class Report(Rig):
 
 
 class LaneLookup(Rig):
-    def history(self, n=3, **over):
+    def history(self, n=3, found=2040, **over):
         self.machine(recorded_plan={"history": n})
         for i in range(n):
             self.add("history", history_result(
-                history_lane_lookup_ms=2.0 + i, history_lane_lookup_commits=2040, history_lane_lookup_found=2040,
+                history_lane_lookup_ms=2.0 + i, history_lane_lookup_commits=2040, history_lane_lookup_found=found,
                 history_lane_lookup_rows=100000, **over), history_mem())
         return self.run_analysis()["recorded"]["history"]
 
@@ -379,7 +379,7 @@ class LaneLookup(Rig):
         self.assertIn("recorded, not gated", text.lower())
 
     def test_a_lookup_that_found_fewer_lanes_than_commits_is_said(self):
-        section = self.history(history_lane_lookup_found=1500)
+        section = self.history(found=1500)
         self.assertEqual(section["lane_lookup"]["found"], 1500)
         self.assertIn("1,500", analyze.render_markdown(self.run_analysis()))
 
