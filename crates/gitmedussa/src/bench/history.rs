@@ -431,6 +431,14 @@ mod tests {
         // The idle stretch starts after the last of them, and is the one asked for.
         assert!(ms(&json, "history_idle_started_ms") > 0.0);
         assert_eq!(field(&json, "idle_seconds"), "1");
+        // One full lane-colour lookup of the blamed commits, after the blame is complete: the
+        // distinct commits asked about, how many the graph has a lane for (every commit of this
+        // history is on a branch), and the time of the call.
+        let asked: u64 = field(&json, "history_lane_lookup_commits").parse().unwrap();
+        assert!((1..=COMMITS).contains(&asked), "{asked}");
+        assert_eq!(field(&json, "history_lane_lookup_found"), asked.to_string());
+        assert_eq!(field(&json, "history_lane_lookup_rows"), "9");
+        assert!(ms(&json, "history_lane_lookup_ms") >= 0.0);
         // No folder of the machine in the result.
         assert!(!json.contains("gitmedussa-bench-history"), "{json}");
         // The window is left as the memory figure wants it: the history open, on the File side,
