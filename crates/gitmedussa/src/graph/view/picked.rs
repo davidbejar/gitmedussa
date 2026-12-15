@@ -126,6 +126,7 @@ impl RowSet {
 #[cfg(test)]
 mod tests {
     use super::RowSet;
+    use std::collections::BTreeSet;
 
     /// A set of the ranges `(start, end)`, end excluded, added in that order.
     fn set(ranges: &[(u32, u32)]) -> RowSet {
@@ -191,6 +192,133 @@ mod tests {
         s.remove(8);
         assert!(s.is_empty());
         assert_eq!(s.len(), 0);
+    }
+
+    /// A small deterministic generator (xorshift), so the run is the same every time.
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, n: u32) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % u64::from(n)) as u32
+        }
+    }
+
+    /// The set agrees with the plain model `model` on every row up to `top`, on the count, on
+    /// both ends, and keeps its ranges sorted, disjoint, not touching and not empty.
+    fn agrees(s: &RowSet, model: &BTreeSet<u32>, top: u32, step: &str) {
+        for row in 0..top {
+            assert_eq!(s.contains(row), model.contains(&row), "row {row} after {step}");
+        }
+        assert_eq!(s.len(), model.len() as u64, "the count after {step}");
+        assert_eq!(s.is_empty(), model.is_empty(), "empty after {step}");
+        assert_eq!(s.first(), model.first().copied(), "first after {step}");
+        assert_eq!(s.last(), model.last().copied(), "last after {step}");
+        assert!(
+            s.rows().eq(model.iter().copied()),
+            "the rows in order after {step}"
+        );
+        for r in s.ranges() {
+            assert!(r.start < r.end, "an empty range after {step}");
+        }
+        for pair in s.ranges().windows(2) {
+            assert!(
+                pair[0].end < pair[1].start,
+                "ranges {:?} and {:?} touch or overlap after {step}",
+                pair[0],
+                pair[1]
+            );
+        }
+    }
+
+    /// Against a `BTreeSet` model: thousands of random inserts of rows and of ranges (touching,
+    /// overlapping, inside, around), removals, toggles and clears, on rows packed close enough
+    /// to make ranges meet; the set agrees with the model after every step.
+    #[test]
+    fn every_step_agrees_with_a_plain_set_of_rows() {
+        const TOP: u32 = 96;
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for _round in 0..40 {
+            let (mut s, mut model) = (RowSet::default(), BTreeSet::new());
+            for _ in 0..150 {
+                let step = match rng.below(10) {
+                    0..=2 => {
+                        let start = rng.below(TOP);
+                        let end = (start + rng.below(12)).min(TOP);
+                        s.insert_range(start..end);
+                        model.extend(start..end);
+                        format!("insert_range({start}..{end})")
+                    }
+                    3 | 4 => {
+                        let row = rng.below(TOP);
+                        s.insert(row);
+                        model.insert(row);
+                        format!("insert({row})")
+                    }
+                    5..=7 => {
+                        let row = rng.below(TOP);
+                        s.remove(row);
+                        model.remove(&row);
+                        format!("remove({row})")
+                    }
+                    8 => {
+                        // The toggle of a Cmd-click.
+                        let row = rng.below(TOP);
+                        if s.contains(row) {
+                            s.remove(row);
+                            model.remove(&row);
+                        } else {
+                            s.insert(row);
+                            model.insert(row);
+                        }
+                        format!("toggle({row})")
+                    }
+                    _ if rng.below(8) == 0 => {
+                        s.clear();
+                        model.clear();
+                        "clear".to_string()
+                    }
+                    _ => "nothing".to_string(),
+                };
+                agrees(&s, &model, TOP + 2, &step);
+            }
+        }
+    }
+
+    /// `map` against the model mapped row by row: a shift, a hide (rows dropped, the rest moved
+    /// up), and a map that drops everything.
+    #[test]
+    fn map_agrees_with_the_model_mapped_row_by_row() {
+        const TOP: u32 = 96;
+        let mut rng = Rng(0xD1B5_4A32_D192_ED03);
+        type Map = fn(u32) -> Option<u32>;
+        let maps: [(&str, Map); 4] = [
+            ("shift by three", |r| Some(r + 3)),
+            ("drop every third, close up", |r| {
+                (r % 3 != 1).then_some(r - r / 3 - u32::from(r % 3 == 2))
+            }),
+            ("drop the upper half", |r| (r < 48).then_some(r)),
+            ("drop all", |_| None),
+        ];
+        for _round in 0..60 {
+            let (mut s, mut model) = (RowSet::default(), BTreeSet::new());
+            for _ in 0..rng.below(30) {
+                let start = rng.below(TOP);
+                let end = (start + rng.below(10)).min(TOP);
+                s.insert_range(start..end);
+                model.extend(start..end);
+                let row = rng.below(TOP);
+                s.remove(row);
+                model.remove(&row);
+            }
+            for (name, f) in maps {
+                let mapped = s.map(f);
+                let expected: BTreeSet<u32> = model.iter().filter_map(|&r| f(r)).collect();
+                agrees(&mapped, &expected, TOP + 4, name);
+            }
+        }
     }
 
     #[test]
