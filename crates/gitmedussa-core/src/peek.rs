@@ -90,6 +90,16 @@ struct Inbox {
 struct Shared {
     inbox: Mutex<Inbox>,
     wake: Condvar,
+    /// Test hooks: the next read panics; the origin of the repository the reader opened.
+    #[cfg(test)]
+    hooks: TestHooks,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct TestHooks {
+    panic_next_read: std::sync::atomic::AtomicBool,
+    opened_origin: Mutex<Option<RunOrigin>>,
 }
 
 impl Shared {
@@ -132,6 +142,8 @@ impl PeekReader {
                     cancel: None,
                 }),
                 wake: Condvar::new(),
+                #[cfg(test)]
+                hooks: TestHooks::default(),
             }),
             launch: Mutex::new(Some(Launch {
                 open: Box::new(open),
@@ -411,8 +423,53 @@ mod tests {
     use super::*;
     use crate::commit_object::CoAuthor;
     use crate::git::RunOrigin;
-    use crate::test_support::{make_repo, TempDir};
+    use crate::test_support::{git, make_repo, TempDir};
     use crate::Git;
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// A reader on a repository of one commit, its answers on a channel; the commit.
+    fn reader_on(dir: &TempDir) -> (PeekReader, mpsc::Receiver<PeekEvent>, ObjectId) {
+        let root = make_repo(&dir.path().join("r"), 1);
+        let head = ObjectId::from_hex(&git(&root, ["rev-parse", "HEAD"])).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let reader = PeekReader::new(
+            move || Git::start(None)?.open(&root),
+            move |event| tx.send(event).is_ok(),
+        );
+        (reader, rx, head)
+    }
+
+    #[test]
+    fn the_repository_the_reader_opens_runs_git_as_a_refresh_does() {
+        let dir = TempDir::new("peek-opened-origin");
+        let (reader, rx, head) = reader_on(&dir);
+        reader.request(head);
+        rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        let origin = *reader.shared.hooks.opened_origin.lock().unwrap();
+        assert_eq!(origin, Some(RunOrigin::Refresh));
+    }
+
+    #[test]
+    fn a_panic_answers_nothing_and_the_next_request_is_answered() {
+        let dir = TempDir::new("peek-panic");
+        let (reader, rx, head) = reader_on(&dir);
+        reader
+            .shared
+            .hooks
+            .panic_next_read
+            .store(true, Ordering::SeqCst);
+        reader.request(head);
+        assert!(
+            rx.recv_timeout(Duration::from_millis(500)).is_err(),
+            "the request that panicked is not answered"
+        );
+        let generation = reader.request(head);
+        let event = rx.recv_timeout(Duration::from_secs(20)).expect("answered");
+        assert_eq!(event.generation, generation);
+        assert!(matches!(event.answer, PeekAnswer::CoAuthors(_)));
+    }
 
     fn id(n: u32) -> ObjectId {
         let mut bytes = [0u8; 20];
