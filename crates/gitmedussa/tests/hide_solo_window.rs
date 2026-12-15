@@ -1,16 +1,13 @@
 //! Hiding and soloing in the main window: what the eye of the left panel, and the other places
 //! that offer it, do to the graph, and how the panel follows the graph.
 
-mod common;
+#[path = "diff_wiring_common/mod.rs"]
+mod worker;
 
-use common::*;
-use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, PanelView, Session, StartState,
-};
+use gitmedussa::{GraphView, MainView, PanelView};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
 use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext};
-use std::path::PathBuf;
-use std::rc::Rc;
+use worker::*;
 
 fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef {
     GitRef {
@@ -25,19 +22,20 @@ pub struct Rig {
     pub main: Entity<MainView>,
     pub graph: Entity<GraphView>,
     pub panel: Entity<PanelView>,
+    _loads: Loads,
 }
 
-/// A window on a 40-commit history with main (checked out), feature/a, origin/main and a tag.
+type Loads = futures::channel::mpsc::UnboundedSender<LoadEvent<gitmedussa_core::CommitBatch>>;
+
+/// A window on a 12-commit history with main (checked out, commit 0), feature/a (commit 5, a tip
+/// only it reaches), origin/main (commit 2) and the tag v1.0 (commit 9).
 pub fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
-    cx.update(gitmedussa::bind_graph_keys);
     cx.update(gitmedussa::bind_filter_keys);
     cx.update(gitmedussa::bind_text_input_keys);
     cx.update(gitmedussa::bind_main_keys);
     cx.update(gitmedussa::bind_menu_keys);
     cx.update(gitmedussa::bind_overlay_keys);
-    let (tx, session) = Session::injected();
-    // Commit 5 is a tip that only feature/a reaches; 0 is main, 2 is origin/main, 9 has the tag.
-    for event in history_from(
+    let mut events = history_from(
         &[
             &[1],
             &[2],
@@ -52,32 +50,25 @@ pub fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
             &[11],
             &[],
         ],
-        true,
-    ) {
-        tx.unbounded_send(event).unwrap();
-    }
-    tx.unbounded_send(LoadEvent::RefsKnown(vec![
+        false,
+    );
+    events.push(LoadEvent::RefsKnown(vec![
         git_ref(RefKind::LocalBranch, "main", 0, true),
         git_ref(RefKind::LocalBranch, "feature/a", 5, false),
         git_ref(RefKind::RemoteBranch, "origin/main", 2, false),
         git_ref(RefKind::Tag, "v1.0", 9, false),
-    ]))
-    .unwrap();
-    std::mem::forget(tx);
-    let window = common::open_now(cx, |cx| {
-        open_main_window_with_loader(
-            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
-            Some(session),
-            Rc::new(|_, _| Session::injected().1),
-            cx,
-        )
-    });
-    let main: Entity<MainView> = window.root(cx).expect("the window is open");
-    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
-    cx.run_until_parked();
-    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
-    let panel = main.read_with(cx, |m, _| m.left_panel().unwrap());
-    (Rig { main, graph, panel }, cx)
+    ]));
+    let (rig, cx) = worker::open_with(cx, events);
+    let panel = rig.main.read_with(cx, |m, _| m.left_panel().unwrap());
+    (
+        Rig {
+            main: rig.main,
+            graph: rig.graph,
+            panel,
+            _loads: rig.loads,
+        },
+        cx,
+    )
 }
 
 pub fn row_of(rig: &Rig, cx: &mut VisualTestContext, label: &str) -> usize {

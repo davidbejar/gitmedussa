@@ -116,6 +116,8 @@ pub struct CommitDetailsPanel {
     menu_mark: Option<usize>,
     /// The file row under the pointer: it shows the history icon.
     hovered_row: Option<usize>,
+    /// The branches and tags of the commit shown, and whether each is hidden in the graph.
+    labels: Vec<(GitRef, bool)>,
 }
 
 impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
@@ -139,6 +141,7 @@ impl CommitDetailsPanel {
             note: None,
             menu_mark: None,
             hovered_row: None,
+            labels: Vec::new(),
         }
     }
 
@@ -226,11 +229,16 @@ impl CommitDetailsPanel {
     /// Sets the labels of the commit shown: the branches and tags that point at it, each with
     /// whether it is hidden in the graph. Branch labels get a hide and a solo icon in the row
     /// under the message; tags get none.
-    pub fn set_labels(&mut self, _labels: Vec<(GitRef, bool)>, _cx: &mut Context<Self>) {}
+    pub fn set_labels(&mut self, labels: Vec<(GitRef, bool)>, cx: &mut Context<Self>) {
+        if self.labels != labels {
+            self.labels = labels;
+            cx.notify();
+        }
+    }
 
     /// The labels of the commit shown, with whether each is hidden.
     pub fn labels(&self) -> &[(GitRef, bool)] {
-        &[]
+        &self.labels
     }
 
     /// The scroll position of the file list (for tests).
