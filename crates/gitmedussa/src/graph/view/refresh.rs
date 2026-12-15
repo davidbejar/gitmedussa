@@ -204,9 +204,11 @@ impl GraphView {
         self.checking = None;
         self.check_task = None;
         self.drain_task = None;
+        let mut hidden_before = None;
         if let Some(mut old) = self.session.take() {
             // The hidden branches stay hidden in the new graph of the same repository.
             session.set_hidden(old.hidden().clone());
+            hidden_before = Some(old.hidden().clone());
             let kept = match self.selected {
                 Some(Selection::Commit(row)) => old.rows().commit(row).map(|c| (row, c.id)),
                 _ => None,
@@ -231,10 +233,15 @@ impl GraphView {
         self.refs_seen = session.refs_version();
         self.stashes_seen = session.stashes_version();
         self.stashes_epoch += 1;
+        // The new load's refs may have dropped a deleted branch from the hidden set.
+        let hidden_changed = hidden_before.is_some_and(|before| &before != session.hidden());
         self.session = Some(session);
         self.after_drain(cx);
         if self.session.as_ref().is_some_and(Session::is_open) {
             self.spawn_drain(cx);
+        }
+        if hidden_changed {
+            cx.emit(super::VisibilityChanged);
         }
         cx.emit(GraphEvent);
         cx.notify();
