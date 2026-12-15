@@ -105,8 +105,12 @@ impl HiddenRefs {
     }
 
     /// Hides every branch of `refs` but `keep`, and shows `keep`. A branch made later is not
-    /// among them: it is shown. True when the set changed.
+    /// among them: it is shown. True when the set changed. False, and nothing changes, when
+    /// `keep` is not a branch ([`HiddenRefs::can_hide`]).
     pub fn solo(&mut self, refs: &[GitRef], keep: &GitRef) -> bool {
+        if !HiddenRefs::can_hide(keep) {
+            return false;
+        }
         let mut names: Vec<(RefKind, String)> = refs
             .iter()
             .filter(|r| HiddenRefs::can_hide(r) && !(r.kind == keep.kind && r.name == keep.name))
