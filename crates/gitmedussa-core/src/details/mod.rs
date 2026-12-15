@@ -18,6 +18,24 @@
 //! A merge commit is compared with its first parent and a root commit with the empty tree: the
 //! caller passes `first_parent`, the worker never looks at the commit's other parents.
 //!
+//! # Comparing two commits
+//!
+//! [`DetailsWorker::request_compare`] asks for one diff from the tree of one commit to the tree
+//! of another ([`CompareRequest`]: the oldest and the newest, in the order the caller decided):
+//! the same `git diff-tree` runs as a commit's list, with the two ids. It takes the same slot as
+//! a commit's details, so either supersedes the other. Its replies:
+//!
+//! 1. [`DetailsReply::Ends`]: both ends' summary lines ([`CompareEnd`]: id, author, subject and
+//!    third parent, which for a stash is the commit of its untracked files), each read through
+//!    the reader, or why it could not be.
+//! 2. When the two trees are the same commit tree id, [`DetailsReply::NoDifferences`] at once,
+//!    without a run. Otherwise the list as for a commit ([`DetailsReply::Files`], then
+//!    [`DetailsReply::FilesFinal`] or a failure); an empty list is answered
+//!    [`DetailsReply::NoDifferences`] instead.
+//!
+//! Complete answers are kept in the same cache, under a key that tells a comparison from a
+//! commit's details.
+//!
 //! # Supersession: the generation rule
 //!
 //! Every request gets the next generation number. A newer request **supersedes** the current
