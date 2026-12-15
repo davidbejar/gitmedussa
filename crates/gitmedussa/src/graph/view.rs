@@ -78,15 +78,21 @@ pub enum Jump {
 /// The key that selects the first row of the graph besides Home: Cmd+Up on macOS, Ctrl+Home
 /// elsewhere (DES-0139). A function of the platform so that a test can read both.
 const fn first_row_key(mac: bool) -> &'static str {
-    let _ = mac;
-    "cmd-up"
+    if mac {
+        "cmd-up"
+    } else {
+        "ctrl-home"
+    }
 }
 
 /// The key that selects the last row of the graph besides End: Cmd+Down on macOS, Ctrl+End
 /// elsewhere (DES-0139).
 const fn last_row_key(mac: bool) -> &'static str {
-    let _ = mac;
-    "cmd-down"
+    if mac {
+        "cmd-down"
+    } else {
+        "ctrl-end"
+    }
 }
 
 const FIRST_ROW_KEY: &str = first_row_key(cfg!(target_os = "macos"));
@@ -2256,13 +2262,11 @@ mod row_key_tests {
     }
 
     #[test]
-    fn every_platform_spelling_parses_and_none_repeats_a_plain_key() {
+    fn every_platform_spelling_parses_and_carries_a_modifier() {
         for mac in [true, false] {
             for key in [first_row_key(mac), last_row_key(mac)] {
                 let stroke = Keystroke::parse(key).unwrap_or_else(|e| panic!("{key}: {e}"));
                 assert!(stroke.modifiers.modified(), "{key} has a modifier");
-                assert_ne!(stroke.key, "home");
-                assert_ne!(stroke.key, "end");
             }
         }
     }
