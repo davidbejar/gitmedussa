@@ -175,3 +175,117 @@ fn every_selected_commit_is_washed_in_the_one_column_graph(cx: &mut TestAppConte
     assert!(cx.debug_bounds("narrow-row-5-selected").is_some());
     assert!(cx.debug_bounds("narrow-row-3-selected").is_none());
 }
+
+#[gpui::test]
+fn the_one_column_graph_asks_for_the_comparison_from_the_lower_row_to_the_higher(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    // A diff open puts the graph in its one column.
+    click(cx, "graph-row-2");
+    let generation = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.generation))
+        .expect("a commit is shown");
+    rig.details_reply(cx, generation, DetailsReply::FilesFinal(files(true)));
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\nb\n", "a\nB\n"));
+    assert!(drawn(cx, "graph-narrow"), "the one-column graph is shown");
+    cmd_click(cx, "narrow-row-7");
+    assert_eq!(
+        compares(&rig).last().map(|(_, r)| *r),
+        Some(CompareRequest {
+            oldest: oid(7),
+            newest: oid(2),
+        })
+    );
+    // An end above the newest moves the newest end, wherever it is clicked from.
+    cmd_click(cx, "narrow-row-0");
+    assert_eq!(
+        compares(&rig).last().map(|(_, r)| *r),
+        Some(CompareRequest {
+            oldest: oid(7),
+            newest: oid(0),
+        })
+    );
+}
+
+/// Twelve commits: `main` is the even ones and every one from 6 on, `feature` the odd commits
+/// 1, 3 and 5, forking from commit 6. Hiding `feature` leaves main's commits 0, 2, 4 at rows 0,
+/// 1, 2 and commit `k >= 6` at row `k - 3`. A work tree, so the uncommitted row is shown too.
+fn forked() -> Vec<gitmedussa_core::LoadEvent<gitmedussa_core::CommitBatch>> {
+    use gitmedussa_core::{CommitBatchBuilder, CommitGraph, CommitView, LoadEvent};
+    const TOTAL: u32 = 12;
+    let feature = |k: u32| k % 2 == 1 && k < 6;
+    let mut b = CommitBatchBuilder::new();
+    for k in 0..TOTAL {
+        let parent = match k {
+            k if k + 1 >= TOTAL => None,
+            k if feature(k) => Some((k + 2).min(6)),
+            k if feature(k + 1) => Some(k + 2),
+            k => Some(k + 1),
+        };
+        let parents: Vec<_> = parent.map(oid).into_iter().collect();
+        let subject = format!("Commit number {k}");
+        b.push(CommitView {
+            id: oid(k),
+            parents: &parents,
+            author_name: "Ada Lovelace",
+            author_email: "ada@example.org",
+            author_time: 1_700_000_000 - i64::from(k) * 3600,
+            author_utc_offset_minutes: 0,
+            subject: &subject,
+        });
+    }
+    vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(b.take_batch()),
+        LoadEvent::RefsKnown(vec![branch("main", 0, true), branch("feature", 1, false)]),
+        LoadEvent::Finished {
+            total: TOTAL,
+            stashes_unresolved: false,
+        },
+    ]
+}
+
+#[gpui::test]
+fn with_a_branch_hidden_the_ends_are_the_commits_of_the_rows_shown(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, forked());
+    assert!(drawn(cx, "wip-row"), "the uncommitted row shifts the list");
+    let hidden = rig
+        .graph
+        .update(cx, |g, cx| g.hide(&branch("feature", 1, false), cx));
+    assert!(hidden);
+    cx.run_until_parked();
+    // Shown rows 1 and 4 are commits 2 and 7.
+    click(cx, "graph-row-1");
+    cmd_click(cx, "graph-row-4");
+    assert_eq!(
+        compares(&rig).last().map(|(_, r)| *r),
+        Some(CompareRequest {
+            oldest: oid(7),
+            newest: oid(2),
+        })
+    );
+    assert_eq!(shown_comparison(&rig, cx), Some((2, oid(7), oid(2))));
+}
+
+#[gpui::test]
+fn a_file_of_a_comparison_is_read_from_the_blobs_its_list_gives(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    cmd_click(cx, "graph-row-5");
+    let (generation, _) = compares(&rig)[0];
+    rig.details_reply(cx, generation, DetailsReply::FilesFinal(files(true)));
+    // The modified file: the oldest end's blob, then the newest end's.
+    click(cx, "details-row-0");
+    let request = rig.log().last_file().1;
+    assert_eq!(
+        (request.old_blob, request.new_blob),
+        (Some(blob('1')), Some(blob('2')))
+    );
+    // The added file: nothing on the old side.
+    click(cx, "details-row-1");
+    let request = rig.log().last_file().1;
+    assert_eq!((request.old_blob, request.new_blob), (None, Some(blob('3'))));
+}
