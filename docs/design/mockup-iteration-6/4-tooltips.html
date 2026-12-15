@@ -8,8 +8,11 @@
 // box, with its 8 x 4 pt padding.
 const v = new URLSearchParams(location.search).get("v") || "A";
 const initialsOf = (n) => n.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-const colourOf = (n) => { let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AVATARS[h % AVATARS.length]; };
-const discFor = (name, size, font) => `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${colourOf(name)};color:#fff;font-size:${font}px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">${initialsOf(name)}</div>`;
+// A person of the sample keeps the avatar colour the graph gives them; other names (the AI
+// co-authors) get one from a hash of the name.
+const person = (n) => Object.entries(PEOPLE).find(([, p]) => p.name === n);
+const colourOf = (n) => { const p = person(n); if (p) return AVATARS[p[1].av]; let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AVATARS[h % AVATARS.length]; };
+const discFor = (name, size, font) => `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${colourOf(name)};color:#fff;font-size:${font}px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">${person(name) ? person(name)[0] : initialsOf(name)}</div>`;
 function tipBox(x, y, inner) {
   return `<div class="abs" style="left:${x}px;top:${y}px;max-width:480px;padding:${v === "B" ? "4px 8px" : "7px 9px"};border-radius:6px;background:${T.toolbar};border:1px solid ${T.border};font-size:12px;line-height:17px;color:${T.text};white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,.3)">${inner}</div>`;
 }

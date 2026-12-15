@@ -23,8 +23,11 @@ Sonnet 5". All icons are our own drawings.
   `shell/commit_details/tooltip.rs`, and the status bar in `shell/status_bar.rs`. The history
   screen is in `history/list.rs` and `history/file_view/`, and the dividers in
   `shell/divider/handle.rs` and `graph/view/edges.rs`.
-- **Text** is set in the system font (SF Pro on the Mac) and in Menlo, as the application uses
-  them on the Mac.
+- **Text** is set in the system font and in Menlo. The application sets no UI font, so GPUI's
+  default applies: `.SystemUIFont`, which is SF Pro on the Mac (`crates/gpui/src/style.rs:490` at
+  the pinned revision `0b8d056`). The monospace font is `theme.rs` `MONO`.
+- **Rasterising** is Chrome's, not GPUI's. Edges and the smoothing of text can differ by a pixel
+  from the application.
 - **100 %** pictures have one pixel per point, as on a Windows screen at 100 %. **200 %** pictures
   are rendered at a device scale of 2, as on a Retina Mac. **Zoom** pictures enlarge a 100 %
   render without smoothing. In them, each square is one screen pixel, which shows what survives at

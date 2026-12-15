@@ -489,16 +489,16 @@ function detailsPanel(w, h, opts = {}) {
   s += `<div class="abs" style="left:16px;top:${y}px;width:${w - 32}px;padding:12px 14px;border-radius:8px;background:${T.leftPanel};border:1px solid ${T.border}">
     <div style="font-size:14px;font-weight:600;line-height:1.45">${esc(c.s)}</div>
     ${c.id === "a1" ? `<div style="margin-top:8px;font-size:12.5px;line-height:1.55;color:${T.body}">A hidden branch keeps its row in the left panel, drawn dimmed, so that it can be shown again.<br><br>Co-authored-by: Claude Opus 5.5</div>` : ""}</div>`;
-  y += 150;
+  y += c.id === "a1" ? 150 : 62;
   const g = (l, v) => `<div style="display:flex;gap:12px;align-items:baseline"><div style="width:64px;text-align:right;color:${T.muted}">${l}</div><div>${v}</div></div>`;
-  s += `<div class="abs" style="left:16px;top:${y + 14}px;display:flex;flex-direction:column;gap:8px;font-size:12px">${g("Commit", `<span class="mono" style="font-size:11px">${c.sha}e2a07f51c9d3b8846a1f0c27de5</span>`)}${g("Parent", `<span class="mono" style="font-size:11.5px;color:${T.link};padding:1px 6px;border:1px solid ${T.border};border-radius:5px">9e1f4b8</span>`)}${g("Author", who.name)}${g("Date", "15 December 2026, 10:41")}</div>`;
+  s += `<div class="abs" style="left:16px;top:${y + 14}px;display:flex;flex-direction:column;gap:8px;font-size:12px">${g("Commit", `<span class="mono" style="font-size:11px">${c.sha}e2a07f51c9d3b8846a1f0c27de5</span>`)}${g("Parent", `<span class="mono" style="font-size:11.5px;color:${T.link};padding:1px 6px;border:1px solid ${T.border};border-radius:5px">${COMMITS.find((x) => x.id === c.p[0]).sha}</span>`)}${g("Author", who.name)}${g("Date", { a1: "15 December 2026, 10:41", a9: "14 December 2026, 16:05" }[c.id] || "15 December 2026")}</div>`;
   y += 14 + 4 * 24 + 14;
-  s += `<div class="abs" style="left:0;top:${y}px;width:${w}px;padding:10px 16px;border-top:1px solid ${T.border};border-bottom:1px solid ${T.border};font-size:12px;display:flex;gap:14px"><span><span style="color:${T.added}">●</span> 1 added</span><span><span style="color:${T.modified}">●</span> 3 modified</span><span><span style="color:${T.deleted}">●</span> 0 deleted</span></div>`;
-  y += 38; s += filesHeading(w, y);
-  const files = ["src/panel/branch_rows.rs", "src/panel/icons.rs", "src/graph/rows.rs", "src/graph/hidden.rs"];
+  s += `<div class="abs" style="left:0;top:${y}px;width:${w}px;padding:10px 16px;border-top:1px solid ${T.border};border-bottom:1px solid ${T.border};font-size:12px;display:flex;gap:14px"><span><span style="color:${T.added}">●</span> ${c.id === "a1" ? 1 : 0} added</span><span><span style="color:${T.modified}">●</span> ${c.id === "a1" ? 3 : 2} modified</span><span><span style="color:${T.deleted}">●</span> 0 deleted</span></div>`;
+  y += 38; s += filesHeading(w, y, c.id === "a1" ? 4 : 2);
+  const files = c.id === "a1" ? ["src/panel/branch_rows.rs", "src/panel/icons.rs", "src/graph/rows.rs", "src/graph/hidden.rs"] : ["src/blame/gutter.rs", "src/blame/limits.rs"];
   files.forEach((f, i) => {
     const parts = f.split("/");
-    s += `<div class="abs" style="left:0;top:${y + 36 + i * 28}px;width:${w}px;height:28px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:12.5px"><span style="color:${i === 3 ? T.added : T.modified}">●</span><span class="trunc"><span style="color:${T.muted}">${parts.slice(0, -1).join("/")}/</span>${parts[parts.length - 1]}</span></div>`;
+    s += `<div class="abs" style="left:0;top:${y + 36 + i * 28}px;width:${w}px;height:28px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:12.5px"><span style="color:${i === 3 && c.id === "a1" ? T.added : T.modified}">●</span><span class="trunc"><span style="color:${T.muted}">${parts.slice(0, -1).join("/")}/</span>${parts[parts.length - 1]}</span></div>`;
   });
   s += `</div>`;
   return s;
@@ -531,8 +531,8 @@ function paneHandleLine(edgeX, paneOnLeft, kind, h) {
 }
 
 // The heading of the details panel's file list (shell/commit_details/view.rs ~233): 36 high.
-function filesHeading(w, y) {
-  return `<div class="abs" style="left:0;top:${y}px;width:${w}px;height:36px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:${T.muted}"><span>4 files</span><span style="display:flex;gap:2px;padding:2px;border-radius:7px;background:${T.leftPanel};font-size:11px"><span style="padding:3px 8px;border-radius:5px;background:${T.chip};color:${T.text}">Path</span><span style="padding:3px 8px">Tree</span></span></div>`;
+function filesHeading(w, y, n = 4) {
+  return `<div class="abs" style="left:0;top:${y}px;width:${w}px;height:36px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:${T.muted}"><span>${n} files</span><span style="display:flex;gap:2px;padding:2px;border-radius:7px;background:${T.leftPanel};font-size:11px"><span style="padding:3px 8px;border-radius:5px;background:${T.chip};color:${T.text}">Path</span><span style="padding:3px 8px">Tree</span></span></div>`;
 }
 
 // ---------------------------------------------------------------- the file history screen (history/)
