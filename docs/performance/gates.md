@@ -164,6 +164,7 @@ analysis tests check that gates, verdict and every other figure are the same wit
 | Change on disk to the view, idle processor use, ahead and behind time | iteration 3 | The maintainer's decision of 2026-12-06. About 200 ms of the change-to-view time is the watcher's deliberate quiet period. |
 | Search time, memory with three tabs, first rows with three restored tabs | iteration 4 | The maintainer's decision of 2026-12-10. Search time is paced by the frames, and the three-tab memory moves with the window-buffer level. |
 | File history and blame times, idle memory with the history open | iteration 5 | The maintainer's decision 13 of 2026-12-11. |
+| Hide, solo and show all times, idle memory with a branch soloed, lane-colour lookup of the blamed commits | iteration 6 | The maintainer's decision for iteration 6: the three gates stay as they are. |
 | Window buffer (IOSurface) memory beside the idle footprint | iteration 5 | The maintainer's decision 12. It explains two idle levels; it does not measure the program. |
 | The refs data set (500 branches, 500 tags, two remotes, 5 stashes) | iteration 3 | The maintainer's decision of 2026-12-06: the gates keep running on the plain data set. |
 

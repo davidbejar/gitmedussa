@@ -347,6 +347,93 @@ class GateHistory(Rig):
         self.assertIn("| NOT MEASURABLE YET |", row)
 
 
+def hide_section(**over):
+    section = {
+        "id": "hide_solo", "status": "RECORDED", "branch": "feature/gm-13670-palette", "rows_total": 100000,
+        "rows_after_hide": 99965, "rows_after_solo": 99100, "rows_removed": 35,
+        "steps": {
+            "hide": {"frame_ms": stat(22.0, 18.0, 60.0, n=15), "call_ms": stat(11.0, 9.0, 14.0, n=15)},
+            "solo": {"frame_ms": stat(27.0, 20.0, 70.0, n=15), "call_ms": stat(13.0, 10.0, 16.0, n=15)},
+            "show_all_after_hide": {"frame_ms": stat(20.0, 17.0, 33.0, n=15), "call_ms": stat(10.0, 9.0, 12.0, n=15)},
+            "show_all_after_solo": {"frame_ms": stat(32.0, 25.0, 45.0, n=15), "call_ms": stat(16.0, 12.0, 19.0, n=15)},
+        },
+        "memory": {"footprint_bytes": stat(81.0e6, 80.0e6, 82.0e6, n=3), "rows_shown": 99100, "hidden_branches": 550},
+    }
+    section.update(over)
+    return section
+
+
+class IterationSix(Rig):
+    def test_the_label_of_iteration_six_and_its_fix_round_are_known(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z")
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z")
+        runs = rt.load_runs(self.root)
+        self.assertEqual([rt.row_label(r) for r in runs], ["0.6.0 (iteration 6)", "0.6.1 (iteration 6 fix round)"])
+
+    def test_the_hide_table_shows_the_median_and_the_worst_of_each_step(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z",
+                  extra={"recorded": {"hide_solo": hide_section()}})
+        row = [l for l in rt.hide_table(rt.load_runs(self.root)).splitlines() if "0.6.0" in l][0]
+        for cell in ("22.0", "60.0", "27.0", "70.0", "20.0", "33.0", "32.0", "45.0"):
+            self.assertIn(cell, row)
+        header = rt.hide_table(rt.load_runs(self.root)).splitlines()[0]
+        for words in ("Hide", "Solo", "Show all"):
+            self.assertIn(words, header)
+
+    def test_the_hide_table_has_a_dash_for_a_run_from_before_the_figure_existed(self):
+        write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z")
+        row = [l for l in rt.hide_table(rt.load_runs(self.root)).splitlines() if "0.5.1" in l][0]
+        self.assertIn("| - |", row)
+        self.assertNotRegex(row, r"\b0\.0\b")
+
+    def test_the_hide_memory_and_rows_are_in_the_table_and_a_missing_memory_is_a_dash(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z",
+                  extra={"recorded": {"hide_solo": hide_section()}})
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"recorded": {"hide_solo": hide_section(memory=None)}})
+        lines = rt.hide_memory_table(rt.load_runs(self.root)).splitlines()
+        first = [l for l in lines if "0.6.0" in l][0]
+        second = [l for l in lines if "0.6.1" in l][0]
+        for cell in ("81.0", "99,100", "100,000", "feature/gm-13670-palette"):
+            self.assertIn(cell, first)
+        self.assertIn("| - |", second)
+
+    def test_a_section_that_was_not_measured_is_a_dash_not_a_figure(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z",
+                  extra={"recorded": {"hide_solo": {"id": "hide_solo", "status": "NOT MEASURED", "steps": None, "memory": None}}})
+        runs = rt.load_runs(self.root)
+        self.assertIn("| - |", [l for l in rt.hide_table(runs).splitlines() if "0.6.0" in l][0])
+        self.assertIn("| - |", [l for l in rt.hide_memory_table(runs).splitlines() if "0.6.0" in l][0])
+
+    def test_the_history_table_has_a_column_for_the_lane_colour_lookup_and_a_dash_without_it(self):
+        history = {"status": "RECORDED", "times": dict((k, stat(10.0)) for k in
+                   ("first_entry_ms", "list_complete_ms", "text_ms", "first_blame_ms", "blame_complete_ms")),
+                   "memory": {"footprint_bytes": stat(95.0e6)}}
+        write_run(self.root, "iteration-5-fixes", 1, "20261213T000406Z", "2026-12-13T00:04:06Z",
+                  extra={"recorded": {"history": history}})
+        with_lane = dict(history, lane_lookup={"ms": stat(3.0, 2.0, 4.0, n=3), "commits": 2040, "found": 2040, "rows": 100000})
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z",
+                  extra={"recorded": {"history": with_lane}})
+        lines = rt.history_table(rt.load_runs(self.root)).splitlines()
+        self.assertIn("Lane-colour lookup", lines[0])
+        self.assertIn("3.0 (2.0 to 4.0)", [l for l in lines if "0.6.0" in l][0])
+        self.assertTrue([l for l in lines if "0.5.1" in l][0].rstrip(" |").endswith("-"))
+
+    def test_the_window_buffer_table_has_a_group_for_the_idle_run_with_a_branch_soloed(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z", extra={"window_buffers": {"runs": [
+            {"name": "hide-solo-01", "scenario": "hide-solo", "footprint_bytes": 81.0e6, "iosurface_bytes": 33292288,
+             "drawables": 2, "level": "low"}]}})
+        table = rt.window_buffer_table(rt.load_runs(self.root))
+        self.assertIn("branch soloed", table)
+
+    def test_the_page_has_the_section_with_its_tables(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z",
+                  extra={"recorded": {"hide_solo": hide_section()}})
+        text = rt.render_page(rt.load_runs(self.root))
+        self.assertIn("Hide, solo and show all", text)
+        self.assertIn("Recorded and never gated; from iteration 6", text)
+
+
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
 class CommittedResults(unittest.TestCase):
     """The tables are only worth having if they agree with the files they are made from."""

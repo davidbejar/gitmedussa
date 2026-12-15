@@ -273,17 +273,45 @@ Recorded and never gated; from iteration 4. Search time is paced by the frames (
 
 Recorded and never gated; from iteration 5. The long file `src/graph/layout.rs` (4,985 lines, 2,040 commits). The first blame result includes a deliberate 200 ms wait before blame starts. The blame runs alone, after the history list is complete.
 
-| Run | Date | First history entry (ms) | Full history list (ms) | Text of the file (ms) | First blame result (ms) | Complete blame (ms) | Idle with history open: median (min to max), MB |
-|---|---|---|---|---|---|---|---|
-| [Iteration 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md) | 2026-12-04 | - | - | - | - | - | - |
-| [Iteration 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md) | 2026-12-05 | - | - | - | - | - | - |
-| [Iteration 2 fix round, attempt 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | 2026-12-05 | - | - | - | - | - | - |
-| [Iteration 2 fix round, attempt 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | 2026-12-05 | - | - | - | - | - | - |
-| [0.3.0 (iteration 3)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md) | 2026-12-09 | - | - | - | - | - | - |
-| [0.4.0 (iteration 4)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md) | 2026-12-10 | - | - | - | - | - | - |
-| [0.4.1 (iteration 4 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | 2026-12-11 | - | - | - | - | - | - |
-| [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | 51.0 | 382.5 | 51.7 | 333.8 | 1219.1 | 103.3 (102.9 to 106.7) |
-| [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 52.1 | 388.2 | 51.6 | 322.9 | 1223.4 | 100.5 (100.3 to 103.7) |
+| Run | Date | First history entry (ms) | Full history list (ms) | Text of the file (ms) | First blame result (ms) | Complete blame (ms) | Idle with history open: median (min to max), MB | Lane-colour lookup of the blamed commits: median (min to max), ms |
+|---|---|---|---|---|---|---|---|---|
+| [Iteration 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md) | 2026-12-04 | - | - | - | - | - | - | - |
+| [Iteration 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md) | 2026-12-05 | - | - | - | - | - | - | - |
+| [Iteration 2 fix round, attempt 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | 2026-12-05 | - | - | - | - | - | - | - |
+| [Iteration 2 fix round, attempt 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | 2026-12-05 | - | - | - | - | - | - | - |
+| [0.3.0 (iteration 3)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md) | 2026-12-09 | - | - | - | - | - | - | - |
+| [0.4.0 (iteration 4)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md) | 2026-12-10 | - | - | - | - | - | - | - |
+| [0.4.1 (iteration 4 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | 2026-12-11 | - | - | - | - | - | - | - |
+| [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | 51.0 | 382.5 | 51.7 | 333.8 | 1219.1 | 103.3 (102.9 to 106.7) | - |
+| [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 52.1 | 388.2 | 51.6 | 322.9 | 1223.4 | 100.5 (100.3 to 103.7) | - |
+
+## Hide, solo and show all
+
+Recorded and never gated; from iteration 6. One local branch of the 100,000-commit dataset (the one whose hide removes the most rows), each step timed from the call to the end of the next frame presented with the new rows. Few rows leave the graph: most commits are reached by `HEAD` or a tag, which stay shown, so the figures are the cost of working out the rows shown again.
+
+| Run | Date | Hide: median (min to max), ms | Solo: median (min to max), ms | Show all after a hide: median (min to max), ms | Show all after a solo: median (min to max), ms |
+|---|---|---|---|---|---|
+| [Iteration 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md) | 2026-12-04 | - | - | - | - |
+| [Iteration 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md) | 2026-12-05 | - | - | - | - |
+| [Iteration 2 fix round, attempt 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | 2026-12-05 | - | - | - | - |
+| [Iteration 2 fix round, attempt 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | 2026-12-05 | - | - | - | - |
+| [0.3.0 (iteration 3)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md) | 2026-12-09 | - | - | - | - |
+| [0.4.0 (iteration 4)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md) | 2026-12-10 | - | - | - | - |
+| [0.4.1 (iteration 4 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | 2026-12-11 | - | - | - | - |
+| [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | - | - | - | - |
+| [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | - | - | - | - |
+
+| Run | Date | Branch | Rows removed by its hide | Rows shown, a branch soloed | Rows in all | Idle with a branch soloed: median (min to max), MB |
+|---|---|---|---|---|---|---|
+| [Iteration 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md) | 2026-12-04 | - | - | - | - | - |
+| [Iteration 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md) | 2026-12-05 | - | - | - | - | - |
+| [Iteration 2 fix round, attempt 1](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | 2026-12-05 | - | - | - | - | - |
+| [Iteration 2 fix round, attempt 2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | 2026-12-05 | - | - | - | - | - |
+| [0.3.0 (iteration 3)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md) | 2026-12-09 | - | - | - | - | - |
+| [0.4.0 (iteration 4)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md) | 2026-12-10 | - | - | - | - | - |
+| [0.4.1 (iteration 4 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | 2026-12-11 | - | - | - | - | - |
+| [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | - | - | - | - | - |
+| [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | - | - | - | - | - |
 
 ## Window buffers
 
