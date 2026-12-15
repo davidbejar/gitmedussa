@@ -8,7 +8,7 @@ use crate::store::batch::{CommitBatch, NO_AUTHOR};
 use crate::store::matchset::MatchSet;
 use crate::store::needle::Needle;
 use crate::store::table::CommitTable;
-use crate::store::visible::ShownRows;
+use crate::store::visible::{ShownRows, VisibleRows};
 
 /// Rows [`CommitSearch::advance_within`] looks at between two looks at the clock.
 const STEP_ROWS: usize = 512;
@@ -54,7 +54,9 @@ impl Advance {
 ///
 /// # Driving it
 ///
-/// The search holds no borrow of the table: every call that reads rows is given `&CommitTable`.
+/// The search holds no borrow of the table: every call that reads rows is given the rows, a
+/// `&CommitTable` or the [`ShownRows`] of a graph that hides branches (hidden commits never match;
+/// the rows of the results stay table rows).
 /// The owner calls [`advance_within`](CommitSearch::advance_within) (or
 /// [`advance`](CommitSearch::advance) with a row budget) once per frame while
 /// [`is_caught_up`](CommitSearch::is_caught_up) is false, and asks for the results while painting.
@@ -94,8 +96,9 @@ impl Advance {
 #[derive(Debug, Default)]
 pub struct CommitSearch {
     needle: Option<Needle>,
-    /// The identity of the table the results are about; 0 before the first look.
-    table: u64,
+    /// The identity of the rows the results are about (the table's and the index's, see
+    /// [`ShownRows::identity`]); 0 before the first look.
+    table: (u64, u64),
     /// Rows `0..scanned` are looked at.
     scanned: RowIndex,
     hits: MatchSet,
@@ -193,7 +196,7 @@ impl CommitSearch {
     /// Drops the results and starts again with the same query. The search notices a new table by
     /// itself; this is for a caller that wants to start again on the same table.
     pub fn restart(&mut self) {
-        self.table = 0;
+        self.table = (0, 0);
         self.scanned = 0;
         self.hits.clear();
         self.authors.tested = 0;
@@ -208,6 +211,7 @@ impl CommitSearch {
     pub fn advance<'a>(&mut self, rows: impl Into<ShownRows<'a>>, max_rows: usize) -> Advance {
         let rows = rows.into();
         let table = rows.table();
+        let shown = rows.visible();
         let mut done = Advance::default();
         let CommitSearch {
             needle: Some(needle),
@@ -219,8 +223,8 @@ impl CommitSearch {
         else {
             return done;
         };
-        if *searched != table.id() {
-            *searched = table.id();
+        if *searched != rows.identity() {
+            *searched = rows.identity();
             *scanned = 0;
             hits.clear();
             *authors = AuthorHits::default();
@@ -248,7 +252,15 @@ impl CommitSearch {
             if rows == 0 {
                 break;
             }
-            scan(needle, authors, hits, batch, first..first + rows, *scanned);
+            scan(
+                needle,
+                authors,
+                hits,
+                batch,
+                first..first + rows,
+                *scanned,
+                shown,
+            );
             *scanned += rows as RowIndex;
             done.rows += rows as u32;
             budget -= rows;
@@ -289,8 +301,9 @@ impl CommitSearch {
     /// True when every row of `table` has been looked at, or there is no query. Rows appended to
     /// the table later make it false again.
     pub fn is_caught_up<'a>(&self, rows: impl Into<ShownRows<'a>>) -> bool {
-        let table = rows.into().table();
-        self.needle.is_none() || (self.table == table.id() && self.scanned >= table.row_count())
+        let rows = rows.into();
+        self.needle.is_none()
+            || (self.table == rows.identity() && self.scanned >= rows.table().row_count())
     }
 
     /// The rows looked at so far: every row below this one is known to match or not.
@@ -367,6 +380,7 @@ fn scan(
     batch: &CommitBatch,
     range: std::ops::Range<usize>,
     base: RowIndex,
+    shown: Option<&VisibleRows>,
 ) {
     let count = range.len() as RowIndex;
     hits.reserve_rows(base + count);
@@ -389,6 +403,10 @@ fn scan(
                 hits.insert(at);
             }
         }
+    }
+    if let Some(shown) = shown {
+        // A hidden commit is no match: it is not in the graph.
+        hits.mask(base, base + count, |word| shown.word(word));
     }
     hits.seal(base, base + count);
 }

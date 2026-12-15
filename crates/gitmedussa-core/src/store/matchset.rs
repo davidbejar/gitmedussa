@@ -53,6 +53,19 @@ impl MatchSet {
         }
     }
 
+    /// Keeps only the matches among the rows `from..to` whose bit is set in `keep(word)`, the
+    /// bits of word `word` (rows `64 * word ..`). Call it before [`MatchSet::seal`] for the rows.
+    pub(super) fn mask(&mut self, from: RowIndex, to: RowIndex, keep: impl Fn(usize) -> u64) {
+        if to <= from {
+            return;
+        }
+        for word in (from / 64) as usize..=((to - 1) / 64) as usize {
+            if let Some(bits) = self.words.get_mut(word) {
+                *bits &= keep(word);
+            }
+        }
+    }
+
     /// Recomputes the counts for the rows `from..to`, which were just added (rows before `from`
     /// are sealed already, and no row at or after `to` is set).
     pub(super) fn seal(&mut self, from: RowIndex, to: RowIndex) {
