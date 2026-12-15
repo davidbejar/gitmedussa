@@ -129,7 +129,7 @@ impl Shown {
                 };
             }
             // The replies of a comparison: this view of one commit never asks for one.
-            DetailsReply::Ends(_) | DetailsReply::NoDifferences => {}
+            DetailsReply::Ends(_) | DetailsReply::NoDifferences => return false,
         }
         true
     }
