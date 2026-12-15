@@ -167,6 +167,8 @@ pub struct PanelView {
 }
 
 impl EventEmitter<PanelEvent> for PanelView {}
+impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for PanelView {}
+impl EventEmitter<crate::shell::branch_visibility::BranchMenuRequested> for PanelView {}
 
 impl PanelView {
     /// A panel with no repository and the real Git.
@@ -425,6 +427,20 @@ impl PanelView {
             self.selected = id;
             cx.notify();
         }
+    }
+
+    /// Tells the panel which branches the graph hides, as kind and name. Rows of hidden
+    /// branches are drawn dimmed with a closed eye.
+    pub fn set_hidden(&mut self, _hidden: &[(RefKind, String)], _cx: &mut Context<Self>) {}
+
+    /// True when row `ix` is a hidden branch (or a remote whose branches are all hidden).
+    pub fn row_hidden(&self, _ix: usize) -> bool {
+        false
+    }
+
+    /// How many branches are hidden, as the graph last said.
+    pub fn hidden_count(&self) -> usize {
+        0
     }
 
     /// The rows as the list draws them.

@@ -365,6 +365,49 @@ const REPO: &[Op] = &[
     L(18., 21.),
 ];
 
+/// An open eye: the branch is shown ("Show all", and the hover of a row that can be hidden).
+const EYE: &[Op] = &[
+    M(2., 12.),
+    C(5., 7., 8.5, 5.5, 12., 5.5),
+    C(15.5, 5.5, 19., 7., 22., 12.),
+    C(19., 17., 15.5, 18.5, 12., 18.5),
+    C(8.5, 18.5, 5., 17., 2., 12.),
+    Z,
+    Circle(12., 12., 3.),
+];
+/// A closed eye: a lid with three lashes. The branch is hidden.
+const EYE_CLOSED: &[Op] = &[
+    M(2.5, 10.),
+    C(5.5, 15., 8.5, 16.5, 12., 16.5),
+    C(15.5, 16.5, 18.5, 15., 21.5, 10.),
+    M(6.2, 14.6),
+    L(4.4, 17.4),
+    M(12., 16.5),
+    L(12., 19.8),
+    M(17.8, 14.6),
+    L(19.6, 17.4),
+];
+/// A viewfinder: four corners round a dot. Show this branch alone.
+const SOLO: &[Op] = &[
+    M(3., 8.),
+    L(3., 4.5),
+    Q(3., 3., 4.5, 3.),
+    L(8., 3.),
+    M(16., 3.),
+    L(19.5, 3.),
+    Q(21., 3., 21., 4.5),
+    L(21., 8.),
+    M(21., 16.),
+    L(21., 19.5),
+    Q(21., 21., 19.5, 21.),
+    L(16., 21.),
+    M(8., 21.),
+    L(4.5, 21.),
+    Q(3., 21., 3., 19.5),
+    L(3., 16.),
+    Circle(12., 12., 3.),
+];
+
 /// Which icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -428,12 +471,18 @@ pub enum Icon {
     SidebarLeft,
     /// A window with a side bar near its right edge: the right panel's collapse control.
     SidebarRight,
+    /// An open eye: a branch that is shown, and "Show all".
+    Eye,
+    /// A closed eye: a branch that is hidden.
+    EyeClosed,
+    /// A viewfinder: solo, show this branch alone.
+    Solo,
 }
 
 impl Icon {
     /// Every icon, for the tests.
     #[cfg(test)]
-    pub(crate) const ALL: [Icon; 30] = [
+    pub(crate) const ALL: [Icon; 33] = [
         Icon::ChevronDown,
         Icon::ChevronRight,
         Icon::ChevronLeft,
@@ -464,6 +513,9 @@ impl Icon {
         Icon::Rename,
         Icon::SidebarLeft,
         Icon::SidebarRight,
+        Icon::Eye,
+        Icon::EyeClosed,
+        Icon::Solo,
     ];
 }
 
@@ -500,6 +552,9 @@ impl Icon {
             Icon::Rename => RENAME,
             Icon::SidebarLeft => SIDEBAR_LEFT,
             Icon::SidebarRight => SIDEBAR_RIGHT,
+            Icon::Eye => EYE,
+            Icon::EyeClosed => EYE_CLOSED,
+            Icon::Solo => SOLO,
         }
     }
 }
@@ -925,7 +980,11 @@ mod tests {
         // 90 icons in view, drawn frame after frame (a tall branch list with chevrons).
         let frame = || {
             for i in 0..90 {
-                icon_path(Icon::ALL[i % 30], bounds_at(0., 20. * i as f32, 14.), 1.8);
+                icon_path(
+                    Icon::ALL[i % Icon::ALL.len()],
+                    bounds_at(0., 20. * i as f32, 14.),
+                    1.8,
+                );
             }
         };
         frame();
