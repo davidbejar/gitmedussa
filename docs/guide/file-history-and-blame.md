@@ -31,8 +31,9 @@ There are four ways, all from a file listed in the details panel:
 | Right-click the file, then **File history** | The Diff view |
 | Right-click the file, then **File blame** | The File view, with blame on |
 
-The clock icon is shown on the files of a commit and on the **Staged** and **Unstaged** lists of
-the uncommitted changes. Stash files and new files (untracked, or staged but not in the checked-out commit) have
+The clock icon is shown on the files of a commit, of a comparison of several commits and on the
+**Staged** and **Unstaged** lists of the uncommitted changes. For a comparison's file, the history
+starts at the newest selected commit. Stash files and new files (untracked, or staged but not in the checked-out commit) have
 no history.
 
 The screen's header says **File history** and the file's path, with a close button (**✕**) at the
@@ -133,7 +134,9 @@ they came from.
 
 - **Escape** (when the list or the File view has the keyboard) or the **✕** in the header returns
   to the graph exactly as you left it.
-- **Show in graph** closes the file history and selects the commit in the graph.
+- **Show in graph** closes the file history and selects the commit in the graph. When only
+  hidden branches lead to that commit, gitMedussa asks first
+  ([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)).
 - Putting the caret in the **Search commits** box (**Cmd+F** (macOS) or **Ctrl+F** (Windows), or
   a click) also closes it.
 

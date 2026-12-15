@@ -387,7 +387,7 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `MAX_MOVES` | 32 | later moves of a file that are followed |
 | `SELECTION_SETTLE` | 200 ms | wait before a blame started by a selection |
 | `REFRESH_SETTLE` | 1,000 ms | wait before a blame started by the automatic refresh |
-| Blame gutter width | 216 pixels by default | a divider |
+| Blame gutter width | 248 pixels by default | a divider |
 | History list width | 304 pixels by default | a divider |
 
 ### The graph

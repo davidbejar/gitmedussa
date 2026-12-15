@@ -73,8 +73,13 @@ folder has changes). The details panel shows how many changes there are in all, 
   with a custom text encoding) is still listed when Git reports that it changed. Its diff says it
   is not available.
 
-Click a file to see its diff, or move to it with the keys ([Move between files with the
-keys](#move-between-files-with-the-keys)). Nothing here can stage, unstage or discard: those
+Click a file to see its diff.
+
+<!-- verify against build: p5 -->
+You can also move to a file with the keys ([Move between files with the
+keys](#move-between-files-with-the-keys)).
+
+Nothing here can stage, unstage or discard: those
 actions are planned for milestone 2, which adds writing ([What is not there yet](limits.md)).
 
 ## See what a stash holds
@@ -129,7 +134,10 @@ Click a file in the details panel, or find it in the finder's **FILES** group (*
 shrinks to a one-column graph beside it.
 
 A diff shows one file at a time. To see another file of the same commit, click it in the details
-panel, or use the keys below.
+panel.
+
+<!-- verify against build: p5 -->
+Or move to it with the keys below.
 
 The diff's header shows the kind of change, the path (for a rename, the old path, an arrow, then
 the new path), a **History** button that opens the [file's history](file-history-and-blame.md)
@@ -148,8 +156,7 @@ and **End** go to the start and the end, when the diff has the keyboard.
 ### Move between files with the keys
 
 <!-- verify against build: p5 -->
-The file lists of a commit, a stash, the uncommitted changes and a comparison take the keys once
-you click in them:
+When a file list of a commit, a stash, the uncommitted changes or a comparison has the keyboard:
 
 | What it does | macOS and Windows |
 |---|---|
@@ -164,6 +171,7 @@ file to the next.
 
 ## Choose how a diff looks
 
+<!-- picture: replace diff-split.png: the same split diff at the 0.6.0 defaults (details panel of 330 points, the one-column graph with its edge line) -->
 <figure markdown="span">
   ![A diff in the split layout, old lines on the left and new lines on the right, with the changed words marked](../assets/screens/diff-split.png)
   <figcaption>The split layout with word diff: the changed words stand out inside the changed lines.</figcaption>
@@ -178,6 +186,7 @@ The bar under the header has four controls. All four choices are remembered.
 | **Ignore whitespace** | on or off | Compares lines without their spaces, tabs and line ends, as Git's `-w` option does. A file whose only changes are in whitespace then says so. |
 | Range | **Hunks**, **Whole file** | **Hunks** shows each change with three lines around it. **Whole file** shows the entire file with the changes in place. |
 
+<!-- picture: replace diff-inline.png: the same inline diff at the 0.6.0 defaults (details panel of 330 points, the one-column graph with its edge line); not inspected, taken with diff-split.png -->
 <figure markdown="span">
   ![A diff in the inline layout, each changed line shown once with its removed and added words marked](../assets/screens/diff-inline.png)
   <figcaption>The inline layout: one line for each change, with the removed and added words marked inside it.</figcaption>

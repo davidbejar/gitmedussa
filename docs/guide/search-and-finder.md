@@ -162,7 +162,7 @@ whole application, and it is remembered.
 ### Commands that are greyed out
 
 These twelve commands are listed, greyed out, and cannot run. They would change a repository, and
-gitMedussa 0.5.1 only reads repositories. They show what is planned; see
+gitMedussa 0.6.0 only reads repositories. They show what is planned; see
 [What is not there yet](limits.md).
 
 | Command | What it will do |

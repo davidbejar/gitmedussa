@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-This page lists every key binding of gitMedussa 0.5.1, for macOS and Windows side by side. A key
+This page lists every key binding of gitMedussa 0.6.0, for macOS and Windows side by side. A key
 that is not listed here does nothing.
 
 On macOS, gitMedussa's finder (the box over the window that **Cmd+P** opens; not the macOS Finder)
@@ -58,8 +58,8 @@ These work when the graph has the keyboard (click a row to give it the keyboard)
 ## In a file list of the details panel
 
 <!-- verify against build: p5 -->
-These work in the file lists of a commit, a stash, the uncommitted changes and a comparison, once
-you click in the list.
+These work in the file lists of a commit, a stash, the uncommitted changes and a comparison, when
+the list has the keyboard.
 
 | What it does | macOS and Windows |
 |---|---|

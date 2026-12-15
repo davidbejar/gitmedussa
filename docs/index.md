@@ -14,7 +14,7 @@ cannot commit, stage, check out, fetch, pull or push yet.
   <figcaption>An invented demo repository, with two more open as tabs.</figcaption>
 </figure>
 
-These pages document version 0.5.1. Start where your question is.
+These pages document version 0.6.0. Start where your question is.
 
 <div class="grid cards" markdown>
 

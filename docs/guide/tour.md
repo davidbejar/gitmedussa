@@ -1,6 +1,6 @@
 # A tour of the window
 
-This page shows what gitMedussa 0.5.1 is, how to open a repository, and what each part of the
+This page shows what gitMedussa 0.6.0 is, how to open a repository, and what each part of the
 window is for. Read it first if you have just installed gitMedussa.
 
 ## What gitMedussa is, and what it is not
@@ -9,7 +9,7 @@ gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows 
 repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
 history and blame of a file, with several repositories open in tabs. It is built to stay fast on repositories of about 100,000 commits (see [The commit graph](graph.md#on-a-very-large-history)). Linux is not supported.
 
-**It cannot change a repository.** Version 0.5.1 cannot commit, stage, check out, fetch, pull or
+**It cannot change a repository.** Version 0.6.0 cannot commit, stage, check out, fetch, pull or
 push. This is its main limit today. The greyed-out buttons and commands you see mark the actions
 planned for later.
 
@@ -132,7 +132,7 @@ From left to right:
 - **The repository and branch.** The name of the repository's folder over the name of the branch
   you are on. It is greyed out: switching branches is not built yet.
 - **Seven greyed-out buttons.** **Undo**, **Redo**, **Pull**, **Push**, **Branch**, **Stash** and
-  **Pop** show where those actions will be; none of them works in 0.5.1.
+  **Pop** show where those actions will be; none of them works in 0.6.0.
 - **Refresh.** Reads the repository again now. You rarely need it, because gitMedussa follows
   changes by itself (see [It keeps itself up to date](#it-keeps-itself-up-to-date)).
 - **Search commits.** Marks the commits that match what you type. See
@@ -142,6 +142,7 @@ From left to right:
 
 ## The branches panel
 
+<!-- picture: replace left-panel.png (optional): the whole window is in the picture, at the old panel widths, with no divider lines and no label chips in the details panel; a new one could show the eye on a hovered branch row -->
 <figure markdown="span">
   ![The branches panel filtered by "feat": local branches in folders with a tick on the current branch, then remote branches and the stashes](../assets/screens/left-panel.png)
   <figcaption>The branches panel: local branches in folders, then remotes, stashes and tags (here narrowed by the filter box to names containing "feat").</figcaption>
@@ -200,7 +201,7 @@ changed it, or **File blame** to see who last changed each line. See
 
 ## See the version
 
-The About card shows the logo, the name, the version and the build, as **Version 0.5.1** followed
+The About card shows the logo, the name, the version and the build, as **Version 0.6.0** followed
 by a short commit hash in brackets, and a link to the project on GitHub. Open it with
 **gitMedussa > About gitMedussa** on macOS, or with the finder command **About gitMedussa** on both
 systems. **Escape** or a click outside the card closes it.
