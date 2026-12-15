@@ -17,6 +17,7 @@ mod session;
 mod snake;
 pub(crate) mod stash_diff;
 mod stash_head;
+mod stash_snake;
 mod summary;
 mod tail;
 pub(crate) mod text;

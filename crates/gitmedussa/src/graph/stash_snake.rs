@@ -1,0 +1,369 @@
+//! The marker of a stash: a tiny snake that leans out of its lane (decision DES-0155). A quarter
+//! arc of a body, 6 points long, leaves the lane line sideways and ends in the D2 head of
+//! [`super::stash_head`] (outline, solid crown, dashed jaw, tongue, two eyes), turned 30 degrees
+//! so that it leans to the upper right, or, mirrored, to the upper left. The lane line starts at
+//! the root of the body.
+//!
+//! This file holds the shape as pure numbers, so that the sizes, the box and the turn are checked
+//! without a window. x is relative to the axis of the lane line, y is row-local. The shape
+//! depends only on the scale factor and the side, so one of each is built per scale and shared by
+//! every stash row.
+
+use super::geometry::Rect;
+use super::stash_head::{StashShape, P};
+use gitmedussa_core::Edge;
+
+/// The side a head leans to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// To the upper left.
+    Left,
+    /// To the upper right.
+    Right,
+}
+
+/// Everything to paint for a tiny snake at one scale factor and one side.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TinyShape {
+    /// The side the head leans to.
+    pub side: Side,
+    /// The head, turned and moved to its place, x from the axis, y row-local. Its `top`, `bottom`,
+    /// `tongue_top` and `half_w` are the extents of the turned head.
+    pub head: StashShape,
+    /// The centre line of the body: from the lane line's axis, a quarter arc up into the chin and
+    /// one point further, under the head's dark fill.
+    pub body: Vec<P>,
+    /// The width of the body, on whole device pixels: the lane line's.
+    pub body_w: f32,
+    /// The row-local y of the top of the lane line of a stash row, on a whole device pixel: the
+    /// top of the body's root.
+    pub line_top: f32,
+    /// Everything painted, strokes included, x from the axis, y row-local.
+    pub bounds: Rect,
+}
+
+/// Where the snake's box goes in the row, for a lane line whose middle is at `axis_x`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TinyBox {
+    /// The box, row-local, on whole device pixels.
+    pub rect: Rect,
+    /// The x of the axis inside the box.
+    pub axis: f32,
+}
+
+/// The side a stash at `lane` leans to: away from the nearest lane in use in its row, the lanes
+/// that `edges` touch; when both sides are equally near (or no lane is in use), `stash@{n}` leans
+/// left for an even `n` and right for an odd one.
+pub fn turn(lane: u16, edges: &[Edge], stash_no: u32) -> Side {
+    let _ = (lane, edges, stash_no);
+    Side::Right
+}
+
+/// The shape at `scale`, leaning to `side`.
+pub fn build_tiny(scale: f32, side: Side) -> TinyShape {
+    TinyShape {
+        side,
+        head: super::stash_head::build_shape(scale),
+        body: Vec::new(),
+        body_w: 0.,
+        line_top: super::geometry::ROW_H / 2.,
+        bounds: Rect {
+            x: 0.,
+            y: 0.,
+            w: 0.,
+            h: 0.,
+        },
+    }
+}
+
+/// The box that holds the snake for a lane line whose middle is at `axis_x` at `scale`: whole
+/// device pixels all round, one-sided, from the lane line's near edge to the head's far edge.
+pub fn tiny_box(axis_x: f32, shape: &TinyShape, scale: f32) -> TinyBox {
+    let _ = (shape, scale);
+    TinyBox {
+        rect: Rect {
+            x: axis_x,
+            y: 0.,
+            w: 0.,
+            h: 0.,
+        },
+        axis: 0.,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::geometry::{device, lane_center, vertical_line, LINE_W, ROW_H};
+    use gitmedussa_core::EdgeKind;
+
+    const SCALES: [f32; 4] = [1., 1.25, 1.5, 2.];
+    const SIDES: [Side; 2] = [Side::Left, Side::Right];
+
+    fn whole(v: f32, scale: f32) -> bool {
+        let d = v * scale;
+        (d - d.round()).abs() < 1e-3
+    }
+
+    fn edge(from: u16, to: u16) -> Edge {
+        Edge {
+            from_lane: from,
+            to_lane: to,
+            kind: EdgeKind::Through,
+            color: 0,
+        }
+    }
+
+    fn line_w(scale: f32) -> f32 {
+        device(LINE_W, scale).max(1) as f32 / scale
+    }
+
+    // ---- which way the head turns
+
+    #[test]
+    fn a_head_leans_away_from_the_nearer_lane_in_use() {
+        // Lane 2 is next door on the right, lane 0 is two lanes away on the left.
+        assert_eq!(turn(1, &[edge(0, 0), edge(2, 2)], 1), Side::Left);
+        assert_eq!(turn(2, &[edge(0, 0), edge(1, 1)], 1), Side::Right);
+        // The other way round: the nearer lane is on the left.
+        assert_eq!(turn(1, &[edge(0, 0), edge(3, 3)], 0), Side::Right);
+        assert_eq!(turn(3, &[edge(2, 2), edge(5, 5)], 0), Side::Right);
+    }
+
+    #[test]
+    fn a_lane_only_on_one_side_makes_the_head_lean_the_other_way() {
+        assert_eq!(turn(2, &[edge(0, 0)], 0), Side::Right);
+        assert_eq!(turn(0, &[edge(3, 3)], 1), Side::Left);
+    }
+
+    #[test]
+    fn when_both_sides_are_equally_near_even_stashes_lean_left_and_odd_ones_right() {
+        let both = [edge(0, 0), edge(2, 2)];
+        assert_eq!(turn(1, &both, 0), Side::Left);
+        assert_eq!(turn(1, &both, 2), Side::Left);
+        assert_eq!(turn(1, &both, 1), Side::Right);
+        assert_eq!(turn(1, &both, 7), Side::Right);
+        // No lane in use at all is a tie too.
+        assert_eq!(turn(4, &[], 4), Side::Left);
+        assert_eq!(turn(4, &[], 3), Side::Right);
+    }
+
+    #[test]
+    fn a_line_that_changes_lane_uses_both_of_its_lanes_and_the_own_lane_is_no_neighbour() {
+        // A slant from lane 0 above to lane 1 below: both are in use.
+        assert_eq!(
+            turn(2, &[edge(0, 1)], 0),
+            Side::Right,
+            "lane 1 is the near one"
+        );
+        assert_eq!(
+            turn(0, &[edge(0, 0), edge(1, 3)], 0),
+            Side::Left,
+            "lane 1 is near, right"
+        );
+        // Edges of the stash's own lane are ignored.
+        assert_eq!(turn(1, &[edge(1, 1), edge(3, 3)], 0), Side::Left);
+    }
+
+    // ---- the shape
+
+    #[test]
+    fn the_right_head_leans_thirty_degrees_to_the_upper_right() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            let [base, fork, ..] = s.head.tongue;
+            let lean = (fork.0 - base.0).atan2(base.1 - fork.1).to_degrees();
+            assert!((lean - 30.).abs() < 1., "{scale}: leans {lean} degrees");
+            let l = build_tiny(scale, Side::Left);
+            let [base, fork, ..] = l.head.tongue;
+            let lean = (fork.0 - base.0).atan2(base.1 - fork.1).to_degrees();
+            assert!((lean + 30.).abs() < 1., "{scale}: leans {lean} degrees");
+        }
+    }
+
+    fn mirrored(a: &[P], b: &[P]) -> bool {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(p, q)| (p.0 + q.0).abs() < 1e-3 && (p.1 - q.1).abs() < 1e-3)
+    }
+
+    #[test]
+    fn the_left_snake_is_the_mirror_image_of_the_right_one() {
+        for scale in SCALES {
+            let r = build_tiny(scale, Side::Right);
+            let l = build_tiny(scale, Side::Left);
+            assert!(!r.body.is_empty() && !r.head.fill.is_empty(), "{scale}");
+            assert!(mirrored(&r.body, &l.body), "{scale}: body");
+            assert!(mirrored(&r.head.fill, &l.head.fill), "{scale}: fill");
+            assert!(mirrored(&r.head.crown, &l.head.crown), "{scale}: crown");
+            assert!(mirrored(&r.head.tongue, &l.head.tongue), "{scale}: tongue");
+            assert!(mirrored(&r.head.eyes, &l.head.eyes), "{scale}: eyes");
+            for (a, b) in r.head.dashes.iter().zip(&l.head.dashes) {
+                assert!(mirrored(a, b), "{scale}: dash");
+            }
+            assert_eq!(r.line_top, l.line_top);
+            assert_eq!(r.bounds.w, l.bounds.w);
+            assert!(
+                (r.bounds.x + l.bounds.x + r.bounds.w).abs() < 1e-3,
+                "{scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_body_leaves_the_lane_line_and_is_about_six_points_long() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            let first = s.body[0];
+            assert_eq!(first.0, 0., "{scale}: starts on the axis");
+            assert!(
+                (first.1 - (s.line_top + s.body_w / 2.)).abs() < 1e-3,
+                "{scale}: its root is at the top of the lane line"
+            );
+            // From where it leaves the line (its edge) to the end: about six points.
+            let half = line_w(scale) / 2.;
+            let mut length = 0.;
+            for w in s.body.windows(2) {
+                if w[0].0.abs() > half || w[1].0.abs() > half {
+                    length += ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt();
+                }
+            }
+            assert!((5.5..=8.5).contains(&length), "{scale}: a body of {length}");
+            // It ends under the head's fill: inside the head.
+            let end = *s.body.last().unwrap();
+            let cx = (s.head.fill.iter().map(|p| p.0).sum::<f32>()) / s.head.fill.len() as f32;
+            let cy = (s.head.fill.iter().map(|p| p.1).sum::<f32>()) / s.head.fill.len() as f32;
+            let d = ((end.0 - cx).powi(2) + (end.1 - cy).powi(2)).sqrt();
+            assert!(d < 6., "{scale}: the end is {d} from the head's middle");
+        }
+    }
+
+    #[test]
+    fn the_head_clears_the_lane_line() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            let edge = line_w(scale) / 2.;
+            let left = s
+                .head
+                .fill
+                .iter()
+                .map(|p| p.0 - s.head.stroke_w / 2.)
+                .fold(f32::MAX, f32::min);
+            assert!(left >= edge + 0.5, "{scale}: the head's edge is at {left}");
+            let tongue = s
+                .head
+                .tongue
+                .iter()
+                .map(|p| p.0 - s.head.tongue_w / 2.)
+                .fold(f32::MAX, f32::min);
+            assert!(
+                tongue >= edge + 0.5,
+                "{scale}: the tongue's edge is at {tongue}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_head_is_the_stash_head_12_points_high_with_a_whole_pixel_outline() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            let upright = crate::graph::stash_head::build_shape(scale);
+            assert_eq!(s.head.stroke_w, upright.stroke_w);
+            assert_eq!(s.head.dashes.len(), 3);
+            assert_eq!(s.head.eyes.len(), 2);
+            assert!(whole(s.body_w, scale) && s.body_w * scale >= 1., "{scale}");
+            assert_eq!(s.body_w, line_w(scale), "{scale}: as wide as the lane line");
+            assert!(whole(s.line_top, scale), "{scale}: line top {}", s.line_top);
+        }
+    }
+
+    #[test]
+    fn the_lane_line_starts_below_the_middle_of_the_row_at_the_root_of_the_body() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            assert!(
+                s.line_top > ROW_H / 2. + 3. && s.line_top < ROW_H - 6.,
+                "{scale}: the line starts at {}",
+                s.line_top
+            );
+            // The head sits above the root: its middle is above the middle of the row.
+            assert!(s.head.top < ROW_H / 2. - 4., "{scale}");
+        }
+    }
+
+    // ---- the box
+
+    #[test]
+    fn the_box_is_on_whole_device_pixels_and_inside_the_row() {
+        for scale in SCALES {
+            for side in SIDES {
+                let s = build_tiny(scale, side);
+                for lane in [0, 1, 5] {
+                    let line = vertical_line(lane, 0., ROW_H, false, scale);
+                    let axis_x = line.x + line.w / 2.;
+                    let b = tiny_box(axis_x, &s, scale);
+                    let r = b.rect;
+                    assert!(whole(r.x, scale) && whole(r.w, scale), "{scale}");
+                    assert!(whole(r.y, scale) && whole(r.h, scale), "{scale}");
+                    assert!((r.x + b.axis - axis_x).abs() < 1e-3, "{scale}: axis");
+                    assert!(
+                        r.y >= 0. && r.y + r.h <= ROW_H + 1e-3,
+                        "{scale}: in the row"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_box_is_one_sided_and_reaches_about_sixteen_points_to_the_side_it_leans_to() {
+        for scale in SCALES {
+            let axis_x = lane_center(1);
+            let half = line_w(scale) / 2.;
+            let r = tiny_box(axis_x, &build_tiny(scale, Side::Right), scale);
+            let (near, far) = (r.axis, r.rect.w - r.axis);
+            assert!(
+                near >= half - 1e-3 && near <= half + 1.5,
+                "{scale}: near {near}"
+            );
+            assert!((15. ..=19.).contains(&far), "{scale}: far {far}");
+            let l = tiny_box(axis_x, &build_tiny(scale, Side::Left), scale);
+            let (far, near) = (l.axis, l.rect.w - l.axis);
+            assert!(
+                near >= half - 1e-3 && near <= half + 1.5,
+                "{scale}: near {near}"
+            );
+            assert!((15. ..=19.).contains(&far), "{scale}: far {far}");
+        }
+    }
+
+    #[test]
+    fn the_box_holds_everything_that_is_painted() {
+        for scale in SCALES {
+            for side in SIDES {
+                let s = build_tiny(scale, side);
+                let b = tiny_box(lane_center(2), &s, scale);
+                let half = s.head.stroke_w / 2.;
+                let inside = |x: f32, y: f32, pad: f32| {
+                    let (x, y) = (b.axis + x, y - b.rect.y);
+                    x - pad >= -1e-3
+                        && x + pad <= b.rect.w + 1e-3
+                        && y - pad >= -1e-3
+                        && y + pad <= b.rect.h + 1e-3
+                };
+                for &(x, y) in s.head.fill.iter().chain(&s.body) {
+                    assert!(inside(x, y, half), "{scale} {side:?}: ({x}, {y})");
+                }
+                for &(x, y) in &s.head.tongue {
+                    assert!(inside(x, y, s.head.tongue_w / 2.), "{scale}: tongue");
+                }
+                for &(x, y) in &s.head.eyes {
+                    assert!(inside(x, y, s.head.eye_r), "{scale}: eye");
+                }
+                // The line's own top corner.
+                assert!(inside(0., s.line_top, 0.), "{scale}: root");
+            }
+        }
+    }
+}
