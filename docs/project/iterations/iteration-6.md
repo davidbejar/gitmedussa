@@ -141,11 +141,10 @@ Other readings of the summary:
 
 ### Open questions and assumptions for the maintainer
 
-The maintainer has answered none of these, except that solo "just hides all the others" (settled during the iteration; DES-0138 and ADR-0128 are corrected). Each says what was done meanwhile.
+The maintainer answered none of these in the report, except that solo "just hides all the others" (settled during the iteration; DES-0138 and ADR-0128 are corrected); his answers of 2026-12-16 are in "Decided after the report" below, and the Page Up/Down, Home and End question is removed from this list. Each says what was done meanwhile.
 
 *Keys and selection*
 
-- Page Up/Down, Home and End do nothing in a file list right after a click on a file (the list holds the keyboard; before 0.6.0 the diff had it). Should they scroll the open diff? The main agent recommends yes. Meanwhile: nothing.
 - Shift-click replaces the selection with the range from the anchor; Shift+Cmd/Ctrl does not add a range.
 - A Cmd/Ctrl- or Shift-click on a row frozen during a refresh does nothing.
 - With several commits selected: Copy hash is off, no label chips, and the left panel marks no commit.
@@ -185,6 +184,15 @@ The maintainer has answered none of these, except that solo "just hides all the 
 - Timing-sensitive real-Git tests failed under machine load several times during the iteration and passed alone each time. Stabilise them before or after the release?
 - Version mentions left at 0.5.1 for the release step: the README's "current version" and figures, `docs/guide/install.md`, and "Known issues in 0.5.1" in `limits.md`.
 - Left for 0.7.0 as decided: view all files, the diff tab width, copy selection, zoom, the window's size and position, Open file and Show in Finder, and the "Uncommitted changes" row as the newest end of a multi-selection.
+
+### Decided after the report
+
+The maintainer answered on 2026-12-16:
+
+- Page Up, Page Down, Home and End in a file list should scroll the open diff: **Yes**. Done on the branch `it6/fix-file-list-page-keys`: the list keeps the keys, and with no diff open they do nothing.
+- The hide and solo cost of about 30 ms is accepted.
+- The cause of the scroll frame-timing drop is to be looked for before the release.
+- The pictures are to be taken before the pull request is merged, on his go.
 
 ### Code written under the standing exception
 

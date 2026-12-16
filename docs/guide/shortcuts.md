@@ -78,9 +78,10 @@ list.
 ## In a diff
 
 These keys work when the diff has the keyboard: after **Right** or **Tab** in the file list, or a
-click in the diff. Right after a click on a file the list still has the keyboard, so **Page Up**,
-**Page Down**, **Home** and **End** do nothing yet, and **Up** and **Down** move to another file
-instead of scrolling.
+click in the diff. Right after a click on a file the list still has the keyboard, and **Up** and
+**Down** move to another file instead of scrolling. **Page Up**, **Page Down**, **Home** and
+**End** scroll the open diff from the list too, as they do in the diff, and the list keeps the
+keyboard; with no diff open they do nothing there.
 
 | What it does | macOS and Windows |
 |---|---|
