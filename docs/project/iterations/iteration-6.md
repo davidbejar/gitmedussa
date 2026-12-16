@@ -141,7 +141,7 @@ Other readings of the summary:
 
 ### Open questions and assumptions for the maintainer
 
-The maintainer has answered none of these, except that solo "just hides all the others" (settled during the iteration; DES-0138 and ADR-0128 are corrected). Each says what was done meanwhile.
+The maintainer answered none of these in the report, except that solo "just hides all the others" (settled during the iteration; DES-0138 and ADR-0128 are corrected); his answers of 2026-12-16 are in "Decided after the report" below, and the Page Up/Down, Home and End question is removed from this list. Each says what was done meanwhile.
 
 *Keys and selection*
 
