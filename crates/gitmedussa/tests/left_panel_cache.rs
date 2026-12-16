@@ -773,3 +773,39 @@ fn the_step_hears_the_branches_in_view_after_a_resize_and_frames_that_replay_the
         "the step was not told of {last_branch}: {told:?}"
     );
 }
+
+/// The thumb draws again once when the pointer comes onto the track and once when it leaves, and
+/// never in between or while it rests elsewhere (no frame of its own on every move).
+#[gpui::test]
+fn the_scrollbar_redraws_its_view_once_when_the_pointer_crosses_the_track(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    cached_frames(&rig, cx);
+    let track = cx.debug_bounds("lp-scrollbar").expect("the scrollbar");
+    let graph = cx.debug_bounds("centre-slot").expect("the graph").center();
+    cx.simulate_mouse_move(graph, None, Modifiers::none());
+    cx.run_until_parked();
+    // Away from the track: moves cost the panel nothing.
+    assert!(!redraws(&rig, cx, |cx| {
+        for dx in 0..5 {
+            cx.simulate_mouse_move(graph + point(px(dx as f32), px(0.)), None, Modifiers::none());
+        }
+    }));
+    let on = point(track.center().x, track.top() + px(40.));
+    assert!(redraws(&rig, cx, |cx| {
+        cx.simulate_mouse_move(on, None, Modifiers::none())
+    }));
+    // On the track, moving along it changes nothing more.
+    assert!(!redraws(&rig, cx, |cx| {
+        for dy in 0..5 {
+            cx.simulate_mouse_move(on + point(px(0.), px(dy as f32)), None, Modifiers::none());
+        }
+    }));
+    assert!(redraws(&rig, cx, |cx| {
+        cx.simulate_mouse_move(graph, None, Modifiers::none())
+    }));
+    assert!(!redraws(&rig, cx, |cx| {
+        cx.simulate_mouse_move(graph + point(px(3.), px(0.)), None, Modifiers::none())
+    }));
+}

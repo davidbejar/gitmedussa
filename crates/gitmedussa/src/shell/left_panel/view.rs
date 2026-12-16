@@ -807,7 +807,16 @@ impl PanelView {
                 this.update(cx, |this, cx| this.set_refs(&refs, cx)).ok();
             });
         }
-        self.tell_focus();
+        // The branches in view are read after the frame: the list is laid out after the panel is
+        // built, so a build sees the size and the scroll position of the frame before it. A frame
+        // that draws the panel from GPUI's cache does not build it, so it could not be told
+        // again at all before the next change of the panel.
+        if self.tracking_running() {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                this.update(cx, |this, _| this.tell_focus()).ok();
+            });
+        }
         if std::mem::take(&mut self.tracking_due) {
             let generation = self.generation;
             let this = cx.weak_entity();
@@ -905,12 +914,15 @@ impl PanelView {
         cx.notify();
     }
 
+    /// Whether a step is running that has not delivered its last result.
+    fn tracking_running(&self) -> bool {
+        self.tracking_guard.is_some() && self.tracking_outcome == TrackingOutcome::Waiting
+    }
+
     /// Tells the running step which local branches are in view, when the rows in view changed
     /// since it was last told.
     fn tell_focus(&mut self) {
-        let running =
-            self.tracking_guard.is_some() && self.tracking_outcome == TrackingOutcome::Waiting;
-        if !running {
+        if !self.tracking_running() {
             return;
         }
         if let Some(folder) = self.folder.clone() {
