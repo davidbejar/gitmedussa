@@ -189,3 +189,106 @@ fn the_tree_layout_passes_over_directory_rows(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("j");
     assert_eq!(rig.selected_file(cx), Some(1));
 }
+
+// ---- Page Up, Page Down, Home and End scroll the open diff while the list has the keys ------------
+
+fn scroll_top(rig: &Rig, cx: &mut VisualTestContext) -> f64 {
+    let view = rig.diff(cx).expect("a diff");
+    view.read_with(cx, |v, _| v.scroll_top())
+}
+
+/// A click on the first file, and a long text diff answered for it.
+fn open_long_diff(rig: &Rig, cx: &mut VisualTestContext) {
+    click(cx, "details-row-0");
+    let new: String = numbered(400).replace("line 7\n", "seven\n");
+    rig.answer(cx, text(&numbered(400), &new));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn page_keys_scroll_the_open_diff_while_the_list_keeps_the_keys(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    open_long_diff(&rig, cx);
+    assert!(list_has_keys(&rig, cx));
+    assert_eq!(scroll_top(&rig, cx), 0.);
+    cx.simulate_keystrokes("pagedown");
+    let page = scroll_top(&rig, cx);
+    assert!(page > 0., "Page Down scrolled the diff");
+    assert!(list_has_keys(&rig, cx) && !diff_has_keys(&rig, cx));
+    cx.simulate_keystrokes("pagedown");
+    assert!(scroll_top(&rig, cx) > page);
+    cx.simulate_keystrokes("pageup pageup");
+    assert_eq!(scroll_top(&rig, cx), 0., "Page Up went back");
+    cx.simulate_keystrokes("end");
+    let end = scroll_top(&rig, cx);
+    assert!(end > 1_000., "End scrolled to the last row: {end}");
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(scroll_top(&rig, cx), end, "nothing below the end");
+    cx.simulate_keystrokes("home");
+    assert_eq!(scroll_top(&rig, cx), 0.);
+    assert!(list_has_keys(&rig, cx), "the list kept the keys throughout");
+    assert_eq!(rig.selected_file(cx), Some(0), "the mark did not move");
+}
+
+#[gpui::test]
+fn the_list_scrolls_the_diff_by_the_same_amounts_as_the_diff_itself(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    open_long_diff(&rig, cx);
+    cx.simulate_keystrokes("pagedown");
+    let from_list = scroll_top(&rig, cx);
+    assert!(from_list > 0.);
+    cx.simulate_keystrokes("home right");
+    assert!(diff_has_keys(&rig, cx));
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(scroll_top(&rig, cx), from_list);
+    cx.simulate_keystrokes("end");
+    let diff_end = scroll_top(&rig, cx);
+    cx.simulate_keystrokes("left home");
+    assert!(list_has_keys(&rig, cx));
+    cx.simulate_keystrokes("end");
+    assert_eq!(scroll_top(&rig, cx), diff_end);
+}
+
+#[gpui::test]
+fn without_a_diff_the_page_keys_do_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    give_list_the_keys(&rig, cx);
+    cx.simulate_keystrokes("j");
+    cx.simulate_keystrokes("pagedown pageup home end");
+    assert!(!rig.has_diff(cx));
+    assert!(list_has_keys(&rig, cx));
+    assert_eq!(rig.selected_file(cx), Some(0));
+    assert_eq!(rig.log().file_count(), 0);
+}
+
+#[gpui::test]
+fn the_comparison_list_scrolls_the_open_diff_with_the_page_keys(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-2");
+    let at = cx.debug_bounds("graph-row-5").unwrap().center();
+    let secondary = cx.update(|_, app| gpui::Modifiers::secondary_key(app));
+    cx.simulate_click(at, secondary);
+    cx.run_until_parked();
+    let (generation, _) = rig.log().compares.borrow()[0];
+    rig.details_reply(
+        cx,
+        generation,
+        gitmedussa_core::DetailsReply::FilesFinal(files(true)),
+    );
+    give_list_the_keys(&rig, cx);
+    cx.simulate_keystrokes("j enter");
+    let new: String = numbered(400).replace("line 7\n", "seven\n");
+    rig.answer(cx, text(&numbered(400), &new));
+    cx.run_until_parked();
+    assert!(list_has_keys(&rig, cx));
+    cx.simulate_keystrokes("pagedown");
+    assert!(scroll_top(&rig, cx) > 0.);
+    cx.simulate_keystrokes("end");
+    assert!(scroll_top(&rig, cx) > 1_000.);
+    cx.simulate_keystrokes("home");
+    assert_eq!(scroll_top(&rig, cx), 0.);
+    assert!(list_has_keys(&rig, cx));
+}
