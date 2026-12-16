@@ -105,6 +105,7 @@ run on one machine.
 | [0.4.1 (iteration 4 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | 2026-12-11 | 1 | PASS: worst 279 ms of under 350 ms | PASS: worst 94.8 MB of under 120 MB | PASS: 2.5 % of under 10 % | PASS |
 | [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | 1 | PASS: worst 263 ms of under 350 ms | PASS: worst 81.4 MB of under 120 MB | PASS: -0.2 % of under 10 % | PASS |
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 1 | PASS: worst 242 ms of under 350 ms | PASS: worst 79.2 MB of under 120 MB | PASS: 0.8 % of under 10 % | PASS |
+| [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 1 | PASS: worst 273 ms of under 350 ms | PASS: worst 79.4 MB of under 120 MB | PASS: 1.0 % of under 10 % | PASS |
 <!-- gate-history:end -->
 
 What the history shows, and does not:
@@ -164,6 +165,7 @@ analysis tests check that gates, verdict and every other figure are the same wit
 | Change on disk to the view, idle processor use, ahead and behind time | iteration 3 | The maintainer's decision of 2026-12-06. About 200 ms of the change-to-view time is the watcher's deliberate quiet period. |
 | Search time, memory with three tabs, first rows with three restored tabs | iteration 4 | The maintainer's decision of 2026-12-10. Search time is paced by the frames, and the three-tab memory moves with the window-buffer level. |
 | File history and blame times, idle memory with the history open | iteration 5 | The maintainer's decision 13 of 2026-12-11. |
+| Hide, solo and show all times, idle memory with a branch soloed, lane-colour lookup of the blamed commits | iteration 6 | The maintainer's decision for iteration 6: the three gates stay as they are. |
 | Window buffer (IOSurface) memory beside the idle footprint | iteration 5 | The maintainer's decision 12. It explains two idle levels; it does not measure the program. |
 | The refs data set (500 branches, 500 tags, two remotes, 5 stashes) | iteration 3 | The maintainer's decision of 2026-12-06: the gates keep running on the plain data set. |
 

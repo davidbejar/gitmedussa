@@ -44,6 +44,8 @@ NAMES = {
     "iteration-4-fixes": ("0.4.1 (iteration 4 fix round)", "0.4.1"),
     "iteration-5": ("0.5.0 (iteration 5)", "0.5.0"),
     "iteration-5-fixes": ("0.5.1 (iteration 5 fix round)", "0.5.1"),
+    "iteration-6": ("0.6.0 (iteration 6)", "0.6.0"),
+    "iteration-6-fixes": ("0.6.1 (iteration 6 fix round)", "0.6.1"),
 }
 
 
@@ -411,19 +413,48 @@ def history_table(runs):
     for r in gated(runs):
         h = get(r["summary"], "recorded", "history")
         if not h:
-            rows.append([run_cell(r), date_of(r)] + ["-"] * 6)
+            rows.append([run_cell(r), date_of(r)] + ["-"] * 7)
             continue
         t = h["times"]
         mem = get(h, "memory", "footprint_bytes")
         rows.append([run_cell(r), date_of(r), f1(median_of(t["first_entry_ms"])), f1(median_of(t["list_complete_ms"])),
                      f1(median_of(t["text_ms"])), f1(median_of(t["first_blame_ms"])), f1(median_of(t["blame_complete_ms"])),
-                     spread(mem, mb_fmt)])
+                     spread(mem, mb_fmt), spread(get(h, "lane_lookup", "ms"))])
     return table(["Run", "Date", "First history entry (ms)", "Full history list (ms)", "Text of the file (ms)",
-                  "First blame result (ms)", "Complete blame (ms)", "Idle with history open: median (min to max), MB"], rows)
+                  "First blame result (ms)", "Complete blame (ms)", "Idle with history open: median (min to max), MB",
+                  "Lane-colour lookup of the blamed commits: median (min to max), ms"], rows)
+
+
+def hide_table(runs):
+    rows = []
+    for r in gated(runs):
+        steps = get(r["summary"], "recorded", "hide_solo", "steps")
+        if not steps:
+            rows.append([run_cell(r), date_of(r)] + ["-"] * 4)
+            continue
+        rows.append([run_cell(r), date_of(r)] + [spread(get(steps, key, "frame_ms")) for key in
+                                                 ("hide", "solo", "show_all_after_hide", "show_all_after_solo")])
+    return table(["Run", "Date", "Hide: median (min to max), ms", "Solo: median (min to max), ms",
+                  "Show all after a hide: median (min to max), ms", "Show all after a solo: median (min to max), ms"], rows)
+
+
+def hide_memory_table(runs):
+    rows = []
+    for r in gated(runs):
+        h = get(r["summary"], "recorded", "hide_solo")
+        if not h or h.get("status") != "RECORDED":
+            rows.append([run_cell(r), date_of(r)] + ["-"] * 5)
+            continue
+        mem = h.get("memory") or {}
+        rows.append([run_cell(r), date_of(r), "`%s`" % h["branch"], thousands(h.get("rows_removed")),
+                     thousands(mem.get("rows_shown")), thousands(h.get("rows_total")), spread(mem.get("footprint_bytes"), mb_fmt)])
+    return table(["Run", "Date", "Branch", "Rows removed by its hide", "Rows shown, a branch soloed", "Rows in all",
+                  "Idle with a branch soloed: median (min to max), MB"], rows)
 
 
 GROUPS = (("idle", "Idle, empty window"), ("idle-repo", "Idle, 100,000-commit repository (the memory gate)"),
-          ("idle-tabs", "Idle, three tabs"), ("history", "Idle, history and blame open"))
+          ("idle-tabs", "Idle, three tabs"), ("history", "Idle, history and blame open"),
+          ("hide-solo", "Idle, a branch soloed"))
 
 
 def window_buffer_table(runs):
@@ -708,6 +739,11 @@ def render_page(runs):
             "(4,985 lines, 2,040 commits). The first blame result includes a deliberate 200 ms wait before blame starts. "
             "The blame runs alone, after the history list is complete.",
             history_table(runs))
+    section("Hide, solo and show all", "Recorded and never gated; from iteration 6. One local branch of the 100,000-commit "
+            "dataset (the one whose hide removes the most rows), each step timed from the call to the end of the next frame "
+            "presented with the new rows. Few rows leave the graph: most commits are reached by `HEAD` or a tag, which stay "
+            "shown, so the figures are the cost of working out the rows shown again.",
+            hide_table(runs), hide_memory_table(runs))
     section("Window buffers", "Recorded and never gated; from iteration 5. IOSurface is the part of the footprint that holds "
             "the window's drawables: 33.3 MB is two drawables (low level), 49.9 MB is three (high level). A run can sit on "
             "either level with no change in the program.",

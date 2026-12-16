@@ -8,6 +8,7 @@ mod ahead;
 mod change;
 mod diff;
 mod frames;
+mod hide_solo;
 mod history;
 mod idle;
 mod pattern;
@@ -126,6 +127,7 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     tabs::DEF,
     restored::DEF,
     history::DEF,
+    hide_solo::DEF,
 ];
 
 /// What one bench launch was asked to do, and when the process started.
@@ -462,7 +464,8 @@ mod tests {
                 "search",
                 "idle-tabs",
                 "first-rows-restored",
-                "history"
+                "history",
+                "hide-solo"
             ]
         );
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
@@ -479,7 +482,8 @@ mod tests {
                 RepoUse::Required,
                 RepoUse::Tabs,
                 RepoUse::Tabs,
-                RepoUse::File
+                RepoUse::File,
+                RepoUse::Required
             ]
         );
     }

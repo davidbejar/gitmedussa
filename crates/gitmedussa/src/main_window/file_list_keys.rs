@@ -3,6 +3,7 @@
 //! [`crate::shell::file_list`].
 
 use super::MainView;
+use crate::diff::Scroll;
 use crate::page::PageId;
 use crate::shell::file_list::{FileList, FileListUsed, To};
 use gpui::{Context, Entity, Focusable, Window};
@@ -15,7 +16,21 @@ impl MainView {
             To::Graph => self.file_list_to_graph(window, cx),
             To::GraphClosingDiff => self.file_list_escape(window, cx),
             To::List => self.focus_file_list(window, cx),
+            To::ScrollDiff(key) => self.file_list_scrolls_diff(key, cx),
         }
+    }
+
+    /// Page Up, Page Down, Home or End in a list: the open diff scrolls as it does when it has
+    /// the keys, and the list keeps them. Nothing without a diff.
+    fn file_list_scrolls_diff(&mut self, key: Scroll, cx: &mut Context<Self>) {
+        let Some(view) = self
+            .shown()
+            .and_then(|page| page.diff.as_ref())
+            .map(|d| d.0.clone())
+        else {
+            return;
+        };
+        view.update(cx, |view, cx| view.scroll_key(key, cx));
     }
 
     /// Right or Tab in a list: the open diff gets the keys. Nothing without a diff.

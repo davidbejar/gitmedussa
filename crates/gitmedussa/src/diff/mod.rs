@@ -36,4 +36,4 @@ pub(crate) use view::KEY_CONTEXT;
 pub(crate) use view::{
     action_button, checkbox, panel, quiet, segment, segmented, status_colour, title,
 };
-pub use view::{bind_diff_keys, DiffEvent, DiffView};
+pub use view::{bind_diff_keys, DiffEvent, DiffView, Scroll};

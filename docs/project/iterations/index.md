@@ -16,7 +16,7 @@ An iteration is one whole feature. A fix round follows an iteration: the maintai
 | [Fix round 0.4.1](fix-round-0-4-1.md) | 0.4.1 | 2026-12-11 | Versions and a release workflow, an About box, and three fixes. |
 | [Iteration 5: file history and blame](iteration-5.md) | 0.5.0 | 2026-12-12 | The history of a file and blame, with a right-click menu on a file. |
 | [Fix round 0.5.1](fix-round-0-5-1.md) | 0.5.1 | 2026-12-13 | Draggable dividers, collapsible side panels, Show blame from the diff, and an allocation trim. |
-| [Iteration 6: compare commits, hide and solo, graph keys](iteration-6.md) | 0.6.0 | planned 2026-12-15 | Comparing selected commits, hiding and soloing branches, the keys of the graph and avatar hovers. The plan only; the outcome comes at the end. |
+| [Iteration 6: compare commits, hide and solo, graph keys](iteration-6.md) | 0.6.0 | 2026-12-16 | Comparing selected commits, hiding and soloing branches, the keys of the graph and avatar hovers. Built, benchmarked and waiting for the merge; the guide's pictures are not taken; the scroll frame times are slower than in 0.5.1 and flagged. |
 | [After iteration 5: code review and documentation](code-review-and-documentation.md) | none | 2026-12-06 to 2026-12-13 | The decisions about the review iterations and the documentation push. |
 
 Other pages of the project record:

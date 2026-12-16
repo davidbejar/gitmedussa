@@ -182,3 +182,36 @@ fn the_uncommitted_lists_move_through_the_files_of_the_three_lists(cx: &mut Test
     cx.simulate_keystrokes("escape");
     assert!(!rig.has_diff(cx));
 }
+
+#[gpui::test]
+fn the_uncommitted_list_scrolls_the_open_diff_with_the_page_keys(cx: &mut TestAppContext) {
+    let repo = messy("keys-wip-pages");
+    let long: String = (1..=400).map(|i| format!("edited line {i}\n")).collect();
+    repo.write("edit.txt", &long);
+    let (rig, cx) = open_full(cx, events(), Some(start(&repo)));
+    click(cx, "wip-row");
+    cx.run_until_parked();
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
+    let focus = panel.read_with(cx, |p, _| p.files_focus().clone());
+    give_keys(&focus, cx);
+    cx.simulate_keystrokes("pagedown");
+    assert!(!rig.has_diff(cx), "no diff: nothing happens");
+    cx.simulate_keystrokes("j j j enter");
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    let view = rig.diff(cx).unwrap();
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if view.read_with(cx, |v, _| v.row_count()) > 100 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(view.read_with(cx, |v, _| v.row_count()) > 100, "the rows");
+    cx.simulate_keystrokes("pagedown");
+    assert!(view.read_with(cx, |v, _| v.scroll_top()) > 0.);
+    cx.simulate_keystrokes("end");
+    assert!(view.read_with(cx, |v, _| v.scroll_top()) > 1_000.);
+    cx.simulate_keystrokes("pageup home");
+    assert_eq!(view.read_with(cx, |v, _| v.scroll_top()), 0.);
+    assert!(has_keys(&focus, cx), "the list keeps the keys");
+}
