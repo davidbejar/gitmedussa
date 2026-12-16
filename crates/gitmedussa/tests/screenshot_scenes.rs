@@ -386,3 +386,128 @@ fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
     assert!(run(cx, window, "no-such-command").is_err());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The newest rows picked for a comparison: the first plain, the others Cmd-clicked (Ctrl on
+/// Windows) at the point where the real window draws them.
+#[gpui::test]
+fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppContext) {
+    let folder = repository("pick");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    assert!(run(cx, window, "pick 0").unwrap_err().contains("two"));
+    assert!(run(cx, window, "pick 0 99").is_err());
+    assert!(run(cx, window, "state")
+        .unwrap()
+        .contains("picked=0 hidden=0 narrow=false"));
+    assert!(run(cx, window, "pick 0 2").is_ok());
+    assert!(run(cx, window, "state").unwrap().contains("picked=2 "));
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    let selection = graph.read_with(cx, |g, _| g.selection());
+    assert!(
+        matches!(
+            selection,
+            Some(gitmedussa::Selection::Several(gitmedussa::Comparison {
+                count: 2,
+                ..
+            }))
+        ),
+        "{selection:?}"
+    );
+    assert!(graph.read_with(cx, |g, _| g.is_row_selected(0) && g.is_row_selected(2)));
+    assert!(!graph.read_with(cx, |g, _| g.is_row_selected(1)));
+    // After a scroll the rows are where the list now draws them.
+    assert!(run(cx, window, "scroll 20").is_ok());
+    assert!(run(cx, window, "pick 1 2").is_ok());
+    assert!(graph.read_with(cx, |g, _| g.is_row_selected(1) && g.is_row_selected(2)));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn a_branch_is_hidden_by_name_and_shown_again(cx: &mut TestAppContext) {
+    let folder = repository("hide");
+    git(&folder, &["branch", "feature/one", "HEAD~1"]);
+    git(&folder, &["branch", "feature/two", "HEAD~2"]);
+    let (window, main, cx) = open(cx, &folder);
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    poll(cx, "the branches", |cx| {
+        graph.read_with(cx, |g, _| g.refs().iter().any(|r| r.name == "feature/two"))
+    });
+    assert!(run(cx, window, "hide feature/one feature/two").is_ok());
+    assert!(run(cx, window, "state").unwrap().contains("hidden=2 "));
+    assert_eq!(graph.read_with(cx, |g, _| g.hidden_count()), 2);
+    // Hiding what is hidden already, or what is not a branch, is an error.
+    assert!(run(cx, window, "hide feature/one").is_err());
+    assert!(run(cx, window, "hide nothing-of-the-kind").is_err());
+    assert!(run(cx, window, "show-all").is_ok());
+    assert_eq!(graph.read_with(cx, |g, _| g.hidden_count()), 0);
+    assert!(run(cx, window, "show-all").is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContext) {
+    let folder = repository("edge");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(
+        run(cx, window, "narrow-edge 190").is_err(),
+        "no diff is open, so the graph is not the one-column graph"
+    );
+    assert!(run(cx, window, "row 1").is_ok());
+    poll(cx, "the diff", |cx| {
+        let _ = run(cx, window, "file 0");
+        main.read_with(cx, |m, _| m.has_diff())
+    });
+    let width = |cx: &mut VisualTestContext| cx.debug_bounds("graph-narrow").unwrap().size.width;
+    assert_eq!(f32::from(width(cx)), 44.0);
+    assert!(run(cx, window, "state").unwrap().contains("narrow=true"));
+    assert!(run(cx, window, "narrow-edge 190").is_ok());
+    assert_eq!(f32::from(width(cx)), 190.0);
+    assert!(run(cx, window, "narrow-edge 120 190").is_ok());
+    assert_eq!(f32::from(width(cx)), 120.0);
+    assert!(run(cx, window, "narrow-edge x").is_err());
+    // With the left panel collapsed to its strip the graph starts at the strip's edge, and the
+    // edge is found there.
+    assert!(run(cx, window, "narrow-edge 44 120").is_ok());
+    assert!(run(cx, window, "left off").is_ok());
+    let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().origin.x);
+    assert_eq!(left, scenes::STRIP_W);
+    assert!(run(cx, window, "narrow-edge 160").is_ok());
+    assert_eq!(f32::from(width(cx)), 160.0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
+    let folder = repository("modifiers");
+    let (window, _main, cx) = open(cx, &folder);
+    for line in [
+        "mouse down 300 300 secondary",
+        "mouse up 300 300 secondary",
+        "mouse move 310 300 shift",
+    ] {
+        assert!(run(cx, window, line).is_ok(), "{line}");
+    }
+    assert!(run(cx, window, "mouse down 300 300 hyper").is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The point the rig clicks for a row is on that row as the window draws it (the constants of
+/// `scenes.rs` against the drawn rows), with and without the uncommitted row above the commits.
+#[gpui::test]
+fn the_rig_knows_where_the_rows_are_drawn(cx: &mut TestAppContext) {
+    let folder = repository("geometry");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let row0 = cx.debug_bounds("graph-row-0").unwrap();
+    assert_eq!(f32::from(row0.origin.y), scenes::LIST_TOP + scenes::ROW_H);
+    assert_eq!(f32::from(row0.size.height), scenes::ROW_H);
+    let left = main.read_with(cx, |m, cx| f32::from(m.left_panel_width(cx)));
+    assert_eq!(f32::from(row0.origin.x), left);
+    assert!(scenes::ROW_CLICK_X < f32::from(row0.size.width));
+    let _ = window;
+    let _ = std::fs::remove_dir_all(&folder);
+}

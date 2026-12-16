@@ -14,7 +14,6 @@ History and blame open only from a list of changed files in the details panel. T
 that the selected commit did not change, first select a commit that changed it. There is no list
 of all the files of a commit, and gitMedussa's finder (the box over the window that jumps to a branch, a file, a repository or a command; not the macOS Finder) does not open histories.
 
-<!-- picture: replace history-blame.png: the blame gutter at its 248-point default, with bands in the graph lane colours (grey for commits without a lane) and the gutter's 1-point line at rest -->
 <figure markdown="span">
   ![The file history screen with the list of commits on the left and the file with its blame gutter on the right](../assets/screens/history-blame.png)
   <figcaption>The file history: every commit that changed the file, and who wrote each line.</figcaption>
@@ -78,7 +77,6 @@ The File view scrolls with **Up**, **Down**, **Page Up**, **Page Down**, **Home*
 
 ## See who wrote a line
 
-<!-- picture: replace blame-gutter.png: the gutter at 248 points, each band in the colour of its commit's graph lane, grey where the commit has no lane -->
 <figure markdown="span">
   ![The blame gutter beside the file: for each block of lines the author's initials and name, the age, the short hash and a coloured band, then the line numbers](../assets/screens/blame-gutter.png)
   <figcaption>The blame gutter: who changed each block of lines, how long ago, and in which commit.</figcaption>

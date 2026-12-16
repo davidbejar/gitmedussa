@@ -32,7 +32,6 @@ is missing today is in [What is not there yet](limits.md).
 
 ## The window at a glance
 
-<!-- picture: replace overview-callouts.png: the window on the demo repository at the 0.6.0 defaults (panels of 210 and 330 points, the wide layout with its header, the tiny stash snakes and the divider lines), with the same six numbered callouts -->
 <figure markdown="span">
   ![The gitMedussa window with its tab bar, toolbar, branches panel, commit graph, collapsed details panel and status bar, numbered 1 to 6](../assets/screens/overview-callouts.png)
   <figcaption>The main window: (1) tabs, (2) toolbar and search, (3) branches panel, (4) commit graph, (5) details panel, here collapsed into its strip, (6) status bar.</figcaption>
@@ -142,7 +141,6 @@ From left to right:
 
 ## The branches panel
 
-<!-- picture: replace left-panel.png (optional): the whole window is in the picture, at the old panel widths, with no divider lines and no label chips in the details panel; a new one could show the eye on a hovered branch row -->
 <figure markdown="span">
   ![The branches panel filtered by "feat": local branches in folders with a tick on the current branch, then remote branches and the stashes](../assets/screens/left-panel.png)
   <figcaption>The branches panel: local branches in folders, then remotes, stashes and tags (here narrowed by the filter box to names containing "feat").</figcaption>

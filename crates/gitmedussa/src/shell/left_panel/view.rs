@@ -154,9 +154,6 @@ pub struct PanelView {
     tracking_origin: RunOrigin,
     /// How many models were built since the program started (tests read it).
     model_builds: u32,
-    /// How many times the panel was built for a frame (tests read it: a frame that draws the
-    /// panel from GPUI's cache does not count).
-    pub(super) renders: u64,
     tracking_log: Vec<(TrackingPolicy, bool)>,
     tracking_guard: Option<Box<dyn Any>>,
     tracking_task: Option<Task<()>>,
@@ -229,7 +226,6 @@ impl PanelView {
             tracking_due: false,
             tracking_origin: RunOrigin::User,
             model_builds: 0,
-            renders: 0,
             tracking_log: Vec::new(),
             tracking_guard: None,
             tracking_task: None,
@@ -683,12 +679,6 @@ impl PanelView {
         self.model_builds
     }
 
-    /// How many times the panel was built for a frame since it was made: a frame that draws it
-    /// from GPUI's cache does not count.
-    pub fn renders(&self) -> u64 {
-        self.renders
-    }
-
     /// The commit marked as selected.
     pub fn selected_commit(&self) -> Option<ObjectId> {
         self.selected
@@ -807,16 +797,7 @@ impl PanelView {
                 this.update(cx, |this, cx| this.set_refs(&refs, cx)).ok();
             });
         }
-        // The branches in view are read after the frame: the list is laid out after the panel is
-        // built, so a build sees the size and the scroll position of the frame before it. A frame
-        // that draws the panel from GPUI's cache does not build it, so it could not be told
-        // again at all before the next change of the panel.
-        if self.tracking_running() {
-            let this = cx.weak_entity();
-            cx.defer(move |cx| {
-                this.update(cx, |this, _| this.tell_focus()).ok();
-            });
-        }
+        self.tell_focus();
         if std::mem::take(&mut self.tracking_due) {
             let generation = self.generation;
             let this = cx.weak_entity();
@@ -914,15 +895,12 @@ impl PanelView {
         cx.notify();
     }
 
-    /// Whether a step is running that has not delivered its last result.
-    fn tracking_running(&self) -> bool {
-        self.tracking_guard.is_some() && self.tracking_outcome == TrackingOutcome::Waiting
-    }
-
     /// Tells the running step which local branches are in view, when the rows in view changed
     /// since it was last told.
     fn tell_focus(&mut self) {
-        if !self.tracking_running() {
+        let running =
+            self.tracking_guard.is_some() && self.tracking_outcome == TrackingOutcome::Waiting;
+        if !running {
             return;
         }
         if let Some(folder) = self.folder.clone() {

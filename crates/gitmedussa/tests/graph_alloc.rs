@@ -156,16 +156,13 @@ fn one_redraw_of_the_compact_graph_with_the_left_panel_collapsed_stays_within_it
 /// and kept (a cache of two generations of 128), an icon is its own small element instead of a
 /// canvas with two boxed closures, and the panels' click listeners are not boxed a second time.
 /// With the left panel collapsed: 2230 / 1555 (2298 / 1622 at `721b0bf4`, measured with this test).
-/// With the left panel drawn from GPUI's cache (a redraw of the graph replays it), the open panel
-/// costs no more than the strip: 2230 / 1555 with it open (iteration 6); collapsed it measured
-/// 2235 / 1560 then, on its bounds, unchanged by the cache.
 ///
 /// What is left is GPUI's own work for the 30 or so rows in view (elements, their children and
 /// styles, text shaping, the painted paths binned for the display), the labels and the
 /// `debug_selector` strings that exist only in this test build, and the paint of each icon's path
 /// (GPUI bins it into tiles on every frame).
-const WIDE_BOUND: u64 = 2230 + 5;
-const COMPACT_BOUND: u64 = 1555 + 5;
+const WIDE_BOUND: u64 = 2459 + 5;
+const COMPACT_BOUND: u64 = 1784 + 5;
 const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
 const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
 
