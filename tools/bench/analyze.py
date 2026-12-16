@@ -133,6 +133,7 @@ NOT_YET = "NOT MEASURED"  # the input of a gate or figure is absent: never a pas
 
 INDEX_START = "<!-- results-index:start -->"
 INDEX_END = "<!-- results-index:end -->"
+INDEX_LINK = "https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2070,8 +2071,8 @@ def index_table(results_root):
         kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "recorded only" if s.get("recorded_only") else "official" if s.get("official") else "incomplete"
         start = (s.get("figures") or {}).get("startup")
         idle = (s.get("figures") or {}).get("idle")
-        lines.append("| [%s](%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (
-            s["id"], s["id"], s.get("label"), s.get("attempt"), s.get("start_utc"), kind, s.get("verdict"),
+        lines.append("| [%s](%s%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (
+            s["id"], INDEX_LINK, s["id"], s.get("label"), s.get("attempt"), s.get("start_utc"), kind, s.get("verdict"),
             ms(start["first_frame_ms"]["median"]) if start and start.get("first_frame_ms") else "-",
             mb(idle["footprint_bytes"]["median"]) if idle and idle.get("footprint_bytes") else "-"))
     if not rows:

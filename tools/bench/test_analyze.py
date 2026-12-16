@@ -648,6 +648,15 @@ class Attempts(unittest.TestCase):
             self.assertIn("attempt 2", f.read())
         self.assertIn("| 2 |", analyze.index_table(self.root))
 
+    def test_the_index_links_each_result_to_its_page_on_github(self):
+        folder = make_folder(self.root, attempt=1)
+        analyze.analyze_folder(folder, self.root, write=True)
+        sid = os.path.basename(folder)
+        link = "[%s/%s](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/%s/%s/summary.md)"
+        row = [l for l in analyze.index_table(self.root).splitlines() if sid in l][0]
+        label = os.path.basename(os.path.dirname(folder))
+        self.assertIn(link % (label, sid, label, sid), row)
+
 
 class FrameTiming(unittest.TestCase):
     """Frame timing is recorded and compared, and never gates."""
