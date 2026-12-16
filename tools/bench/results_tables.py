@@ -49,6 +49,15 @@ NAMES = {
 }
 
 
+# A label with several official runs: the folder that is its recorded result. The other runs of the label
+# stay in the index (kind "extra") and are in no table or chart. Iteration 6: the first official run, on the
+# commit 0db89f31. Two later official runs were made on the left panel cache, which was then reverted; the
+# product code now on the iteration branch is not the code of those two (see docs/project/iterations/iteration-6.md).
+PINNED = {
+    "iteration-6": "iteration-6/attempt-1-20261215T200551Z",
+}
+
+
 class UnknownLabel(Exception):
     """A results folder has a label that NAMES does not know."""
 
@@ -83,7 +92,7 @@ def kind_of(summary):
     return "refs"
 
 
-def load_runs(root):
+def load_runs(root, pinned=None):
     """Every results folder under root, oldest start first (not folder name: iteration-2-fixes sorts
     before iteration-2 by name and after it by time)."""
     runs = []
@@ -112,11 +121,17 @@ def load_runs(root):
                 "summary": summary,
                 "launches": launches,
             })
+    if pinned is None:
+        pinned = PINNED
+    for r in runs:
+        pin = pinned.get(r["label"])
+        if pin and r["kind"] == "gated" and r["id"] != pin and any(o["id"] == pin for o in runs):
+            r["kind"] = "extra"
     for r in runs:
         if r["label"] not in NAMES:
             raise UnknownLabel("the results folder %s has the label %r, which NAMES in tools/bench/results_tables.py "
                                "does not know: add its name and its short chart label there" % (r["id"], r["label"]))
-        r["folders_in_label"] = len([o for o in runs if o["label"] == r["label"]])
+        r["folders_in_label"] = len([o for o in runs if o["label"] == r["label"] and o["kind"] != "extra"])
     runs.sort(key=lambda r: r["start_utc"])
     return runs
 
@@ -131,7 +146,9 @@ def json_url(run):
 
 def row_label(run):
     name = NAMES[run["label"]][0]
-    if run.get("folders_in_label", 1) > 1:
+    if run["kind"] == "extra":
+        name += ", extra run of %s" % run["start_utc"][:10]
+    elif run.get("folders_in_label", 1) > 1:
         name += ", attempt %d" % run["attempt"]
     return name
 
@@ -266,7 +283,8 @@ def index_table(runs):
         s = r["summary"]
         kind = {"gated": "gates, 100,000-commit data set", "empty-window": "empty window (no repository yet)",
                 "refs": "refs data set, recorded not gated", "recorded-only": "recorded measurements only",
-                "unofficial": "not an official run (left out of the tables below)"}[r["kind"]]
+                "unofficial": "not an official run (left out of the tables below)",
+                "extra": "gates, 100,000-commit data set; official run of the same label, not the recorded result (left out of the tables below)"}[r["kind"]]
         if r["kind"] == "recorded-only" and r["dataset"] == "synthetic-100k-refs":
             kind = "recorded measurements only, refs data set"
         rows.append([run_cell(r), date_of(r), "`%s`" % s["conditions"]["git_commit"][:7], kind,
@@ -668,6 +686,17 @@ def launch_count(runs, stat):
     return None
 
 
+def extra_note(runs):
+    extra = [r for r in runs if r["kind"] == "extra"]
+    if not extra:
+        return ""
+    return (" A run marked \"official run of the same label, not the recorded result\" is an official run that is listed here "
+            "and left out of every table and chart below, because the label has one recorded result, fixed in `PINNED` in "
+            "`tools/bench/results_tables.py`. For 0.6.0 (iteration 6) that is the first run, of 2026-12-15. The two later "
+            "runs of 2026-12-16 were made on a build with the left panel cache, which was reverted; see "
+            "[the outcome of iteration 6](../project/iterations/iteration-6.md).")
+
+
 def render_page(runs):
     c = charts(runs)
     n_first = launch_count(runs, first_rows_stat)
@@ -685,7 +714,7 @@ def render_page(runs):
             "besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. "
             "Only the runs marked \"gates, 100,000-commit data set\" (and iteration 0) are gate runs; they are the rows of the "
             "gate tables below. A run marked \"no\" under Official is not an official run: the two recorded-only runs of "
-            "0.3.0 are of that kind." % len(runs),
+            "0.3.0 are of that kind.%s" % (len(runs), extra_note(runs)),
             index_table(runs))
     section("Gate 1: first rows drawn, warm start",
             "Launcher's clock to the end of the first frame that shows commit rows, on the 100,000-commit data set. The gate "

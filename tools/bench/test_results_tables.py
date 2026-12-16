@@ -434,6 +434,44 @@ class IterationSix(Rig):
         self.assertIn("Recorded and never gated; from iteration 6", text)
 
 
+class PinnedResult(Rig):
+    """A label with several official runs has one recorded result, named in PINNED; the others stay in the index."""
+
+    def make(self):
+        a = write_run(self.root, "iteration-6", 1, "20261215T200551Z", "2026-12-15T20:05:51Z", first=(229.0, 273.0))
+        b = write_run(self.root, "iteration-6", 1, "20261216T052439Z", "2026-12-16T05:24:39Z", first=(245.0, 287.0))
+        return a, b
+
+    def test_the_pinned_run_is_the_result_and_the_other_is_an_extra_run(self):
+        a, b = self.make()
+        runs = rt.load_runs(self.root, pinned={"iteration-6": a})
+        self.assertEqual([r["kind"] for r in runs], ["gated", "extra"])
+        self.assertEqual([rt.row_label(r) for r in runs][0], "0.6.0 (iteration 6)")
+
+    def test_an_extra_run_is_in_the_index_and_in_no_table(self):
+        a, b = self.make()
+        runs = rt.load_runs(self.root, pinned={"iteration-6": a})
+        self.assertIn(b + "/summary.md", rt.index_table(runs))
+        self.assertIn("not the recorded result", rt.index_table(runs))
+        self.assertIn("[0.6.0 (iteration 6), extra run of 2026-12-16]", rt.index_table(runs))
+        self.assertNotIn(b, rt.first_rows_table(runs))
+        self.assertNotIn(b, rt.gate_history_table(runs))
+        self.assertIn(a, rt.first_rows_table(runs))
+
+    def test_without_a_pin_every_run_is_a_result_as_before(self):
+        a, b = self.make()
+        runs = rt.load_runs(self.root, pinned={})
+        self.assertEqual([r["kind"] for r in runs], ["gated", "gated"])
+
+    def test_a_pin_that_names_no_folder_changes_nothing(self):
+        a, b = self.make()
+        runs = rt.load_runs(self.root, pinned={"iteration-6": "iteration-6/attempt-1-20000101T000000Z"})
+        self.assertEqual([r["kind"] for r in runs], ["gated", "gated"])
+
+    def test_the_committed_pin_of_iteration_6_is_the_first_official_run(self):
+        self.assertEqual(rt.PINNED["iteration-6"], "iteration-6/attempt-1-20261215T200551Z")
+
+
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
 class CommittedResults(unittest.TestCase):
     """The tables are only worth having if they agree with the files they are made from."""
@@ -447,6 +485,11 @@ class CommittedResults(unittest.TestCase):
         runs = [r for r in rt.load_runs(REAL_ROOT) if r["kind"] == "gated"]
         self.assertEqual(runs[0]["label"], "iteration-1")
         self.assertGreaterEqual(len(runs), 9)
+
+    def test_iteration_6_shows_one_result_in_the_tables_and_all_its_runs_in_the_index(self):
+        runs = [r for r in rt.load_runs(REAL_ROOT) if r["label"] == "iteration-6"]
+        self.assertEqual(sorted(r["kind"] for r in runs).count("gated"), 1)
+        self.assertEqual(len([r for r in runs if r["kind"] == "extra"]), len(runs) - 1)
 
     def test_the_page_can_be_generated_in_full(self):
         text = rt.render_page(rt.load_runs(REAL_ROOT))

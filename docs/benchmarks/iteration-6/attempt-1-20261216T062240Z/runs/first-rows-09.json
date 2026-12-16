@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "scenario": "first-rows",
+  "product_version": "0.6.0",
+  "status": "ok",
+  "dataset": "synthetic-100k",
+  "commits": 100000,
+  "first_frame_ms": 224.691,
+  "since_launch_ms": 230.799,
+  "main_start_after_launch_ms": 6.108,
+  "refresh_hz": 120.000,
+  "first_rows_since_launch_ms": 230.801,
+  "first_rows_ms": 224.694,
+  "load_finished_ms": 709.511,
+  "window_width": 1280.000,
+  "window_height": 800.000,
+  "scale_factor": 2.000,
+  "window_active": true,
+  "window_problem": null
+}
