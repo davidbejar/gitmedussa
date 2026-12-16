@@ -26,6 +26,7 @@ const INDENT: f32 = 16.;
 
 impl Render for PanelView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         self.after_draw_work(cx);
         let list = uniform_list(
             "left-panel-rows",
