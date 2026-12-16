@@ -384,3 +384,24 @@ fn a_scale_change_draws_the_panel_again(cx: &mut TestAppContext) {
     assert!(redraws(&rig, cx, |cx| cx.simulate_scale_factor_change(1.5)));
     assert_fresh(&rig, cx);
 }
+
+#[gpui::test]
+fn the_thumb_of_the_panel_s_scrollbar_lights_up_and_goes_out_with_the_pointer(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    let track = cx
+        .debug_bounds("lp-scrollbar")
+        .expect("the panel's scrollbar");
+    // The thumb starts at the top of the track: the pointer comes from the graph onto it.
+    let on_thumb = point(track.center().x, track.top() + px(6.));
+    let graph = cx.debug_bounds("graph-row-3").expect("a row").center();
+    cx.simulate_mouse_move(graph, None, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(on_thumb, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_fresh(&rig, cx);
+    cx.simulate_mouse_move(graph, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_fresh(&rig, cx);
+}
