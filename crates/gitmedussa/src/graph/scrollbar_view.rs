@@ -27,6 +27,8 @@ pub struct ScrollbarState {
     grab: Cell<Option<f32>>,
     /// The thumb as the last frame drew it: distance from the top of the track and length.
     last_thumb: Cell<Option<(f32, f32)>>,
+    /// Whether the last frame drew the track as under the pointer (the thumb lit).
+    lit: Cell<bool>,
 }
 
 impl ScrollbarState {
@@ -95,8 +97,9 @@ pub fn scrollbar_named(
                 },
                 move |bounds, (hitbox, thumb), window, _cx| {
                     let view = window.current_view();
+                    state.lit.set(hitbox.is_hovered(window));
                     if let Some(t) = thumb {
-                        let active = state.grab.get().is_some() || hitbox.is_hovered(window);
+                        let active = state.grab.get().is_some() || state.lit.get();
                         let colour: Hsla = if active {
                             theme::input_border().into()
                         } else {
@@ -135,7 +138,7 @@ fn paint_listeners(
 ) {
     let track = f32::from(bounds.size.height);
     {
-        let (handle, state) = (handle.clone(), Rc::clone(&state));
+        let (handle, state, hitbox) = (handle.clone(), Rc::clone(&state), hitbox.clone());
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble
                 || event.button != MouseButton::Left
@@ -162,9 +165,14 @@ fn paint_listeners(
     {
         let (handle, state) = (handle.clone(), Rc::clone(&state));
         // A drag listens in the capture phase only and stops the event there, so that nothing
-        // under the pointer reacts (rule L11).
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
-            if phase != DispatchPhase::Capture {
+        // under the pointer reacts (rule L11). In the bubble phase, the pointer onto the track or
+        // off it draws the thumb again: nothing else would when the view is drawn from GPUI's
+        // cache (the left panel). One listener for both, so a frame registers no more of them.
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble {
+                if hitbox.is_hovered(window) != state.lit.get() {
+                    cx.notify(view);
+                }
                 return;
             }
             let Some(grab) = state.grab.get() else {
