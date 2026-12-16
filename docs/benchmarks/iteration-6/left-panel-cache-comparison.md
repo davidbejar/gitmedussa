@@ -7,7 +7,7 @@ This page records one comparison made on 2026-12-16 and its verdict. It belongs 
 The maintainer allowed the left panel to be cached as a view, not rebuilt on every graph scroll frame, and said to drop it if there was no relevant improvement. The cache was built, reviewed twice and merged as `72f0b25f`.
 
 - **Headless measure:** a scrolled frame at 1280 points wide with the left panel open took 0.562 ms without the cache and 0.440 ms with it, and made 2,338 allocations without it against 1,475 with it.
-- **On the real window**, one launch per build could not tell the builds apart: the official runs (ii) of `72f0b25f` and (iii) of `ad09fdea` (same product code) differ from each other as much as from run (i) of `0db89f31`, which has no cache.
+- **On the real window**, one launch per build could not tell the builds apart: the official runs (ii) of `72f0b25f` and (iii) of `ad09fdea` (same product code) differ from each other by 1.4 ms at p95 (9.1 against 10.5 ms), about as much as run (ii) differs from run (i) of `0db89f31`, which has no cache (1.5 ms). Run (iii) was disturbed by other work on the machine (see the outcome page).
 
 ## Method
 

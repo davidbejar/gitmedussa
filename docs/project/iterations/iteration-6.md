@@ -119,14 +119,14 @@ All three are official, on the maintainer's Mac, dataset `synthetic-100k`, relea
 | (ii) with the left panel cache | `72f0b25f` | 2026-12-16 05:24 | 287 / 245 ms | 82.1 MB | -4.0 % | 9.1 / 11.5 ms | 0.1 % |
 | (iii) the same product code as (ii) | `ad09fdea` | 2026-12-16 06:22 | 274 / 255 ms | 81.6 MB | -2.8 % | 10.5 / 15.9 ms | 0.7 % |
 
-**Run (iii) was disturbed by the main agent's own work.** A review of the pictures and a merge ran beside it. This was the main agent's mistake. Its slow frames come in bursts: frames over 16.67 ms per 30 seconds were 11, 37, 43, 24, 41, 6, 35, 6, 29 and 22 (max frame 139 ms), against an even 11 to 21 in run (i) and 1 to 9 in run (ii). Run (iii) was not repeated and is not hidden: it is committed and listed in the index of the results page. (The per-30-second counts are the main agent's reading of the run; they are not in a table of the summary.)
+**Run (iii) was disturbed by the main agent's own work.** A review of the pictures and a merge ran beside it. This was the main agent's mistake. Its slow frames come in bursts: frames over 16.67 ms per 30 seconds were 11, 37, 43, 24, 41, 6, 35, 6, 29 and 22 (max frame 139 ms), against an even 8 to 21 in run (i) and 1 to 9 in run (ii). Run (iii) was not repeated and is not hidden: it is committed and listed in the index of the results page. (The per-30-second counts are the main agent's reading of the run; they are not in a table of the summary.)
 
 #### The left panel cache
 
 On 2026-12-16 the maintainer said the cache could be tried and dropped if it gave no relevant improvement. It was built (the left panel as a cached view, not rebuilt on every graph scroll frame), reviewed twice and merged (`72f0b25f`).
 
 - **Headless measure:** a scrolled frame at 1280 points wide with the left panel open took 0.562 ms before and 0.440 ms with the cache, and 2,338 allocations before against 1,475.
-- **On the real window** one launch per build could not tell the builds apart: runs (ii) and (iii) differ from each other as much as from run (i).
+- **On the real window** one launch per build could not tell the builds apart: runs (ii) and (iii), of the same product code, differ from each other by 1.4 ms at p95 (9.1 against 10.5 ms), about as much as run (ii) differs from run (i) (1.5 ms, in the cache's favour). Run (iii) was disturbed (see above).
 - An **interleaved comparison** then ran, on 90-second scroll launches, five per build, alternating. It is in [the comparison page](../../benchmarks/iteration-6/left-panel-cache-comparison.md). The rule was fixed before measuring: a measurable gain only if the cache wins at least 4 of 5 pairs on the share of frames over 9.5 ms and has the lower median p95. The cache won 0 of 5 pairs and the median p95 was higher (9.65 against 9.37 ms): **no measurable gain, and slightly worse; the cause is not explained.**
 - By the maintainer's rule the cache was **dropped**: the merge was reverted (`12a4c281`). The work stays on the branch `it6/left-panel-cache` (head `337dcd19`) with its tests, including 14 behaviour tests of the left panel and a fix that reports the branches in view at the end of a frame.
 
@@ -148,7 +148,7 @@ The process says a clear drop in frame timing from the previous iteration is fla
 What the later measurements say, with their limits:
 
 - The drop was reported from **one launch each**: 0.5.1 with p95 8.5, p99 10.8 and 0.1 % over 16.67 ms; 0.6.0 with 10.6, 14.6 and 0.4 %.
-- The comparison's five launches of build `76d06be3` (0.6.0's product code plus the file-list page keys, without the cache) gave a median p95 of 9.4 ms and a median p99 of 11.9 ms, with 0.2 % over 16.67 ms. Those were 90-second launches under some load (load average 2.5 to 4.6 from other programs). So **part of the reported drop was run-to-run variation.**
+- The comparison's five launches of build `76d06be3` (0.6.0's product code plus the file-list page keys, without the cache) gave a median p95 of 9.4 ms and a median p99 of 11.9 ms, with 0.2 % over 16.67 ms. Those were 90-second launches (the official runs scroll for 300 seconds), under some load (load average 2.5 to 4.6 from other programs), so they are not exactly comparable with the official launches. Still, the five launches of one build spread widely, and their median is below run (i)'s 10.6 and 14.6 ms: **part of the reported drop was probably run-to-run variation.** It is not shown how much.
 - **A gap to 0.5.1's single launch probably remains.** One likely reason: the 1280 point window now opens in the wide layout, which was measured headless at +0.16 ms per frame. That is not proven on the real window.
 - 0.5.1 was **not re-measured with several launches**, so the size of the remaining gap is not known.
 - **Open point:** the benchmark's scroll figures come from one launch and vary by more than a few percent between runs. Suggestion for the maintainer, not decided: several scroll launches per run, with the median reported.
