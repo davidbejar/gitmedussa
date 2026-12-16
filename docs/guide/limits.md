@@ -90,9 +90,10 @@ written in MB, as the project's measurements record it.
 - **Unsigned installers.** The installers are not signed by a registered publisher, so macOS and
   Windows warn on first use. Windows' Smart App Control, when it is on, blocks them and offers no
   way to run them anyway. See [Install](install.md).
-- **Windows has been tried less.** Version 0.5.1 was built and tested automatically on Windows,
-  but nothing added in 0.5.0 or 0.5.1 has been tried there by hand, apart from the dark title bar.
-  That includes the file history and blame, the resizable panels and their shortcuts. Earlier
+- **Windows has been tried less.** Version 0.6.0 was built and tested automatically on Windows,
+  but nothing added in 0.5.0, 0.5.1 or 0.6.0 has been tried there by hand, apart from the dark
+  title bar. That includes the file history and blame, the resizable panels and their shortcuts,
+  and comparing commits, hiding and soloing branches and the new graph keys. Earlier
   versions were tried by hand on Windows: on 2026-12-04 an early build installed and started on
   Windows ARM64, and its welcome screen, its folder picker and its "Git was not found" message
   worked; on 2026-12-10 gitMedussa opened a repository of 1,334 commits; on 2026-12-11 the search
@@ -108,7 +109,7 @@ written in MB, as the project's measurements record it.
 
 ## Known issues
 
-Known issues in 0.5.1, the ones you are most likely to meet first:
+Known issues in 0.6.0, the ones you are most likely to meet first:
 
 - When the list of branches takes more than 250 ms to read as a repository opens, stashes are not
   shown until the next refresh.
@@ -123,6 +124,13 @@ Known issues in 0.5.1, the ones you are most likely to meet first:
 - A repository written to about 100 ms before it is opened is scanned once more than needed.
 - In a repository that uses Git's newer "reftable" format, a cherry-pick or revert of a single
   commit that stopped shows no "in progress" notice.
+- In the wide layout, a column line is drawn through the summary text of the "Uncommitted changes"
+  row. New in 0.6.0; it is to be fixed in 0.6.1 or 0.7.0.
+- On a branch that is hidden, the closed-eye icon on its row in the branches panel is faint and
+  easy to miss. New in 0.6.0; it is to be fixed in 0.6.1 or 0.7.0.
+- Scrolling a very large history has a slightly larger share of slow frames than in 0.5.1 at the
+  default window size. This was seen in one measurement and not proven on the real window; see
+  [Frame timing](../project/iterations/iteration-6.md#frame-timing).
 - Two more, technical ones are in the reference below.
 
 ## Reference: technical known issues
