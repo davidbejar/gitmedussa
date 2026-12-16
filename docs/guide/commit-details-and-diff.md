@@ -7,7 +7,7 @@ its switches, and how large and binary files are handled.
 ## See what a commit changed
 
 <figure markdown="span">
-  ![The details panel showing a commit's hash, parents, author, date, message and its changed files as a tree](../assets/screens/details.png)
+  ![The details panel of a commit that carries branch labels: its hash, parent, author, date and message, a row of label chips with their hide and solo icons, and its changed files as a tree](../assets/screens/details.png)
   <figcaption>The details panel: who, when, why, and which files changed.</figcaption>
 </figure>
 

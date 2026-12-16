@@ -241,7 +241,7 @@ def panel_steps(context):
 # What the numbers mean (shots.md): 1 the tabs, 2 the toolbar and search box, 3 the left panel (refs),
 # 4 the graph, 5 the details panel, 6 the status bar. Points in the window image (1300 x 912, title bar
 # included), read off the first capture of `overview`; corrected with `--callout N=X,Y` if the window changes.
-OVERVIEW_CALLOUTS = [(1, 600.0, 55.0), (2, 905.0, 103.0), (3, 150.0, 250.0), (4, 396.0, 238.0),
+OVERVIEW_CALLOUTS = [(1, 600.0, 55.0), (2, 905.0, 103.0), (3, 150.0, 250.0), (4, 700.0, 395.0),
                      (5, 1285.0, 340.0), (6, 962.0, 899.0)]
 # Where the filter box of the left panel is, in window points: the middle of the box as the window draws
 # it at the 0.6.0 defaults (x 10 to 173, y 110 to 140; tests/screenshot_scenes.rs reads these off the
@@ -285,7 +285,9 @@ FINDER_QUERY = "mode"
 # window, in points: a measured guess from the earlier screenshots. Check the first picture;
 # `--crop blame-gutter=L,T,R,B` corrects it without editing the code.
 TAB_BAR_CROP = (0.0, 0.0, 560.0, 76.0)
-BLAME_GUTTER_CROP = (546.0, 250.0, 1000.0, 459.0)  # the bottom edge above the line that the first guess cut through
+# Measured on the 0.6.0 window (2026-12-16): the gutter starts at 514 points (its avatars start at 524; the 0.5.1 value 546 cut
+# them off) and the bottom edge falls between the third colour band (lines 14 to 21, blue) and the fourth, at 677 points.
+BLAME_GUTTER_CROP = (514.0, 250.0, 1000.0, 677.0)
 
 
 def shots():

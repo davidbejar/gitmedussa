@@ -92,7 +92,7 @@ in the full history.
 
 ### Find a commit in a long history
 
-<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with the word wind typed in the search box: the matching commits stand out, the others are dimmed, the counter reads 2/145, and the details panel shows the current match" width="760"></p>
+<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with the word wind typed in the search box: the matching commits stand out, the others are dimmed, the counter reads 2 of 145, and the details panel shows the current match" width="760"></p>
 
 <p align="center"><sub>Matching commits light up where they are in the history; the rest dim.</sub></p>
 
