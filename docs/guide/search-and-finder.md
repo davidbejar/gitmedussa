@@ -7,7 +7,6 @@ marks commits in the graph, and gitMedussa's finder, one box over the window for
 
 ## Find a commit
 
-<!-- picture: replace search.png: the same search at the 0.6.0 defaults (panels of 210 and 330 points, divider lines between the columns) -->
 <figure markdown="span">
   ![The Search commits box with the query "wind", the counter 2/145 and two arrows, the matching commits highlighted in the graph with the second match selected and its details open on the right](../assets/screens/search.png)
   <figcaption>Search marks the matching commits and keeps the rest of the graph in view.</figcaption>

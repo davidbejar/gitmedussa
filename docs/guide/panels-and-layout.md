@@ -5,7 +5,6 @@ narrow window. The exact sizes are in a reference section at the end.
 
 ## Hide or collapse a side panel
 
-<!-- picture: replace panels-collapsed.png: both panels collapsed on the demo repository, with the 1-point divider lines between the graph's columns -->
 <figure markdown="span">
   ![The window with the branches panel and the details panel collapsed into narrow strips](../assets/screens/panels-collapsed.png)
   <figcaption>Both side panels collapsed: the graph gets the width.</figcaption>
@@ -45,7 +44,6 @@ The branches panel never collapses by itself: it stays as you left it.
 
 ## Resize a part of the window
 
-<!-- picture: replace panels.webp: the same animation with the 1-point lines visible at rest and the 210 and 330 point default panels -->
 <figure markdown="span">
   ![Animation of a panel edge being dragged, and both side panels collapsing into their strips](../assets/screens/panels.webp)
   <figcaption>Drag an edge to resize; collapse a panel to give the graph the room.</figcaption>

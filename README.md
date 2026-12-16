@@ -31,7 +31,6 @@
 **Read-only, for now.** This version cannot commit, stage, check out, fetch, pull or push. Writing
 is the next milestone, after the first one is finished ([what is next](#what-is-next)).
 
-<!-- picture: replace overview.png: the window on the demo repository at the 0.6.0 defaults (wide layout with its header, panels of 210 and 330 points, the tiny stash snakes, the divider lines) -->
 <p align="center"><img src="docs/assets/screens/overview.png" alt="The gitMedussa window: three repository tabs at the top, the branches panel on the left, and in the middle a commit graph with coloured lanes, branch and tag labels and the initials of each author, under an Uncommitted changes row marked by a small snake head" width="900"></p>
 
 <p align="center"><sub>An invented demo repository, with two more open as tabs.</sub></p>
@@ -42,7 +41,6 @@ Keys are written for the Mac. On Windows, use Ctrl for Cmd and Alt for Option.
 
 ### See every branch at once
 
-<!-- picture: replace graph-lanes-crop.png: the same close-up with the stash rows marked by the tiny snake -->
 <p align="center"><img src="docs/assets/screens/graph-lanes-crop.png" alt="A close-up of the gitMedussa commit graph: coloured lanes that branch and merge, branch and tag labels beside their commits, and the initials of each author" width="760"></p>
 
 <p align="center"><sub>One coloured lane per branch, with branch and tag labels on the commits they point to.</sub></p>
@@ -54,7 +52,6 @@ the commit it was made on, and the branches panel jumps to any branch, tag or st
 
 ### See what a commit changed
 
-<!-- picture: replace open-commit-diff.gif: the one-column graph of 0.6.0 (edge line, tiny stash snake) and the new panel widths -->
 <p align="center"><img src="docs/assets/screens/open-commit-diff.gif" alt="Commits being selected in gitMedussa, their changed files appearing in the details panel, and one file's diff opening beside a narrow column of the graph" width="760"></p>
 
 <p align="center"><sub>One click on a commit shows what it changed; one click on a file shows its diff.</sub></p>
@@ -65,14 +62,18 @@ beside a one-column graph that keeps your place. Uncommitted changes open the sa
 
 ### Compare two commits
 
-<!-- picture: new: two commits selected in the graph and the details panel showing "Comparing 2 commits", the two ends and the changed files -->
+<p align="center"><img src="docs/assets/screens/compare.png" alt="Two commits selected in gitMedussa, both rows tinted, and the details panel on the right reading Comparing 2 commits with the two ends of the comparison and the 24 changed files" width="900"></p>
+
+<p align="center"><sub>Two commits picked, and one list of everything that changed between them.</sub></p>
 
 Cmd-click a second commit, or Shift-click to select a range, and the details panel shows what
 changed from the oldest selected commit to the newest, as one list of files with their diffs.
 
 ### Show only the branches you need
 
-<!-- picture: new: branches hidden in the branches panel (dimmed rows with the closed eye, the "Show all" row under the filter box) and the smaller graph beside it -->
+<p align="center"><img src="docs/assets/screens/hide-and-solo.png" alt="gitMedussa with two branches hidden: their rows in the branches panel are dimmed with a closed eye, a line under the filter box reads 2 branches hidden with a Show all link, and the graph has lost their commits" width="900"></p>
+
+<p align="center"><sub>Two branches hidden: dimmed rows, a Show all link, and a smaller graph.</sub></p>
 
 Hide a branch with the eye beside its name, or right-click it and choose Solo to hide all the
 others. The graph keeps only the commits that the branches still shown, the tags, the stashes and

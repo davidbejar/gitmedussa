@@ -7,7 +7,6 @@ some branches, see [Hide and solo branches](hide-and-solo.md).
 
 ## What the rows are
 
-<!-- picture: replace graph-lanes-crop.png: the same close-up on the demo repository, with the stash rows marked by the tiny snake and the 1-point divider lines between the columns -->
 <figure markdown="span">
   ![Rows of the commit graph with coloured lanes, author initials in circles, branch labels, three stash rows with their snake heads, and each commit's message](../assets/screens/graph-lanes-crop.png)
   <figcaption>Each row is a commit: its labels at the left, its place in the lanes with the author's initials, and its message.</figcaption>
@@ -59,7 +58,11 @@ can be dragged in the graph: those actions are planned for a later version.
 
 ## Select several commits and compare them
 
-<!-- picture: new: the demo repository with two commits selected in the graph (both rows washed) and the details panel showing "Comparing 2 commits", the two ends and the files -->
+<figure markdown="span">
+  ![Two commits selected in the graph, both rows tinted, and the details panel on the right reading Comparing 2 commits with the two ends of the comparison and the list of changed files](../assets/screens/compare.png)
+  <figcaption>Two commits selected: the details panel compares the older with the newer.</figcaption>
+</figure>
+
 To see what changed between two commits, select both:
 
 - **Cmd-click** (macOS) or **Ctrl-click** (Windows) a row to add it to the selection, or to take it
@@ -145,7 +148,6 @@ The toolbar and the status bar always name the branch you are on.
 
 ## The "Uncommitted changes" row and its snake head
 
-<!-- picture: replace uncommitted.png: the same view at the 0.6.0 defaults (wide layout, panels of 210 and 330 points, divider lines) -->
 <figure markdown="span">
   ![The Uncommitted changes row at the top of the graph, marked with a snake head, and its three lists in the details panel](../assets/screens/uncommitted.png)
   <figcaption>Work you have not committed yet sits on top of the commit it is based on.</figcaption>
@@ -169,7 +171,6 @@ row. Select it to see the staged, unstaged and untracked files
 
 ## Stash rows
 
-<!-- picture: replace stash-row.png: a selected stash row on the demo repository with the tiny snake as its marker, its lane running down to its commit, and the stash details on the right -->
 <figure markdown="span">
   ![The newest stash, "On main", selected in the graph: its row with an outlined snake head and STASH badge, and its lane running down to the main branch, with the stash details on the right](../assets/screens/stash-row.png)
   <figcaption>A stash is a row of its own, joined to the commit it was made on.</figcaption>
@@ -209,7 +210,11 @@ the right to see them.
 
 ### The one-column graph beside a diff
 
-<!-- picture: new: a diff open beside the one-column graph, its edge dragged to the right so that the labels column shows the branch and tag chips on the left of the lanes -->
+<figure markdown="span">
+  ![A split diff open beside the one-column graph, whose edge has been dragged out so that the labels column shows the branch chips to the left of the lanes](../assets/screens/one-column-labels.png)
+  <figcaption>The one-column graph beside a diff, with its edge dragged out to show the labels column.</figcaption>
+</figure>
+
 While a diff is open, the graph shrinks to a **one-column graph** beside it: the lanes only, 44
 points wide, so the diff gets the room. Its right edge can be dragged:
 
@@ -227,7 +232,6 @@ co-authors, then the commit's labels.
 
 ## On a very large history
 
-<!-- picture: replace scroll.webp: the scroll at the 0.6.0 defaults, with the tiny stash snakes and the divider lines (not inspected; it predates both) -->
 <figure markdown="span">
   ![Animation of the commit graph scrolling through a long history](../assets/screens/scroll.webp)
   <figcaption>A scripted scroll through the 588-commit demo repository, captured one frame at a time and played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.</figcaption>
