@@ -165,9 +165,11 @@ in the file list, or click in the diff. Then **Up** and **Down** scroll a line, 
 **Page Down** a page, and **Home** and **End** go to the start and the end. **Left** gives the
 keyboard back to the file list.
 
-Right after a click on a file, the file list still has the keyboard, not the diff: **Page Up**,
-**Page Down**, **Home** and **End** then do nothing, and **Up** and **Down** move to the previous
-or next file instead of scrolling. Press **Right** or **Tab** first.
+Right after a click on a file, the file list still has the keyboard, not the diff: **Up** and
+**Down** move to the previous or next file instead of scrolling. **Page Up**, **Page Down**,
+**Home** and **End** scroll the open diff by the same amounts as when the diff has the keyboard,
+and the list keeps the keyboard. With no diff open they do nothing. Press **Right** or **Tab** to
+scroll by line.
 
 ## Choose how a diff looks
 
