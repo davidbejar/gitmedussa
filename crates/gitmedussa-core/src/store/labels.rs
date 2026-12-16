@@ -15,7 +15,7 @@ use crate::refs::GitRef;
 
 /// An object id is already a hash: use its first eight bytes.
 #[derive(Default)]
-pub(super) struct IdHasher(u64);
+pub struct IdHasher(u64);
 
 impl Hasher for IdHasher {
     fn finish(&self) -> u64 {
@@ -32,6 +32,10 @@ impl Hasher for IdHasher {
         // The length prefix of the id's byte array: not part of the hash.
     }
 }
+
+/// A set of commit ids that hashes by the id's own bytes: a scan of 100,000 rows does not hash
+/// 20 bytes per row.
+pub type IdSet = std::collections::HashSet<ObjectId, BuildHasherDefault<IdHasher>>;
 
 /// Where the labels of one commit are in `Labels::refs`.
 #[derive(Clone, Copy, Debug)]
@@ -137,6 +141,18 @@ impl Labels {
         self.refs
             .get(start..start + span.len as usize)
             .unwrap_or_default()
+    }
+
+    /// The `i`th loaded row with labels (rows ascending), and its labels in display order.
+    pub(super) fn labelled_row(&self, i: usize) -> Option<(RowIndex, &[GitRef])> {
+        let (row, span) = self.rows.get(i)?;
+        let start = span.start as usize;
+        Some((
+            *row,
+            self.refs
+                .get(start..start + span.len as usize)
+                .unwrap_or_default(),
+        ))
     }
 
     /// The heap bytes held.

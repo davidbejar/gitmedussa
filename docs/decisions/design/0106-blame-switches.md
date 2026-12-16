@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0113](0113-open-blame-strip-place.md) |
 | Date | 2026-12-11 |
 | Decided by | The maintainer |
 | Area | History and blame |
@@ -30,8 +30,9 @@ The switches sit in a 34 px strip above the lines, not in the header, because in
 
 ## Related
 
-- [DES-0113: Open: should the blame switches' strip stay above the lines, or go in the header?](0113-open-blame-strip-place.md)
-- [DES-0116: Open: should a change of a blame switch keep the old gutter until the new run is complete?](0116-open-keep-old-gutter.md)
+- Amended on 2026-12-15 by [DES-0113](0113-open-blame-strip-place.md): the switches stay in a strip above the lines, not in the header.
+- [DES-0113: Should the blame switches' strip stay above the lines, or go in the header?](0113-open-blame-strip-place.md)
+- [DES-0116: Should a change of a blame switch keep the old gutter until the new run is complete?](0116-open-keep-old-gutter.md)
 - [DES-0118: "Show blame" works from the Diff side and switches to the File side with blame on](0118-show-blame-from-diff-side.md)
 
 Source: the former design decisions file, section "Iteration 5: file history and blame", row "Blame switches". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

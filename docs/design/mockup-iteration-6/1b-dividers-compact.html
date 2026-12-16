@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>1b Dividers at rest, compact graph layout</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative"></div>
+<script>
+// ?v=A : the resting lines in the border colour, full strength. ?v=B : the same at half strength.
+// The default window (1280 x 800) with both panels open has a 660 pt centre: the compact layout.
+const v = new URLSearchParams(location.search).get("v") || "A";
+const alpha = v === "B" ? 0.5 : 1;
+const W = 1280, H = 800, L = 240, R = 380, C = W - L - R;
+let p;
+const win = windowHtml({ w: W, h: H, y: 30, left: L, right: R,
+  centre: (w, h) => { const g = graphView({ w, h, selected: "a1", restAlpha: alpha }); p = g.plan; return g.html; } });
+const names = ["labels | graph", "graph | message", "message | date"];
+document.getElementById("root").innerHTML = win + markers([[L - 1, "left panel"], ...p.edges.map((x, i) => [L + x - 1, names[i]]), [L + C, "right panel"]], 12)
+  + `<div class="abs" style="left:${W - 270}px;top:6px;font-size:12px;font-weight:600;color:${T.text}">Variant ${v}: ${v === "A" ? "border colour, full strength" : "border colour at half strength"}</div>`;
+</script></body></html>

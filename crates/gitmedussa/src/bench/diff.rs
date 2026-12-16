@@ -238,6 +238,8 @@ fn listing(details: &Entity<CommitDetailsPanel>, app: &App, id: Option<ObjectId>
         Files::Loading => Listing::Pending,
         Files::Failed(_) | Files::Stopped => Listing::Failed,
         Files::Listed { counts, .. } => Listing::Listed(*counts),
+        // The benchmark selects one commit: never a comparison.
+        Files::NoDifferences => Listing::Failed,
     }
 }
 

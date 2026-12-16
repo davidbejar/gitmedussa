@@ -32,7 +32,8 @@ pub use outcome::{
 };
 pub use rows::{Layout, HEADER_H, HUNK_GAP, LINE_H};
 pub(crate) use scroll::{scrollbar, Axis, ScrollState};
+pub(crate) use view::KEY_CONTEXT;
 pub(crate) use view::{
     action_button, checkbox, panel, quiet, segment, segmented, status_colour, title,
 };
-pub use view::{bind_diff_keys, DiffEvent, DiffView};
+pub use view::{bind_diff_keys, DiffEvent, DiffView, Scroll};

@@ -135,6 +135,43 @@ fn a_straight_history_paints_one_line_in_lane_zero_through_every_row(cx: &mut Te
 }
 
 #[gpui::test]
+fn a_stash_rows_lane_line_starts_at_the_root_of_its_snake_below_the_middle(
+    cx: &mut TestAppContext,
+) {
+    // Commits 0 and 1 (a stash) both have commit 2 as their parent: the stash is a tip, so it
+    // has no line from above, and its line starts where the snake's body leaves it.
+    let mut events = history_from(&[&[2], &[2], &[3], &[]], true);
+    events.push(LoadEvent::StashesKnown(vec![stash(
+        1,
+        2,
+        0,
+        "WIP on main: x",
+    )]));
+    let (_view, cx) = open_graph(cx, events);
+    let stash_cell = cell(cx, "graph-row-1-graph");
+    let (all, _) = quads(cx);
+    let mine = lane_quads(&all, stash_cell);
+    let (x, y) = (f32::from(stash_cell.left()), f32::from(stash_cell.top()));
+    // The stash is on lane 1, whose line (2 points wide) starts 50 points from the cell's left edge.
+    let lines: Vec<&Q> = mine
+        .iter()
+        .filter(|q| q.w < 3. && q.h > 4. && near(q.x, x + 50.))
+        .collect();
+    assert_eq!(lines.len(), 1, "one line out of the stash: {mine:?}");
+    assert!(
+        lines[0].y >= y + 20. && lines[0].y <= y + 25.,
+        "it starts at the body's root, not at the middle: {:?}",
+        lines[0]
+    );
+    // An ordinary row's line still starts at the middle.
+    let first = cell(cx, "graph-row-0-graph");
+    let first_lines = lane_quads(&all, first);
+    assert!(first_lines
+        .iter()
+        .any(|q| near(q.y, f32::from(first.top()) + 17.)));
+}
+
+#[gpui::test]
 fn the_first_row_has_nothing_entering_from_the_top_and_the_last_nothing_leaving(
     cx: &mut TestAppContext,
 ) {
@@ -213,14 +250,14 @@ fn a_merge_commit_paints_a_dot_in_a_ring_of_the_background(cx: &mut TestAppConte
 
 #[gpui::test]
 fn lanes_beyond_the_column_are_not_painted(cx: &mut TestAppContext) {
-    // 20 branch tips, then their parents: row 12 has 13 lines open, lane 12 is at x = 366.
+    // 20 branch tips, then their parents: row 12 has 13 lines open, lane 12 is at x = 366, beyond the 360 of the column.
     let mut table: Vec<Vec<u32>> = (0..20).map(|i| vec![20 + i]).collect();
     table.extend((0..20).map(|_| Vec::new()));
     let refs: Vec<&[u32]> = table.iter().map(|v| v.as_slice()).collect();
     let (view, cx) = open_graph(cx, history_from(&refs, true));
     let graph = graph_of(&view, cx);
     let width = graph.read_with(cx, |g, _| g.graph_column_width());
-    assert_eq!(width, 240., "the column does not grow to fit the lanes");
+    assert_eq!(width, 360., "the column grows to its cap and no further");
     let cell12 = cell(cx, "graph-row-12-graph");
     let (all, _) = quads(cx);
     let right = f32::from(cell12.right());

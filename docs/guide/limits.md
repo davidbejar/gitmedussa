@@ -1,9 +1,9 @@
 # What is not there yet
 
-This page lists what gitMedussa 0.5.1 does not do, the limits it has, and its known issues, grouped
+This page lists what gitMedussa 0.6.0 does not do, the limits it has, and its known issues, grouped
 the way you would look for them. Read it before you decide whether gitMedussa fits your work.
 
-gitMedussa 0.5.1 is a read-only viewer of Git history. It reads repositories and never changes
+gitMedussa 0.6.0 is a read-only viewer of Git history. It reads repositories and never changes
 them. The project builds it in four **milestones**: milestone 1 is this read-only viewer and will
 be version 1.0.0; milestones 2 to 4 add the actions that write. The
 [roadmap](../project/roadmap.md) sets no delivery dates for them.
@@ -31,13 +31,23 @@ will be reached through your existing Git credentials and SSH keys, with no acco
 
 ## Reading and finding
 
-- The graph cannot be filtered to one branch; **Search commits** highlights matches but does not
-  hide the other rows.
+- Branches can be hidden or soloed ([Hide and solo branches](hide-and-solo.md)), but tags and
+  stashes cannot, and the commits a tag or the checked-out commit reaches always stay. Which
+  branches are hidden is not remembered when gitMedussa starts again.
+- **Search commits** highlights matches but does not hide the other rows.
 - The search does not look in the body of commit messages.
 - Lanes are not packed tightly, so the graph can be wider than it needs to be, and messages can be
   cut short while there is empty space beside the graph. Both are open points for after
-  milestone 1.
-- There is no right-click menu on commits, branches, tags or tabs, and nothing can be dragged.
+  milestone 1. The graph column grows by itself to eleven lanes; lanes further right are cut off
+  until you drag the column wider.
+- There is no right-click menu on commits, tags or tabs, and nothing can be dragged. The only
+  right-click menus are on branches (**Hide**, **Solo**, **Show all**) and on changed files.
+- Co-authors are the names of the `Co-authored-by:` lines in the final block of trailers of a
+  commit message, each name once, and only that block counts. A message over 256 KB names none.
+  They show in the tooltip of the commit's circle (at most eight names) and in the details panel
+  (at most 30); a merge commit and a stash have no such tooltip.
+- A comparison of several commits is always from the oldest to the newest end; the
+  **Uncommitted changes** row cannot be one of them.
 - Two tabs with the same folder name look the same on the tab bar (hover over a tab for its
   path).
 - You cannot drag a folder onto the window to open it.

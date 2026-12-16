@@ -26,13 +26,16 @@
 //! | `finder`, `commands`, `about`, `escape` | opens the finder, the command palette or the About card, or presses Escape |
 //! | `key KEYSTROKE` | presses a key combination, for example `cmd-p` or `down` |
 //! | `type TEXT` | types text into whatever has the keyboard focus |
-//! | `mouse down\|up\|move X Y [right] [held]` | sends a pointer event at window point (X, Y); `held` on a move says the left button is down (a drag) |
+//! | `mouse down\|up\|move X Y [right] [held] [secondary] [shift]` | sends a pointer event at window point (X, Y); `held` on a move says the left button is down (a drag); `secondary` holds Cmd (Ctrl on Windows), `shift` holds Shift |
+//! | `pick ROW ROW...` | picks two or more commits for a comparison: the first row as a plain click would, each other one Cmd-clicked (Ctrl on Windows) at the point where the window draws it |
+//! | `hide NAME...`, `show-all` | hides the branches of these names (`feature/dark-mode`, `origin/main`) as the eye of the branches panel does, or shows every branch again |
+//! | `narrow-edge WIDTH [FROM]` | drags the right edge of the one-column graph (a diff is open) from where it stands (FROM points wide, 44 at rest) until the graph is WIDTH points wide: its labels column shows chips |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
-//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done) |
+//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph) |
 
-use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, ViewKind};
-use gitmedussa_core::ObjectId;
+use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selection, ViewKind};
+use gitmedussa_core::{ObjectId, RefKind};
 use gpui::AppContext as _;
 use gpui::{
     point, px, App, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -75,6 +78,15 @@ pub enum Command {
         y: f32,
         right: bool,
         held: bool,
+        secondary: bool,
+        shift: bool,
+    },
+    Pick(Vec<u32>),
+    Hide(Vec<String>),
+    ShowAll,
+    NarrowEdge {
+        width: f32,
+        from: f32,
     },
     Layout,
     Measure,
@@ -240,11 +252,13 @@ pub fn parse(line: &str) -> Result<Command, String> {
             };
             let x = coordinate("X")?;
             let y = coordinate("Y")?;
-            let (mut right, mut held) = (false, false);
+            let (mut right, mut held, mut secondary, mut shift) = (false, false, false, false);
             for flag in parts {
                 match flag {
                     "right" => right = true,
                     "held" => held = true,
+                    "secondary" => secondary = true,
+                    "shift" => shift = true,
                     other => return Err(format!("unknown mouse option `{other}`")),
                 }
             }
@@ -254,7 +268,38 @@ pub fn parse(line: &str) -> Result<Command, String> {
                 y,
                 right,
                 held,
+                secondary,
+                shift,
             }
+        }
+        "pick" => {
+            let rows = rest
+                .split_whitespace()
+                .map(number)
+                .collect::<Result<Vec<u32>, String>>()?;
+            if rows.len() < 2 {
+                return Err("pick needs two or more rows".to_string());
+            }
+            Command::Pick(rows)
+        }
+        "hide" if !rest.trim().is_empty() => {
+            Command::Hide(rest.split_whitespace().map(str::to_string).collect())
+        }
+        "show-all" => Command::ShowAll,
+        "narrow-edge" => {
+            let mut parts = rest.split_whitespace();
+            let mut size = |what: &str, default: Option<f32>| -> Result<f32, String> {
+                match (parts.next(), default) {
+                    (Some(text), _) => text
+                        .parse::<f32>()
+                        .map_err(|_| format!("`{text}` is not a number")),
+                    (None, Some(default)) => Ok(default),
+                    (None, None) => Err(format!("narrow-edge needs {what}")),
+                }
+            };
+            let width = size("a width", None)?;
+            let from = size("a width", Some(44.0))?;
+            Command::NarrowEdge { width, from }
         }
         "layout" => Command::Layout,
         "measure" => Command::Measure,
@@ -522,39 +567,62 @@ pub fn apply(
             y,
             right,
             held,
+            secondary,
+            shift,
         } => {
-            let (kind, position) = (*kind, point(px(*x), px(*y)));
+            let (x, y) = (*x, *y);
             let button = if *right {
                 MouseButton::Right
             } else {
                 MouseButton::Left
             };
-            let modifiers = Modifiers::default();
-            let event = match kind {
-                PointerKind::Down => PlatformInput::MouseDown(MouseDownEvent {
-                    button,
-                    position,
-                    modifiers,
-                    click_count: 1,
-                    first_mouse: false,
-                }),
-                PointerKind::Up => PlatformInput::MouseUp(MouseUpEvent {
-                    button,
-                    position,
-                    modifiers,
-                    click_count: 1,
-                }),
-                PointerKind::Move => PlatformInput::MouseMove(MouseMoveEvent {
-                    position,
-                    pressed_button: held.then_some(MouseButton::Left),
-                    modifiers,
-                }),
-            };
+            let modifiers = modifiers_of(*secondary, *shift, cx);
+            let event = pointer_event(*kind, x, y, button, *held, modifiers);
             with_window(window, cx, |window, cx| {
                 window.dispatch_event(event, cx);
                 format!("pointer at {x} {y}")
             })
         }
+        Command::Pick(rows) => pick_rows(rows, window, cx),
+        Command::Hide(names) => {
+            let names = names.clone();
+            window
+                .update(cx, |main, _, cx| {
+                    let graph = main.graph().ok_or("no repository is shown")?;
+                    graph.update(cx, |graph, cx| {
+                        for name in &names {
+                            let found = graph
+                                .refs()
+                                .iter()
+                                .find(|r| {
+                                    r.name == *name
+                                        && matches!(
+                                            r.kind,
+                                            RefKind::LocalBranch | RefKind::RemoteBranch
+                                        )
+                                })
+                                .cloned()
+                                .ok_or(format!("`{name}` is not a branch of this repository"))?;
+                            if !graph.hide(&found, cx) {
+                                return Err(format!("`{name}` is hidden already"));
+                            }
+                        }
+                        Ok(format!("hidden: {}", names.join(" ")))
+                    })
+                })
+                .map_err(gone)?
+        }
+        Command::ShowAll => window
+            .update(cx, |main, _, cx| {
+                let graph = main.graph().ok_or("no repository is shown")?;
+                if graph.update(cx, |graph, cx| graph.show_all(cx)) {
+                    Ok("every branch is shown".to_string())
+                } else {
+                    Err("no branch is hidden".to_string())
+                }
+            })
+            .map_err(gone)?,
+        Command::NarrowEdge { width, from } => drag_narrow_edge(*width, *from, window, cx),
         Command::Layout => window
             .update(cx, |main, window, cx| {
                 let size = window.viewport_size();
@@ -625,8 +693,16 @@ pub fn apply(
                 let blame = main
                     .history_file_view()
                     .map_or("none".to_string(), |view| format!("{:?}", view.read(cx).blame_status()));
+                let (picked, hidden, narrow) = main.graph().map_or((0, 0, false), |graph| {
+                    let graph = graph.read(cx);
+                    let picked = match graph.selection() {
+                        Some(Selection::Several(comparison)) => comparison.count,
+                        _ => 0,
+                    };
+                    (picked, graph.hidden_count(), graph.is_narrow())
+                });
                 Ok(format!(
-                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={}",
+                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={} picked={} hidden={} narrow={}",
                     main.load_finished(),
                     main.commits_loaded(),
                     main.has_diff(),
@@ -640,11 +716,159 @@ pub fn apply(
                     blame.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("none"),
                     main.left_panel_open(cx),
                     main.tabs().len(),
+                    picked,
+                    hidden,
+                    narrow,
                 ))
             })
             .map_err(gone)?,
         Command::Quit => Ok("bye".to_string()),
     }
+}
+
+/// Where the list of the graph starts in the window, in points (its first list row, the
+/// uncommitted one when there is one): the title bar, the tab strip, the toolbar and the column header sit above it. Read off the
+/// real window's layout on the test platform (`tests/screenshot_scenes.rs` checks it against the
+/// drawn rows), so a change of the layout that moves the rows fails that test.
+pub const LIST_TOP: f32 = 130.0;
+/// The width of the left panel's strip, which is all that is left of it when it is collapsed: the
+/// graph starts there.
+pub const STRIP_W: f32 = 28.0;
+/// How far inside a row's left edge the rig clicks: on the row, away from the chips and the avatar.
+pub const ROW_CLICK_X: f32 = 120.0;
+/// The height of a row of the graph (`graph::geometry::ROW_H`, which the library does not export).
+pub const ROW_H: f32 = 34.0;
+/// The edge of the one-column graph is 6 points wide and inside its right end: press 3 points in.
+const EDGE_GRAB: f32 = 4.0;
+
+/// The x of the left edge of the graph: the left panel's width, or its strip when it is collapsed.
+fn graph_left(main: &MainView, cx: &App) -> f32 {
+    if main.left_panel_open(cx) {
+        f32::from(main.left_panel_width(cx))
+    } else {
+        STRIP_W
+    }
+}
+
+fn modifiers_of(secondary: bool, shift: bool, cx: &App) -> Modifiers {
+    let mut modifiers = if secondary {
+        Modifiers::secondary_key(cx)
+    } else {
+        Modifiers::default()
+    };
+    modifiers.shift = shift;
+    modifiers
+}
+
+fn pointer_event(
+    kind: PointerKind,
+    x: f32,
+    y: f32,
+    button: MouseButton,
+    held: bool,
+    modifiers: Modifiers,
+) -> PlatformInput {
+    let position = point(px(x), px(y));
+    match kind {
+        PointerKind::Down => PlatformInput::MouseDown(MouseDownEvent {
+            button,
+            position,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        PointerKind::Up => PlatformInput::MouseUp(MouseUpEvent {
+            button,
+            position,
+            modifiers,
+            click_count: 1,
+        }),
+        PointerKind::Move => PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: held.then_some(MouseButton::Left),
+            modifiers,
+        }),
+    }
+}
+
+/// Picks the rows for a comparison: the first as a plain selection (as a click would make it), the
+/// others by a Cmd-click (Ctrl on Windows) at the point where the window draws the row. Answers
+/// an error, and so the tool tries again, unless the graph then holds exactly these rows.
+fn pick_rows(rows: &[u32], window: WindowHandle<MainView>, cx: &mut App) -> Result<String, String> {
+    let (left, wip, scroll, count) = window
+        .update(cx, |main, _, cx| {
+            let graph = main.graph().ok_or("no repository is shown")?;
+            let graph = graph.read(cx);
+            Ok::<_, String>((
+                graph_left(main, cx),
+                usize::from(graph.has_wip_row()),
+                graph.scroll_top(),
+                graph.row_count(),
+            ))
+        })
+        .map_err(|_| "the window is closed".to_string())??;
+    if let Some(row) = rows.iter().find(|&&row| row >= count) {
+        return Err(format!("row {row} is not loaded"));
+    }
+    apply(&Command::Row(rows[0]), window, cx)?;
+    for &row in &rows[1..] {
+        let y = LIST_TOP + (row as usize + wip) as f32 * ROW_H - scroll + ROW_H / 2.0;
+        let x = left + ROW_CLICK_X;
+        let secondary = modifiers_of(true, false, cx);
+        for kind in [PointerKind::Down, PointerKind::Up] {
+            let event = pointer_event(kind, x, y, MouseButton::Left, false, secondary);
+            with_window(window, cx, |window, cx| window.dispatch_event(event, cx))?;
+        }
+    }
+    let picked = window
+        .update(cx, |main, _, cx| {
+            let graph = main.graph()?;
+            let graph = graph.read(cx);
+            Some(rows.iter().all(|&row| graph.is_row_selected(row)))
+        })
+        .map_err(|_| "the window is closed".to_string())?
+        .unwrap_or(false);
+    if picked {
+        Ok(format!("picked {} rows", rows.len()))
+    } else {
+        Err("the rows were not all picked (the list may not be drawn yet)".to_string())
+    }
+}
+
+/// Drags the right edge of the one-column graph (press, move, release, all inside the window) so
+/// that the graph is `width` points wide. An error when the graph is not the one-column graph.
+fn drag_narrow_edge(
+    width: f32,
+    current: f32,
+    window: WindowHandle<MainView>,
+    cx: &mut App,
+) -> Result<String, String> {
+    let (left, narrow) = window
+        .update(cx, |main, _, cx| {
+            let graph = main.graph().ok_or("no repository is shown")?;
+            let graph = graph.read(cx);
+            Ok::<_, String>((graph_left(main, cx), graph.is_narrow()))
+        })
+        .map_err(|_| "the window is closed".to_string())??;
+    if !narrow {
+        return Err("the graph is not the one-column graph (no diff is open)".to_string());
+    }
+    let y = LIST_TOP + 2.0 * ROW_H;
+    let from = left + current - EDGE_GRAB;
+    let to = left + width;
+    let none = Modifiers::default();
+    let steps = [
+        (PointerKind::Move, from, false),
+        (PointerKind::Down, from, false),
+        (PointerKind::Move, (from + to) / 2.0, true),
+        (PointerKind::Move, to, true),
+        (PointerKind::Up, to, false),
+    ];
+    for (kind, x, held) in steps {
+        let event = pointer_event(kind, x, y, MouseButton::Left, held, none);
+        with_window(window, cx, |window, cx| window.dispatch_event(event, cx))?;
+    }
+    Ok(format!("edge dragged to {width}"))
 }
 
 fn keystroke(window: WindowHandle<MainView>, cx: &mut App, keys: &str) -> Result<String, String> {
@@ -678,7 +902,9 @@ mod parse_tests {
                 x: 10.5,
                 y: 20.0,
                 right: true,
-                held: false
+                held: false,
+                secondary: false,
+                shift: false
             })
         );
         assert_eq!(
@@ -688,9 +914,50 @@ mod parse_tests {
                 x: 1.0,
                 y: 2.0,
                 right: false,
-                held: true
+                held: true,
+                secondary: false,
+                shift: false
             })
         );
+        assert_eq!(
+            parse("mouse up 3 4 secondary shift"),
+            Ok(Command::Mouse {
+                kind: PointerKind::Up,
+                x: 3.0,
+                y: 4.0,
+                right: false,
+                held: false,
+                secondary: true,
+                shift: true
+            })
+        );
+        assert_eq!(parse("pick 1 3 4"), Ok(Command::Pick(vec![1, 3, 4])));
+        assert!(parse("pick 1").is_err());
+        assert!(parse("pick 1 x").is_err());
+        assert_eq!(
+            parse("hide feature/a origin/main"),
+            Ok(Command::Hide(vec![
+                "feature/a".to_string(),
+                "origin/main".to_string()
+            ]))
+        );
+        assert!(parse("hide").is_err());
+        assert_eq!(parse("show-all"), Ok(Command::ShowAll));
+        assert_eq!(
+            parse("narrow-edge 190"),
+            Ok(Command::NarrowEdge {
+                width: 190.0,
+                from: 44.0
+            })
+        );
+        assert_eq!(
+            parse("narrow-edge 120 190"),
+            Ok(Command::NarrowEdge {
+                width: 120.0,
+                from: 190.0
+            })
+        );
+        assert!(parse("narrow-edge wide").is_err());
         assert_eq!(
             parse("history abc firmware/src/sampling.c blame"),
             Ok(Command::History {

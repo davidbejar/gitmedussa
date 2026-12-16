@@ -1,12 +1,12 @@
-# DES-0074: Open: should the graph grow to 372 points so that a twelfth snake lane shows fully?
+# DES-0074: Should the graph grow to 372 points so that a twelfth snake lane shows fully?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-10 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-10) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Graph |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -25,7 +25,11 @@ The record does not weigh these further.
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+The automatic growth stays at 360 points, not 372. Lanes beyond the width shown are drawn in their real place and clipped behind the message column, and dragging the graph column's edge reveals them. The snake fallback (drawing a snake lane on the last visible lane) goes. In a later round the same day the maintainer added that everything grows to 360 by itself, the history lanes too and not only the snake's lane; beyond 360 the lanes stay clipped until the edge is dragged.
+
+## As built
+
+Built in iteration 6 (version 0.6.0), in `crates/gitmedussa/src/graph/columns.rs`. The automatic width of the graph column is the width of the lanes loaded so far or of the snake's lane, whichever is wider (12 points plus 30 for each lane), between 72 and 360 points (`auto_graph_width`, `GRAPH_AUTO_MAX`); 360 points show eleven lanes in full. Lanes beyond the column are drawn in their real place and clipped at its edge. The edge can be dragged to 720 points, or further when the history needs more (`graph_max`). The code has no fallback that draws a snake lane on the last visible lane any more. This amends [DES-0073](0073-graph-grows-to-360-for-snake.md). Tests: the unit tests of `columns.rs` (`auto_graph_width`, `graph_max`) and `tests/graph_edges.rs`.
 
 ## Related
 

@@ -387,7 +387,7 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `MAX_MOVES` | 32 | later moves of a file that are followed |
 | `SELECTION_SETTLE` | 200 ms | wait before a blame started by a selection |
 | `REFRESH_SETTLE` | 1,000 ms | wait before a blame started by the automatic refresh |
-| Blame gutter width | 216 pixels by default | a divider |
+| Blame gutter width | 248 pixels by default | a divider |
 | History list width | 304 pixels by default | a divider |
 
 ### The graph
@@ -401,7 +401,7 @@ The Diff view ([`crates/gitmedussa/src/diff/`](https://github.com/davidbejar/git
 | `NODE` | 26 | the commit's initials disc |
 | `DOT`, `DOT_RING` | 10, 2.5 | the merge dot and its ring |
 | `ELBOW` | 8 | radius of a line's bend |
-| `GRAPH_MIN`, `GRAPH_AUTO_MAX`, `GRAPH_MAX` | 72, 240, 720 | the graph column: least width, widest automatic width, widest dragged width |
+| `GRAPH_MIN`, `GRAPH_AUTO_MAX`, `GRAPH_MAX` | 72, 360, 720 | the graph column: least width, widest automatic width, widest dragged width (more, for a history whose lanes need it, see `graph_max`) |
 | `DEFAULT_CHECKPOINT_INTERVAL` | 256 rows | a layout checkpoint every this many rows |
 | `LANE_COLORS` | 8 | colour indices of the rotation |
 | `MAX_LANE` | `u16::MAX - 1` | the highest lane; extra lines fold into it |
@@ -472,7 +472,7 @@ What asks for a settings save ([`main_window/session.rs`](https://github.com/dav
 | Item | Value |
 |---|---|
 | Window | 1280 by 800 points when opened, at least 1000 by 600 |
-| Default side panel widths | left 240, right 380 |
+| Default side panel widths | left 210, right 330 |
 | Wide graph layout | when the centre with both side panels open would be at least 734 pixels |
 | Icon cache | two generations of 128 shapes (`GENERATION` 128, `BOUND` 256), about 600 KB at worst ([`shell/left_panel/icons.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/shell/left_panel/icons.rs)) |
 

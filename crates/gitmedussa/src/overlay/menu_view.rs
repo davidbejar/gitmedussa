@@ -10,6 +10,7 @@
 //! its owner focuses it (see [`super::Restore`] and [`super::keep_focus`]).
 
 use super::menu::{MenuItem, MenuState};
+use crate::shell::left_panel::icons::icon;
 use crate::theme;
 use gpui::{
     actions, anchored, deferred, div, prelude::FluentBuilder as _, px, AnyElement, App, Context,
@@ -136,10 +137,21 @@ impl ContextMenu {
             .flex_none()
             .h(px(ITEM_HEIGHT))
             .px(px(10.))
+            .gap(px(8.))
             .rounded(px(5.))
             .whitespace_nowrap()
             .text_size(px(13.))
-            .child(item.label.clone());
+            .children(item.icon.map(|which| {
+                div()
+                    .debug_selector(move || format!("context-menu-item-icon-{index}"))
+                    .flex_none()
+                    .child(icon(which, 14., 1.8, theme::muted()))
+            }))
+            .child(
+                div()
+                    .debug_selector(move || format!("context-menu-item-text-{index}"))
+                    .child(item.label.clone()),
+            );
         let separated = item.separated;
         let line = if !item.enabled {
             // Dim, no pointer, no click: the panel behind it still takes the press.

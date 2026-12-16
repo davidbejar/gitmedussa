@@ -60,6 +60,25 @@ Click a commit to see its author, date, message and changed files, with the line
 removed. Click a file for its diff, in one of three layouts with the changed words highlighted,
 beside a one-column graph that keeps your place. Uncommitted changes open the same way.
 
+### Compare two commits
+
+<p align="center"><img src="docs/assets/screens/compare.png" alt="Two commits selected in gitMedussa, both rows tinted, and the details panel on the right reading Comparing 2 commits with the two ends of the comparison and the 24 changed files" width="900"></p>
+
+<p align="center"><sub>Two commits picked, and one list of everything that changed between them.</sub></p>
+
+Cmd-click a second commit, or Shift-click to select a range, and the details panel shows what
+changed from the oldest selected commit to the newest, as one list of files with their diffs.
+
+### Show only the branches you need
+
+<p align="center"><img src="docs/assets/screens/hide-and-solo.png" alt="gitMedussa with two branches hidden: their rows in the branches panel are dimmed with a closed eye, a line under the filter box reads 2 branches hidden with a Show all link, and the graph has lost their commits" width="900"></p>
+
+<p align="center"><sub>Two branches hidden: dimmed rows, a Show all link, and a smaller graph.</sub></p>
+
+Hide a branch with the eye beside its name, or right-click it and choose Solo to hide all the
+others. The graph keeps only the commits that the branches still shown, the tags, the stashes and
+the checked-out commit lead to. "Show all" brings everything back.
+
 ### See who changed a line
 
 <p align="center"><img src="docs/assets/screens/history-blame.png" alt="The file history screen of gitMedussa: a list of the commits that changed one file on the left, and on the right the file's text with a gutter naming the author, the age and the commit of each block of lines" width="760"></p>
@@ -73,7 +92,7 @@ in the full history.
 
 ### Find a commit in a long history
 
-<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with the word wind typed in the search box: the matching commits stand out, the others are dimmed, the counter reads 2/145, and the details panel shows the current match" width="760"></p>
+<p align="center"><img src="docs/assets/screens/search.png" alt="The gitMedussa commit graph with the word wind typed in the search box: the matching commits stand out, the others are dimmed, the counter reads 2 of 145, and the details panel shows the current match" width="760"></p>
 
 <p align="center"><sub>Matching commits light up where they are in the history; the rest dim.</sub></p>
 

@@ -22,12 +22,15 @@
 mod batch;
 mod compare;
 mod labels;
+pub use labels::IdSet;
 mod matchset;
 mod needle;
 mod search;
 mod table;
+mod visible;
 
 pub use batch::{CommitBatch, CommitBatchBuilder};
 pub use compare::LoadComparison;
 pub use search::{Advance, CommitSearch};
 pub use table::CommitTable;
+pub use visible::{HiddenRefs, ShownRows, VisibleRows};

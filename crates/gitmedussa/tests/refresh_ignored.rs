@@ -317,6 +317,10 @@ impl DetailsPort for Silent {
         self.0.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    fn request_compare(&self, _: gitmedussa_core::CompareRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
     fn request_file(&self, _: gitmedussa_core::FileRequest) -> gitmedussa_core::Generation {
         self.0.fetch_add(1, Ordering::SeqCst) + 1
     }

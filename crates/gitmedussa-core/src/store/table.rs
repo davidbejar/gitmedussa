@@ -134,6 +134,29 @@ impl CommitTable {
     }
 }
 
+impl CommitTable {
+    /// The batches that hold rows at or after `row`, each with the row it starts at.
+    pub(super) fn batches_from(
+        &self,
+        row: RowIndex,
+    ) -> impl Iterator<Item = (RowIndex, &CommitBatch)> + '_ {
+        let k = self
+            .chunks
+            .partition_point(|c| c.first <= row)
+            .saturating_sub(1);
+        self.chunks
+            .get(k..)
+            .unwrap_or_default()
+            .iter()
+            .map(|c| (c.first, &c.batch))
+    }
+
+    /// The `i`th loaded row with labels (rows ascending), and its labels in display order.
+    pub(super) fn labelled_row(&self, i: usize) -> Option<(RowIndex, &[GitRef])> {
+        self.labels.labelled_row(i)
+    }
+}
+
 impl CommitRows for CommitTable {
     fn row_count(&self) -> RowIndex {
         self.rows

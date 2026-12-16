@@ -60,6 +60,20 @@ actions!(
     ]
 );
 
+/// A scroll key of the diff: what Page Up, Page Down, Home and End do. A file list that has the
+/// keyboard sends them to the open diff through one data action (DES-0141).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scroll {
+    /// One page up.
+    PageUp,
+    /// One page down.
+    PageDown,
+    /// To the first row.
+    Start,
+    /// To the last row.
+    End,
+}
+
 /// The key context of the diff view.
 pub const KEY_CONTEXT: &str = "DiffView";
 
@@ -447,6 +461,23 @@ impl DiffView {
         if self.body.scroll.scroll_by(right, down) {
             self.refresh_hover(cx);
             cx.notify();
+        }
+    }
+
+    /// What a scroll key does: the page is the viewport less a line, the ends are the first and
+    /// the last row.
+    pub fn scroll_key(&mut self, key: Scroll, cx: &mut Context<Self>) {
+        match key {
+            Scroll::PageUp => {
+                let page = self.page();
+                self.scroll_by(0., -page, cx)
+            }
+            Scroll::PageDown => {
+                let page = self.page();
+                self.scroll_by(0., page, cx)
+            }
+            Scroll::Start => self.scroll_by(-1e12, -1e12, cx),
+            Scroll::End => self.scroll_by(0., 1e12, cx),
         }
     }
 
@@ -1152,18 +1183,16 @@ impl Render for DiffView {
             .on_action(cx.listener(|this, _: &CloseDiff, _, cx| this.close(cx)))
             .on_action(cx.listener(|this, _: &ScrollUp, _, cx| this.scroll_by(0., -LINE_H, cx)))
             .on_action(cx.listener(|this, _: &ScrollDown, _, cx| this.scroll_by(0., LINE_H, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| {
-                let page = this.page();
-                this.scroll_by(0., -page, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| {
-                let page = this.page();
-                this.scroll_by(0., page, cx)
-            }))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.scroll_key(Scroll::PageUp, cx)))
             .on_action(
-                cx.listener(|this, _: &ScrollToStart, _, cx| this.scroll_by(-1e12, -1e12, cx)),
+                cx.listener(|this, _: &PageDown, _, cx| this.scroll_key(Scroll::PageDown, cx)),
             )
-            .on_action(cx.listener(|this, _: &ScrollToEnd, _, cx| this.scroll_by(0., 1e12, cx)));
+            .on_action(
+                cx.listener(|this, _: &ScrollToStart, _, cx| this.scroll_key(Scroll::Start, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ScrollToEnd, _, cx| this.scroll_key(Scroll::End, cx)),
+            );
         let Some(document) = &self.document else {
             return root;
         };

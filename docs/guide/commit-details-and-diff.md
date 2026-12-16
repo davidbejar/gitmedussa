@@ -1,13 +1,13 @@
 # Commit details and diffs
 
-This page shows what the details panel on the right tells you about a commit, your uncommitted
-changes and a stash, and how to read the diff of a file. It also covers the diff's three layouts,
+This page shows what the details panel on the right tells you about a commit, a comparison of two
+commits, your uncommitted changes and a stash, and how to read the diff of a file. It also covers the diff's three layouts,
 its switches, and how large and binary files are handled.
 
 ## See what a commit changed
 
 <figure markdown="span">
-  ![The details panel showing a commit's hash, parents, author, date, message and its changed files as a tree](../assets/screens/details.png)
+  ![The details panel of a commit that carries branch labels: its hash, parent, author, date and message, a row of label chips with their hide and solo icons, and its changed files as a tree](../assets/screens/details.png)
   <figcaption>The details panel: who, when, why, and which files changed.</figcaption>
 </figure>
 
@@ -21,9 +21,18 @@ Click a commit in the graph. The details panel opens on the right with:
   author's own time zone.
 - **Committer**, only when it is not the author.
 - **The message**, whole, in a block that scrolls when it is long.
+- **The labels**, when branches or tags point at the commit: one chip each, under the message. A
+  branch chip has two small icons, an eye that hides the branch in the graph and a viewfinder that
+  shows only that branch; a tag chip has none. A hidden branch's chip is dimmed, with a closed eye
+  that shows it again. See [Hide and solo branches](hide-and-solo.md).
 - **A line of counts**: how many files were added, modified and deleted (for example
   **3 added**, **5 modified**, **0 deleted**), and how many were renamed when there are any.
 - **The changed files**, with the number of files over the list.
+
+When the message ends with `Co-authored-by:` lines, a **Co-authors** line lists the names, each
+once, up to 30, then **and 12 more** (for example). It appears a moment after the rest, because the
+co-authors are read when the commit is selected and not with the history. A message longer than
+256 KB names none. A comparison of several commits has no such line.
 
 A merge commit is compared with its first parent: the files listed are what the merge brought into
 that branch.
@@ -43,6 +52,18 @@ The **Path** and **Tree** switch above the list chooses how the files are laid o
 - **Tree**: a row for each folder, then its files.
 
 The choice is remembered, separately for commits, for uncommitted changes and for stashes.
+
+**Keys.** A click on a file gives its list the keyboard (a click on a folder row or on blank space
+in the panel gives it back to the graph or the open diff). With the list holding the keyboard,
+**Down** (or **J**) and **Up** (or **K**) mark the next and the previous file, skipping folder
+rows; **Enter** opens the marked file's diff; with a diff open, moving to another file opens that
+file's diff, and the list keeps the keyboard. **Right** or **Tab** gives the keyboard to the open
+diff, **Left** goes back to the graph (the diff stays open), and **Escape** closes the diff and
+goes back to the graph. See [Keyboard shortcuts](shortcuts.md#in-a-file-list). The lists of a
+comparison, a stash and the uncommitted changes work the same. You can also use the mouse, or the
+**FILES** group of gitMedussa's finder (the box over the window that **Cmd+P** (macOS) or
+**Ctrl+P** (Windows) opens; not the macOS Finder; see
+[Search and the finder](search-and-finder.md#jump-with-the-finder)).
 
 ## See your uncommitted changes
 
@@ -67,9 +88,8 @@ folder has changes). The details panel shows how many changes there are in all, 
 
 Click a file to see its diff. Nothing here can stage, unstage or discard: those actions are
 planned for milestone 2, which adds writing ([What is not there yet](limits.md)).
-The file lists have no keyboard movement: use the mouse, or the **FILES** group of gitMedussa's
-finder (the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens; not the
-macOS Finder; see [Search and the finder](search-and-finder.md#jump-with-the-finder)).
+The file lists here have the same keys and the same finder group as the other lists (see
+[The list of changed files](#the-list-of-changed-files)).
 
 ## See what a stash holds
 
@@ -79,6 +99,36 @@ on), then one list of every file the stash holds, the untracked files it saved i
 at most 1,000 files, then **and N more**.
 
 Click a file to see its diff against the commit the stash was made on.
+
+## Compare two commits
+
+Select two commits or more in the graph with **Cmd-click** (macOS) or **Ctrl-click** (Windows), or
+a range with **Shift-click** ([The commit graph](graph.md#select-several-commits-and-compare-them)).
+The details panel then shows one comparison, from the oldest selected commit to the newest:
+
+- a heading, **Comparing 3 commits** (with the number of commits selected);
+- the two ends, each on one line with its short hash, the author's initials, the first line of its
+  message and how long ago it was made: the newest on top, an arrow pointing up, and the oldest
+  below;
+- the line of counts and the list of changed files, as for one commit, with the same **Path** and
+  **Tree** switch.
+
+The files are what changed between the two ends' contents: the changes the oldest commit itself
+made are not included, and the commits in between do not matter. When the two ends hold exactly the
+same files, the panel says **No differences**. Adding or removing a commit between the two ends
+changes only the count in the heading.
+
+A comparison shows no message, no author or date block and no label chips.
+
+A stash can be an end. A comparison uses the stash's own files, not the untracked files it saved;
+when an end is a stash that saved untracked files, a note under the heading says
+**Untracked files of the stash are not compared.** The **Uncommitted changes** row cannot be part
+of a comparison.
+
+Click a file to see its diff from the oldest end to the newest. With a diff open, changing the
+selection keeps the diff when the new comparison or commit changed the same file. The right-click
+menu's **File history** and **File blame**, and a file's clock icon, open the file's history at the
+newest end.
 
 ## Open a diff
 
@@ -92,7 +142,10 @@ Click a file in the details panel, or find it in the finder's **FILES** group (*
 shrinks to a one-column graph beside it.
 
 A diff shows one file at a time. To see another file of the same commit, click it in the details
-panel; no key moves from one file to the next.
+panel.
+
+You can also move between the files with the keys: **Down** and **Up** while the list has the
+keyboard (see [the file list's keys](shortcuts.md#in-a-file-list)).
 
 The diff's header shows the kind of change, the path (for a rename, the old path, an arrow, then
 the new path), a **History** button that opens the [file's history](file-history-and-blame.md)
@@ -105,8 +158,16 @@ Selecting another commit keeps the diff open and shows the same file in that com
 commit changed it; otherwise the diff closes. Selecting the **Uncommitted changes** row, a stash or
 nothing closes the diff, and so does selecting anything while a stash's file is shown.
 
-In the diff, **Up** and **Down** scroll a line, **Page Up** and **Page Down** a page, and **Home**
-and **End** go to the start and the end.
+To scroll the diff with the keyboard, the diff must have the keyboard: press **Right** or **Tab**
+in the file list, or click in the diff. Then **Up** and **Down** scroll a line, **Page Up** and
+**Page Down** a page, and **Home** and **End** go to the start and the end. **Left** gives the
+keyboard back to the file list.
+
+Right after a click on a file, the file list still has the keyboard, not the diff: **Up** and
+**Down** move to the previous or next file instead of scrolling. **Page Up**, **Page Down**,
+**Home** and **End** scroll the open diff by the same amounts as when the diff has the keyboard,
+and the list keeps the keyboard. With no diff open they do nothing. Press **Right** or **Tab** to
+scroll by line.
 
 ## Choose how a diff looks
 
@@ -187,7 +248,8 @@ previewed.
 </figure>
 
 Right-click a file in any list of the details panel (a commit's files, the uncommitted lists, a
-stash's files) to open a small menu. It is the only right-click menu in gitMedussa 0.5.1.
+stash's files, a comparison's files) to open a small menu. The only other right-click menu is the
+one on branches ([Hide and solo branches](hide-and-solo.md)).
 
 | Item | What it does | When it is greyed out |
 |---|---|---|

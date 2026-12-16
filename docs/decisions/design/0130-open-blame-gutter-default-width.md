@@ -1,12 +1,12 @@
-# DES-0130: Open: should the blame gutter's default width (216) grow?
+# DES-0130: Should the blame gutter's default width (216) grow?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-13 |
-| Decided by | Nobody yet; the maintainer decides |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-13) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | History and blame |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,7 +22,11 @@ From the roadmap: "A wider default changes the saved-size default and the room l
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+Yes: the default width of the blame gutter becomes 248 points. This amends the default in [DES-0120](0120-divider-limits.md); the limits of 140 and 400 stand.
+
+## As built
+
+Built in iteration 6 (version 0.6.0): the default width of the blame gutter is 248 points (`crates/gitmedussa/src/history/file_view/gutter.rs`); the limits of 140 and 400 are unchanged. Its tests are in the same file. The blame bands take the colour of the commit's lane in the graph (grey for a commit with no lane), see [DES-0115](0115-open-blame-colours-by-commit.md).
 
 ## Related
 

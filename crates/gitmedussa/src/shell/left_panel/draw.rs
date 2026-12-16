@@ -14,7 +14,8 @@ use crate::theme;
 use gitmedussa_core::panel::{AheadBehind, PanelRow, RowKind, Section};
 use gpui::{
     div, prelude::*, px, rgba, uniform_list, AnyElement, ClickEvent, Context, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
+    SharedString, Styled, Window,
 };
 use std::ops::Range;
 
@@ -54,6 +55,7 @@ impl Render for PanelView {
                     .pb(px(8.))
                     .child(self.input()),
             )
+            .children(self.hidden_row(cx))
             .child(
                 div()
                     .debug_selector(|| "lp-list".into())
@@ -72,7 +74,83 @@ impl Render for PanelView {
 }
 
 impl PanelView {
+    /// The thin row under the filter box while something is hidden: how many, and "Show all".
+    fn hidden_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let note = self.hidden_note()?;
+        Some(
+            div()
+                .debug_selector(|| "lp-hidden-note".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .h(px(24.))
+                .pl(px(14.))
+                .pr(px(super::FILTER_END))
+                .text_size(px(11.5))
+                .text_color(theme::muted())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(note)),
+                )
+                .child(
+                    div()
+                        .id("lp-show-all")
+                        .debug_selector(|| "lp-show-all".into())
+                        .flex_none()
+                        .text_color(theme::accent())
+                        .cursor_pointer()
+                        .hover(|style| style.underline())
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.emit(crate::shell::branch_visibility::BranchCommand::ShowAll)
+                        }))
+                        .child("Show all"),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The eye at the right end of row `ix`: open on the hovered row of a shown branch, closed
+    /// and always there on a hidden one; `None` for every other row.
+    fn eye(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let hidden = self.row_hidden(ix);
+        if !self.has_eye(ix) || !(hidden || self.hovered_row() == Some(ix)) {
+            return None;
+        }
+        let (which, tip) = if hidden {
+            (Icon::EyeClosed, "Show in the graph")
+        } else {
+            (Icon::Eye, "Hide from the graph")
+        };
+        Some(
+            div()
+                .id(("lp-eye", ix))
+                .debug_selector(move || format!("lp-eye-{ix}"))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(20.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .hover(|style| style.bg(hover()))
+                .tooltip(text_tip(tip.into()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    // The click is the eye's: the row behind it does not take it.
+                    cx.stop_propagation();
+                    this.eye_clicked(ix, cx)
+                }))
+                .child(icon(which, 14., 1.8, theme::muted()))
+                .into_any_element(),
+        )
+    }
+
     fn row_element(&self, ix: usize, row: &PanelRow, cx: &mut Context<Self>) -> AnyElement {
+        let dim = self.row_hidden(ix);
+        let eye = self.eye(ix, cx);
         let base = div()
             .id(("lp-row", ix))
             .debug_selector(move || format!("lp-row-{ix}"))
@@ -81,7 +159,14 @@ impl PanelView {
             .gap(px(7.))
             .w_full()
             .h(px(ROW_H))
-            .pr(px(10.));
+            .pr(px(10.))
+            .when(dim, |row| row.opacity(0.55))
+            // Only the rows that can carry an eye follow the pointer.
+            .when(self.has_eye(ix), |row| {
+                row.on_hover(
+                    cx.listener(move |this, over: &bool, _, cx| this.set_hover(ix, *over, cx)),
+                )
+            });
         match row.kind {
             RowKind::Section(section) => base
                 .pl(px(8.))
@@ -132,6 +217,7 @@ impl PanelView {
                             .child(icon(which, 14., 1.8, theme::muted())),
                     )
                     .child(label(row))
+                    .children(eye)
                     .into_any_element()
             }
             RowKind::NoMatches => base
@@ -161,6 +247,15 @@ impl PanelView {
                     .cursor_pointer()
                     .hover(|style| style.bg(hover()))
                     .tooltip(text_tip(full))
+                    .when(Self::branch_of(row).is_some(), |line| {
+                        line.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                window.prevent_default();
+                                this.menu_requested(ix, event.position, cx)
+                            }),
+                        )
+                    })
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         this.row_clicked(ix, event, cx)
                     }))
@@ -180,7 +275,7 @@ impl PanelView {
                             .child(icon(Icon::Tick, 14., 2.8, theme::accent())),
                     );
                 }
-                line.into_any_element()
+                line.children(eye).into_any_element()
             }
         }
     }

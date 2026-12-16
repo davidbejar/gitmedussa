@@ -91,7 +91,13 @@ RESTORED_PLAN_NAME = "first-rows-restored"
 # decision 13): four times and the idle memory with the history open. One plan name, recorded beside the
 # gates, never gated. A result of an older iteration has no such launch and no such section.
 HISTORY_PLAN_NAME = "history"
-RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME, SEARCH_PLAN_NAME, TABS_PLAN_NAME, RESTORED_PLAN_NAME, HISTORY_PLAN_NAME)
+# Iteration 6 records the time of a hide, a solo and a show all of one branch and the idle memory while branches are
+# hidden the same way (crates/gitmedussa/src/bench/hide_solo.rs). One plan name, recorded beside the gates, never gated.
+HIDE_PLAN_NAME = "hide-solo"
+# The four steps of a hide-solo launch, in the order they happen: the prefix of their result fields (`<step>_ms`: the call to
+# the frame that shows the new rows; `<step>_call_ms`: the call alone).
+HIDE_STEP_KEYS = ("hide", "solo", "show_all_after_hide", "show_all_after_solo")
+RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME, SEARCH_PLAN_NAME, TABS_PLAN_NAME, RESTORED_PLAN_NAME, HISTORY_PLAN_NAME, HIDE_PLAN_NAME)
 # The times of a history launch, in the order they happen: the key of the summary and the field of the result.
 # The first two are from the request to open the screen, the last three from the request for the File side.
 HISTORY_TIME_KEYS = (
@@ -127,6 +133,7 @@ NOT_YET = "NOT MEASURED"  # the input of a gate or figure is absent: never a pas
 
 INDEX_START = "<!-- results-index:start -->"
 INDEX_END = "<!-- results-index:end -->"
+INDEX_LINK = "https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -855,13 +862,14 @@ def history_time_problem(result, long_file):
     return None
 
 
-def history_memory_problem(launch):
-    """Why the idle sample of a history launch is not the memory figure, or None: it must exist and lie
-    inside the idle stretch (which starts when the product has shown the list, the text and the blame)."""
+def stretch_memory_problem(launch, started_key):
+    """Why the idle sample of a launch is not the memory figure, or None: it must exist and lie inside the
+    idle stretch, which starts when the product has finished what it does before it idles (the moment its
+    result gives under `started_key`, from the first statement of `main`)."""
     result, idle = launch["result"], sample(launch, "idle")
     if idle is None or number(idle.get("footprint_bytes")) is None:
         return "no memory sample"
-    started, seconds, t_s = number(result.get("history_idle_started_ms")), number(result.get("idle_seconds")), number(idle.get("t_s"))
+    started, seconds, t_s = number(result.get(started_key)), number(result.get("idle_seconds")), number(idle.get("t_s"))
     if started is None or seconds is None or t_s is None:
         return "the result does not say when the idle stretch began, so the memory sample cannot be placed in it"
     # The product's clock starts at `main`; the sample's clock at the launch.
@@ -871,6 +879,11 @@ def history_memory_problem(launch):
     if t_s * 1000.0 > begin + seconds * 1000.0 - CPU_MARGIN_MS:
         return "the memory sample (%.0f s after launch) was taken after the idle stretch ended (%.1f s after launch)" % (t_s, (begin / 1000.0) + seconds)
     return None
+
+
+def history_memory_problem(launch):
+    """The same for a history launch: its idle stretch starts when the list, the text and the blame are shown."""
+    return stretch_memory_problem(launch, "history_idle_started_ms")
 
 
 def history_section(launches, machine):
@@ -917,6 +930,19 @@ def history_section(launches, machine):
         blame_settle_ms=first.get("history_blame_settle_ms"),
         warnings=sorted(set(warnings)),
     )
+    # Iteration 6: one full lane-colour lookup of the blamed commits, when the launches have it. A result of an
+    # older iteration has none and the section has no such key.
+    lanes = [l["result"] for l in timed if number(l["result"].get("history_lane_lookup_ms")) is not None
+             and all(type(l["result"].get(key)) is int and l["result"][key] > 0
+                     for key in ("history_lane_lookup_commits", "history_lane_lookup_rows"))
+             and type(l["result"].get("history_lane_lookup_found")) is int and l["result"]["history_lane_lookup_found"] >= 0]
+    if lanes:
+        section["lane_lookup"] = {
+            "ms": stats([number(r["history_lane_lookup_ms"]) for r in lanes]),
+            "commits": lanes[0]["history_lane_lookup_commits"],
+            "found": lanes[0]["history_lane_lookup_found"],
+            "rows": lanes[0]["history_lane_lookup_rows"],
+        }
     if memory_launches:
         section["memory"] = {
             "runs": len(memory_launches),
@@ -1059,11 +1085,11 @@ def window_buffer_run(launch, mem_sample, fallback_bytes=None):
     }
 
 
-def window_buffers_section(idle_launches, tab_launches, history_launches=()):
+def window_buffers_section(idle_launches, tab_launches, history_launches=(), hide_launches=()):
     """The window-buffer figure of every idle run that has one: the idle runs of the empty window and
     of the dataset (valid launches), the idle run with three tabs and the idle run with the history
     open (counted recorded launches)."""
-    launches = list(idle_launches) + list(tab_launches) + list(history_launches)
+    launches = list(idle_launches) + list(tab_launches) + list(history_launches) + list(hide_launches)
     # The product pins the window of every run to one size: a run that does not report its window takes
     # the size the other runs agree on, and none when they do not agree.
     known = set(drawable_bytes_of(l.get("result") or {}) for l in launches) - {None}
@@ -1090,6 +1116,97 @@ def window_buffers_section(idle_launches, tab_launches, history_launches=()):
     }
 
 
+def number_list(value):
+    """A list of at least one finite non-negative number (no booleans), as floats; None for anything else."""
+    if not isinstance(value, list) or not value:
+        return None
+    numbers = [number(v) for v in value]
+    return None if any(n is None for n in numbers) else numbers
+
+
+def hide_problem(result):
+    """Why a hide-solo result does not count, or None: its times must be there, one call time for each time to the
+    frame, and the hide must have removed rows of the whole history."""
+    for key in HIDE_STEP_KEYS:
+        frame, call = number_list(result.get(key + "_ms")), number_list(result.get(key + "_call_ms"))
+        if frame is None or call is None:
+            return "the times of the %s step are missing or are not numbers" % key
+        if len(frame) != len(call):
+            return "the %s step has %d times to the frame and %d call times" % (key, len(frame), len(call))
+    total, after, solo = result.get("hide_rows_total"), result.get("hide_rows_after_hide"), result.get("hide_rows_after_solo")
+    if type(total) is not int or total <= 0 or total != result.get("commits"):
+        return "the whole history is %s rows in the result, not its %s commits" % (
+            thousands(total) if type(total) is int else "?", thousands(result["commits"]) if type(result.get("commits")) is int else "?")
+    if type(after) is not int or after >= total:
+        return "the hide removed no row (%s rows shown of %s)" % (thousands(after) if type(after) is int else "?", thousands(total))
+    if type(solo) is not int or not 0 < solo <= total:
+        return "the rows shown after the solo are missing or out of range"
+    if not isinstance(result.get("hide_branch"), str) or not result["hide_branch"]:
+        return "the result does not name the branch"
+    return None
+
+
+def hide_solo_section(launches, machine):
+    found, skipped = recorded_launches(launches, HIDE_PLAN_NAME, machine)
+    section = recorded_base("hide_solo", "Hide, solo and show all", HIDE_PLAN_NAME, machine, [], skipped)
+    section.update(steps=None, memory=None, memory_reason=None, branch=None, candidates=None, rows_total=None,
+                   rows_after_hide=None, rows_after_solo=None, rows_removed=None, reps=None, warmups=None, warnings=[])
+    if not launches:
+        return not_measured(section, "no hide-solo run in this result (the product hides, solos and shows all branches of the dataset and idles with a branch soloed)")
+    timed, memory_launches, problems = [], [], []
+    for launch in found:
+        why = hide_problem(launch["result"])
+        if why is not None:
+            section["skipped"].append("%s: %s" % (launch.get("file"), why))
+        else:
+            timed.append(launch)
+    section["runs"] = len(timed)
+    if not timed:
+        return not_measured(section, "the hide-solo run does not count: %s" % "; ".join(section["skipped"]))
+    for launch in timed:
+        why = stretch_memory_problem(launch, "hide_idle_started_ms")
+        if why is None:
+            memory_launches.append(launch)
+        else:
+            problems.append("%s: %s" % (launch.get("file"), why))
+    section["skipped"].extend(problems)
+    results = [l["result"] for l in timed]
+    first = results[0]
+    branches = sorted(set(r["hide_branch"] for r in results))
+    warnings = []
+    if len(branches) > 1:
+        warnings.append("the launches chose different branches (%s): their times are pooled" % ", ".join(branches))
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated; the repetitions are inside each launch.",
+        steps=dict((key, {"frame_ms": stats(pooled_numbers(results, key + "_ms")),
+                          "call_ms": stats(pooled_numbers(results, key + "_call_ms"))}) for key in HIDE_STEP_KEYS),
+        branch=first["hide_branch"],
+        candidates=first.get("hide_candidates") if type(first.get("hide_candidates")) is int else None,
+        rows_total=first["hide_rows_total"],
+        rows_after_hide=first["hide_rows_after_hide"],
+        rows_after_solo=first["hide_rows_after_solo"],
+        rows_removed=first["hide_rows_total"] - first["hide_rows_after_hide"],
+        reps=first.get("hide_reps"),
+        warmups=first.get("hide_warmups"),
+        warnings=warnings,
+    )
+    if memory_launches:
+        first_memory = memory_launches[0]["result"]
+        section["memory"] = {
+            "runs": len(memory_launches),
+            "footprint_bytes": stats([number(sample(l, "idle")["footprint_bytes"]) for l in memory_launches]),
+            "rss_bytes": stats([number(sample(l, "idle").get("rss_bytes")) for l in memory_launches if number(sample(l, "idle").get("rss_bytes")) is not None]),
+            "sample_t_s": sample(memory_launches[0], "idle").get("t_s"),
+            "idle_seconds": number(first_memory.get("idle_seconds")),
+            "rows_shown": first_memory.get("hide_idle_rows_shown") if type(first_memory.get("hide_idle_rows_shown")) is int else None,
+            "hidden_branches": first_memory.get("hide_idle_hidden_branches") if type(first_memory.get("hide_idle_hidden_branches")) is int else None,
+        }
+    else:
+        section["memory_reason"] = "; ".join(problems)
+    return section
+
+
 def recorded_sections(launches, machine):
     """The three speed measurements of iteration 3, recorded and never gated: from the launches of
     their own plan names. A launch that failed or does not count leaves its section NOT MEASURED with
@@ -1107,6 +1224,9 @@ def recorded_sections(launches, machine):
     plan = machine.get("recorded_plan")
     if any(l.get("scenario") == HISTORY_PLAN_NAME for l in launches) or (isinstance(plan, dict) and HISTORY_PLAN_NAME in plan):
         sections["history"] = history_section(launches, machine)
+    # Iteration 6: the same for the hide, solo and show all launch.
+    if any(l.get("scenario") == HIDE_PLAN_NAME for l in launches) or (isinstance(plan, dict) and HIDE_PLAN_NAME in plan):
+        sections["hide_solo"] = hide_solo_section(launches, machine)
     return sections
 
 
@@ -1277,6 +1397,7 @@ def summarise(folder):
             [l for l in valid if kind_of(l) == "idle"],
             recorded_launches(speed_launches, TABS_PLAN_NAME, machine)[0],
             recorded_launches(speed_launches, HISTORY_PLAN_NAME, machine)[0],
+            recorded_launches(speed_launches, HIDE_PLAN_NAME, machine)[0],
         ),
         "discarded": discarded,
         "comparison": None,
@@ -1429,6 +1550,8 @@ def render_speed_section(s):
     lines.extend(render_iteration4_figures(rec))
     if rec.get("history"):
         lines.extend(render_iteration5_figures(rec["history"]))
+    if rec.get("hide_solo"):
+        lines.extend(render_iteration6_figures(rec["hide_solo"]))
     return lines
 
 
@@ -1546,6 +1669,22 @@ def render_iteration5_figures(h):
     add("The first blame result includes the product's own wait of %s ms after a file is shown before it starts the blame"
         " (a selection settles first)." % ("?" if h["blame_settle_ms"] is None else h["blame_settle_ms"]))
     add("")
+    lane = h.get("lane_lookup")
+    if lane:
+        add("### Lane-colour lookup of the blamed commits (RECORDED, NOT GATED)")
+        add("")
+        add("The File view colours the bands of its blame gutter with the lane the graph draws each blamed commit in. After the blame is")
+        add("complete (and after the idle stretch, so that the figures above and the memory are what they were) the run times one full")
+        add("lane-colour lookup: the call the view makes through its lane lookup (`GraphView::lane_colours_of`), asked once for the")
+        add("%s distinct commits of the blame, over a graph of %s rows; the graph had a lane for %s of them. The view asks only when blame" % (
+            thousands(lane["commits"]), thousands(lane["rows"]), thousands(lane["found"])))
+        add("results arrive or the graph's rows change, never per frame. The blamed commits of the dataset's long file are all on the trunk, in a")
+        add("graph that is branchy around them (topic branches open and merging all along it). Milliseconds, one call in each launch.")
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Lane-colour lookup of the blamed commits (one full call)", lane["ms"], ms))
+        add("")
     add("### Idle memory with the history open (RECORDED, NOT GATED)")
     add("")
     m = h["memory"]
@@ -1559,6 +1698,70 @@ def render_iteration5_figures(h):
         add("| Figure | Median | Min | Max | Runs |")
         add("|---|---|---|---|---|")
         add(stat_row("Footprint, History open (File side shown, blame complete)", m["footprint_bytes"], mb))
+        add(stat_row("Resident size", m["rss_bytes"], mb))
+    for w in h["warnings"]:
+        add("- WARNING: %s" % w)
+    for why in h["skipped"]:
+        add("- Not counted: %s" % why)
+    add("")
+    return lines
+
+
+def render_iteration6_figures(h):
+    """The hide, solo and show all figures of iteration 6: recorded, not gated."""
+    lines = []
+    add = lines.append
+    add("## %s (RECORDED, NOT GATED)" % h["title"])
+    add("")
+    add("Figures the maintainer decided to record from iteration 6 without a gate: the time of a hide, of a solo and of \"Show all\" of")
+    add("one branch, and the idle memory while branches are hidden. Nothing here changes a gate, the verdict, the exit code or whether the")
+    add("run is official. A figure that could not be taken says NOT MEASURED with the reason, loudly, and is never a pass or a failure.")
+    add("")
+    if h["status"] != RECORDED:
+        add("**%s**: %s" % (h["status"], h["reason"]))
+        for why in h["skipped"]:
+            add("- Not counted: %s" % why)
+        add("")
+        return lines
+    add("The branch is `%s`: of the %s local branches that are not checked out it is the one whose hide removes the most rows, found by" % (
+        h["branch"], thousands(h["candidates"]) if type(h["candidates"]) is int else "?"))
+    add("hiding each in turn (the first in name order when several remove as many). The steps, in the real window with the installed `git`:")
+    add("hide it, show all, solo it, show all, %s timed repetition(s) after %s discarded in each of %d launch(es). Milliseconds, from just" % (
+        h["reps"] if h["reps"] is not None else "?", h["warmups"] if h["warmups"] is not None else "?", h["runs"]))
+    add("before the call to the end of the next frame presented with the new rows (the frame counts: at 120 Hz it is up to 8.3 ms), and,")
+    add("below it, the call alone.")
+    add("")
+    add("| Figure | Median | Min | Max | Runs |")
+    add("|---|---|---|---|---|")
+    titles = (("hide", "Hide a branch"), ("solo", "Solo a branch"), ("show_all_after_hide", "Show all, after a hide"),
+              ("show_all_after_solo", "Show all, after a solo"))
+    for key, title in titles:
+        add(stat_row("%s (call to the frame that shows the new rows)" % title, h["steps"][key]["frame_ms"], ms))
+    for key, title in titles:
+        add(stat_row("%s (the call alone)" % title, h["steps"][key]["call_ms"], ms))
+    add("")
+    total = h["rows_total"]
+    add("Rows shown: %s with every branch shown; %s after the hide (%s rows removed, %.3f %%); %s after the solo (%s rows removed, %.3f %%). In this" % (
+        thousands(total), thousands(h["rows_after_hide"]), thousands(h["rows_removed"]), 100.0 * h["rows_removed"] / total,
+        thousands(h["rows_after_solo"]), thousands(total - h["rows_after_solo"]), 100.0 * (total - h["rows_after_solo"]) / total))
+    add("history most commits are reached by `HEAD` or by a tag, which stay shown, so a hide or a solo removes few rows: the figures are the cost")
+    add("of working out the rows shown again, not of drawing many fewer rows.")
+    add("")
+    add("### Idle memory while branches are hidden (RECORDED, NOT GATED)")
+    add("")
+    m = h["memory"]
+    if m is None:
+        add("**NOT MEASURED**: %s" % (h["memory_reason"] or "no memory sample"))
+    else:
+        add("The branch soloed (%s branches hidden, %s of %s rows shown), nothing happening for %.0f s; the physical footprint read with" % (
+            thousands(m["hidden_branches"]) if m["hidden_branches"] is not None else "?",
+            thousands(m["rows_shown"]) if m["rows_shown"] is not None else "?", thousands(total), m["idle_seconds"] or 0))
+        add("`/usr/bin/footprint` %s s after launch, inside that stretch. Megabytes (1 MB = 1,000,000 bytes). The window-buffer (IOSurface)" % m["sample_t_s"])
+        add("memory of the same run is in the table of window buffers. Compare with the idle gate's figure of the same run.")
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Footprint, a branch soloed", m["footprint_bytes"], mb))
         add(stat_row("Resident size", m["rss_bytes"], mb))
     for w in h["warnings"]:
         add("- WARNING: %s" % w)
@@ -1868,8 +2071,8 @@ def index_table(results_root):
         kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "recorded only" if s.get("recorded_only") else "official" if s.get("official") else "incomplete"
         start = (s.get("figures") or {}).get("startup")
         idle = (s.get("figures") or {}).get("idle")
-        lines.append("| [%s](%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (
-            s["id"], s["id"], s.get("label"), s.get("attempt"), s.get("start_utc"), kind, s.get("verdict"),
+        lines.append("| [%s](%s%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (
+            s["id"], INDEX_LINK, s["id"], s.get("label"), s.get("attempt"), s.get("start_utc"), kind, s.get("verdict"),
             ms(start["first_frame_ms"]["median"]) if start and start.get("first_frame_ms") else "-",
             mb(idle["footprint_bytes"]["median"]) if idle and idle.get("footprint_bytes") else "-"))
     if not rows:

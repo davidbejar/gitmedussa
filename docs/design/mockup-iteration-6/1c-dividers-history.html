@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>1c Dividers at rest, file history screen</title>
+<link rel="stylesheet" href="mockup.css"><script src="parts.js"></script></head>
+<body><div id="root" style="position:relative"></div>
+<script>
+const W = 1520, H = 900, L = 240, R = 380;
+const win = windowHtml({ w: W, h: H, y: 30, left: L, right: R,
+  details: { commit: "a9" },
+  centre: (w, h) => historyView(w, h, { restLines: true }) });
+document.getElementById("root").innerHTML = win + markers([[L - 1, "left panel"], [L + 303, "history list"], [L + 304 + 216, "blame gutter"], [W - R, "right panel"]], 12);
+</script></body></html>

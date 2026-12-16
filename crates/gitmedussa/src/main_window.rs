@@ -1,8 +1,10 @@
 //! The main window.
 
 mod about_slot;
+pub(crate) mod file_list_keys;
 mod file_menu_slot;
 mod finder_slot;
+mod hidden_dialog_slot;
 mod history_entry;
 mod history_file_view;
 mod history_search;
@@ -12,7 +14,7 @@ mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
-use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
+use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters};
 use crate::overlay::bind_overlay_keys;
 use crate::overlay::menu_view::bind_menu_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
@@ -47,6 +49,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+use crate::shell::file_list::HandOver;
 pub(crate) use file_menu_slot::connect_file_menus;
 pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
@@ -411,6 +414,7 @@ pub struct MainView {
     history: history_slot::HistorySlot,
     /// The About dialog, while it is open.
     about: about_slot::AboutSlot,
+    hidden_dialog: hidden_dialog_slot::HiddenDialogSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
     search: SearchBox,
     /// The recent repositories (see [`MainView::recent_repositories`]); kept with or without a
@@ -473,6 +477,7 @@ impl MainView {
             file_menu: file_menu_slot::FileMenuSlot::new(),
             history: history_slot::HistorySlot::new(),
             about: about_slot::AboutSlot::default(),
+            hidden_dialog: hidden_dialog_slot::HiddenDialogSlot::default(),
             search: SearchBox::new(cx),
             recents,
             link: None,
@@ -1103,6 +1108,10 @@ impl MainView {
     /// ends). Only the refresh schedule changes: selecting a tab ([`MainView::select_page`])
     /// does the rest.
     pub fn deactivate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        // A tooltip of the graph does not wait there until the tab is shown again.
+        if let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) {
+            graph.update(cx, |graph, cx| graph.hide_tooltip(cx));
+        }
         crate::graph::page_shown(self, id, false, cx);
     }
 
@@ -1428,16 +1437,11 @@ impl Render for MainView {
         } else if let Some((diff, _)) = current.and_then(|page| page.diff.as_ref()) {
             match current.and_then(|page| page.centre.as_ref()) {
                 // The one-column graph beside the diff: a fixed strip, the diff takes the rest.
+                // The graph has the width the user dragged its edge to (see `graph::view::narrow`).
                 Some(graph) => div()
                     .flex()
                     .size_full()
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(NARROW_W))
-                            .h_full()
-                            .child(graph.clone()),
-                    )
+                    .child(graph.clone())
                     .child(div().flex_1().min_w_0().h_full().child(diff.clone()))
                     .into_any_element(),
                 None => diff.clone().into_any_element(),
@@ -1628,6 +1632,9 @@ impl Render for MainView {
                 let open = this.left_panel_open(cx);
                 this.set_left_panel_open(!open, cx);
             }))
+            .on_action(
+                cx.listener(|this, hand: &HandOver, window, cx| this.hand_over(hand.0, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleDetailsPanel, _window, cx| {
                 let open = this.right_panel_open();
                 this.set_right_panel_open(!open, cx);
@@ -1672,6 +1679,12 @@ impl Render for MainView {
                 self.note()
                     .filter(|note| !matches!(note, Note::Incomplete))
                     .map(Note::shared),
+                current
+                    .and_then(|page| page.graph.as_ref())
+                    .and_then(|graph| {
+                        crate::shell::branch_visibility::hidden_text(graph.read(cx).hidden_count())
+                    })
+                    .map(SharedString::from),
                 self.note()
                     .filter(|note| matches!(note, Note::Incomplete))
                     .map(|_| {
@@ -1686,12 +1699,17 @@ impl Render for MainView {
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
         let about = self.about_layer(window, cx);
+        let hidden_dialog = self.hidden_dialog_layer(window, cx);
         let file_menu = self.file_menu_layer(window, cx);
+        // A file list that is not drawn (the right panel is collapsed) cannot keep the keyboard:
+        // the keys would be looked up at the root, where no key of the window works.
+        self.leave_hidden_file_list(window, cx);
         // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
         // element a key is looked up at the root of the tree only, where no handler of the window
         // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
         if finder.is_none()
             && about.is_none()
+            && hidden_dialog.is_none()
             && file_menu.is_none()
             && window.focused(cx).is_none()
         {
@@ -1710,6 +1728,7 @@ impl Render for MainView {
             .child(shell)
             .children(finder)
             .children(about)
+            .children(hidden_dialog)
             .children(file_menu)
     }
 }

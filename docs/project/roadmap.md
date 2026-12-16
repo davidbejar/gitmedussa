@@ -5,7 +5,7 @@ Where gitMedussa is going, what each step brought so far, and what comes next. I
 ## In short
 
 - The product is built in four milestones. Milestone 1 is a read-only viewer: it shows a repository, its commit graph, commit details, diffs, uncommitted changes, search, tabs, file history and blame. It never changes a repository.
-- Milestone 1 was built in six feature iterations (0 to 5). The product is at version 0.5.1, the fix round of iteration 5, and the documentation push of 2026-12-13 is done. On 2026-12-13 the maintainer added further feature iterations to milestone 1, for features that only read; the first will be version 0.6.0. Then come one or more iterations of code review and documentation. Milestone 1 is not complete until those are done; it will be version 1.0.0.
+- Milestone 1 was built in six feature iterations (0 to 5). The product is at version 0.5.1, the fix round of iteration 5, and the documentation push of 2026-12-13 is done. On 2026-12-13 the maintainer added further feature iterations to milestone 1, for features that only read. On 2026-12-15 he decided there are two: iteration 6 (version 0.6.0, built and benchmarked on 2026-12-16, waiting for the maintainer's merge; the guide's pictures are not yet taken) and a second one (version 0.7.0). Then come one or more iterations of code review and documentation. Milestone 1 is not complete until those are done; it will be version 1.0.0.
 - Each iteration is one whole feature. It runs on its own branch, its work is cut into small pieces that subagents build in parallel, every piece is reviewed by a second subagent, and the finished iteration reaches `main` through one pull request that the maintainer merges. [How the project is built](../method/overview.md) tells the method; [how an iteration runs](iteration-process.md) holds the exact steps.
 - Speed outranks everything else, so every iteration is measured on a synthetic repository of 100,000 commits against three fixed gates. A missed gate means a retry, at most three attempts.
 
@@ -48,12 +48,13 @@ The list with every version and date is in the [list of iterations](iterations/i
 | Fix round 0.4.1 | 0.4.1 | Versions and the release workflow, plus three fixes found after iteration 4. | [Fix round 0.4.1](iterations/fix-round-0-4-1.md) |
 | Iteration 5: file history and blame | 0.5.0 | The history of one file, and blame: for each line, the commit and author that last changed it. | [Iteration 5](iterations/iteration-5.md) |
 | Fix round 0.5.1 | 0.5.1 | Resizable and collapsible panels with saved sizes, "Show blame" from the diff, a lesser snake head on stash rows, and a trim of the allocations of a redraw. | [Fix round 0.5.1](iterations/fix-round-0-5-1.md) |
+| Iteration 6: compare commits, hide and solo, graph keys (built, not merged) | 0.6.0 | A diff between selected commits, hiding and soloing branches, the keys of the graph and avatar hovers; all three gates passed (first rows worst 273 ms, idle 79.4 MB, growth 1.0 %). | [Iteration 6](iterations/iteration-6.md) |
 
 ## What comes next
 
 The documentation push (decided 2026-12-13: a new README and this documentation site, with no change to the application and no new version) is done: pull request 30 was merged on 2026-12-13. What follows, in this order (decided 2026-12-13, [ADR-0125](../decisions/adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)):
 
-1. **Further feature iterations of milestone 1.** They build the features listed in the next section. The first is version 0.6.0 ([ADR-0126](../decisions/adr/0126-number-the-first-further-feature-iteration-0-6-0.md)).
+1. **Two further feature iterations of milestone 1.** They build the features listed in the next section. The first is [Iteration 6](iterations/iteration-6.md), version 0.6.0 ([ADR-0126](../decisions/adr/0126-number-the-first-further-feature-iteration-0-6-0.md)); the second is version 0.7.0 ([ADR-0127](../decisions/adr/0127-number-the-second-further-feature-iteration-0-7-0.md)).
 2. **Code review and documentation iterations** (decided 2026-12-06): one or more, their number and content decided in an interview. One task is a security pass that decides the threat model for reading a repository (2026-12-08), and the documentation includes a list of known issues and limitations. The decisions are on [this page](iterations/code-review-and-documentation.md).
 3. **Trying milestone 1.** After the review and documentation iterations, the maintainer tries the application on the Mac and in the Windows virtual machine, and only then is milestone 2 planned.
 4. **Version 1.0.0.** Milestone 1 becomes version 1.0.0 after the security and code reviews, as before.
@@ -62,28 +63,32 @@ The later milestones are outlined below and are detailed after milestone 1, when
 
 ## Further feature iterations of milestone 1
 
-Decided by the maintainer on 2026-12-13. These features only read, the same reason that moved file history and blame into milestone 1. Each has its own record, with the version of early GitKraken it comes from.
+Decided by the maintainer on 2026-12-13, and split into two iterations on 2026-12-15. These features only read, the same reason that moved file history and blame into milestone 1. Each has its own record, with the version of early GitKraken it comes from. The plan of the first is on the [Iteration 6](iterations/iteration-6.md) page.
+
+**Iteration 6, version 0.6.0** (the graph):
 
 | Feature | Record |
 |---|---|
-| A diff between two or more commits selected in the graph | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
+| A diff between two or more commits selected in the graph: one diff from the oldest to the newest | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md), [DES-0156](../decisions/design/0156-multi-selection-and-comparison.md) |
 | Hide or solo a branch in the graph, with "Show all" | [DES-0138](../decisions/design/0138-hide-and-solo-branches-in-milestone-1.md) |
 | Graph keys: J and K, and jumps to the first and the last commit | [DES-0139](../decisions/design/0139-graph-keys-in-milestone-1.md) |
-| The author's name on hovering an avatar | [DES-0140](../decisions/design/0140-author-name-on-avatar-hover-in-milestone-1.md) |
+| The author's name, and the co-authors, on hovering an avatar | [DES-0140](../decisions/design/0140-author-name-on-avatar-hover-in-milestone-1.md), [DES-0153](../decisions/design/0153-co-authors-in-tooltip-and-details.md) |
 | Arrow keys that move between the files of a commit | [DES-0141](../decisions/design/0141-arrow-keys-between-files-in-milestone-1.md) |
+| The building that follows from the open records settled on 2026-12-15: divider lines, panel sizes of 210 and 330, the one-column graph's edge and labels column, a tiny snake for a stash, blame bands from the graph lane and a gutter of 248 points | [DES-0074](../decisions/design/0074-open-twelfth-snake-lane.md), [DES-0115](../decisions/design/0115-open-blame-colours-by-commit.md), [DES-0130](../decisions/design/0130-open-blame-gutter-default-width.md), [DES-0131](../decisions/design/0131-open-edge-double-click-resets-both.md), [DES-0132](../decisions/design/0132-open-compact-layout-header.md), [DES-0133](../decisions/design/0133-open-divider-look.md), [DES-0148](../decisions/design/0148-open-default-window-layout.md), [DES-0151](../decisions/design/0151-one-column-graph-edge-and-labels-column.md), [DES-0155](../decisions/design/0155-stash-marker-tiny-snake.md) |
+
+**The second iteration, version 0.7.0** ([ADR-0127](../decisions/adr/0127-number-the-second-further-feature-iteration-0-7-0.md)):
+
+| Feature | Record |
+|---|---|
 | "View all files" of a past commit (the whole tree) | [DES-0142](../decisions/design/0142-view-all-files-in-milestone-1.md) |
 | A configurable tab width in diffs | [DES-0143](../decisions/design/0143-diff-tab-width-in-milestone-1.md) |
 | Copy a selection from the file view | [DES-0144](../decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md) |
 | Interface zoom | [DES-0145](../decisions/design/0145-interface-zoom-in-milestone-1.md) |
 | The window's size and position remembered between launches | [DES-0146](../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
 | "Open file" and "Show in Finder" in a file's right-click menu (this amends [DES-0099](../decisions/design/0099-history-ways-in.md)) | [DES-0147](../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md) |
-| The default window's layout: a topic to resolve (see the open points below) | [DES-0148](../decisions/design/0148-open-default-window-layout.md) |
+| The "Uncommitted changes" row as the newest end of a multi-selection, for pairs and consecutive runs | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
 
-Open points, not decided:
-
-- How many further feature iterations there are, how the features are split between them, and their order. These are settled in the interview that precedes each iteration.
-- The versions of any further feature iteration after the first. The pattern of `0.<iteration>.0` would suggest 0.7.0 and so on; that is a reading of the pattern, not a decision.
-- The default window's layout. With the default window of 1,280 points and the side panels at their default widths of 240 and 380 points, the centre is 660 points wide, below the 734 points the wide graph layout needs, so the application opens in the compact layout. What to change is not decided, and the maintainer has named no option; the figures point to a wider default window, narrower default panels or a different threshold, and others are possible ([DES-0148](../decisions/design/0148-open-default-window-layout.md)).
+The questions that were open about this are settled. The default window's layout ([DES-0148](../decisions/design/0148-open-default-window-layout.md)): the default panels become 210 and 330 points, which leaves a centre of 740 points, and the window stays 1,280 points wide. How many iterations there are and their versions: two, 0.6.0 and 0.7.0. The other open records of version 0.5.1 are settled too; the one that stays open is DES-0150, below.
 
 ## Read-only features placed after milestone 1
 

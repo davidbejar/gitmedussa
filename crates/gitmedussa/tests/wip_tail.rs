@@ -311,7 +311,7 @@ fn the_one_column_graph_has_the_same_tail(cx: &mut TestAppContext) {
 
 /// A wide history: eight tips (lanes 1 to 7 and the tip above `HEAD` in lane 0) in the rows above
 /// `HEAD` in row 8, whose lane is 0; lanes 1 to 7 all go on through its row. The history is wider
-/// than the 240 points the graph column grows to by itself.
+/// than the old 240 points; the graph column now grows by itself to 360 for every lane.
 fn wide_history() -> Vec<gitmedussa_core::LoadEvent<gitmedussa_core::CommitBatch>> {
     history_from(
         &[
@@ -407,16 +407,18 @@ fn the_taper_counts_the_run_across_to_a_commit_in_another_lane(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_graph_is_not_widened_for_the_snake_while_head_is_not_loaded(cx: &mut TestAppContext) {
+fn the_graph_does_not_change_width_when_the_snake_is_placed_because_the_history_has_grown_it(
+    cx: &mut TestAppContext,
+) {
     let (rig, cx) = open_with(cx, wide_history());
-    // HEAD's commit is not among the loaded rows: the column follows the lanes loaded so far,
-    // and the graph keeps the width it had before the snake could widen it.
+    // HEAD's commit is not among the loaded rows: the column follows the lanes loaded so far
+    // (nine lanes, 282 points, no longer capped at 240), and the snake does not widen it.
     rig.graph
         .update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(999))), cx));
     cx.run_until_parked();
     let pending = rig.graph.read_with(cx, |g, _| g.column_budget().graph);
-    assert_eq!(pending, 240., "no widening while HEAD is out of sight");
-    // Once HEAD's row is in, the graph grows once, to show the exact column.
+    assert_eq!(pending, 6. + 9. * 30. + 6., "the history's own lanes");
+    // Once HEAD's row is in, the graph keeps that width: lane 8 is already shown.
     set_head(&rig, cx, 8);
     let placed = rig.graph.read_with(cx, |g, _| g.column_budget().graph);
     assert_eq!(placed, 6. + 9. * 30. + 6., "lane 8 is shown: {placed}");

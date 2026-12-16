@@ -1,8 +1,9 @@
 # The commit graph
 
 This page explains how to read the commit graph in the centre of the window and how to move around
-in it: rows, lines, labels, the rows for uncommitted changes and stashes, and the two layouts. It
-ends with what to expect on a very large repository.
+in it: rows, lines, labels, selecting several commits, the rows for uncommitted changes and
+stashes, and the two layouts. It ends with what to expect on a very large repository. To show only
+some branches, see [Hide and solo branches](hide-and-solo.md).
 
 ## What the rows are
 
@@ -28,13 +29,19 @@ Each row also has a faint wash of its lane's colour behind it.
 ## Select a commit and move around
 
 - **Click** a row to select it. The details panel opens with its details.
-- **Up** and **Down** select the row above or below.
+- **Down** (or **J**) selects the row below, **Up** (or **K**) the row above. **Home** selects the
+  first row and **End** the last (so do **Cmd+Up** and **Cmd+Down** on macOS, and **Ctrl+Home**
+  and **Ctrl+End** on Windows). **Page Up** and **Page Down** move a page: the rows in view, less
+  one. With branches hidden, the keys move over the rows shown. These keys work when the graph has
+  the keyboard: click a row to give it the keyboard. With nothing selected, a move key selects the
+  first row. The first row is **Uncommitted changes** when there is one. See
+  [Keyboard shortcuts](shortcuts.md#in-the-graph).
 - **Escape** closes an open diff; pressed again, it clears the selection, and the details panel
   collapses to a narrow strip at the right edge of the window.
 - **Click the selected row** to clear the selection. With a diff open, that click closes the diff
-  first and keeps the row selected.
-- **Scroll** with the mouse wheel, the trackpad or the scroll bar at the right. There are no
-  Page Up, Page Down, Home or End keys in the graph.
+  first and keeps the row selected. A double-click on the selected row does this once: its second
+  click is ignored. A double-click on any other row selects it.
+- **Scroll** with the mouse wheel, the trackpad or the scroll bar at the right.
 - **Jump** to a branch, tag or stash by clicking it in the branches panel, or with gitMedussa's
   finder, the box over the window that **Cmd+P** (macOS) or **Ctrl+P** (Windows) opens (see
   [Search and the finder](search-and-finder.md)). To find a commit by its message, author or
@@ -45,8 +52,50 @@ same file in that commit, when that commit changed it; otherwise the diff closes
 **Uncommitted changes** row, a stash or nothing closes the diff, and so does selecting anything
 while a stash's file is shown.
 
-There is no right-click menu on commits or branches, and nothing can be dragged in the graph:
-those actions are planned for a later version.
+A right-click on a branch label opens a small menu with **Hide**, **Solo** and **Show all** (see
+[Hide and solo branches](hide-and-solo.md)). There is no right-click menu on commits, and nothing
+can be dragged in the graph: those actions are planned for a later version.
+
+## Select several commits and compare them
+
+<figure markdown="span">
+  ![Two commits selected in the graph, both rows tinted, and the details panel on the right reading Comparing 2 commits with the two ends of the comparison and the list of changed files](../assets/screens/compare.png)
+  <figcaption>Two commits selected: the details panel compares the older with the newer.</figcaption>
+</figure>
+
+To see what changed between two commits, select both:
+
+- **Cmd-click** (macOS) or **Ctrl-click** (Windows) a row to add it to the selection, or to take it
+  out again.
+- **Shift-click** a row to select every commit from the selected commit down or up to it. With
+  several selected, the range starts at the commit you last clicked without Shift, and a new
+  Shift-click replaces the range.
+  A range can be as long as you like, rows scrolled out of view included.
+
+Every selected row is washed in the selection colour. With two commits or more selected, the
+details panel compares them: it shows one diff from the **oldest** selected commit to the
+**newest**, found by their place in the graph (the lower row is the older). The commits in between
+do not matter, and neither do gaps or branches: only the two ends count, and the changes the oldest
+commit itself made are not included. What the panel shows is in
+[Compare two commits](commit-details-and-diff.md#compare-two-commits).
+
+- Only commits and stashes can be selected together. The **Uncommitted changes** row cannot: a
+  Cmd-click or Ctrl-click on it does nothing, and a Shift-click range towards it stops at the first
+  commit.
+- A Cmd-click or Ctrl-click with nothing selected, or a Shift-click with nothing selected, selects
+  just that commit.
+- Taking commits out until only one is left shows that commit as usual.
+
+To go back to one commit:
+
+- **Click** any row: only that row is selected.
+- **Down** or **Up** (or **J** or **K**) select one commit: the row below or above the last one you
+  clicked.
+- **Escape** clears the whole selection. With a diff open, the first **Escape** closes the diff.
+
+While several commits are selected, **Copy the commit hash** in the finder is greyed out, and the
+details panel shows no branch or tag labels. A selection of several works the same in the
+one-column graph beside a diff.
 
 ## Lines, lanes and colours
 
@@ -58,8 +107,18 @@ A commit's circle shows the author's initials on a coloured disc, ringed in the 
 The initials come from the author's name, or from the email address when there is no name, or
 **?** when there is neither. No pictures are downloaded.
 
+Rest the pointer on a circle for half a second to see who made the commit: a tooltip says
+**Author:** and the name. When the commit message ends with `Co-authored-by:` lines, a second line says **Co-authors:** and their names, each once, up to eight, then **and 3
+more** (for example). The names come from the trailers; their email addresses are not shown. A
+message longer than 256 KB names none. The co-authors are read when you hover, for that one
+commit, and not with the history, so they appear a moment after the author.
+
+The tooltip goes away when you press a key, scroll, click, move the pointer off the circle or
+switch tabs.
+
 A **merge** commit is drawn as a small dot instead of a circle with initials. The line to the
-merged branch leaves the dot sideways, with one bend, into that branch's lane.
+merged branch leaves the dot sideways, with one bend, into that branch's lane. A merge commit and
+a stash have no circle, so the dot and the stash's snake show no author tooltip.
 
 Lines never move sideways between commits. As a result the graph can be wider than it needs to be;
 packing lanes more tightly is an open question for a later version.
@@ -77,6 +136,11 @@ commit:
 - **A detached `HEAD`** (a commit checked out without a branch) has a filled **HEAD** chip.
 - When the chips do not fit, a **+N** chip says how many more there are. Widen the column to see
   them ([Panels and layout](panels-and-layout.md)), or find the name in the branches panel.
+
+Rest the pointer on a **+N** chip to see every label of the commit in a tooltip, one chip each,
+with the same tooltip delay of half a second.
+
+The label of a hidden branch is not drawn ([Hide and solo branches](hide-and-solo.md)).
 
 The remote's own pointer to its default branch (`origin/HEAD`) is not shown.
 
@@ -113,7 +177,10 @@ row. Select it to see the staged, unstaged and untracked files
 </figure>
 
 Each stash is its own row, joined to the commit it was made on. The row starts with a **STASH**
-badge, then the stash's message. Its marker is a smaller snake head, drawn as an outline. The extra
+badge, then the stash's message. Its marker is a tiny snake: a short curved body leaves the
+stash's line sideways and ends in a small snake head, drawn as an outline. In the full graph the
+head leans away from the nearest line in use, to the left or to the right; in the one-column graph
+beside a diff it always leans to the right. A click on the snake selects the stash's row. The extra
 commits Git makes inside a stash are never drawn.
 
 Select a stash row to see what it holds ([Commit details and diffs](commit-details-and-diff.md#see-what-a-stash-holds)).
@@ -127,16 +194,41 @@ The graph has two layouts and chooses one from the room the centre of the window
 | **Wide** | A header row, then **Branch / tag**, **Graph**, **Commit message**, **Author** (with the initials), **Date** and **SHA** |
 | **Compact** | No header. The labels, the graph, the message and one column with the date |
 
-In the default window, with the side panels at their default widths, the graph is compact. To get
-the wide layout, make the window wider or drag the side panels narrower. Collapsing a panel gives
-the message more room but does not switch the layout, so rows do not jump under the pointer. The
-exact rule is in [Reference: how the layout is chosen](#reference-how-the-layout-is-chosen).
+In the default window, with the side panels at their default widths, the graph is wide. With
+wider side panels or a narrower window it becomes compact; to get the wide layout back, make the
+window wider or drag the side panels narrower. Collapsing a panel gives the message more room but
+does not switch the layout, so rows do not jump under the pointer. The exact rule is in
+[Reference: how the layout is chosen](#reference-how-the-layout-is-chosen).
 
-The compact layout has no header, so its column edges are invisible until the pointer is over one:
-a thin green line then shows where to drag ([Panels and layout](panels-and-layout.md)).
+In both layouts a thin line marks each edge between two columns, also in the compact layout,
+which has no header. Under the pointer the line turns green and can be dragged
+([Panels and layout](panels-and-layout.md)).
 
-While a diff is open, the graph shrinks to a **one-column graph** beside it: the lanes only, so the
-diff gets the room. There, a stash keeps a small dashed square as its marker.
+The **Graph** column grows by itself with the history, up to eleven lanes (360 points). Lanes
+further to the right are drawn in their place but cut off at the column's edge: drag the edge to
+the right to see them.
+
+### The one-column graph beside a diff
+
+<figure markdown="span">
+  ![A split diff open beside the one-column graph, whose edge has been dragged out so that the labels column shows the branch chips to the left of the lanes](../assets/screens/one-column-labels.png)
+  <figcaption>The one-column graph beside a diff, with its edge dragged out to show the labels column.</figcaption>
+</figure>
+
+While a diff is open, the graph shrinks to a **one-column graph** beside it: the lanes only, 44
+points wide, so the diff gets the room. Its right edge can be dragged:
+
+- **Drag the edge to the right** to open a labels column on the left of the lanes, with the same
+  branch and tag chips as the full graph (and a **+N** chip for what does not fit). The graph can
+  be up to 344 points wide. The diff always keeps at least 316 points; in a narrow window the graph
+  is drawn narrower, and your width comes back when there is room.
+- **Double-click the edge** to close the labels column again.
+- The width is remembered across restarts. It is one setting for the whole window, so it stays
+  when you close the diff and open another, in every tab.
+
+In the one-column graph the commit's circle is the avatar. Resting the pointer on it, or on the
+**+N** chip of the labels column when it is open, shows one tooltip with the author and the
+co-authors, then the commit's labels.
 
 ## On a very large history
 
@@ -170,7 +262,7 @@ window sizes; on a Mac's high-resolution screen one point is two pixels). The ce
 is the window's width minus the set widths of the branches panel and the details panel, counted as
 if both were open. That is why collapsing a panel never switches the layout.
 
-In the default window of 1,280 points, with the panels at their default widths of 240 and 380
-points, the centre is 660 points, so the graph is compact. A branches panel of 180 points and a
-details panel of 280 points leave 820 points, enough for the wide layout. The widths of every
+In the default window of 1,280 points, with the panels at their default widths of 210 and 330
+points, the centre is 740 points, so the graph is wide. A branches panel of 300 points and a
+details panel of 400 points leave 580 points, which is compact. The widths of every
 panel and column are in [Panels and layout](panels-and-layout.md#reference-sizes).

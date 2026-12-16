@@ -25,13 +25,17 @@ pub mod text;
 pub(crate) mod tooltip;
 mod view;
 
+use super::file_list::{next_file_row, FileList, FileListUsed};
 use super::file_menu::FileMenuRequested;
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
-use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
+use gitmedussa_core::GitRef;
+use gitmedussa_core::{
+    ChangeStatus, CoAuthors, DetailsEvent, Generation, ObjectId, PeekAnswer, RowIndex,
+};
 use gpui::{
-    Context, EventEmitter, IntoElement, Render, ScrollStrategy, SharedString,
+    Context, EventEmitter, FocusHandle, IntoElement, Render, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
 };
 use model::{Files, Shown};
@@ -53,7 +57,10 @@ pub struct FileSelected {
     pub index: usize,
     /// The commit that is shown.
     pub commit: ObjectId,
-    /// The commit's first parent, which the file was compared with; `None` for a root commit.
+    /// What the file was compared with: the commit's first parent (`None` for a root commit),
+    /// or, for a comparison of several commits, its oldest end (`commit` is then the newest). For
+    /// the caller's bookkeeping: the two sides of the diff are read from `old_blob` and
+    /// `new_blob`.
     pub first_parent: Option<ObjectId>,
     /// The path after the commit (for a deleted file, before it), as bytes.
     pub path: Vec<u8>,
@@ -108,6 +115,8 @@ pub struct CommitDetailsPanel {
     choices: DetailsChoices,
     /// The scroll position of the file list.
     files_scroll: UniformListScrollHandle,
+    /// The keyboard focus of the file list (a click in the list gives it the keys).
+    files_focus: FocusHandle,
     /// A note above the commit shown ("This commit no longer exists." after a refresh that
     /// selected `HEAD`'s commit in its place), until the user selects something.
     note: Option<&'static str>,
@@ -115,7 +124,21 @@ pub struct CommitDetailsPanel {
     menu_mark: Option<usize>,
     /// The file row under the pointer: it shows the history icon.
     hovered_row: Option<usize>,
+    /// The strings of the oldest end's line while a comparison is shown (the newest end's are
+    /// `header`).
+    oldest_header: Option<HeaderText>,
+    /// The branches and tags of the commit shown, and whether each is hidden in the graph.
+    labels: Vec<(GitRef, bool)>,
+    /// The names of the commit shown's co-authors, once the co-author reader has answered, and
+    /// the line that shows them.
+    co_authors: Vec<String>,
+    co_authors_more: usize,
+    co_authors_text: Option<SharedString>,
 }
+
+/// How many co-authors the line names: a message can carry thousands of trailers, and the line is
+/// one row of the panel. The rest is counted ("and 70 more").
+const MAX_CO_AUTHORS_SHOWN: usize = 30;
 
 impl EventEmitter<FileHistoryRequested> for CommitDetailsPanel {}
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
@@ -123,11 +146,53 @@ impl EventEmitter<FileSelected> for CommitDetailsPanel {}
 impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
 impl EventEmitter<FilesArrived> for CommitDetailsPanel {}
 impl EventEmitter<FileMenuRequested> for CommitDetailsPanel {}
+impl EventEmitter<FileListUsed> for CommitDetailsPanel {}
+
+impl FileList for CommitDetailsPanel {
+    fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
+    }
+
+    fn mark_step(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
+        let layout = self.choices.file_layout;
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        let Files::Listed { listing, .. } = &shown.files else {
+            return false;
+        };
+        let from = shown
+            .selected_file
+            .and_then(|index| rows::row_of_file(layout, listing, index));
+        let is_file = |row: usize| rows::file_of_row(layout, listing, row).is_some();
+        let Some(row) = next_file_row(rows::row_count(layout, listing), from, delta, is_file)
+        else {
+            return false;
+        };
+        let Some(index) = rows::file_of_row(layout, listing, row) else {
+            return false;
+        };
+        let moved = shown.selected_file != Some(index);
+        shown.selected_file = Some(index);
+        self.files_scroll
+            .scroll_to_item(row, ScrollStrategy::Nearest);
+        cx.notify();
+        moved
+    }
+
+    fn open_marked(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.shown.as_ref().and_then(|shown| shown.selected_file) {
+            self.select_file(index, cx);
+        }
+    }
+}
+impl EventEmitter<crate::shell::branch_visibility::BranchCommand> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
-    pub fn new(_cx: &mut Context<Self>) -> CommitDetailsPanel {
+    pub fn new(cx: &mut Context<Self>) -> CommitDetailsPanel {
         CommitDetailsPanel {
+            files_focus: cx.focus_handle(),
             shown: None,
             header: None,
             derived: None,
@@ -137,6 +202,11 @@ impl CommitDetailsPanel {
             note: None,
             menu_mark: None,
             hovered_row: None,
+            oldest_header: None,
+            labels: Vec::new(),
+            co_authors: Vec::new(),
+            co_authors_more: 0,
+            co_authors_text: None,
         }
     }
 
@@ -150,6 +220,9 @@ impl CommitDetailsPanel {
         cx: &mut Context<Self>,
     ) {
         self.menu_mark = None;
+        self.co_authors.clear();
+        self.co_authors_more = 0;
+        self.co_authors_text = None;
         self.header = Some(HeaderText::new(&summary, now));
         self.committer_text = None;
         self.hovered_row = None;
@@ -159,6 +232,33 @@ impl CommitDetailsPanel {
         self.derived = Some(Derived::new(&shown));
         self.shown = Some(shown);
         cx.notify();
+    }
+
+    /// Shows a comparison just selected: `count` commits, from `oldest` to `newest`; the worker's
+    /// replies for `generation` fill in the ends and the files. `now` is the time for the dates.
+    pub fn show_comparison(
+        &mut self,
+        newest: CommitSummary,
+        oldest: CommitSummary,
+        count: u32,
+        generation: Generation,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) {
+        self.show(newest, generation, now, cx);
+        self.oldest_header = Some(HeaderText::new(&oldest, now));
+        if let Some(shown) = self.shown.take() {
+            self.shown = Some(Shown::compare(shown.summary, oldest, count, generation));
+        }
+    }
+
+    /// The comparison shown has the same ends and now `count` commits: only the header changes.
+    pub fn set_comparison_count(&mut self, count: u32, cx: &mut Context<Self>) {
+        let compared = self.shown.as_mut().and_then(|s| s.comparison.as_mut());
+        if let Some(compared) = compared.filter(|c| c.count != count) {
+            compared.count = count;
+            cx.notify();
+        }
     }
 
     /// Takes in a reply of the worker; replies of other generations are dropped.
@@ -207,6 +307,9 @@ impl CommitDetailsPanel {
         self.header = None;
         self.derived = None;
         self.committer_text = None;
+        self.co_authors.clear();
+        self.co_authors_more = 0;
+        self.co_authors_text = None;
         if self.shown.take().is_some() {
             cx.notify();
         }
@@ -219,6 +322,75 @@ impl CommitDetailsPanel {
                 cx.notify();
             }
         }
+    }
+
+    /// Sets the labels of the commit shown: the branches and tags that point at it, each with
+    /// whether it is hidden in the graph. Branch labels get a hide and a solo icon in the row
+    /// under the message; tags get none.
+    pub fn set_labels(&mut self, labels: Vec<(GitRef, bool)>, cx: &mut Context<Self>) {
+        if self.labels != labels {
+            self.labels = labels;
+            cx.notify();
+        }
+    }
+
+    /// The co-author reader answered for `commit`: if it is the commit shown, its co-authors are
+    /// shown in a line of their own (nothing when there are none, when the message was cut, or
+    /// when the answer is absent). A comparison shows none.
+    pub fn set_co_authors(&mut self, commit: ObjectId, answer: PeekAnswer, cx: &mut Context<Self>) {
+        let shown = self
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.summary.id == commit && s.comparison.is_none());
+        if !shown {
+            return;
+        }
+        let (names, more): (Vec<String>, usize) = match answer {
+            PeekAnswer::CoAuthors(CoAuthors::Known(people)) => {
+                let more = people.len().saturating_sub(MAX_CO_AUTHORS_SHOWN);
+                let names = people
+                    .into_iter()
+                    .take(MAX_CO_AUTHORS_SHOWN)
+                    .map(|p| p.name)
+                    .collect();
+                (names, more)
+            }
+            PeekAnswer::CoAuthors(CoAuthors::MessageTruncated) | PeekAnswer::Absent => {
+                (Vec::new(), 0)
+            }
+        };
+        if names != self.co_authors || more != self.co_authors_more {
+            self.co_authors_text = (!names.is_empty()).then(|| {
+                let mut text = names.join(", ");
+                if more > 0 {
+                    text.push_str(&format!(", and {more} more"));
+                }
+                text.into()
+            });
+            self.co_authors = names;
+            self.co_authors_more = more;
+            cx.notify();
+        }
+    }
+
+    /// The names of the co-authors of the commit shown, once read; empty otherwise.
+    pub fn co_authors(&self) -> &[String] {
+        &self.co_authors
+    }
+
+    /// The text of the "Co-authors" line, when there is one.
+    pub fn co_authors_text(&self) -> Option<&str> {
+        self.co_authors_text.as_deref()
+    }
+
+    /// The labels of the commit shown, with whether each is hidden.
+    pub fn labels(&self) -> &[(GitRef, bool)] {
+        &self.labels
+    }
+
+    /// The keyboard focus of the file list.
+    pub fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
     }
 
     /// The scroll position of the file list (for tests).
@@ -266,7 +438,11 @@ impl CommitDetailsPanel {
         let event = FileSelected {
             index,
             commit: shown.summary.id,
-            first_parent: shown.summary.parents.first().map(|p| p.id),
+            // A comparison's files are compared with its oldest end.
+            first_parent: match &shown.comparison {
+                Some(compared) => Some(compared.oldest.id),
+                None => shown.summary.parents.first().map(|p| p.id),
+            },
             path: file.path().to_vec(),
             old_path: file.old_path().map(<[u8]>::to_vec),
             status: file.status(),
@@ -315,7 +491,18 @@ impl Render for CommitDetailsPanel {
         // handlers that borrow the panel.
         match (self.shown.take(), self.header.take(), self.derived.take()) {
             (Some(shown), Some(header), Some(derived)) => {
-                let element = self.details_view(&shown, &header, &derived, window, cx);
+                let element = match (&shown.comparison, self.oldest_header.take()) {
+                    (Some(compared), Some(oldest)) => {
+                        let element =
+                            self.compare_view(&shown, compared, [&header, &oldest], &derived, cx);
+                        self.oldest_header = Some(oldest);
+                        element
+                    }
+                    (_, oldest) => {
+                        self.oldest_header = oldest;
+                        self.details_view(&shown, &header, &derived, window, cx)
+                    }
+                };
                 self.shown = Some(shown);
                 self.header = Some(header);
                 self.derived = Some(derived);

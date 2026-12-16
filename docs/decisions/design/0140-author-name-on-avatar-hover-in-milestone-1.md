@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2026-12-15) |
+| Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Graph |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -14,19 +14,35 @@ From 3.3.0 (in the 3.1.0 to 3.3.2 releases, October to December 2017), hovering 
 
 ## Options considered
 
-The record names no alternatives.
+The mockups offered style A (avatars and label chips) and style B (plain text lines); the maintainer chose A. The record names no other alternatives.
 
 ## Decision
 
-Milestone 1 shows the author's name when the pointer is over an avatar in the graph.
+Hovering an avatar in the graph shows a tooltip with "Author: name". The co-authors are in the same tooltip, as in [DES-0153](0153-co-authors-in-tooltip-and-details.md). In the one-column graph, where the node is the avatar, one tooltip shows the authors and then the labels. The tooltip is style A of the [iteration 6 mockups](../../design/mockup-iteration-6/README.md): small initials avatars and the graph's own label chips inside today's tooltip box. The engine is in [ADR-0129](../adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md).
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
 
 ## As built
 
-Not built.
+Built in iteration 6 (version 0.6.0), package 6.
+
+- Resting the pointer on an avatar of the graph, for 500 ms (GPUI's own tooltip delay), shows a tooltip
+  "Author: name" beside the pointer. It follows the pointer to the avatar of another row at once while it
+  is shown, and goes when the pointer leaves, a button or a key is pressed, the list scrolls, the rows
+  change (a new load, or the uncommitted-changes row coming or going), the labels or the hidden branches
+  change, a modal opens over the graph, or the tab goes to the background. (Not seen on a screen: a window
+  that loses the keyboard while the pointer rests on an avatar.) The code is
+  `crates/gitmedussa/src/graph/view/hover.rs` (`hover_move`, `hover_show`, `hover_tip`).
+- The author is drawn with the avatar's initials disc and the name, in the look of the graph's labels.
+- Merge dots, stash rows and the uncommitted row have no tooltip. The one-column graph's node is its
+  avatar, and shows the same tooltip.
+- The graph draws nothing more while nothing is hovered: the listeners are registered by the canvas that
+  already measures the view, and `tests/graph_alloc.rs` keeps its caps (the redraw costs two allocations
+  more than before, inside the slack).
+- Tests: `tests/graph_hover.rs` and `tests/graph_hover_narrow.rs`. Pixel painting of the tooltip is not
+  observable by the test platform and is not tested; its elements and their places are.
 
 ## Related
 

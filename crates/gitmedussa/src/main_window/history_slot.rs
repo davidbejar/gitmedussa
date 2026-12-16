@@ -281,11 +281,8 @@ impl MainView {
                 self.clear_page_diff(id, window, cx);
                 // A commit the graph has not loaded is a quiet no-op: the history is closed and
                 // the graph is as it was.
-                if let Some(graph) = self.page(id).and_then(|page| page.graph.clone()) {
-                    graph.update(cx, |graph, cx| {
-                        graph.select_commit_id(commit, window, cx);
-                    });
-                }
+                // A commit that hidden branches keep out of the graph opens the dialog.
+                self.show_commit_in_graph(id, commit, window, cx);
             }
             // A choice of the diff view: the settings file keeps it.
             HistoryEvent::ChoicesChanged => self.request_save(cx),

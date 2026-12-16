@@ -1,23 +1,27 @@
 //! Puts the graph view into the main window and connects the commit loader to it.
 
 use super::file_diff::{self, OpenFile};
+use super::peeks::{Asker, PeekPort, Peeks};
 use super::refreshing::{self, RefreshScope};
 use super::session::{LoadStatus, Session};
 use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
-    unix_now, ColumnsSettled, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection,
-    SelectionChanged,
+    unix_now, ColumnsSettled, Comparison, DiffCloseRequested, GraphEvent, GraphView, PeekWanted,
+    RefreshEvent, Selection, SelectionChanged, VisibilityChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
+use crate::main_window::file_list_keys;
 use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
+use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileHistoryRequested, FileSelected, FilesArrived, PanelPressed,
     ParentSelected,
 };
+use crate::shell::file_list::FileListUsed;
 use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use crate::shell::stash_details::{StashFileChosen, StashPressed};
@@ -29,8 +33,8 @@ use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
-    DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
-    LoadOptions, ObjectId, RunOrigin,
+    CompareRequest, DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest,
+    Generation, Git, LoadOptions, ObjectId, PeekEvent, PeekReader, RefKind, RunOrigin,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Subscription, Task, Window, WindowHandle,
@@ -51,6 +55,8 @@ pub type StartLoad = Rc<dyn Fn(&Path, RunOrigin) -> Session>;
 pub trait DetailsPort {
     /// [`DetailsWorker::request`].
     fn request(&self, request: DetailsRequest) -> Generation;
+    /// [`DetailsWorker::request_compare`].
+    fn request_compare(&self, request: CompareRequest) -> Generation;
     /// [`DetailsWorker::supersede`].
     fn supersede(&self) -> Generation;
     /// [`DetailsWorker::request_file`].
@@ -64,6 +70,10 @@ pub trait DetailsPort {
 impl DetailsPort for DetailsWorker {
     fn request(&self, request: DetailsRequest) -> Generation {
         DetailsWorker::request(self, request)
+    }
+
+    fn request_compare(&self, request: CompareRequest) -> Generation {
+        DetailsWorker::request_compare(self, request)
     }
 
     fn supersede(&self) -> Generation {
@@ -94,6 +104,57 @@ pub type StartWorker = Rc<
     ) -> Box<dyn DetailsPort>,
 >;
 
+/// What the window gives to make the co-author reader of a repository.
+pub struct PeekStart {
+    /// The folder of the repository.
+    pub folder: PathBuf,
+    /// The repository's work-tree port, whose already opened repository (and so already checked
+    /// `git`) the real reader borrows; `None` in a window without one.
+    pub work_tree: Option<Arc<dyn WorkTreePort>>,
+    /// Where the reader sends its answers (see [`PeekReader`]).
+    pub replies: UnboundedSender<PeekEvent>,
+}
+
+/// How the co-author reader of a folder is made. The application uses [`real_peek`]; tests inject
+/// a [`PeekPort`] of their own.
+pub type StartPeek = Rc<dyn Fn(PeekStart) -> Box<dyn PeekPort>>;
+
+/// The reader that reads the repository with the installed `git`: what the application's window
+/// uses. It starts nothing until the first hover (see [`PeekReader`]), and borrows the
+/// repository the work-tree port opened, which `git` was checked when it was started: a hover
+/// never runs `git --version` itself. Its runs are those of a refresh (the reader sees to it),
+/// so a `git` that goes silent under a hover is stopped without asking the user anything. A
+/// repository the port has not opened yet is an absent answer: the author line alone, and the
+/// next hover asks again.
+pub fn real_peek() -> StartPeek {
+    Rc::new(|start| {
+        let PeekStart {
+            work_tree, replies, ..
+        } = start;
+        Box::new(PeekReader::new(
+            move || {
+                work_tree
+                    .as_ref()
+                    .and_then(|port| port.opened_repository())
+                    .ok_or_else(|| {
+                        gitmedussa_core::Error::malformed_output(
+                            "git cat-file --batch",
+                            "the repository is not open yet",
+                        )
+                    })
+            },
+            move |event| replies.unbounded_send(event).is_ok(),
+        ))
+    })
+}
+
+/// The co-author reader of a repository and the task that carries its answers to the window.
+/// Dropped with the scope: the reader ends and its `git` closes (see [`PeekReader`]).
+pub(super) struct PeekScope {
+    pub(super) peeks: Peeks,
+    _replies: Task<()>,
+}
+
 /// Everything that belongs to the one repository the window has open, and nothing else: the
 /// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
 /// until the repository is replaced or closed, and then calls [`RepositoryScope::close`], which
@@ -119,6 +180,8 @@ pub(crate) struct RepositoryScope {
     /// The automatic refresh: the watcher and what each change reads. `None` when the window was
     /// opened without watching (the tests of other parts).
     pub(super) refresh: Option<RefreshScope>,
+    /// The co-author reader. `None` when the window was opened without one.
+    pub(super) peeks: Option<PeekScope>,
 }
 
 /// The per-repository part of the uncommitted changes: how Git is read for them, whether the first
@@ -309,13 +372,16 @@ pub fn open_main_window_with_options(
     opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<MainView>>> {
-    open_window(
+    open_window_with(
         start,
         first_load,
         start_load,
-        Some(real_worker()),
-        Some(real_work_tree()),
-        Some(crate::refresh::real_watch()),
+        Starts {
+            details: Some(real_worker()),
+            work_tree: Some(real_work_tree()),
+            watch: Some(crate::refresh::real_watch()),
+            peek: Some(real_peek()),
+        },
         adjust,
         opened,
         cx,
@@ -396,6 +462,35 @@ pub fn open_main_window_with_refresh(
     )
 }
 
+/// A window with the co-author reader wired in: [`open_main_window_with_work_tree`] with the
+/// reader made by `start_peek` too (and the details worker optional). What a test of the hovers
+/// of the graph and of the co-authors line of the details panel uses; the application's window
+/// reads with [`real_peek`].
+pub fn open_main_window_with_peek(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_worker: Option<StartWorker>,
+    start_work_tree: Option<StartWorkTree>,
+    start_peek: StartPeek,
+    cx: &mut App,
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
+    open_window_with(
+        start,
+        first_load,
+        start_load,
+        Starts {
+            details: start_worker,
+            work_tree: start_work_tree,
+            watch: None,
+            peek: Some(start_peek),
+        },
+        |_, _| {},
+        |_, _| {},
+        cx,
+    )
+}
+
 /// How the window starts what runs for a page: the history load, and when the window has them,
 /// the details worker, the work tree's port and the watcher. Kept by the window
 /// ([`MainView::starters`]) so that a page can be started any time after it is made.
@@ -404,8 +499,10 @@ pub(crate) struct Starters {
     pub(crate) start_details: Option<StartWorker>,
     pub(crate) start_work_tree: Option<StartWorkTree>,
     pub(crate) start_watch: Option<StartWatch>,
+    pub(crate) start_peek: Option<StartPeek>,
 }
 
+/// [`open_window_with`] in a window with no co-author reader.
 #[allow(clippy::too_many_arguments)]
 fn open_window(
     start: StartState,
@@ -414,6 +511,39 @@ fn open_window(
     start_details: Option<StartWorker>,
     start_work_tree: Option<StartWorkTree>,
     start_watch: Option<StartWatch>,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
+    cx: &mut App,
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
+    open_window_with(
+        start,
+        first_load,
+        start_load,
+        Starts {
+            details: start_details,
+            work_tree: start_work_tree,
+            watch: start_watch,
+            peek: None,
+        },
+        adjust,
+        opened,
+        cx,
+    )
+}
+
+/// What a window can start for each repository, besides its history load.
+struct Starts {
+    details: Option<StartWorker>,
+    work_tree: Option<StartWorkTree>,
+    watch: Option<StartWatch>,
+    peek: Option<StartPeek>,
+}
+
+fn open_window_with(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    starts: Starts,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
@@ -428,9 +558,10 @@ fn open_window(
         let main = cx.new(|cx| MainView::new(start, cx));
         let starters = Starters {
             start_load,
-            start_details,
-            start_work_tree,
-            start_watch,
+            start_details: starts.details,
+            start_work_tree: starts.work_tree,
+            start_watch: starts.watch,
+            start_peek: starts.peek,
         };
         main.update(cx, |main, cx| {
             attach(main, first_load, starters, window, cx)
@@ -498,6 +629,10 @@ pub(crate) fn start_page(
     subscriptions.push(cx.subscribe(&graph, |main, _, _: &ColumnsSettled, cx| {
         main.request_save(cx)
     }));
+    // The graph's tooltip wants the co-authors of the commit under the pointer.
+    subscriptions.push(cx.subscribe(&graph, move |main, _, event: &PeekWanted, _| {
+        want_peek(main, id, Asker::Hover, event.0)
+    }));
     subscriptions.push(
         cx.subscribe(&graph, move |main, graph, _: &GraphEvent, cx| {
             sync(main, id, &graph, cx)
@@ -518,6 +653,7 @@ pub(crate) fn start_page(
         &graph,
         &starters.start_details,
         &starters.start_work_tree,
+        &starters.start_peek,
         &panels,
         cx,
     );
@@ -610,12 +746,14 @@ fn connect_refresh(
 
 /// The owner of the repository of page `id` at `path`, whose loader runs in `graph`, with a
 /// details worker made by `start_details` whose replies go to the page's details panel.
+#[allow(clippy::too_many_arguments)]
 fn open_scope(
     id: PageId,
     path: &Path,
     graph: &Entity<GraphView>,
     start_details: &Option<StartWorker>,
     start_work_tree: &Option<StartWorkTree>,
+    start_peek: &Option<StartPeek>,
     panels: &PagePanels,
     cx: &mut Context<MainView>,
 ) -> RepositoryScope {
@@ -666,12 +804,68 @@ fn open_scope(
             _file_replies: file_task,
         }
     });
+    let peeks = start_peek.as_ref().map(|start_peek| {
+        let (replies, mut inbox) = futures::channel::mpsc::unbounded();
+        let port = start_peek(PeekStart {
+            folder: path.to_path_buf(),
+            work_tree: work_tree.as_ref().map(|work_tree| work_tree.port.clone()),
+            replies,
+        });
+        let task = cx.spawn(async move |main, cx| {
+            while let Some(event) = inbox.next().await {
+                if main
+                    .update(cx, |main, cx| peek_answered(main, id, event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        PeekScope {
+            peeks: Peeks::new(port),
+            _replies: task,
+        }
+    });
     RepositoryScope {
         path: path.to_path_buf(),
         graph: graph.clone(),
         details,
         work_tree,
         refresh: None,
+        peeks,
+    }
+}
+
+/// What `who` wants of the co-author reader of page `id` changed: the commit whose co-authors
+/// it wants, or none.
+fn want_peek(main: &mut MainView, id: PageId, who: Asker, commit: Option<ObjectId>) {
+    if let Some(peeks) = main.scope_mut(id).and_then(|scope| scope.peeks.as_mut()) {
+        peeks.peeks.want(who, commit);
+    }
+}
+
+/// The co-author reader answered for page `id`: the answer goes to the graph's tooltip and the
+/// details panel, whichever of them still wants it.
+fn peek_answered(main: &mut MainView, id: PageId, event: PeekEvent, cx: &mut Context<MainView>) {
+    let routed = match main.scope_mut(id).and_then(|scope| scope.peeks.as_mut()) {
+        Some(peeks) => peeks.peeks.on_event(event),
+        None => return,
+    };
+    let (Some(graph), Some(panels)) = (
+        main.page(id).and_then(|page| page.graph.clone()),
+        main.panels(id),
+    ) else {
+        return;
+    };
+    for (who, commit, answer) in routed {
+        match who {
+            Asker::Hover => {
+                graph.update(cx, |graph, cx| graph.apply_co_authors(commit, answer, cx))
+            }
+            Asker::Panel => panels
+                .details
+                .update(cx, |panel, cx| panel.set_co_authors(commit, answer, cx)),
+        }
     }
 }
 
@@ -701,6 +895,88 @@ fn start_status_read(main: &mut MainView, id: PageId, cx: &mut Context<MainView>
     }
 }
 
+/// Shows the comparison of several selected commits in page `id`'s details panel: one request
+/// to the worker from the oldest end to the newest. The same ends with another count change only
+/// the header; an open diff follows to the new file list as it does for another commit.
+fn show_comparison(
+    main: &mut MainView,
+    id: PageId,
+    graph: &Entity<GraphView>,
+    comparison: Comparison,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let ends = graph.update(cx, |graph, _| {
+        Some((
+            graph.commit_summary(comparison.oldest)?,
+            graph.commit_summary(comparison.newest)?,
+        ))
+    });
+    let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) else {
+        return;
+    };
+    let Some((oldest, newest)) = ends else {
+        details.worker.supersede();
+        details.panel.update(cx, |panel, cx| panel.clear(cx));
+        main.clear_page_diff(id, window, cx);
+        return;
+    };
+    let shown_ends = details.panel.read(cx).shown().and_then(|shown| {
+        let compared = shown.comparison.as_ref()?;
+        Some((compared.oldest.id, shown.summary.id))
+    });
+    if shown_ends == Some((oldest.id, newest.id)) {
+        let panel = details.panel.clone();
+        panel.update(cx, |panel, cx| {
+            panel.set_comparison_count(comparison.count, cx)
+        });
+        return;
+    }
+    if !file_diff::follow(main, id, cx) {
+        main.clear_page_diff(id, window, cx);
+    }
+    let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) else {
+        return;
+    };
+    let generation = details.worker.request_compare(CompareRequest {
+        oldest: oldest.id,
+        newest: newest.id,
+    });
+    details.panel.update(cx, |panel, cx| {
+        panel.show_comparison(newest, oldest, comparison.count, generation, unix_now(), cx)
+    });
+    file_diff::park(main, id, generation);
+}
+
+/// Gives `panel` the branches and tags that point at the commit `graph` has selected, with
+/// whether each is hidden; none when no commit is selected, nor for several (a comparison shows
+/// no chips).
+fn feed_labels(
+    graph: &Entity<GraphView>,
+    panel: &Entity<crate::shell::commit_details::CommitDetailsPanel>,
+    cx: &mut gpui::App,
+) {
+    let labels: Vec<(gitmedussa_core::GitRef, bool)> = {
+        let graph = graph.read(cx);
+        match graph.selected_commit_id() {
+            Some(id) => graph
+                .refs()
+                .iter()
+                .filter(|r| {
+                    r.target == id
+                        && matches!(
+                            r.kind,
+                            RefKind::LocalBranch | RefKind::RemoteBranch | RefKind::Tag
+                        )
+                })
+                .map(|r| (r.clone(), graph.is_hidden(r)))
+                .collect(),
+            None => Vec::new(),
+        }
+    };
+    panel.update(cx, |panel, cx| panel.set_labels(labels, cx));
+}
+
 /// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
 /// back to the graph. What it listens to goes into `subscriptions`.
 fn connect_details(
@@ -727,8 +1003,18 @@ fn connect_details(
             }
             // A note of the commit shown before goes with it.
             noted.update(cx, |panel, cx| panel.set_note(None, cx));
+            feed_labels(graph, &noted, cx);
             if let Some(page) = main.page_mut(id) {
                 page.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
+            }
+            if let Some(Selection::Several(comparison)) = event.0 {
+                if let Some(page) = main.page_mut(id) {
+                    page.set_stash_shown(false, cx);
+                }
+                stash_panel.update(cx, |panel, cx| panel.clear(cx));
+                want_peek(main, id, Asker::Panel, None);
+                show_comparison(main, id, graph, comparison, window, cx);
+                return;
             }
             let summary = match event.0 {
                 Some(Selection::Commit(row)) => {
@@ -744,6 +1030,13 @@ fn connect_details(
             if let Some(page) = main.page_mut(id) {
                 page.set_stash_shown(stash.is_some(), cx);
             }
+            // The co-authors of the commit shown: none for a stash, none for no selection.
+            want_peek(
+                main,
+                id,
+                Asker::Panel,
+                summary.as_ref().filter(|_| stash.is_none()).map(|s| s.id),
+            );
             if let Some(stash) = stash {
                 main.clear_page_diff(id, window, cx);
                 if let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) {
@@ -787,6 +1080,31 @@ fn connect_details(
             }
         },
     ));
+    // The labels of the commit shown follow what the graph hides, and the chips' icons act on it.
+    let label_panel = panels.details.clone();
+    subscriptions.push(
+        cx.subscribe(graph, move |_, graph, _: &VisibilityChanged, cx| {
+            feed_labels(&graph, &label_panel, cx)
+        }),
+    );
+    let acted = graph.clone();
+    subscriptions.push(
+        cx.subscribe(&panels.details, move |_, _, command: &BranchCommand, cx| {
+            crate::shell::branch_visibility::apply(&acted, command, cx)
+        }),
+    );
+    // New refs (a refresh, a load that ends) change which branches and tags point at the commit
+    // shown: the chips are made again when the refs' version moved, not on every batch.
+    let refs_fed = Rc::new(std::cell::Cell::new(graph.read(cx).refs_version()));
+    let refs_graph = graph.clone();
+    let refs_panel = panels.details.clone();
+    subscriptions.push(cx.subscribe(graph, move |_, _, _: &GraphEvent, cx| {
+        let version = refs_graph.read(cx).refs_version();
+        if version != refs_fed.get() {
+            refs_fed.set(version);
+            feed_labels(&refs_graph, &refs_panel, cx);
+        }
+    }));
     // After a rebuild that kept the selected commit, the rows the panel holds are taken again
     // from the new graph; the commit is not asked for again.
     let moved = graph.clone();
@@ -840,6 +1158,22 @@ fn connect_details(
             file_diff::open_file(main, id, event, window, cx)
         },
     ));
+    subscriptions.push(
+        cx.subscribe(&panel, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
+    let (stash_list, work_list) = (panels.stash.clone(), panels.uncommitted.clone());
+    subscriptions.push(
+        cx.subscribe(&stash_list, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
+    subscriptions.push(
+        cx.subscribe(&work_list, move |main, panel, event: &FileListUsed, cx| {
+            file_list_keys::used(main, id, &panel, event, cx)
+        }),
+    );
     subscriptions.push(cx.subscribe_in(
         &panel,
         window,

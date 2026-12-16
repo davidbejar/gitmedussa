@@ -49,15 +49,19 @@ The branches panel never collapses by itself: it stays as you left it.
   <figcaption>Drag an edge to resize; collapse a panel to give the graph the room.</figcaption>
 </figure>
 
-You can drag the edges of both side panels, of the file history's list and blame gutter, and the
-edges between the graph's columns. Edges are invisible at rest. Move the pointer over one and a thin
-green line appears, and the pointer becomes the resize arrow; while you drag, the line is solid.
+You can drag the edges of both side panels, of the file history's list and blame gutter, the
+edges between the graph's columns, and the right edge of the one-column graph beside a diff. At
+rest each edge shows a thin line, one point wide, in the colour of the window's borders. Move the
+pointer over one and the line turns green, and the pointer becomes the resize arrow; while you
+drag, the line is solid green.
 
 - **Drag** an edge to resize. The size is saved when you let go.
-- **Double-click** an edge to put it back to its default size.
+- **Double-click** an edge to put it back to its default size. On an edge between two of the
+  graph's columns, only the column on the left of the edge is put back (see
+  [The graph's columns](#the-graphs-columns)).
 
-The compact layout of the graph, which the default window uses, has no header row, so its column
-edges can only be found by moving the pointer across the rows until the line appears.
+The compact layout of the graph has no header row, but its column edges show the same thin lines
+over the rows.
 
 Each part has a smallest and a largest size; they are listed in
 [Reference: sizes](#reference-sizes).
@@ -89,10 +93,10 @@ made no smaller than 1,000 by 600.
 
 | Edge | Default | Smallest | Largest | Notes |
 |---|---|---|---|---|
-| Branches panel (left) | 240 | 180 | 480 | |
-| Details panel (right) | 380 | 280 | 640 | The centre keeps at least 360 |
+| Branches panel (left) | 210 | 180 | 480 | |
+| Details panel (right) | 330 | 280 | 640 | The centre keeps at least 360 |
 | File history: the list of commits | 304 | 220 | 560 | The Diff or File view keeps at least 320 |
-| File history: the blame gutter | 216 | 140 | 400 | The code keeps at least 160. Below about 207 the "ago" is hidden. Shown only with blame on |
+| File history: the blame gutter | 248 | 140 | 400 | The code keeps at least 160. Below about 207 the "ago" is hidden. Shown only with blame on |
 | A collapsed panel's strip | 28 | 28 | 28 | |
 
 ### The graph's columns
@@ -100,7 +104,7 @@ made no smaller than 1,000 by 600.
 | Column | Default | Smallest | Largest |
 |---|---|---|---|
 | **Branch / tag** (labels) | 184 | 40 | 420 |
-| **Graph** (lanes) | chosen from the history, up to 240 (360 to show the uncommitted changes' lane) | 72 | 720 |
+| **Graph** (lanes) | chosen from the history: 30 for each lane plus 12, at least 72 and at most 360 (eleven lanes); the lane of the uncommitted changes' snake counts | 72 | 720, or the width that shows every lane when that is more |
 | **Commit message** | takes what is left | 160 | |
 | **Author** (wide layout) | 132 | 72 | 400 |
 | **Date** (wide layout) | 104 | 56 | 240 |
@@ -112,17 +116,35 @@ message, the message and the author, the author and the date, and the date and t
 layout has three: labels and graph, graph and message, message and date. The two layouts keep their
 own widths.
 
-A double-click on a column edge resets the columns that edge moves:
+A double-click on a column edge resets the column to the left of that edge:
 
 | Double-click the edge after | It resets |
 |---|---|
-| the labels | the labels and the lanes |
+| the labels | the labels |
 | the lanes | the lanes |
-| the message | the author (the date, in the compact layout) |
-| the author | the author and the date |
-| the date | the date and the SHA |
+| the message | nothing (the message column has no width of its own) |
+| the author | the author |
+| the date | the date |
 
-A reset lanes column goes back to being sized from the history.
+The SHA column has no edge on its right, so it cannot be reset from an edge. In the compact layout
+the same holds for the date column: the edge on its left belongs to the message, and resets
+nothing.
+
+A reset lanes column goes back to being sized from the history. Lanes beyond the column's width
+are cut off at its edge; drag the edge to the right to see them.
+
+When the centre is too narrow for the widths you chose, the columns give way so that the message
+keeps at least 160 points. In the wide layout the lanes give way first, then the labels, then the
+author, the date and the SHA, none below its smallest size. In the compact layout the labels give
+way first, down to 40 points, then the lanes, down to 36 points (one lane).
+
+### The one-column graph beside a diff
+
+| Edge | Default | Smallest | Largest | Notes |
+|---|---|---|---|---|
+| The one-column graph's right edge | 44 (the lanes only) | 44 | 344 (the lanes and a labels column of 300) | The diff keeps at least 316. A double-click puts back 44 |
+
+The width is remembered across restarts, once for the whole window.
 
 How the graph chooses between its wide and compact layouts from these widths is in
 [The commit graph](graph.md#reference-how-the-layout-is-chosen).

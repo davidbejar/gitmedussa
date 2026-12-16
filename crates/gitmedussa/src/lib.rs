@@ -42,11 +42,12 @@ pub use finder::{
 };
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
-    open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
-    real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
-    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, RowMark, Selection,
-    SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
-    STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
+    open_main_window_with_peek, open_main_window_with_refresh, open_main_window_with_work_tree,
+    open_main_window_with_worker, real_loader, real_peek, real_worker, Checked, CommitSummary,
+    Comparison, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, OpenedHook, PaintedRows,
+    ParentLink, PeekPort, PeekStart, PeekWanted, RefreshEvent, RowMark, Selection,
+    SelectionChanged, Session, StartLoad, StartPeek, StartWorker, UncommittedPlace,
+    UncommittedSummary, VisibilityChanged, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};
 pub use history::file_view::controls::BlameControls;
@@ -83,6 +84,7 @@ pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use session::Remembered;
+pub use shell::branch_visibility::{BranchCommand, BranchMenuRequested};
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},

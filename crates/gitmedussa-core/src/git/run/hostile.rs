@@ -486,8 +486,18 @@ fn every_typed_run_on_hostile_data() {
     let merge = ObjectId::from_hex(&head).unwrap();
     let main = ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD^1"])).unwrap();
     let signed = ObjectId::from_hex(&signed).unwrap();
+    let stash = ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "stash@{0}"])).unwrap();
+    // A commit and its first parent, a root commit, and the comparisons of two commits in any
+    // order (iteration 6): a merge, a signed commit and a stash commit at either end.
+    let pairs = [
+        (merge, Some(main)),
+        (signed, None),
+        (main, Some(merge)),
+        (stash, Some(signed)),
+        (signed, Some(stash)),
+    ];
     for output in [TreeDiffOutput::Raw, TreeDiffOutput::Numstat] {
-        for (commit, first_parent) in [(merge, Some(main)), (signed, None), (main, Some(merge))] {
+        for (commit, first_parent) in pairs {
             for rename_limit in [0, 1000, i32::MAX as u32] {
                 check(&armed, "changed files", || {
                     repo.run(Run::ChangedFiles {

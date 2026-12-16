@@ -331,33 +331,26 @@ fn marker_lane(cx: &mut VisualTestContext) -> u16 {
     ((centre_x(cx, "wip-node") - x0) / (x1 - x0)).round() as u16
 }
 
-/// How many lanes a graph cell this wide shows fully (the padding of 6 and 30 per lane).
-fn visible(width: f32) -> u16 {
-    (((width - 6.) / 30.).floor() as u16).max(1)
-}
-
 #[gpui::test]
-fn a_column_beyond_the_cell_is_drawn_in_the_last_visible_lane_and_joins_heads_node(
+fn a_column_beyond_the_cell_is_drawn_in_its_real_lane_and_joins_heads_node(
     cx: &mut TestAppContext,
 ) {
     let (graph, cx) = open_wide(cx, &twelve_tips_then_a_chain());
     set_head(&graph, cx, Some(13));
-    assert_eq!(
-        place(&graph, cx).column,
-        12,
-        "the exact column is beyond the cell"
-    );
-    let last = visible(graph_width(cx)) - 1;
-    assert!(last < 12);
-    assert_eq!(marker_lane(cx), last);
-    let column = lane_x(cx, 0, 1, last);
+    assert_eq!(place(&graph, cx).column, 12);
+    // Twelve lanes of history grow the column to its cap of 360 points: lane 12 is beyond it.
+    let cell = bounds(cx, "graph-row-0-graph");
+    assert_eq!(graph_width(cx), 360.);
+    assert_eq!(marker_lane(cx), 12, "no fallback to the last visible lane");
+    let column = lane_x(cx, 0, 1, 12);
+    assert!(column > f32::from(cell.right()), "the lane is clipped");
     for n in 0..13 {
         let x = centre_x(cx, &format!("graph-row-{n}-link-down"));
         assert!((x - column).abs() < 1.5, "row {n}");
     }
     let x = centre_x(cx, "graph-row-13-link-up");
     assert!((x - column).abs() < 1.5);
-    // HEAD's node (lane 0) is visible: the join reaches it.
+    // The join runs from the real lane to HEAD's node.
     let across = bounds(cx, "graph-row-13-link-across");
     let node = centre_x(cx, "graph-row-13-avatar");
     assert!(f32::from(across.left()) <= node + 1.5);
@@ -365,52 +358,40 @@ fn a_column_beyond_the_cell_is_drawn_in_the_last_visible_lane_and_joins_heads_no
 }
 
 #[gpui::test]
-fn when_heads_node_is_beyond_the_cell_too_the_line_ends_at_its_row(cx: &mut TestAppContext) {
+fn when_heads_node_is_visible_and_the_marker_is_not_the_join_still_reaches_it(
+    cx: &mut TestAppContext,
+) {
     let (graph, cx) = open_wide(cx, &twelve_tips_then_a_chain());
     set_head(&graph, cx, Some(11));
     let place = place(&graph, cx);
     assert_eq!((place.head.unwrap().lane, place.column), (11, 12));
-    let last = visible(graph_width(cx)) - 1;
-    assert_eq!(marker_lane(cx), last);
-    assert!(
-        present(cx, "graph-row-11-link-up"),
-        "the line ends in HEAD's row"
-    );
+    assert_eq!(marker_lane(cx), 12);
+    assert!(present(cx, "graph-row-11-link-up"));
     assert!(!present(cx, "graph-row-11-link-down"));
-    assert!(
-        !present(cx, "graph-row-11-link-across"),
-        "HEAD's node is not in the cell"
-    );
+    // Lane 11 is at x = 351, inside the 360 points; the join runs one lane, from 381 to 351.
+    let across = bounds(cx, "graph-row-11-link-across");
+    let (a, b) = (lane_x(cx, 0, 1, 11), lane_x(cx, 0, 1, 12));
+    assert!(f32::from(across.left()) <= a + 1.5);
+    assert!(f32::from(across.right()) >= b - 1.5);
 }
 
 #[gpui::test]
-fn the_choice_follows_the_width_of_the_cell_below_at_and_above_the_limit_and_after_drags(
-    cx: &mut TestAppContext,
-) {
+fn the_marker_stays_in_its_lane_whatever_the_width_of_the_cell(cx: &mut TestAppContext) {
     let (graph, cx) = open_wide(cx, &twelve_tips_then_a_chain());
     set_head(&graph, cx, Some(13));
-    // The exact column 12 fits from a width of 6 + 13 * 30 = 396.
-    for target in [394.5, 397.5, 450.0, 200.0, 396.5, 120.0] {
+    // Narrower, as wide as the lane needs, wider: the lane never moves.
+    for target in [394.5, 397.5, 450.0, 200.0, 120.0] {
         let now = graph_width(cx);
         drag_graph_by(cx, target - now);
         let width = graph_width(cx);
         assert!((width - target).abs() < 1.1, "{width} {target}");
-        let wanted = (visible(width) - 1).min(12);
-        assert_eq!(marker_lane(cx), wanted, "width {width}");
-        let column = lane_x(cx, 0, 1, wanted);
+        assert_eq!(marker_lane(cx), 12, "width {width}");
+        let column = lane_x(cx, 0, 1, 12);
         let x = centre_x(cx, "graph-row-5-link-down");
         assert!(
             (x - column).abs() < 1.5,
-            "width {width}: the line follows the marker"
+            "width {width}: the line is in lane 12"
         );
-        // The join is drawn exactly while it has a distance to cover.
-        assert_eq!(present(cx, "graph-row-13-link-across"), wanted != 0);
+        assert!(present(cx, "graph-row-13-link-across"));
     }
-    // Below the limit the lane is the last one that fits; at and above, the exact column.
-    let now = graph_width(cx);
-    drag_graph_by(cx, 394.5 - now);
-    assert_eq!(marker_lane(cx), 11);
-    let now = graph_width(cx);
-    drag_graph_by(cx, 397.5 - now);
-    assert_eq!(marker_lane(cx), 12);
 }

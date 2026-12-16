@@ -26,9 +26,10 @@ pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::file_list::{next_file_row, FileList, FileListUsed};
 use crate::shell::file_menu::FileMenuRequested;
 use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
-use gpui::{Context, EventEmitter, Task, UniformListScrollHandle};
+use gpui::{Context, EventEmitter, FocusHandle, ScrollStrategy, Task, UniformListScrollHandle};
 use std::sync::Arc;
 
 /// The user chose a file of one of the lists: its diff should open.
@@ -113,6 +114,8 @@ pub struct UncommittedPanel {
     history: bool,
     /// The tracked row under the pointer: it shows the history icon.
     hovered: Option<(List, usize)>,
+    /// The keyboard focus of the three lists.
+    files_focus: FocusHandle,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
@@ -121,11 +124,104 @@ impl EventEmitter<StatusApplied> for UncommittedPanel {}
 impl EventEmitter<StatusFailed> for UncommittedPanel {}
 impl EventEmitter<UncommittedPressed> for UncommittedPanel {}
 impl EventEmitter<FileMenuRequested> for UncommittedPanel {}
+impl EventEmitter<FileListUsed> for UncommittedPanel {}
+
+impl UncommittedPanel {
+    /// The path of the file that row `row` of `list` shows; `None` for a row that is not a file
+    /// (a directory of the Tree layout, an untracked folder, a note).
+    fn file_at(&self, list: List, row: usize) -> Option<&[u8]> {
+        let snapshot = self.snapshot.as_ref()?;
+        match *self.rows[list.index()].get(row)? {
+            Row::Entry(i) => match list {
+                List::Staged => snapshot.staged.get(i as usize).map(|e| e.path()),
+                List::Unstaged => snapshot.unstaged.get(i as usize).map(|e| e.path()),
+                List::Untracked => snapshot
+                    .untracked
+                    .get(i as usize)
+                    .filter(|item| !item.is_folder)
+                    .map(|item| &*item.path),
+            },
+            Row::Child { folder, file } => {
+                let item = snapshot.untracked.get(folder as usize)?;
+                match self.folders.get(&item.path)? {
+                    FolderState::Listed(listing) => {
+                        listing.files().nth(file as usize).map(|e| e.path)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+impl FileList for UncommittedPanel {
+    fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
+    }
+
+    /// The files of the three lists are one sequence: Staged, Unstaged, Untracked.
+    fn mark_step(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
+        let here = self.selected.as_ref().and_then(|(list, path)| {
+            let len = self.rows[list.index()].len();
+            (0..len)
+                .find(|&row| self.file_at(*list, row) == Some(&**path))
+                .map(|row| (list.index(), row))
+        });
+        let first_in = |list: List, last: bool| {
+            let len = self.rows[list.index()].len();
+            let is_file = |row: usize| self.file_at(list, row).is_some();
+            let mut rows = 0..len;
+            if last {
+                rows.rfind(|&row| is_file(row))
+            } else {
+                rows.find(|&row| is_file(row))
+            }
+            .map(|row| (list, row))
+        };
+        let target = match here {
+            Some((at, row)) => {
+                let list = List::ALL[at];
+                let len = self.rows[at].len();
+                let is_file = |row: usize| self.file_at(list, row).is_some();
+                match next_file_row(len, Some(row), delta, is_file).filter(|&next| next != row) {
+                    Some(next) => Some((list, next)),
+                    None if delta > 0 => {
+                        List::ALL[at + 1..].iter().find_map(|&l| first_in(l, false))
+                    }
+                    None => List::ALL[..at]
+                        .iter()
+                        .rev()
+                        .find_map(|&l| first_in(l, true)),
+                }
+            }
+            None => List::ALL.iter().find_map(|&l| first_in(l, false)),
+        };
+        let Some((list, row)) = target else {
+            return false;
+        };
+        let Some(path) = self.file_at(list, row).map(Box::<[u8]>::from) else {
+            return false;
+        };
+        let moved = self.selected.as_ref().map(|(l, p)| (*l, &**p)) != Some((list, &*path));
+        self.selected = Some((list, path));
+        self.scrolls[list.index()].scroll_to_item(row, ScrollStrategy::Nearest);
+        cx.notify();
+        moved
+    }
+
+    fn open_marked(&mut self, cx: &mut Context<Self>) {
+        if let Some((list, path)) = self.selected.clone() {
+            self.choose_file(list, &path, cx);
+        }
+    }
+}
 
 impl UncommittedPanel {
     /// A panel with nothing to show. Cheap: it is made when the window is.
-    pub fn new(_cx: &mut Context<Self>) -> UncommittedPanel {
+    pub fn new(cx: &mut Context<Self>) -> UncommittedPanel {
         UncommittedPanel {
+            files_focus: cx.focus_handle(),
             port: None,
             snapshot: None,
             layout: FileLayout::default(),
@@ -144,6 +240,11 @@ impl UncommittedPanel {
             history: false,
             hovered: None,
         }
+    }
+
+    /// The keyboard focus of the three lists.
+    pub fn files_focus(&self) -> &FocusHandle {
+        &self.files_focus
     }
 
     /// Whether the last read of the status was stopped because Git did not answer. The panel then

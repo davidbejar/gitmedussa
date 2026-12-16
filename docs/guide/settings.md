@@ -1,7 +1,7 @@
 # Settings
 
 This page lists what gitMedussa remembers between launches and where it keeps it. There is no
-settings screen in gitMedussa 0.5.1: every choice is made in the window itself and remembered for
+settings screen in gitMedussa 0.6.0: every choice is made in the window itself and remembered for
 you.
 
 ## What gitMedussa remembers
@@ -17,7 +17,7 @@ then, these choices are remembered as you make them:
 | **Word diff** and **Ignore whitespace** | The diff's option bar, or the command palette |
 | **Hunks** or **Whole file** | The diff's option bar |
 | **Path** or **Tree**, separately for a commit's files, the uncommitted changes and a stash's files | The switch above each list |
-| The widths of the side panels, the graph's columns, the file history's list and the blame gutter | Dragging an edge ([Panels and layout](panels-and-layout.md)) |
+| The widths of the side panels, the graph's columns, the one-column graph beside a diff, the file history's list and the blame gutter | Dragging an edge ([Panels and layout](panels-and-layout.md)) |
 | Whether the branches panel is collapsed | **Cmd+B** or **Ctrl+B**, or its button |
 | Which sections and folders of the branches panel are folded, for each repository | Clicking them |
 
@@ -25,7 +25,8 @@ These are kept once for the whole application, not per repository, except the fo
 branches panel.
 
 Not remembered: whether the details panel is open (it follows the selection), the text in the
-search and filter boxes, and the blame switches **Detect moved lines** and **Detect copied lines**,
+search and filter boxes, which branches are hidden in the graph
+([Hide and solo branches](hide-and-solo.md)), and the blame switches **Detect moved lines** and **Detect copied lines**,
 which are off at every start.
 
 ## The settings file

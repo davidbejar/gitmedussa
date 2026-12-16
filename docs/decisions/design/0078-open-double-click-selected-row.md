@@ -1,12 +1,12 @@
-# DES-0078: Open: should a double click on the selected row leave it selected?
+# DES-0078: Should a double click on the selected row leave it selected?
 
 | Field | Value |
 |---|---|
-| Status | Open |
-| Date | 2026-12-10 |
-| Decided by | Nobody yet; found in review, to be put to the maintainer |
+| Status | Accepted |
+| Date | 2026-12-15 (question opened 2026-12-10) |
+| Decided by | The maintainer, in the interview for iteration 6 (question dialog, 2026-12-15) |
 | Area | Interaction |
-| Applies from | Not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -22,7 +22,11 @@ The record names no alternative rule. As built, a double click on the selected r
 
 ## Decision
 
-Not decided. Nobody but the maintainer decides this.
+A double click on the selected row clears the selection once: the second press is ignored.
+
+## As built
+
+Built in iteration 6 (version 0.6.0), in `GraphView::press_row` (`crates/gitmedussa/src/graph/view.rs`). The first press on the selected row ends the selection (in the full graph it clears it, in the one-column graph it closes the diff first and keeps the row selected) and remembers the row in `ended_by_press`; a second press of the same double click on that row is ignored, so the selection ends once. A double click on any other row selects it. Tests: `tests/right_panel_collapse.rs` (`a_double_click_on_the_selected_row_clears_the_selection_once`, `a_double_click_on_a_row_leaves_it_selected`) and `tests/graph_multi_select.rs`.
 
 ## Related
 

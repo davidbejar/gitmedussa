@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "scenario": "first-rows-restored",
+  "product_version": "0.6.0",
+  "status": "ok",
+  "dataset": "synthetic-100k",
+  "commits": 100000,
+  "first_frame_ms": 228.813,
+  "since_launch_ms": 234.594,
+  "main_start_after_launch_ms": 5.781,
+  "refresh_hz": 120.000,
+  "first_rows_since_launch_ms": 235.139,
+  "first_rows_ms": 229.359,
+  "load_finished_ms": 708.596,
+  "tabs_open": 3,
+  "tabs_started": 1,
+  "window_width": 1280.000,
+  "window_height": 800.000,
+  "scale_factor": 2.000,
+  "window_active": true,
+  "window_problem": null
+}

@@ -68,7 +68,7 @@ Each variant is made from the same generator, so its main history is the same.
 
 | Name | Commits | What is added | Used for | Gated? |
 |---|---|---|---|---|
-| `synthetic-100k` | 100,000 | nothing: the plain data set above | the three gates, frame times, search, tabs, history and blame, automatic refresh | yes |
+| `synthetic-100k` | 100,000 | nothing: the plain data set above | the three gates, frame times, search, tabs, history and blame, hide and solo, automatic refresh | yes |
 | `synthetic-100k-diff` | 100,002 | two commits on top of `main`, dated far in the future so they are the first rows. The first adds three files in `bench-diff/`; the second changes about one line in fifty of each | the diff measurements | no |
 | `synthetic-100k-refs` | 100,006 as the product shows them: 100,000 plus the 5 stashes, each shown as a row, plus one commit that only a stash reaches (the abandoned experiment) | 500 local branches (most in folders, some two deep, with `release/N.M` names), a remote `origin` with 500 remote-tracking branches (400 are the upstream of a local branch, at varied distances), a second remote with 6 branches, 500 tags (annotated and lightweight), 5 stashes, a clean work tree | the refs-heavy case: left panel, ahead and behind counts | no, recorded only |
 

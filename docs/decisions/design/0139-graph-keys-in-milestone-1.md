@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2026-12-15) |
+| Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Graph |
-| Applies from | Milestone 1; the iteration is not decided |
+| Applies from | Iteration 6 (version 0.6.0) |
 
 ## Context
 
@@ -18,15 +18,20 @@ The record names no alternatives.
 
 ## Decision
 
-Milestone 1 gets J and K to move through the graph, and keys to jump to the first and the last commit. Which keys exactly jump is not decided.
+Milestone 1 gets these keys in the graph: J and K for the next and the previous commit (as Down and Up); Cmd+Up and Cmd+Down on the Mac, and Ctrl+Home and Ctrl+End on Windows, for the first and the last commit; and plain Home and End, Page Up and Page Down.
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
 
 ## As built
 
-Not built. Up and Down move the selection.
+Built in iteration 6 (version 0.6.0), in the graph view (`crates/gitmedussa/src/graph/view.rs`):
+
+- One action with data, `MoveSelection(Jump)`, bound in the key context `GraphView`: **J** and **K**, Down and Up (`Jump::Next` and `Jump::Previous`), Home and Cmd+Up on macOS or Ctrl+Home elsewhere (`First`), End and Cmd+Down on macOS or Ctrl+End elsewhere (`Last`), Page Up and Page Down (`PageUp`, `PageDown`). One action instead of six, so that the view registers one listener per frame (the allocation bounds of `tests/graph_alloc.rs` are unchanged).
+- Every key goes through `move_selection_to`: the selection moves over the list rows (the uncommitted row, when shown, is list row 0), keeps the row in view, and a selection of several commits becomes one commit, stepping from the row last clicked. It works on the list map, not on a scan: a key costs a constant amount of work at 100,000 rows. With branches hidden the rows are the rows shown. First and Last also work with nothing selected.
+- A page is the rows in view less one (at least one), read from the scroll handle's viewport height and the row height.
+- The keys act only when the graph has the keyboard; a typed j or k in the search box or the finder goes into the box (tested).
 
 ## Related
 

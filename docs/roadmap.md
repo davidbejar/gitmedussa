@@ -108,6 +108,14 @@ Now [Fix round 0.5.1](project/iterations/fix-round-0-5-1.md).
 
 Now [Fix round 0.5.1](project/iterations/fix-round-0-5-1.md#fix-round-051-outcome).
 
+### Iteration 6: compare commits, hide and solo, graph keys
+
+Now [Iteration 6](project/iterations/iteration-6.md).
+
+### Iteration 6 outcome
+
+Now [Iteration 6](project/iterations/iteration-6.md#iteration-6-outcome).
+
 ### After iteration 5: code review and documentation
 
 Now [After iteration 5](project/iterations/code-review-and-documentation.md).

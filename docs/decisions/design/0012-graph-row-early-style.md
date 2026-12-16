@@ -32,6 +32,6 @@ The graph has two layouts. The compact layout has no header and shows labels, gr
 
 - [DES-0020: Avatars are an initial or two in a coloured circle](0020-avatars-initials-in-circle.md)
 - [DES-0066: The hash column never wraps and its default width fits seven characters of the real font](0066-hash-column-fits-seven.md)
-- [DES-0132: Open: should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
+- [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md)
 
 Source: the former design decisions file, section "Look and feel", row "Graph row". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

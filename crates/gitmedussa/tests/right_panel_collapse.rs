@@ -109,12 +109,12 @@ fn the_window_starts_with_the_panel_collapsed_to_the_strip(cx: &mut TestAppConte
             "`{selector}` is drawn while collapsed"
         );
     }
-    // The centre gets the panel's width less the strip: 1280 - 240 - 28.
-    assert_eq!(w(bounds(cx, "centre-slot")), 1012.);
+    // The centre gets the panel's width less the strip: 1280 - 210 - 28.
+    assert_eq!(w(bounds(cx, "centre-slot")), 1042.);
     // The width the panel opens at is untouched.
     assert_eq!(
         rig.main.read_with(cx, |m, cx| m.right_panel_width(cx)),
-        px(380.)
+        px(330.)
     );
 }
 
@@ -123,10 +123,10 @@ fn a_click_on_a_commit_opens_the_panel_at_its_width_and_the_strip_goes(cx: &mut 
     let (rig, cx) = open(cx);
     click(cx, "graph-row-3");
     assert!(is_open(&rig, cx));
-    assert_eq!(w(bounds(cx, "right-panel")), 380.);
+    assert_eq!(w(bounds(cx, "right-panel")), 330.);
     assert!(drawn(cx, "right-panel-resize"));
     assert!(!drawn(cx, "right-panel-strip"));
-    assert_eq!(w(bounds(cx, "centre-slot")), 660.);
+    assert_eq!(w(bounds(cx, "centre-slot")), 740.);
 }
 
 #[gpui::test]
@@ -190,7 +190,7 @@ fn collapsing_gives_the_freed_width_to_the_message_column(cx: &mut TestAppContex
         "the columns right of the message keep theirs"
     );
     assert_eq!(open.graph, collapsed.graph, "the graph keeps its own rule");
-    let freed = 380. - RIGHT_STRIP_W;
+    let freed = 330. - RIGHT_STRIP_W;
     let labels = collapsed.labels - open.labels;
     assert!((collapsed.message - open.message - (freed - labels)).abs() < 0.5);
     assert!(collapsed.message - open.message > freed / 2.);
@@ -289,7 +289,7 @@ fn a_click_on_the_strip_opens_the_panel_with_nothing_selected(cx: &mut TestAppCo
     assert_eq!(selection(&rig, cx), None);
     // Nothing is selected: the panel says so.
     assert!(drawn(cx, "staging-form"));
-    assert_eq!(w(bounds(cx, "right-panel")), 380.);
+    assert_eq!(w(bounds(cx, "right-panel")), 330.);
 }
 
 #[gpui::test]
@@ -381,7 +381,7 @@ fn collapsed_the_left_panel_may_take_the_room_the_right_panel_left(cx: &mut Test
     cx.simulate_mouse_move(to, MouseButton::Left, none);
     cx.simulate_mouse_up(to, MouseButton::Left, none);
     cx.run_until_parked();
-    // Open, 1000 - 380 - 360 would leave only 260.
+    // Open, 1000 - 330 - 360 would leave only 310.
     let left = f32::from(rig.main.read_with(cx, |m, cx| m.left_panel_width(cx)));
     assert!((left - 470.).abs() < 1.5, "{left}");
     assert!(w(bounds(cx, "centre-slot")) >= 360. - 0.5);
@@ -483,6 +483,8 @@ fn after_a_click_on_the_strip_or_the_arrow_an_open_diff_keeps_the_keys(cx: &mut 
     select_commit(&rig, cx);
     click(cx, "details-row-0");
     rig.answer(cx, text("a\n", "b\n"));
+    // A click on a file gives the list the keys (DES-0141): Right hands them to the diff.
+    cx.simulate_keystrokes("right");
     assert!(diff_focused(&rig, cx));
     click(cx, "right-panel-close");
     assert!(rig.has_diff(cx), "closing the panel keeps the diff");
@@ -554,7 +556,7 @@ fn opening_and_closing_draws_the_graph_once_at_its_new_width(cx: &mut TestAppCon
     set_open(&rig.main, cx, false);
     assert_eq!(notified.get(), 0, "the graph asked for another draw");
     let centre = w(bounds(cx, "centre-slot"));
-    assert_eq!(centre, 1012.);
+    assert_eq!(centre, 1042.);
     let budget = rig.graph.read_with(cx, |g, _| g.column_budget());
     let sum = budget.labels + budget.graph + budget.message + budget.meta + 14.;
     assert!((sum - centre).abs() < 0.5, "{budget:?} for {centre}");
@@ -562,7 +564,7 @@ fn opening_and_closing_draws_the_graph_once_at_its_new_width(cx: &mut TestAppCon
     assert_eq!(notified.get(), 0, "the graph asked for another draw");
     let budget = rig.graph.read_with(cx, |g, _| g.column_budget());
     let sum = budget.labels + budget.graph + budget.message + budget.meta + 14.;
-    assert!((sum - 660.).abs() < 0.5, "{budget:?}");
+    assert!((sum - 740.).abs() < 0.5, "{budget:?}");
 }
 
 #[gpui::test]
@@ -647,6 +649,21 @@ fn a_click_on_the_selected_row_clears_the_selection(cx: &mut TestAppContext) {
 fn a_double_click_on_a_row_leaves_it_selected(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     double_click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    assert!(is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn a_double_click_on_the_selected_row_clears_the_selection_once(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    assert!(is_open(&rig, cx));
+    // The first press clears; the second press of the same double click is ignored.
+    double_click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+    // A later single click selects as usual.
+    click(cx, "graph-row-3");
     assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
     assert!(is_open(&rig, cx));
 }

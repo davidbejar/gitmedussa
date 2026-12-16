@@ -75,6 +75,9 @@ impl DetailsPort for Worker {
     fn supersede(&self) -> gitmedussa_core::Generation {
         1
     }
+    fn request_compare(&self, _: gitmedussa_core::CompareRequest) -> gitmedussa_core::Generation {
+        1
+    }
     fn request_file(&self, _: gitmedussa_core::FileRequest) -> gitmedussa_core::Generation {
         1
     }

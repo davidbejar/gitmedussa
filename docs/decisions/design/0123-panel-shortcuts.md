@@ -35,7 +35,7 @@ The keys were not tried on a real keyboard nor on Windows.
 ## Related
 
 - [DES-0122: Both side panels collapse to a thin strip with their name, marked by our own side-bar glyph](0122-collapsible-side-panels.md)
-- [DES-0135: Open: where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md)
+- [DES-0135: Where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md)
 - [DES-0085: Cmd on the Mac and Ctrl on Windows, with P, Shift+P, F and 1 to 9, open the finder, its commands and the search, and switch tabs](0085-keys-finder-search-tabs.md)
 
 Source: the former design decisions file, section "Fix round 0.5.1: decisions of 2026-12-12", row "Shortcuts". Where each part of the former design decisions file (`docs/design/decisions.md`) went is in the [source map](source-map.md).

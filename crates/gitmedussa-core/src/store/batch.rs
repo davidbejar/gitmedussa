@@ -92,6 +92,20 @@ impl CommitBatch {
         })
     }
 
+    /// The parents of the `i`th commit, first parent first; empty for a row not in the batch.
+    pub(super) fn parents_of(&self, i: usize) -> &[ObjectId] {
+        let Some(record) = self.rows.get(i) else {
+            return &[];
+        };
+        let end = self
+            .rows
+            .get(i + 1)
+            .map_or(self.parents.len(), |n| n.parent_start as usize);
+        self.parents
+            .get(record.parent_start as usize..end)
+            .unwrap_or_default()
+    }
+
     /// The subject of the `i`th commit; empty for a row not in the batch.
     pub(super) fn subject(&self, i: usize) -> &str {
         let Some(record) = self.rows.get(i) else {

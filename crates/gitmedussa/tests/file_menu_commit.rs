@@ -660,3 +660,81 @@ fn the_file_menu_has_a_separator_between_blame_and_copy(cx: &mut TestAppContext)
     assert!(drawn(cx, "context-menu-separator-2"));
     assert_eq!(labels(&rig, cx).len(), 3, "the separator is not an item");
 }
+
+// ---- A file of a comparison of several commits ----------------------------------------------------
+
+/// Commits 2 and 5 selected (a comparison from commit 5 to commit 2), given [`listing`]. Returns
+/// the calls recorded by the history hand.
+fn comparison_selected(rig: &Rig, cx: &mut VisualTestContext) -> Rc<RefCell<Calls>> {
+    let calls = arm(rig, cx);
+    checked_out(rig, cx, 0);
+    click(cx, "graph-row-2");
+    let at = row_centre(cx, "graph-row-5");
+    let cmd = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_click(at, cmd);
+    cx.run_until_parked();
+    let generation = rig
+        .panel
+        .read_with(cx, |p, _| {
+            let shown = p.shown()?;
+            shown.comparison.as_ref()?;
+            Some(shown.generation)
+        })
+        .expect("a comparison is shown");
+    rig.details_reply(cx, generation, DetailsReply::Files(listing()));
+    calls
+}
+
+#[gpui::test]
+fn file_history_of_a_comparison_starts_at_its_newest_end(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = comparison_selected(&rig, cx);
+    right_click_row(cx, "details-row-0");
+    choose(cx, 0);
+    let history = history(&rig, cx).expect("the history is open");
+    assert!(!history.read_with(cx, |h, _| h.blame_wanted()));
+    let calls = calls.borrow();
+    assert_eq!(calls.logs[0].0.path, b"src/lib.rs");
+    assert_eq!(
+        calls.logs[0].0.start,
+        oid(2),
+        "the newest end, not commit 5"
+    );
+}
+
+#[gpui::test]
+fn file_blame_of_a_comparison_starts_at_its_newest_end(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = comparison_selected(&rig, cx);
+    right_click_row(cx, "details-row-1");
+    choose(cx, 1);
+    let history = history(&rig, cx).expect("the history is open");
+    assert!(history.read_with(cx, |h, _| h.blame_wanted()));
+    let calls = calls.borrow();
+    assert_eq!(calls.logs[0].0.path, b"src/new.rs");
+    assert_eq!(
+        calls.logs[0].0.start,
+        oid(2),
+        "the newest end, not commit 5"
+    );
+}
+
+#[gpui::test]
+fn the_history_icon_of_a_comparison_file_starts_at_its_newest_end(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = comparison_selected(&rig, cx);
+    let at = row_centre(cx, "details-row-0");
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+    let icon = row_centre(cx, "details-history-0");
+    cx.simulate_click(icon, Modifiers::none());
+    cx.run_until_parked();
+    assert!(history(&rig, cx).is_some(), "the history is open");
+    let calls = calls.borrow();
+    assert_eq!(calls.logs[0].0.path, b"src/lib.rs");
+    assert_eq!(
+        calls.logs[0].0.start,
+        oid(2),
+        "the newest end, not commit 5"
+    );
+}

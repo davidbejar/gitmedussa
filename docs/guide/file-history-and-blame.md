@@ -30,8 +30,9 @@ There are four ways, all from a file listed in the details panel:
 | Right-click the file, then **File history** | The Diff view |
 | Right-click the file, then **File blame** | The File view, with blame on |
 
-The clock icon is shown on the files of a commit and on the **Staged** and **Unstaged** lists of
-the uncommitted changes. Stash files and new files (untracked, or staged but not in the checked-out commit) have
+The clock icon is shown on the files of a commit, of a comparison of several commits and on the
+**Staged** and **Unstaged** lists of the uncommitted changes. For a comparison's file, the history
+starts at the newest selected commit. Stash files and new files (untracked, or staged but not in the checked-out commit) have
 no history.
 
 The screen's header says **File history** and the file's path, with a close button (**✕**) at the
@@ -87,8 +88,10 @@ The File view scrolls with **Up**, **Down**, **Page Up**, **Page Down**, **Home*
 
 For each block of lines that came from the same commit, the gutter shows the author's initials,
 the author's name, how long ago the commit was made (such as "5h ago") and the commit's short hash.
-A thin coloured band at the gutter's edge marks the block; the colour belongs to the commit, so the
-same commit has the same colour in every file.
+A thin coloured band at the gutter's edge marks the block; its colour is the colour of the commit's
+line in the graph, and it follows the graph: when branches are hidden, soloed or shown again, or the
+graph is refreshed, the bands change to match. A commit the graph does not show (not loaded yet,
+hidden, or not reachable from any branch) has a grey band.
 
 Hover over an entry for the commit's message, its author and date, and, when the lines were moved
 from another file, that file's name. Click an entry to select that commit in the list, when the
@@ -129,7 +132,9 @@ they came from.
 
 - **Escape** (when the list or the File view has the keyboard) or the **✕** in the header returns
   to the graph exactly as you left it.
-- **Show in graph** closes the file history and selects the commit in the graph.
+- **Show in graph** closes the file history and selects the commit in the graph. When only
+  hidden branches lead to that commit, gitMedussa asks first
+  ([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)).
 - Putting the caret in the **Search commits** box (**Cmd+F** (macOS) or **Ctrl+F** (Windows), or
   a click) also closes it.
 
