@@ -240,6 +240,9 @@ Also on 2026-12-16, after the report:
 - The left panel cache may be tried, and dropped if there is no relevant improvement ("we can give it a try and drop it if there's no relevant improvement"). Tried, measured and dropped by that rule: see "The left panel cache".
 - Accepting the frame-timing drop is OK.
 - The panel defaults are not moved back (210 and 330 points stay).
+- The two faults new in 0.6.0 that were seen on the real window (the column line through the summary of the "Uncommitted changes" row in the wide layout, and the faint closed-eye icon on hidden rows of the branches panel; see "Seen on the real window"): "fix them in 0.6.1 or 0.7.0" (2026-12-16). Which of the two versions is not decided.
+
+After the release, the version mentions that had been left at 0.5.1 (the README's "current version" and figures, `docs/guide/install.md`, the Windows paragraph and "Known issues" of `docs/guide/limits.md`, and the roadmap's statement of the current version) were updated to 0.6.0 in the documentation change `docs/0.6.0-version-mentions`.
 
 ### Code written under the standing exception
 

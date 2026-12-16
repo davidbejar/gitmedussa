@@ -1,7 +1,7 @@
 # Install gitMedussa
 
 This page tells you how to download gitMedussa, check the download, install it on macOS or Windows,
-and update or remove it. It describes version 0.5.1 and is for anyone who has just found
+and update or remove it. It describes version 0.6.0 and is for anyone who has just found
 gitMedussa or is deciding whether to try it.
 
 ## What gitMedussa is, and what it is not
@@ -10,7 +10,7 @@ gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows 
 repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
 history and blame of a file, with several repositories open in tabs. It is built to stay fast on repositories of about 100,000 commits (see [The commit graph](graph.md#on-a-very-large-history)).
 
-- **It cannot change a repository.** Version 0.5.1 cannot commit, stage, check out, fetch, pull or
+- **It cannot change a repository.** Version 0.6.0 cannot commit, stage, check out, fetch, pull or
   push. This is its main limit today.
 - **That also makes it safe.** Nothing you do in gitMedussa can change or damage a repository, so
   you can open any repository and explore it.
@@ -41,7 +41,7 @@ If gitMedussa says that Git was not found or is too old, see
 [When Git is not found](#when-git-is-not-found) at the end of this page.
 
 !!! warning "Windows has been tried less than macOS"
-    - Version 0.5.1 is built and tested automatically on Windows (x64 and ARM64) and was not tried
+    - Version 0.6.0 is built and tested automatically on Windows (x64 and ARM64) and was not tried
       by hand there; see [What is not there yet](limits.md#systems-and-installers).
     - The speed and memory figures were measured on a Mac only.
 
@@ -50,7 +50,7 @@ If gitMedussa says that Git was not found or is too old, see
 Download from the project's [Releases page](https://github.com/davidbejar/gitmedussa/releases) and
 take the newest release at the top. Releases before version 1.0.0 are marked **Pre-release**, so
 GitHub shows no "Latest" release yet. Each release has four files, where `<version>` is the
-release's number, such as `0.5.1`:
+release's number, such as `0.6.0`:
 
 | File | For |
 |---|---|
