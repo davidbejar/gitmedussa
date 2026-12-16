@@ -785,18 +785,19 @@ Updated by `analyze.py`; do not edit between the markers.
 <!-- results-index:start -->
 | Result | Label | Attempt | Started (UTC) | Kind | Verdict | Empty window to first frame, median (ms) | Idle footprint, median (MB) |
 |---|---|---|---|---|---|---|---|
-| [iteration-0/attempt-1-20261203T113806Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-0/attempt-1-20261203T113806Z/summary.md) | iteration-0 | 1 | 2026-12-03T11:38:06Z | official | NOTHING GATED YET | 179.9 | 59.4 |
-| [iteration-1/attempt-1-20261204T080852Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md) | iteration-1 | 1 | 2026-12-04T08:08:52Z | official | PASS | 172.2 | 59.6 |
-| [iteration-2/attempt-1-20261205T034411Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md) | iteration-2 | 1 | 2026-12-05T03:44:11Z | official | PASS | 194.2 | 60.8 |
-| [iteration-2-fixes/attempt-1-20261205T131906Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | iteration-2-fixes | 1 | 2026-12-05T13:19:06Z | official | PASS | 184.0 | 62.1 |
-| [iteration-2-fixes/attempt-2-20261205T142557Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | iteration-2-fixes | 2 | 2026-12-05T14:25:57Z | official | PASS | 171.9 | 62.1 |
-| [iteration-3/attempt-1-20261209T131906Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md) | iteration-3 | 1 | 2026-12-09T13:19:06Z | official | PASS | 204.8 | 64.4 |
-| [iteration-3-refs/attempt-1-20261209T141117Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3-refs/attempt-1-20261209T141117Z/summary.md) | iteration-3-refs | 1 | 2026-12-09T14:11:17Z | official | RECORDED, NOT GATED | 186.2 | 65.4 |
-| [iteration-3-recorded/attempt-1-20261209T155315Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3-recorded/attempt-1-20261209T155315Z/summary.md) | iteration-3-recorded | 1 | 2026-12-09T15:53:15Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
-| [iteration-3-recorded-refs/attempt-1-20261209T155606Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
-| [iteration-4/attempt-1-20261210T212136Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
-| [iteration-4-fixes/attempt-1-20261211T085024Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
-| [iteration-5/attempt-1-20261212T025544Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | iteration-5 | 1 | 2026-12-12T02:55:44Z | official | PASS | 225.0 | 63.8 |
-| [iteration-5-fixes/attempt-1-20261213T000406Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | iteration-5-fixes | 1 | 2026-12-13T00:04:06Z | official | PASS | 200.4 | 61.3 |
-| [iteration-6/attempt-1-20261215T200551Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | iteration-6 | 1 | 2026-12-15T20:05:51Z | official | PASS | 208.5 | 61.4 |
+| [iteration-0/attempt-1-20261203T113806Z](iteration-0/attempt-1-20261203T113806Z/summary.md) | iteration-0 | 1 | 2026-12-03T11:38:06Z | official | NOTHING GATED YET | 179.9 | 59.4 |
+| [iteration-1/attempt-1-20261204T080852Z](iteration-1/attempt-1-20261204T080852Z/summary.md) | iteration-1 | 1 | 2026-12-04T08:08:52Z | official | PASS | 172.2 | 59.6 |
+| [iteration-2/attempt-1-20261205T034411Z](iteration-2/attempt-1-20261205T034411Z/summary.md) | iteration-2 | 1 | 2026-12-05T03:44:11Z | official | PASS | 194.2 | 60.8 |
+| [iteration-2-fixes/attempt-1-20261205T131906Z](iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | iteration-2-fixes | 1 | 2026-12-05T13:19:06Z | official | PASS | 184.0 | 62.1 |
+| [iteration-2-fixes/attempt-2-20261205T142557Z](iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | iteration-2-fixes | 2 | 2026-12-05T14:25:57Z | official | PASS | 171.9 | 62.1 |
+| [iteration-3/attempt-1-20261209T131906Z](iteration-3/attempt-1-20261209T131906Z/summary.md) | iteration-3 | 1 | 2026-12-09T13:19:06Z | official | PASS | 204.8 | 64.4 |
+| [iteration-3-refs/attempt-1-20261209T141117Z](iteration-3-refs/attempt-1-20261209T141117Z/summary.md) | iteration-3-refs | 1 | 2026-12-09T14:11:17Z | official | RECORDED, NOT GATED | 186.2 | 65.4 |
+| [iteration-3-recorded/attempt-1-20261209T155315Z](iteration-3-recorded/attempt-1-20261209T155315Z/summary.md) | iteration-3-recorded | 1 | 2026-12-09T15:53:15Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
+| [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
+| [iteration-4/attempt-1-20261210T212136Z](iteration-4/attempt-1-20261210T212136Z/summary.md) | iteration-4 | 1 | 2026-12-10T21:21:36Z | official | PASS | 195.6 | 61.7 |
+| [iteration-4-fixes/attempt-1-20261211T085024Z](iteration-4-fixes/attempt-1-20261211T085024Z/summary.md) | iteration-4-fixes | 1 | 2026-12-11T08:50:24Z | official | PASS | 226.0 | 61.1 |
+| [iteration-5/attempt-1-20261212T025544Z](iteration-5/attempt-1-20261212T025544Z/summary.md) | iteration-5 | 1 | 2026-12-12T02:55:44Z | official | PASS | 225.0 | 63.8 |
+| [iteration-5-fixes/attempt-1-20261213T000406Z](iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | iteration-5-fixes | 1 | 2026-12-13T00:04:06Z | official | PASS | 200.4 | 61.3 |
+| [iteration-6/attempt-1-20261215T200551Z](iteration-6/attempt-1-20261215T200551Z/summary.md) | iteration-6 | 1 | 2026-12-15T20:05:51Z | official | PASS | 208.5 | 61.4 |
+| [iteration-6/attempt-1-20261216T052439Z](iteration-6/attempt-1-20261216T052439Z/summary.md) | iteration-6 | 1 | 2026-12-16T05:24:39Z | official | PASS | 236.0 | 63.8 |
 <!-- results-index:end -->
