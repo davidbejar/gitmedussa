@@ -143,6 +143,69 @@ fn row_bounds(cx: &mut VisualTestContext, ix: usize) -> Option<gpui::Bounds<gpui
     cx.debug_bounds(leak(format!("lp-row-{ix}")))
 }
 
+/// What the panel shows: where each row and its marks are drawn, and the boxes painted inside it.
+fn drawn(rig: &Rig, cx: &mut VisualTestContext) -> Vec<String> {
+    let rows = rig.panel.read_with(cx, |p, _| p.rows().len());
+    let mut seen = Vec::new();
+    for selector in [
+        "left-panel",
+        "lp-list",
+        "lp-scrollbar",
+        "lp-hidden-note",
+        "lp-filter",
+    ] {
+        seen.push(format!("{selector} {:?}", cx.debug_bounds(selector)));
+    }
+    for ix in 0..rows {
+        for kind in [
+            "lp-row",
+            "lp-eye",
+            "lp-tick",
+            "lp-count",
+            "lp-ahead",
+            "lp-behind",
+        ] {
+            if let Some(bounds) = cx.debug_bounds(leak(format!("{kind}-{ix}"))) {
+                seen.push(format!("{kind}-{ix} {bounds:?}"));
+            }
+        }
+    }
+    if let Some(panel) = cx.debug_bounds("left-panel") {
+        let quads = cx.update(|window, _| window.painted_quads());
+        let scale = cx.update(|window, _| window.scale_factor());
+        let (left, right) = (
+            f32::from(panel.left()) * scale,
+            f32::from(panel.right()) * scale,
+        );
+        seen.extend(
+            quads
+                .iter()
+                .filter(|q| {
+                    let x = q.bounds.origin.x.0;
+                    x >= left && x < right
+                })
+                // The draw order is left out: a frame drawn from the cache may number it anew.
+                .map(|q| {
+                    format!(
+                        "quad {:?} {:?} {:?} {:?} {:?}",
+                        q.bounds, q.background, q.border_color, q.border_widths, q.content_mask
+                    )
+                }),
+        );
+    }
+    seen
+}
+
+/// The oracle for the cache: what the panel shows now is what a frame that builds everything
+/// again (a refresh, which no cache survives) shows.
+fn assert_fresh(rig: &Rig, cx: &mut VisualTestContext) {
+    let now = drawn(rig, cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let rebuilt = drawn(rig, cx);
+    assert_eq!(now, rebuilt, "the panel showed something stale");
+}
+
 #[gpui::test]
 fn a_frame_in_which_only_the_graph_scrolled_does_not_draw_the_panel_again(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
@@ -166,33 +229,35 @@ fn a_frame_in_which_only_the_graph_scrolled_does_not_draw_the_panel_again(cx: &m
         before,
         "the panel was built again in frames where only the graph scrolled"
     );
-    // What the panel drew is still there to be clicked: a click on a tag's row still selects.
-    let tags = row_of(&rig, cx, "TAGS");
-    let at = row_bounds(cx, tags)
-        .expect("the TAGS row is drawn")
+    assert_fresh(&rig, cx);
+    // What the panel drew is still there to be clicked: a click on a branch's row selects its
+    // commit in the graph.
+    let main = row_of(&rig, cx, "main");
+    let at = row_bounds(cx, main)
+        .expect("the main row is drawn")
         .center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
-    let v1 = row_of(&rig, cx, "v1");
-    assert!(
-        row_bounds(cx, v1).is_some(),
-        "the tags opened and v1 is drawn"
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selected_commit_id()),
+        Some(oid(0))
     );
 }
 
 #[gpui::test]
 fn the_panel_is_drawn_again_when_the_graph_selects_another_commit(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
-    let graph = rig.graph.clone();
-    assert!(redraws(&rig, cx, |cx| {
-        graph.update_in(cx, |g, window, cx| {
-            assert!(g.select_commit_id(&oid(9), window, cx));
-        });
-    }));
+    // A click gives the graph the keyboard (a change of focus redraws everything); the arrow key
+    // after it changes only the selection, which the graph tells the panel.
+    let at = cx.debug_bounds("graph-row-8").expect("a row").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert!(redraws(&rig, cx, |cx| cx.simulate_keystrokes("down")));
     assert_eq!(
         rig.panel.read_with(cx, |p, _| p.selected_commit()),
         Some(oid(9))
     );
+    assert_fresh(&rig, cx);
 }
 
 #[gpui::test]
@@ -214,10 +279,11 @@ fn the_panel_is_drawn_again_when_the_graph_hides_a_branch_and_shows_the_note(
         graph.update(cx, |g, cx| g.show_all(cx));
     }));
     assert!(cx.debug_bounds("lp-hidden-note").is_none());
+    assert_fresh(&rig, cx);
 }
 
 #[gpui::test]
-fn new_refs_from_a_refresh_and_a_new_head_are_drawn(cx: &mut TestAppContext) {
+fn new_refs_and_a_new_head_announced_by_the_load_are_drawn(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     let mut after = refs();
     after[0].is_checked_out = false;
@@ -235,6 +301,7 @@ fn new_refs_from_a_refresh_and_a_new_head_are_drawn(cx: &mut TestAppContext) {
         cx.debug_bounds(leak(format!("lp-tick-{ix}"))).is_some(),
         "the tick is drawn on the new HEAD"
     );
+    assert_fresh(&rig, cx);
 }
 
 #[gpui::test]
@@ -271,6 +338,7 @@ fn hover_filter_and_folds_draw_the_panel_again(cx: &mut TestAppContext) {
     );
     let found = row_of(&rig, cx, "topic-07");
     assert!(row_bounds(cx, found).is_some(), "the match is drawn");
+    assert_fresh(&rig, cx);
 }
 
 #[gpui::test]
@@ -280,6 +348,7 @@ fn the_panel_s_own_scroll_draws_it_again(cx: &mut TestAppContext) {
     assert!(row_bounds(cx, 0).is_some());
     assert!(redraws(&rig, cx, |cx| wheel(cx, list, 600.)));
     assert!(row_bounds(cx, 0).is_none(), "the first row scrolled out");
+    assert_fresh(&rig, cx);
 }
 
 #[gpui::test]
@@ -306,10 +375,12 @@ fn a_resize_a_drag_of_the_edge_and_a_collapse_draw_the_panel_again(cx: &mut Test
         main.update(cx, |m, cx| m.set_left_panel_open(true, cx))
     }));
     assert!(cx.debug_bounds("lp-list").is_some());
+    assert_fresh(&rig, cx);
 }
 
 #[gpui::test]
 fn a_scale_change_draws_the_panel_again(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     assert!(redraws(&rig, cx, |cx| cx.simulate_scale_factor_change(1.5)));
+    assert_fresh(&rig, cx);
 }
