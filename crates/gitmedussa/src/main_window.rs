@@ -1510,16 +1510,9 @@ impl Render for MainView {
                 // The live panel with a repository open; without one, and when it failed to
                 // load, the empty panel as before.
                 let left_body = match current {
-                    // Drawn from GPUI's cache while the panel has not notified and its place is
-                    // the same (rule E8): a frame in which only the graph moved does not build it.
-                    // The panel reads no other entity while it draws, so its own notify is all
-                    // that changes it; the style is its root's (`draw.rs`).
-                    Some(current) if page.is_none() => current
-                        .panels
-                        .left
-                        .clone()
-                        .cached(gpui::StyleRefinement::default().size_full().min_h_0())
-                        .into_any_element(),
+                    Some(current) if page.is_none() => {
+                        current.panels.left.clone().into_any_element()
+                    }
                     _ => left_panel::placeholder().into_any_element(),
                 };
                 row.child(left_panel::left_panel(
