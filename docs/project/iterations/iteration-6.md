@@ -47,7 +47,7 @@ Iteration 6 (the first further feature iteration of milestone 1; version 0.6.0) 
 
 ## Iteration 6 outcome
 
-Written on 2026-12-16. The iteration is built and waits for the maintainer's merge; the pull request is not opened by this page. The work ran on the branch `iteration/6-selection-hide-solo`, cut from `main` at `ce21d58`, and was built on small branches `it6/<name>`, each reviewed by a second subagent and merged into the iteration branch by a Haiku subagent. The tip at the benchmark is `0db89f31`. The merge commits below are the first-parent merges of the branch, read from `git log --first-parent ce21d58..0db89f31`. Version 0.6.0 is in the workspace `Cargo.toml`. Nothing is merged into `main`, tagged or released: the maintainer does that, and only on his word. The guide's pictures were **not** taken (see "Not done"). **One flag for the maintainer:** the scroll frame times are worse than in 0.5.1 (see "Frame timing: flagged" below).
+Written on 2026-12-16. The iteration is built and waits for the maintainer's merge; the pull request is not opened by this page. The work ran on the branch `iteration/6-selection-hide-solo`, cut from `main` at `ce21d58`, and was built on small branches `it6/<name>`, each reviewed by a second subagent and merged into the iteration branch by a Haiku subagent. The tip at the first benchmark run is `0db89f31`; the merge commits below are the first-parent merges of the branch up to it, read from `git log --first-parent ce21d58..0db89f31`. Later work on the branch: the file-list page keys, the guide's pictures, and a left panel cache that was built, measured and reverted (see "The left panel cache" below). Version 0.6.0 is in the workspace `Cargo.toml`. Nothing is merged into `main`, tagged or released: the maintainer does that, and only on his word. The guide's pictures were taken on 2026-12-16 and are merged (see "The guide's pictures"). **One flag for the maintainer:** the scroll frame times of the first run are worse than in 0.5.1; a later comparison suggests part of that is run-to-run variation, and part is probably real (see "Frame timing" below). Another: the pictures show some interface faults (see "Seen on the real window").
 
 **What was built.** The packages, in the order they were merged. "Author / reviewer" is the model of each, from the commits' `Co-Authored-By` lines and the packages' reports.
 
@@ -65,9 +65,10 @@ Written on 2026-12-16. The iteration is built and waits for the maintainer's mer
 | 5 | Keys: J and K, first and last row, page keys, and the keys of the three file lists | Sonnet / Sonnet | `0861a87` |
 | 6 | Hover tooltips for authors, co-authors and labels, and the Co-authors line of the details panel | Sonnet / Sonnet | `c237da8` |
 | 11 (text) | The user guide, the README and the records "As built" for 0.6.0 | Opus (one commit by Sonnet) / Sonnet | `754b1c2` |
+| 11b | The guide's pictures, taken on the real window on 2026-12-16 | (see "Not done") | `bd1ce399` |
 | 12 | The benchmark records hide, solo, show all, the memory while branches are hidden and the blame lane lookup | Sonnet / Sonnet | `0db89f3` |
 
-Package 11b, the guide's pictures, is not merged (see below). The counts of defects and fixes in the table are those the packages' authors and reviewers reported to the main agent; they are not counted again from the history. The full test suite passed at every review; it ran 4,623 passed at package 3's review, and the later runs passed in full. The CI of the iteration branch passed on its last merge.
+The counts of defects and fixes in the table are those the packages' authors and reviewers reported to the main agent; they are not counted again from the history. The full test suite passed at every review; it ran 4,623 passed at package 3's review, and the later runs passed in full. The CI of the iteration branch passed on its last merge.
 
 What the user gets:
 
@@ -77,7 +78,7 @@ What the user gets:
 - **Hovers.** A tooltip on an avatar with the author and the co-authors, a "+N" chip for further labels with a tooltip, and a Co-authors line in the details panel.
 - **Look and layout.** Default panels 210 and 330 points, divider lines always visible, a graph column that grows to 360 points, a tiny snake for a stash, a one-column graph with a draggable edge and a labels column, blame bands in the colour of the graph lane, a gutter of 248 points.
 
-**Benchmark: official attempt 1 passed all three gates** (the first attempt of three). The run is on commit `0db89f31`, clean working tree, started 2026-12-15 20:05 UTC on the maintainer's Mac (M1 Pro, 16 GB, mains power), dataset `synthetic-100k` (100,000 commits, with the long file), release build; the script waited 0 s; the load average was 3.62 at the start and 3.29 at the end. Summary: [iteration-6/attempt-1-20261215T200551Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md).
+**Benchmark: three official runs, all passed all three gates at attempt 1.** No gate was ever missed, so none of them is a second attempt. The first run (below) is the recorded result of 0.6.0; the other two were made later, on a build with the left panel cache that was then reverted (see "The three official runs"). The first run is on commit `0db89f31`, clean working tree, started 2026-12-15 20:05 UTC on the maintainer's Mac (M1 Pro, 16 GB, mains power), dataset `synthetic-100k` (100,000 commits, with the long file), release build; the script waited 0 s; the load average was 3.62 at the start and 3.29 at the end. Summary: [iteration-6/attempt-1-20261215T200551Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md).
 
 | Gate | Limit | Iteration 6 | Fix round 0.5.1 |
 |---|---|---|---|
@@ -86,6 +87,8 @@ What the user gets:
 | Memory growth after five minutes of scrolling | under 10% | 1.0 % (104.6 MB to 105.7 MB): PASS | 0.8 % (107.0 MB to 107.8 MB) |
 
 Against 0.5.1: the first-rows median is 11.8 ms slower (+5.4 %), the idle memory on the dataset is 0.9 MB higher (+1.2 %). The empty window to first frame is 208.5 ms (0.5.1: 200.4 ms) and the empty window's idle footprint 61.4 MB (61.3 MB).
+
+Where the recorded figures stand: the tables of [the results page](../../performance/results.md) show this first run as 0.6.0's result (the tool pins it; the other two runs are in the index only). **No run was made on the final head of the branch.** Its product code is exactly that of commit `76d06be3`: the code of the first run plus the file-list page keys (Page Up, Page Down, Home and End scrolling the open diff from a file list). The second and third runs are of code with the left panel cache, which is not in the final head, so they are not results of the final code. The hide, solo and lane figures below are those of the first run.
 
 One earlier run the same night passed the gates too (first rows worst 238 ms, idle memory 79.5 MB, growth -1.7 %). It was **not official**: the main agent had written its log file inside the checkout, so the working tree was not clean. It was discarded and is not committed. It is not counted as an attempt, because no gate was missed. (This is the main agent's account; the discarded run is not in the repository.)
 
@@ -104,13 +107,34 @@ Recorded, not gated (decision of the interview of 2026-12-15), three launches of
 
 State plainly: **a hide or a solo call takes about 30 ms in the window, against about 10 ms measured for the engine alone in a test.** At 120 Hz one click costs three to five frames (the frame is 8.3 ms). This is flagged for the maintainer; it is not a gate, and it was not looked into. On this dataset a hide removes 35 rows of 100,000 (0.035 %) and a solo 913 (0.913 %), because most commits are reached by `HEAD` or by a tag, which stay shown: the figures are the cost of working out the rows shown again, not of drawing many fewer rows. The blamed commits of the long file are all on the trunk, so the lane lookup is measured on the easy case; a blame spread over many side branches is not measured.
 
-Other recorded figures, with the figures of iteration 5 where the pattern has them (iteration 5 in brackets): search for a common word settled in a median of 202.2 ms (187.1); three tabs idle used a median of 106.8 MB (106.8), of which one run on the high window-buffer level read 122.9 MB; first rows with restored tabs were 238.7 ms (256.5); the file history on the long file: first entry 49.5 ms (51.0), full list 388.4 ms (382.5), text 51.7 ms (51.7), first blame result 342.7 ms (333.8), complete blame 1,242.6 ms (1,219.1), idle memory with the history open 100.3 MB on the high level (103.3, also on the high level); change on disk to the view 347.2 ms. The scroll frame median stayed at 8.3 ms; p95 and p99 are in "Frame timing: flagged" below.
+Other recorded figures, with the figures of iteration 5 where the pattern has them (iteration 5 in brackets): search for a common word settled in a median of 202.2 ms (187.1); three tabs idle used a median of 106.8 MB (106.8), of which one run on the high window-buffer level read 122.9 MB; first rows with restored tabs were 238.7 ms (256.5); the file history on the long file: first entry 49.5 ms (51.0), full list 388.4 ms (382.5), text 51.7 ms (51.7), first blame result 342.7 ms (333.8), complete blame 1,242.6 ms (1,219.1), idle memory with the history open 100.3 MB on the high level (103.3, also on the high level); change on disk to the view 347.2 ms. The scroll frame median stayed at 8.3 ms; p95 and p99 are in "Frame timing" below.
 
-#### Frame timing: flagged for the maintainer
+#### The three official runs
 
-The process says a clear drop in frame timing from the previous iteration is flagged in the report. **This is that flag.** While scrolling the 100,000-commit history, the frames are slower than in 0.5.1 at the 95th and 99th percentile. It is not a gate and it fails nothing. All figures are from the summaries, one scroll launch each (about 35,000 frames), milliseconds per frame, 120 Hz (one frame is 8.33 ms).
+All three are official, on the maintainer's Mac, dataset `synthetic-100k`, release build, attempt 1, all three gates PASS. Figures are copied from the summaries.
 
-| Scroll frame timing | Iteration 5 (0.5.0) | Fix round 0.5.1 | Iteration 6 (0.6.0) | 0.6.0 against 0.5.1 |
+| Run | Commit | Started (UTC) | First rows worst / median | Idle worst (dataset) | Growth | Scroll p95 / p99 | Over 16.67 ms |
+|---|---|---|---|---|---|---|---|
+| (i) the recorded result | `0db89f31` | 2026-12-15 20:05 | 273 / 229 ms | 79.4 MB | +1.0 % | 10.6 / 14.6 ms | 0.4 % |
+| (ii) with the left panel cache | `72f0b25f` | 2026-12-16 05:24 | 287 / 245 ms | 82.1 MB | -4.0 % | 9.1 / 11.5 ms | 0.1 % |
+| (iii) the same product code as (ii) | `ad09fdea` | 2026-12-16 06:22 | 274 / 255 ms | 81.6 MB | -2.8 % | 10.5 / 15.9 ms | 0.7 % |
+
+**Run (iii) was disturbed by the main agent's own work.** A review of the pictures and a merge ran beside it. This was the main agent's mistake. Its slow frames come in bursts: frames over 16.67 ms per 30 seconds were 11, 37, 43, 24, 41, 6, 35, 6, 29 and 22 (max frame 139 ms), against an even 11 to 21 in run (i) and 1 to 9 in run (ii). Run (iii) was not repeated and is not hidden: it is committed and listed in the index of the results page. (The per-30-second counts are the main agent's reading of the run; they are not in a table of the summary.)
+
+#### The left panel cache
+
+On 2026-12-16 the maintainer said the cache could be tried and dropped if it gave no relevant improvement. It was built (the left panel as a cached view, not rebuilt on every graph scroll frame), reviewed twice and merged (`72f0b25f`).
+
+- **Headless measure:** a scrolled frame at 1280 points wide with the left panel open took 0.562 ms before and 0.440 ms with the cache, and 2,338 allocations before against 1,475.
+- **On the real window** one launch per build could not tell the builds apart: runs (ii) and (iii) differ from each other as much as from run (i).
+- An **interleaved comparison** then ran, on 90-second scroll launches, five per build, alternating. It is in [the comparison page](../../benchmarks/iteration-6/left-panel-cache-comparison.md). The rule was fixed before measuring: a measurable gain only if the cache wins at least 4 of 5 pairs on the share of frames over 9.5 ms and has the lower median p95. The cache won 0 of 5 pairs and the median p95 was higher (9.65 against 9.37 ms): **no measurable gain, and slightly worse; the cause is not explained.**
+- By the maintainer's rule the cache was **dropped**: the merge was reverted (`12a4c281`). The work stays on the branch `it6/left-panel-cache` (head `337dcd19`) with its tests, including 14 behaviour tests of the left panel and a fix that reports the branches in view at the end of a frame.
+
+#### Frame timing
+
+The process says a clear drop in frame timing from the previous iteration is flagged in the report. This is that flag, and what was learned since. While scrolling the 100,000-commit history, run (i) had slower frames than 0.5.1 at the 95th and 99th percentile. It is not a gate and it fails nothing. The table is from the summaries, one scroll launch each (about 35,000 frames), milliseconds per frame, 120 Hz (one frame is 8.33 ms).
+
+| Scroll frame timing | Iteration 5 (0.5.0) | Fix round 0.5.1 | Iteration 6 (0.6.0), run (i) | 0.6.0 against 0.5.1 |
 |---|---|---|---|---|
 | Frames measured | 34,777 | 35,849 | 35,456 | |
 | Median | 8.3 | 8.3 | 8.3 | same |
@@ -121,23 +145,26 @@ The process says a clear drop in frame timing from the previous iteration is fla
 | Frames over 16.67 ms | 0.8 % | 0.1 % | 0.4 % | four times as many |
 | First rows of the scroll launch | 280.6 | 210.7 | 248.5 | +37.8 (+17.9 %) |
 
-Read plainly: the median is unchanged and the share of frames over 8.33 ms is lower. But the slow end moved the wrong way: p95 and p99 rose and frames over 16.67 ms (two missed frames at 120 Hz) went from 0.1 % to 0.4 %. 0.6.0 sits between 0.5.0 and 0.5.1: better than iteration 5, worse than the fix round. The scroll launch's first rows (a single launch, not the ten gated ones) were 37.8 ms slower than in 0.5.1, though 32.1 ms faster than in iteration 5.
+What the later measurements say, with their limits:
 
-- It is **one launch** per result. It was not repeated in the official run.
-- The discarded, unofficial run the same night (see above) showed the same p95 and p99, 10.6 and 14.6 ms (the main agent's account; that run is not in the repository). Two runs agree, so the drop is probably real and not noise.
-- Its cause has **not been looked for.** Nothing was profiled and no change was tried.
-- Candidates only, not findings. This iteration added to what the graph does for each frame or row: the per-row check of whether a row is in the multi-selection; the mouse-move and mouse-exit listeners of the tooltip in the graph's measuring canvas (`graph/view/hover.rs`), and the edge-drag listeners (`graph/view/edges.rs`); the right-click handlers on branch label chips; the `ShownRows` adapter between the table and the visible-rows index, used on every row read; the dimming of hidden rows; the blame lane lookup is not on this path (it runs when blame arrives).
-- The ten gated first-rows launches moved by +5.4 % only, and the load average at the start of this run (3.6) was lower than at 0.5.1 (5.9) and iteration 5 (5.8), so a busy machine is not an obvious explanation.
+- The drop was reported from **one launch each**: 0.5.1 with p95 8.5, p99 10.8 and 0.1 % over 16.67 ms; 0.6.0 with 10.6, 14.6 and 0.4 %.
+- The comparison's five launches of build `76d06be3` (0.6.0's product code plus the file-list page keys, without the cache) gave a median p95 of 9.4 ms and a median p99 of 11.9 ms, with 0.2 % over 16.67 ms. Those were 90-second launches under some load (load average 2.5 to 4.6 from other programs). So **part of the reported drop was run-to-run variation.**
+- **A gap to 0.5.1's single launch probably remains.** One likely reason: the 1280 point window now opens in the wide layout, which was measured headless at +0.16 ms per frame. That is not proven on the real window.
+- 0.5.1 was **not re-measured with several launches**, so the size of the remaining gap is not known.
+- **Open point:** the benchmark's scroll figures come from one launch and vary by more than a few percent between runs. Suggestion for the maintainer, not decided: several scroll launches per run, with the median reported.
+- The first-rows median of the ten gated launches moved by +5.4 % only in run (i).
+- Candidates for a real cause, from before the comparison and still not tested: the per-row check of the multi-selection, the tooltip's and edge-drag's mouse listeners in the graph's measuring canvas, the right-click handlers on label chips, the `ShownRows` adapter, the dimming of hidden rows.
 
-Other readings of the summary:
+Other readings of the summaries:
 
-- The idle memory with branches hidden is about 3 MB above the plain idle run (82.2 against 79.3 MB). It was read on the low window-buffer level, as the idle runs were.
+- The idle memory with branches hidden is about 3 MB above the plain idle run (82.2 against 79.3 MB in run (i)). It was read on the low window-buffer level, as the idle runs were.
+- **Idle memory is about 2.5 MB higher on 2026-12-16 than on 2026-12-15.** The dataset's idle median was 81.9 MB (run ii) and 81.6 MB (run iii) against 79.3 MB (run i); the empty window 63.8 and 63.7 MB against 61.4 MB. The cache did not cause it: the empty window has the same footprint with and without it (63.7 and 63.2 MB without; 63.3 and 63.9 MB with, in the comparison), and the cache is reverted. The cause is unknown. Between `0db89f31` and `76d06be3` the product code changed only by the file-list page keys. The machine's state on the day is a possible cause, not shown. The gate is 120 MB.
 
 **Windows.** Nothing of this iteration was tried on Windows beyond CI. CI (`.github/workflows/ci.yml`) builds, runs the format, clippy and test checks and builds the release for macOS on Apple Silicon, Windows x64 and Windows ARM64; it passed on the iteration branch. It cannot see how anything looks or feels. The Windows-only keys Ctrl+Home and Ctrl+End are only parse-tested.
 
 ### Not done
 
-**The guide's pictures (package 11b).** The first attempt was refused by the capture tool's pointer guard, because the pointer rested in the middle of the screen while the maintainer was away; nothing was captured against that guard. On 2026-12-16, on the maintainer's go and with the pointer parked at the bottom-left of the screen, the pictures were taken on the 0.6.0 build: 22 stills, 1 derived crop (`graph-lanes-crop`) and 3 animations (`scroll`, `open-commit-diff` as WebP and GIF, `panels`), 26 pictures in 27 files, of which 3 stills (`compare`, `hide-and-solo`, `one-column-labels`) are new. The 24 placeholders in the README and the guide are replaced. Still not made: the optional `hover-authors` picture (the tooltip with the Author and Co-authors lines), the two spare shots (`about`, which is never published, and `history-diff`), and any picture on Windows. The branch `it6/p11-pictures` is **not merged**.
+**The guide's pictures (package 11b): done, with three things left.** The first attempt was refused by the capture tool's pointer guard, because the pointer rested in the middle of the screen while the maintainer was away; nothing was captured against that guard. On 2026-12-16, on the maintainer's go and with the pointer parked at the bottom-left of the screen, the pictures were taken on the 0.6.0 build: 22 stills, 1 derived crop (`graph-lanes-crop`) and 3 animations (`scroll`, `open-commit-diff` as WebP and GIF, `panels`), 26 pictures in 27 files, of which 3 stills (`compare`, `hide-and-solo`, `one-column-labels`) are new. The 24 placeholders in the README and the guide are replaced. An independent review found the redaction of the status-bar path correct in every still and in every frame of the animations, no personal data and no metadata. The pictures are merged (`bd1ce399`). Not made: the optional `hover-authors` picture (the tooltip with the Author and Co-authors lines), the two spare shots (`about`, which is never published, and `history-diff`), and any picture on Windows. Two of the new pictures, `hide-and-solo` and `one-column-labels`, are publishable but have the Uncommitted-changes row scrolled out of view; a retake is optional.
 
 ### Open questions and assumptions for the maintainer
 
@@ -152,8 +179,9 @@ The maintainer answered none of these in the report, except that solo "just hide
 
 *Hide and solo*
 
-- A hide or solo call takes about 30 ms in the window: accept, or look for the difference from the engine's 10 ms? (see the benchmark)
-- The scroll frame times are worse than in 0.5.1 (p95 10.6 against 8.5 ms, p99 14.6 against 10.8 ms; see "Frame timing: flagged"): look for the cause before the release, or accept? Meanwhile: nothing was looked at.
+- A hide or solo call takes about 30 ms in the window: accepted by the maintainer on 2026-12-16 (see "Decided after the report").
+- The scroll frame times of run (i) were worse than in 0.5.1. The cause was looked for by trying the left panel cache, which gave no measurable gain and was dropped. The maintainer accepted the drop (see "Decided after the report"). Open: whether to measure the scroll figures with several launches per run (see "Frame timing").
+- The idle memory is about 2.5 MB higher on 2026-12-16 than on 2026-12-15, cause unknown (see "Frame timing", other readings).
 - In the finder only "Show all branches" exists (Hide and Solo need a branch to act on).
 - Menu icons are muted (the mockup tints Solo green); the label chips sit above the id and parents grid; a partly hidden remote's eye shows open and hides the rest.
 - While the hidden-commit dialog is open the finder keys are ignored and About closes it as "Keep hidden".
@@ -166,6 +194,19 @@ The maintainer answered none of these in the report, except that solo "just hide
 - The stash head's turn rule in the full graph (away from the nearest lane in use; on a tie, even stash numbers left, odd right) is the main agent's reading.
 - In the default window a very wide history's graph column is still cut (the 360 points show only in a wider window); a join line to a very far lane paints many clipped quads.
 - 1-point lines are not snapped to device pixels at Windows 125 % and 150 %: check in the virtual machine.
+
+*Seen on the real window*
+
+The pictures of 2026-12-16 were the first time the 0.6.0 interface was seen on a real screen. These are for the maintainer to decide. **None is fixed.**
+
+- (a) A column divider line cuts through "1 unstaged" on the Uncommitted-changes row in the wide layout (`uncommitted.png`, `stash-row.png`, `search.png`, `compare.png`). It is probably new in 0.6.0: the lines are now always visible and the default window opens in the wide layout.
+- (b) The closed-eye icon on hidden rows of the branches panel is very faint (`hide-and-solo.png`). New in 0.6.0.
+- (c) In the one-column graph the stash snake heads sit on the dashed line of the uncommitted row (`one-column-labels.png`, `panels-collapsed.png`). Not settled whether this is new.
+- (d) The ahead and behind counts are clipped at the branches panel's right edge. Already so in 0.5.1.
+- (e) The finder lists stashes under the BRANCHES heading. Already so in 0.5.1.
+- (f) Merge-row messages are dimmer. This is intended.
+
+Two findings about the tools: the rig's one-line `narrow-edge` command fails on a real window, because the events are sent at once (`capture.py` paces them instead); and the `screenshot_scenes` test fails in a release build (13 of 17 scenes, "timed out waiting for the rows") and passes in debug. The cause of the second is not confirmed.
 
 *Hovers and co-authors*
 
@@ -191,8 +232,14 @@ The maintainer answered on 2026-12-16:
 
 - Page Up, Page Down, Home and End in a file list should scroll the open diff: **Yes**. Done on the branch `it6/fix-file-list-page-keys`: the list keeps the keys, and with no diff open they do nothing.
 - The hide and solo cost of about 30 ms is accepted.
-- The cause of the scroll frame-timing drop is to be looked for before the release.
-- The pictures are to be taken before the pull request is merged, on his go. Taken on 2026-12-16 (26 pictures in 27 files, see "Not done").
+- The cause of the scroll frame-timing drop is to be looked for before the release. (Answer later the same day, below.)
+- The pictures are to be taken before the pull request is merged, on his go. Taken on 2026-12-16 (26 pictures in 27 files, see "Not done") and merged.
+
+Also on 2026-12-16, after the report:
+
+- The left panel cache may be tried, and dropped if there is no relevant improvement ("we can give it a try and drop it if there's no relevant improvement"). Tried, measured and dropped by that rule: see "The left panel cache".
+- Accepting the frame-timing drop is OK.
+- The panel defaults are not moved back (210 and 330 points stay).
 
 ### Code written under the standing exception
 

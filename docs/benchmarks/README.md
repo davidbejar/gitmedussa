@@ -520,6 +520,8 @@ whose machine file holds an attempt outside 1 to 3 is not official. After
 three failed attempts the figures become recorded, not gated, and the maintainer decides. Failed
 attempts are committed too.
 
+**More than one official run of one label.** An official run made after a pass is not an attempt: attempts count missed gates only. Iteration 6 has three official runs, all passed at attempt 1 (two of them on a build with a left panel cache that was reverted). The results tables of `docs/performance/results.md` show one recorded result per label, named in `PINNED` in `tools/bench/results_tables.py` (for iteration 6, the first run, of 2026-12-15); the other runs stay in the index below and are marked there. See [the outcome of iteration 6](../project/iterations/iteration-6.md). A comparison of two builds that is not a gate run is written up beside the results: [the left panel cache comparison](iteration-6/left-panel-cache-comparison.md).
+
 ## Definitions
 
 Every figure says what exactly was timed.
