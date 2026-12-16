@@ -18,20 +18,18 @@ use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, PanelBackend, PanelView, Session,
     StartState, TrackingSink,
 };
-use gitmedussa_core::panel::{
-    AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState,
-};
-use std::collections::HashMap;
+use gitmedussa_core::panel::{AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState};
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{
     point, px, size, Entity, Focusable, Modifiers, MouseButton, TestAppContext, VisualTestContext,
 };
-use std::sync::Mutex;
-use std::time::Duration;
 use std::any::Any;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
 
 struct Fake;
 
@@ -461,7 +459,10 @@ fn on_replayed_frames_hover_shows_the_eye_and_its_tooltip_comes_after_the_delay(
     let eye = eye_of(cx, ix).expect("the eye shows").center();
     // The eye and the hover stay through frames that replay the panel.
     cached_frames(&rig, cx);
-    assert!(eye_of(cx, ix).is_some(), "the eye vanished on a replayed frame");
+    assert!(
+        eye_of(cx, ix).is_some(),
+        "the eye vanished on a replayed frame"
+    );
     // The pointer rests on the eye: its tooltip comes after the delay, and is still there on
     // replayed frames.
     cx.simulate_mouse_move(eye, None, Modifiers::none());
@@ -576,7 +577,10 @@ fn on_replayed_frames_the_filter_box_keeps_the_keyboard_and_the_keys_reach_it(
     // Escape clears the text; a second one gives the keyboard back to the graph.
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert_eq!(rig.panel.read_with(cx, |p, _| p.filter_text().to_string()), "");
+    assert_eq!(
+        rig.panel.read_with(cx, |p, _| p.filter_text().to_string()),
+        ""
+    );
     cached_frames(&rig, cx);
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
@@ -608,7 +612,9 @@ fn on_replayed_frames_the_panel_scrolls_folds_and_clicks(cx: &mut TestAppContext
     cached_frames(&rig, cx);
     // A click on a row after the scroll jumps to its commit.
     let topic = row_of(&rig, cx, "topic-30");
-    let at = row_bounds(cx, topic).expect("drawn after the scroll").center();
+    let at = row_bounds(cx, topic)
+        .expect("drawn after the scroll")
+        .center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(
@@ -627,10 +633,13 @@ fn on_replayed_frames_the_thumb_of_the_panel_s_scrollbar_drags_the_list(cx: &mut
     let to = point(from.x, from.y + px(120.));
     press_and_move(cx, from, &[to]);
     release(cx, to);
-    let offset = rig
-        .panel
-        .read_with(cx, |p, _| p.scroll_handle().0.borrow().base_handle.offset().y);
-    assert!(offset < px(0.), "the drag did not scroll the list: {offset:?}");
+    let offset = rig.panel.read_with(cx, |p, _| {
+        p.scroll_handle().0.borrow().base_handle.offset().y
+    });
+    assert!(
+        offset < px(0.),
+        "the drag did not scroll the list: {offset:?}"
+    );
     assert!(row_bounds(cx, 0).is_none());
     assert_fresh(&rig, cx);
 }
@@ -659,8 +668,7 @@ fn on_replayed_frames_a_selection_made_in_the_graph_marks_the_row(cx: &mut TestA
     cached_frames(&rig, cx);
     // A click on the graph's row 5 selects commit 5, which is feature/a's tip.
     let at = cx.debug_bounds("graph-row-5").expect("a row").center();
-    assert!(redraws(&rig, cx, |cx| cx
-        .simulate_click(at, Modifiers::none())));
+    assert!(redraws(&rig, cx, |cx| cx.simulate_click(at, Modifiers::none())));
     assert_eq!(
         rig.panel.read_with(cx, |p, _| p.selected_commit()),
         Some(oid(5))
@@ -732,11 +740,7 @@ fn ahead_and_behind_counts_that_arrive_while_the_panel_is_replayed_are_drawn(
     )]
     .into();
     assert!(redraws(&rig, cx, |_| {
-        held.send_last(Ok(Tracking::from_states(
-            TrackingMode::All,
-            states,
-            false,
-        )));
+        held.send_last(Ok(Tracking::from_states(TrackingMode::All, states, false)));
     }));
     assert!(cx.debug_bounds(leak(format!("lp-ahead-{ix}"))).is_some());
     assert!(cx.debug_bounds(leak(format!("lp-behind-{ix}"))).is_some());
@@ -777,9 +781,7 @@ fn the_step_hears_the_branches_in_view_after_a_resize_and_frames_that_replay_the
 /// The thumb draws again once when the pointer comes onto the track and once when it leaves, and
 /// never in between or while it rests elsewhere (no frame of its own on every move).
 #[gpui::test]
-fn the_scrollbar_redraws_its_view_once_when_the_pointer_crosses_the_track(
-    cx: &mut TestAppContext,
-) {
+fn the_scrollbar_redraws_its_view_once_when_the_pointer_crosses_the_track(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     cached_frames(&rig, cx);
     let track = cx.debug_bounds("lp-scrollbar").expect("the scrollbar");
@@ -789,7 +791,11 @@ fn the_scrollbar_redraws_its_view_once_when_the_pointer_crosses_the_track(
     // Away from the track: moves cost the panel nothing.
     assert!(!redraws(&rig, cx, |cx| {
         for dx in 0..5 {
-            cx.simulate_mouse_move(graph + point(px(dx as f32), px(0.)), None, Modifiers::none());
+            cx.simulate_mouse_move(
+                graph + point(px(dx as f32), px(0.)),
+                None,
+                Modifiers::none(),
+            );
         }
     }));
     let on = point(track.center().x, track.top() + px(40.));
