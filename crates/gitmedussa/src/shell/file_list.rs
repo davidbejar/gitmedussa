@@ -3,7 +3,8 @@
 //!
 //! A list that has the keyboard (a click in it gave it, or the window did) takes Up, Down, J and
 //! K to move the mark between files, Enter to open the marked file's diff, Right and Tab to hand
-//! the keys to the open diff, Left to go back to the graph, and Escape to close the open diff and
+//! the keys to the open diff, Page Up, Page Down, Home and End to scroll the open diff (the list
+//! keeps the keys), Left to go back to the graph, and Escape to close the open diff and
 //! go back to the graph. With a diff open, moving to another file opens that file's diff, and
 //! the list keeps the keys; that is [`FileListUsed`] with `marked` set, which the window answers.
 //! The moves that need the window (the diff, the graph) are one action the window handles,
@@ -12,7 +13,7 @@
 //! A panel implements [`FileList`] (what a move and an open are for its rows) and calls
 //! [`attach`] on the element of its list.
 
-use crate::diff::KEY_CONTEXT as DIFF_CONTEXT;
+use crate::diff::{Scroll, KEY_CONTEXT as DIFF_CONTEXT};
 use gpui::{
     actions, App, Context, EventEmitter, FocusHandle, InteractiveElement, KeyBinding, Window,
 };
@@ -46,6 +47,9 @@ pub enum To {
     GraphClosingDiff,
     /// From the diff back to the list that opened it (Left).
     List,
+    /// From a list to the open diff's scrolling (Page Up, Page Down, Home, End); the list keeps
+    /// the keys, and with no diff open nothing happens.
+    ScrollDiff(Scroll),
 }
 
 /// The key context of a file list.
@@ -63,6 +67,26 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", HandOver(To::Diff), Some(KEY_CONTEXT)),
         KeyBinding::new("left", HandOver(To::Graph), Some(KEY_CONTEXT)),
         KeyBinding::new("escape", HandOver(To::GraphClosingDiff), Some(KEY_CONTEXT)),
+        KeyBinding::new(
+            "pageup",
+            HandOver(To::ScrollDiff(Scroll::PageUp)),
+            Some(KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "pagedown",
+            HandOver(To::ScrollDiff(Scroll::PageDown)),
+            Some(KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "home",
+            HandOver(To::ScrollDiff(Scroll::Start)),
+            Some(KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "end",
+            HandOver(To::ScrollDiff(Scroll::End)),
+            Some(KEY_CONTEXT),
+        ),
         KeyBinding::new("left", HandOver(To::List), Some(DIFF_CONTEXT)),
     ]);
 }

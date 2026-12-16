@@ -200,7 +200,7 @@ fn scroll_top(rig: &Rig, cx: &mut VisualTestContext) -> f64 {
 /// A click on the first file, and a long text diff answered for it.
 fn open_long_diff(rig: &Rig, cx: &mut VisualTestContext) {
     click(cx, "details-row-0");
-    let new: String = numbered(400).replace("line 7\n", "seven\n");
+    let new: String = numbered(400).replace("line", "edited line");
     rig.answer(cx, text(&numbered(400), &new));
     cx.run_until_parked();
 }
@@ -280,7 +280,7 @@ fn the_comparison_list_scrolls_the_open_diff_with_the_page_keys(cx: &mut TestApp
     );
     give_list_the_keys(&rig, cx);
     cx.simulate_keystrokes("j enter");
-    let new: String = numbered(400).replace("line 7\n", "seven\n");
+    let new: String = numbered(400).replace("line", "edited line");
     rig.answer(cx, text(&numbered(400), &new));
     cx.run_until_parked();
     assert!(list_has_keys(&rig, cx));
