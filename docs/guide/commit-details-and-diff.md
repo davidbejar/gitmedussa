@@ -6,9 +6,8 @@ its switches, and how large and binary files are handled.
 
 ## See what a commit changed
 
-<!-- picture: replace details.png: the details panel of a commit that carries branch labels, showing the new row of label chips with their hide and solo icons under the message -->
 <figure markdown="span">
-  ![The details panel showing a commit's hash, parents, author, date, message and its changed files as a tree](../assets/screens/details.png)
+  ![The details panel of a commit that carries branch labels: its hash, parent, author, date and message, a row of label chips with their hide and solo icons, and its changed files as a tree](../assets/screens/details.png)
   <figcaption>The details panel: who, when, why, and which files changed.</figcaption>
 </figure>
 
@@ -133,7 +132,6 @@ newest end.
 
 ## Open a diff
 
-<!-- picture: replace open-commit-diff.webp (and README's open-commit-diff.gif): the 0.6.0 one-column graph has the edge line, the tiny stash snake instead of the dashed square, and new panel widths (not inspected) -->
 <figure markdown="span">
   ![Animation of selecting a commit and opening the diff of one of its files](../assets/screens/open-commit-diff.webp)
   <figcaption>One click shows what a commit changed; another shows the lines.</figcaption>
@@ -173,7 +171,6 @@ scroll by line.
 
 ## Choose how a diff looks
 
-<!-- picture: replace diff-split.png: the same split diff at the 0.6.0 defaults (details panel of 330 points, the one-column graph with its edge line) -->
 <figure markdown="span">
   ![A diff in the split layout, old lines on the left and new lines on the right, with the changed words marked](../assets/screens/diff-split.png)
   <figcaption>The split layout with word diff: the changed words stand out inside the changed lines.</figcaption>
@@ -188,7 +185,6 @@ The bar under the header has four controls. All four choices are remembered.
 | **Ignore whitespace** | on or off | Compares lines without their spaces, tabs and line ends, as Git's `-w` option does. A file whose only changes are in whitespace then says so. |
 | Range | **Hunks**, **Whole file** | **Hunks** shows each change with three lines around it. **Whole file** shows the entire file with the changes in place. |
 
-<!-- picture: replace diff-inline.png: the same inline diff at the 0.6.0 defaults (details panel of 330 points, the one-column graph with its edge line); not inspected, taken with diff-split.png -->
 <figure markdown="span">
   ![A diff in the inline layout, each changed line shown once with its removed and added words marked](../assets/screens/diff-inline.png)
   <figcaption>The inline layout: one line for each change, with the removed and added words marked inside it.</figcaption>

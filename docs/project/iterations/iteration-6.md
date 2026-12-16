@@ -137,7 +137,7 @@ Other readings of the summary:
 
 ### Not done
 
-**The guide's pictures (package 11b).** The capture tool's pointer guard refused every picture, because the pointer rested in the middle of the screen while the maintainer was away; nothing was captured (and no screen capture was made against that guard). The rig and the three new shots are ready on the branch `it6/p11-pictures`, which is **not merged**. The README and the guide still hold 24 `<!-- picture: ... -->` placeholders, and the pages still show the 0.5.1 pictures. Nobody has seen this iteration's interface on a real screen.
+**The guide's pictures (package 11b).** The first attempt was refused by the capture tool's pointer guard, because the pointer rested in the middle of the screen while the maintainer was away; nothing was captured against that guard. On 2026-12-16, on the maintainer's go and with the pointer parked at the bottom-left of the screen, the pictures were taken on the 0.6.0 build: 22 stills, 1 derived crop (`graph-lanes-crop`) and 3 animations (`scroll`, `open-commit-diff` as WebP and GIF, `panels`), 26 pictures in 27 files, of which 3 stills (`compare`, `hide-and-solo`, `one-column-labels`) are new. The 24 placeholders in the README and the guide are replaced. Still not made: the optional `hover-authors` picture (the tooltip with the Author and Co-authors lines), the two spare shots (`about`, which is never published, and `history-diff`), and any picture on Windows. The branch `it6/p11-pictures` is **not merged**.
 
 ### Open questions and assumptions for the maintainer
 
@@ -192,7 +192,7 @@ The maintainer answered on 2026-12-16:
 - Page Up, Page Down, Home and End in a file list should scroll the open diff: **Yes**. Done on the branch `it6/fix-file-list-page-keys`: the list keeps the keys, and with no diff open they do nothing.
 - The hide and solo cost of about 30 ms is accepted.
 - The cause of the scroll frame-timing drop is to be looked for before the release.
-- The pictures are to be taken before the pull request is merged, on his go.
+- The pictures are to be taken before the pull request is merged, on his go. Taken on 2026-12-16 (26 pictures in 27 files, see "Not done").
 
 ### Code written under the standing exception
 

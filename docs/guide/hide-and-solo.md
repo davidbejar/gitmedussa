@@ -6,7 +6,11 @@ changes the repository.
 
 ## Hide a branch
 
-<!-- picture: new: the demo repository with two branches hidden: their dimmed rows with the closed eye in the branches panel, the "2 branches hidden · Show all" row under the filter box, and the note in the status bar -->
+<figure markdown="span">
+  ![The branches panel with two branches hidden, shown dimmed with a closed eye, the 2 branches hidden line with its Show all link under the filter box, and the same note in the status bar](../assets/screens/hide-and-solo.png)
+  <figcaption>Two branches hidden: dimmed rows, the Show all link under the filter box, and a note in the status bar.</figcaption>
+</figure>
+
 Any of these hides a local or remote branch:
 
 - **The eye in the branches panel.** Move the pointer over a branch row: an eye appears at its
