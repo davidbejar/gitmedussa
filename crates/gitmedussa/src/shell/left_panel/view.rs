@@ -154,6 +154,9 @@ pub struct PanelView {
     tracking_origin: RunOrigin,
     /// How many models were built since the program started (tests read it).
     model_builds: u32,
+    /// How many times the panel was built for a frame (tests read it: a frame that draws the
+    /// panel from GPUI's cache does not count).
+    pub(super) renders: u64,
     tracking_log: Vec<(TrackingPolicy, bool)>,
     tracking_guard: Option<Box<dyn Any>>,
     tracking_task: Option<Task<()>>,
@@ -226,6 +229,7 @@ impl PanelView {
             tracking_due: false,
             tracking_origin: RunOrigin::User,
             model_builds: 0,
+            renders: 0,
             tracking_log: Vec::new(),
             tracking_guard: None,
             tracking_task: None,
@@ -677,6 +681,12 @@ impl PanelView {
     /// opening of the repository builds it again only when the remote names change the groups.
     pub fn model_builds(&self) -> u32 {
         self.model_builds
+    }
+
+    /// How many times the panel was built for a frame since it was made: a frame that draws it
+    /// from GPUI's cache does not count.
+    pub fn renders(&self) -> u64 {
+        self.renders
     }
 
     /// The commit marked as selected.
