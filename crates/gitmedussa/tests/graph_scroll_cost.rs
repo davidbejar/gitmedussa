@@ -7,7 +7,8 @@
 //!
 //! `GITMEDUSSA_SCROLL_WIDTH` and `GITMEDUSSA_SCROLL_HEIGHT` set the window (default 1280 x 800,
 //! the benchmark's), `GITMEDUSSA_SCROLL_FRAMES` the frames measured (default 3000);
-//! `GITMEDUSSA_SCROLL_LEFT_CLOSED` (any value) collapses the left panel to its strip.
+//! `GITMEDUSSA_SCROLL_LEFT_CLOSED` (any value) collapses the left panel to its strip;
+//! `GITMEDUSSA_SCROLL_RIGHT_OPEN` (any value) selects a commit and opens the right panel on it.
 
 mod common;
 
@@ -128,6 +129,20 @@ fn scrolled_frames_of_the_large_repository(cx: &mut TestAppContext) {
     let start = rows / 2;
     graph.update(cx, |g, cx| g.scroll_to_row(start, cx));
     cx.run_until_parked();
+    if std::env::var_os("GITMEDUSSA_SCROLL_RIGHT_OPEN").is_some() {
+        // The details of the first commit in view, in the open right panel, while the graph
+        // scrolls on under them.
+        graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(start, cx));
+        main.update(cx, |m, cx| m.set_right_panel_open(true, cx));
+        for _ in 0..100 {
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        eprintln!(
+            "right panel open: {}",
+            main.read_with(cx, |m, _| m.right_panel_open())
+        );
+    }
     let one = |cx: &mut VisualTestContext, pixels: f32| {
         graph.update(cx, |g, cx| g.scroll_by(pixels, cx));
         cx.run_until_parked();
