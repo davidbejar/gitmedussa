@@ -800,4 +800,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-5-fixes/attempt-1-20261213T000406Z](iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | iteration-5-fixes | 1 | 2026-12-13T00:04:06Z | official | PASS | 200.4 | 61.3 |
 | [iteration-6/attempt-1-20261215T200551Z](iteration-6/attempt-1-20261215T200551Z/summary.md) | iteration-6 | 1 | 2026-12-15T20:05:51Z | official | PASS | 208.5 | 61.4 |
 | [iteration-6/attempt-1-20261216T052439Z](iteration-6/attempt-1-20261216T052439Z/summary.md) | iteration-6 | 1 | 2026-12-16T05:24:39Z | official | PASS | 236.0 | 63.8 |
+| [iteration-6/attempt-1-20261216T062240Z](iteration-6/attempt-1-20261216T062240Z/summary.md) | iteration-6 | 1 | 2026-12-16T06:22:40Z | official | PASS | 226.1 | 63.7 |
 <!-- results-index:end -->
