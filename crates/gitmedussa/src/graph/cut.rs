@@ -1,0 +1,146 @@
+//! Cutting a long branch or tag name in the middle (DES-0159), as pure logic: how many characters
+//! a chip has room for, and the name shortened to that many, keeping its start and its ending.
+//!
+//! Nothing here shapes text. The room is estimated from the chip's width in the same units as
+//! [`super::columns::label_width`] (an average character width plus the chip's chrome), so a name
+//! that `label_width` says fits is never cut.
+
+use super::columns::{CHAR_W, CHIP_CHROME};
+use std::borrow::Cow;
+
+/// The ellipsis that stands for the cut-out middle.
+pub const ELLIPSIS: char = '…';
+
+/// How many characters of a name fit in a chip `chip_width` wide, the ellipsis included. At least
+/// one, so that a chip that is too narrow for any text still shows the ellipsis.
+pub fn chars_fitting(chip_width: f32) -> usize {
+    let _ = (chip_width, CHAR_W, CHIP_CHROME);
+    usize::MAX
+}
+
+/// `name` as it reads in at most `budget` characters (the ellipsis counted; a budget under one is
+/// taken as one). A name that fits is returned as it is, borrowed. A longer one keeps its start
+/// and its ending around one ellipsis; the ending gets the extra character of an odd split. When
+/// the name has a "/" and the room allows, the start is everything up to and including the first
+/// "/", so that `origin/` stays readable.
+pub fn cut_in_the_middle(name: &str, budget: usize) -> Cow<'_, str> {
+    let _ = budget;
+    Cow::Borrowed(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::columns::label_width;
+
+    fn owned(name: &str, budget: usize) -> String {
+        cut_in_the_middle(name, budget).into_owned()
+    }
+
+    #[test]
+    fn a_name_that_fits_is_returned_as_it_is_without_a_copy() {
+        let name = "feature/x";
+        let cut = cut_in_the_middle(name, 9);
+        assert!(matches!(cut, Cow::Borrowed(s) if std::ptr::eq(s, name)));
+        assert!(matches!(cut_in_the_middle(name, 50), Cow::Borrowed(_)));
+        assert!(matches!(cut_in_the_middle("", 3), Cow::Borrowed("")));
+    }
+
+    #[test]
+    fn a_name_one_character_too_long_is_cut() {
+        assert_eq!(owned("abcdefghij", 9), "abcd…ghij");
+        assert_eq!(owned("abcdefghij", 10), "abcdefghij");
+    }
+
+    #[test]
+    fn the_start_up_to_the_first_slash_stays_when_the_room_allows() {
+        assert_eq!(
+            owned("origin/feature/selection-hide-solo", 17),
+            "origin/…hide-solo"
+        );
+        assert_eq!(
+            owned("origin/feature/selection-hide-solo", 24),
+            "origin/…ection-hide-solo"
+        );
+    }
+
+    #[test]
+    fn a_slash_start_that_would_leave_too_little_ending_gives_way_to_an_even_split() {
+        // "origin/" would leave 10 - 1 - 7 = 2 characters of ending.
+        assert_eq!(owned("origin/feature-extra", 10), "orig…extra");
+    }
+
+    #[test]
+    fn a_name_without_a_slash_is_split_evenly_with_the_extra_character_at_the_end() {
+        assert_eq!(owned("abcdefghijkl", 6), "ab…jkl");
+        assert_eq!(owned("abcdefghijkl", 5), "ab…kl");
+    }
+
+    #[test]
+    fn a_very_small_budget_still_gives_an_ellipsis_and_never_goes_over() {
+        assert_eq!(owned("abcdef", 1), "…");
+        assert_eq!(owned("abcdef", 0), "…");
+        assert_eq!(owned("abcdef", 2), "…f");
+        assert_eq!(owned("abcdef", 3), "a…f");
+    }
+
+    #[test]
+    fn it_never_goes_over_the_budget_and_keeps_the_ending() {
+        let names = [
+            "origin/feature/selection-hide-solo",
+            "release/1.0.0-rc.1+build.5",
+            "a/b/c/d/e/f/g/h/i/j/k/l",
+            "no-slash-at-all-in-this-long-name",
+            "trailing/slash/",
+            "/leading-slash-name-that-is-long",
+            "ünïcödé/fëature/sélection-hidé-solo",
+            "日本語のブランチ名/機能/選択を隠す",
+        ];
+        for name in names {
+            let total = name.chars().count();
+            for budget in 0..=total + 2 {
+                let cut = owned(name, budget);
+                let used = cut.chars().count();
+                assert!(
+                    used <= budget.max(1),
+                    "{name} at {budget}: {cut} is {used} characters"
+                );
+                if total > budget.max(1) {
+                    assert!(cut.contains(ELLIPSIS), "{name} at {budget}: {cut}");
+                    if budget >= 2 {
+                        let last = name.chars().last().unwrap();
+                        assert_eq!(cut.chars().last(), Some(last), "{name} at {budget}: {cut}");
+                    }
+                } else {
+                    assert_eq!(cut, name, "{name} at {budget}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_cuts_between_characters_never_inside_one() {
+        assert_eq!(owned("ééééééééé", 5), "éé…éé");
+        assert_eq!(owned("日本語日本語日本語", 4), "日…本語");
+    }
+
+    #[test]
+    fn the_room_grows_with_the_chip_and_is_at_least_one_character() {
+        assert_eq!(chars_fitting(0.), 1);
+        assert_eq!(chars_fitting(20.), 1);
+        assert!(chars_fitting(100.) < chars_fitting(168.));
+        assert!(chars_fitting(168.) >= 20);
+    }
+
+    #[test]
+    fn a_name_the_chip_width_estimate_fits_is_never_cut() {
+        for name in ["main", "feature/offline-sync", "origin/feature/sel", "ééé"] {
+            let width = label_width(name);
+            assert!(
+                chars_fitting(width) >= name.chars().count(),
+                "{name}: {} characters fit in {width}",
+                chars_fitting(width)
+            );
+        }
+    }
+}

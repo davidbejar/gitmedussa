@@ -460,9 +460,9 @@ pub const CHIP_GAP: f32 = 4.;
 pub const MORE_W: f32 = 30.;
 
 /// The average width of a character of a chip's text (11.5 px type), estimated.
-const CHAR_W: f32 = 6.4;
+pub(super) const CHAR_W: f32 = 6.4;
 /// A chip's padding and border.
-const CHIP_CHROME: f32 = 18.;
+pub(super) const CHIP_CHROME: f32 = 18.;
 /// A drawn label is never narrower than this: something of it stays visible.
 const CHIP_MIN: f32 = 20.;
 
