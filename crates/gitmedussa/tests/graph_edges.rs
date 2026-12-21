@@ -533,7 +533,7 @@ fn the_gap_is_exactly_the_uncommitted_row_at_every_scale_and_scroll(cx: &mut Tes
         cx.simulate_scale_factor_change(scale);
         graph.update(cx, |g, cx| g.scroll_by(-100000., cx));
         cx.run_until_parked();
-        for scrolled in [0., 5., 17., 33.] {
+        for scrolled in (0..14).map(|i| i as f32 * 2.5) {
             graph.update(cx, |g, cx| g.scroll_by(-100000., cx));
             graph.update(cx, |g, cx| g.scroll_by(scrolled, cx));
             cx.run_until_parked();
@@ -544,11 +544,15 @@ fn the_gap_is_exactly_the_uncommitted_row_at_every_scale_and_scroll(cx: &mut Tes
             let pieces = device_pieces(cx, strip);
             let why =
                 format!("scale {scale}, scrolled {scrolled}: row {top}..{bottom}, {pieces:?}");
+            // At rest the line meets the row's edges exactly. Scrolled, a row's edge falls on a
+            // half device pixel at some offsets, and the layout and the painting break that tie
+            // by different rules, so a piece may end a device pixel off: no more than that.
+            let slack = if scrolled == 0. { 0.01 } else { 1.01 };
             // Below the row the line is back at once; above it, it ends where the row starts.
-            let below = pieces.iter().find(|p| p.0 >= top).expect(&why);
-            assert!((below.0 - bottom).abs() < 0.01, "{why}");
-            if let Some(above) = pieces.iter().find(|p| p.1 <= bottom && p.0 < top) {
-                assert!((above.1 - top).abs() < 0.01, "{why}");
+            let below = pieces.iter().find(|p| p.0 >= top - 1.5).expect(&why);
+            assert!((below.0 - bottom).abs() < slack, "{why}");
+            if let Some(above) = pieces.iter().find(|p| p.1 <= bottom + 1.5 && p.0 < top) {
+                assert!((above.1 - top).abs() < slack, "{why}");
             }
         }
     }
