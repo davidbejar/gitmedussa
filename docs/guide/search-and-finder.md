@@ -66,7 +66,7 @@ is something to say.
 ## Jump with the finder
 
 <figure markdown="span">
-  ![The finder box over the window with the query "mode", listing a local branch, a remote branch and two stashes](../assets/screens/finder.png)
+  ![The finder box over the window with the query "mesh", listing under BRANCHES a local and a remote branch and under STASHES one stash](../assets/screens/finder.png)
   <figcaption>The finder: type a few letters to reach a branch or a stash; the same box also finds files, repositories and commands.</figcaption>
 </figure>
 

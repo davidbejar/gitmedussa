@@ -7,8 +7,8 @@ changes the repository.
 ## Hide a branch
 
 <figure markdown="span">
-  ![The branches panel with two branches hidden, shown dimmed with a closed eye, the 2 branches hidden line with its Show all link under the filter box, and the same note in the status bar](../assets/screens/hide-and-solo.png)
-  <figcaption>Two branches hidden: dimmed rows, the Show all link under the filter box, and a note in the status bar.</figcaption>
+  ![The window with two branches hidden: in the branches panel their rows are dimmed and end in a closed eye, the line 2 branches hidden with its Show all link stands under the filter box, and the status bar reads 579 of 588 commits loaded and 2 branches hidden](../assets/screens/hide-and-solo.png)
+  <figcaption>Two branches hidden: dimmed rows with a closed eye, the Show all link under the filter box, and in the status bar the commits shown of the commits loaded (579 of 588) and the count of hidden branches.</figcaption>
 </figure>
 
 Any of these hides a local or remote branch:
@@ -30,12 +30,10 @@ Any of these hides a local or remote branch:
   viewfinder stand after the chips; their tooltip says **This commit has no branch**, and clicking
   them does nothing.
 
-<!-- PENDING PICTURE: take `details-no-branch` with tools/screenshots/capture.py, then remove this comment mark so that the figure shows (a missing file would break the site's strict build).
 <figure markdown="span">
-  ![The details panel of a commit that no branch points at: under the message, a dimmed eye and a dimmed viewfinder stand where the label chips would be](../assets/screens/details-no-branch.png)
+  ![The details panel of a commit that no branch points at: under the message, with no label chip, a dimmed eye and a dimmed viewfinder stand alone](../assets/screens/details-no-branch.png)
   <figcaption>A commit with no branch: the eye and the viewfinder are dimmed, and clicking them does nothing.</figcaption>
 </figure>
--->
 
 ## Solo a branch
 
@@ -52,12 +50,10 @@ You do not have to find the branch's own row or chip first. Right-click a commit
 for the branches that point at that commit. Local branches and remote branches are both listed;
 tags, `HEAD` and stashes are not. The right-click does not change what is selected.
 
-<!-- PENDING PICTURE: take `row-menu` with tools/screenshots/capture.py, then remove this comment mark so that the figure shows (a missing file would break the site's strict build).
 <figure markdown="span">
-  ![The menu of a commit with two branches: Hide and Solo for the first branch, a line, Hide and Solo for the second, a line, and Show all](../assets/screens/row-menu.png)
+  ![The menu of a commit with two branches, opened over its row in the graph: Hide and Solo for fix/stale-badge-timezone, a line, Hide and Solo for origin/fix/stale-badge-timezone, a line, and Show all greyed out](../assets/screens/row-menu.png)
   <figcaption>A commit with two branches: Hide and Solo for each, then Show all.</figcaption>
 </figure>
--->
 
 The menu has one of three shapes:
 
@@ -69,19 +65,15 @@ The menu has one of three shapes:
 - **No branch.** The menu still opens, so that you can see why there is nothing to hide. **Hide** and
   **Solo** are greyed out and a line says **This commit has no branch**.
 
-<!-- PENDING PICTURE: take `row-menu-submenu` with tools/screenshots/capture.py, then remove this comment mark so that the figure shows (a missing file would break the site's strict build).
 <figure markdown="span">
-  ![The menu of a commit with five branches: one line for each branch, and beside the second line a small menu with Hide and Solo](../assets/screens/row-menu-submenu.png)
+  ![The menu of a commit with five branches: one line for each branch, each with an arrow at its right end, a long remote name cut in the middle, and beside the second line, release/2.5, a small menu with Hide and Solo](../assets/screens/row-menu-submenu.png)
   <figcaption>A commit with five branches: one line for each, and its small menu beside it.</figcaption>
 </figure>
--->
 
-<!-- PENDING PICTURE: take `row-menu-no-branch` with tools/screenshots/capture.py, then remove this comment mark so that the figure shows (a missing file would break the site's strict build).
 <figure markdown="span">
-  ![The menu of a commit with no branch: Hide and Solo greyed out, the line This commit has no branch, and Show all](../assets/screens/row-menu-no-branch.png)
+  ![The menu of a commit with no branch: Hide and Solo greyed out, the line This commit has no branch, a line, and Show all greyed out](../assets/screens/row-menu-no-branch.png)
   <figcaption>A commit with no branch: nothing to hide, and the menu says so.</figcaption>
 </figure>
--->
 
 In every shape the last line is **Show all**, set apart from the rest. It works only while a branch
 is hidden, and is greyed out otherwise. A branch name longer than 40 characters is cut in the middle

@@ -154,7 +154,7 @@ The toolbar and the status bar always name the branch you are on.
 ## The "Uncommitted changes" row and its snake head
 
 <figure markdown="span">
-  ![The Uncommitted changes row at the top of the graph, marked with a snake head, and its three lists in the details panel](../assets/screens/uncommitted.png)
+  ![The Uncommitted changes row at the top of the graph, selected, with its WIP mark and the counts of staged, unstaged and untracked files (its snake head is outside the narrow graph column), and the three lists in the details panel](../assets/screens/uncommitted.png)
   <figcaption>Work you have not committed yet sits on top of the commit it is based on.</figcaption>
 </figure>
 
@@ -216,7 +216,7 @@ the right to see them.
 ### The one-column graph beside a diff
 
 <figure markdown="span">
-  ![A split diff open beside the one-column graph, whose edge has been dragged out so that the labels column shows the branch chips to the left of the lanes](../assets/screens/one-column-labels.png)
+  ![A split diff open beside the one-column graph, whose edge has been dragged out so that the labels column shows the branch chips, some cut in the middle, to the left of the lanes; at the top of the lanes the head of the Uncommitted changes lane and, beside its dashed tail, the three stash heads](../assets/screens/one-column-labels.png)
   <figcaption>The one-column graph beside a diff, with its edge dragged out to show the labels column.</figcaption>
 </figure>
 
