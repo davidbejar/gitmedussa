@@ -853,11 +853,15 @@ fn message_card(shown: &Shown, derived: &Derived) -> impl IntoElement {
         }))
 }
 
-/// What the dimmed icons of a commit with no branch say.
+/// The words that open the row of a commit with no branch (DES-0158, decision of 2026-12-21).
+pub(super) const NO_BRANCH_TEXT: &str = "No branch";
+
+/// What the words and the dimmed icons of a commit with no branch say.
 pub(super) const NO_BRANCH_TIP: &str = "This commit has no branch";
 
-/// The eye and the viewfinder of a commit that no branch reaches: the disabled Hide and Solo
-/// controls. They have the size of a chip's icons and the space a chip puts between them (4
+/// The words "No branch" in muted text at the row's left edge (no box: a statement, not a
+/// label), then the eye and the viewfinder of a commit that no branch reaches: the disabled Hide
+/// and Solo controls. The words never wrap and have the tooltip too. The icons have the size of a chip's icons and the space a chip puts between them (4
 /// points), in a row of the chip's height, so they sit where a chip's icons would. They are
 /// dimmed as every disabled control of the product is ([`dimmed`], `theme::DISABLED_OPACITY`),
 /// and have a tooltip, no click handler, no hover and no pointer, so they do nothing. The size,
@@ -883,6 +887,18 @@ fn no_branch_icons() -> AnyElement {
         .items_center()
         .gap(px(4.))
         .h(px(24.))
+        .child(
+            div()
+                .id("details-no-branch-text")
+                .debug_selector(|| "details-no-branch-text".into())
+                .flex_none()
+                .whitespace_nowrap()
+                .mr(px(4.))
+                .text_size(px(11.5))
+                .text_color(theme::muted())
+                .tooltip(text_tip(NO_BRANCH_TIP.into()))
+                .child(NO_BRANCH_TEXT),
+        )
         .child(one("details-no-branch-hide", Icon::Eye))
         .child(one("details-no-branch-solo", Icon::Solo))
         .into_any_element()
