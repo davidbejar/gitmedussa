@@ -5,7 +5,7 @@
 //! [`super::columns::label_width`] (an average character width plus the chip's chrome), so a name
 //! that `label_width` says fits is never cut.
 
-use super::columns::{CHAR_W, CHIP_CHROME};
+use super::columns::{CHAR_W, CHAR_W_BOLD, CHIP_CHROME};
 use std::borrow::Cow;
 
 /// The ellipsis that stands for the cut-out middle.
@@ -15,11 +15,13 @@ pub const ELLIPSIS: char = '…';
 /// less, the name is split evenly instead.
 const SLASH_ENDING_MIN: usize = 6;
 
-/// How many characters of a name fit in a chip `chip_width` wide, the ellipsis included. At least
-/// one, so that a chip that is too narrow for any text still shows the ellipsis.
-pub fn chars_fitting(chip_width: f32) -> usize {
+/// How many characters of a name fit in a chip `chip_width` wide, the ellipsis included, in the
+/// bold weight when `bold`. At least one, so that a chip that is too narrow for any text still
+/// shows the ellipsis.
+pub fn chars_fitting(chip_width: f32, bold: bool) -> usize {
+    let char_w = if bold { CHAR_W_BOLD } else { CHAR_W };
     // The small addition keeps `label_width`'s own result from rounding down a character.
-    let room = ((chip_width - CHIP_CHROME) / CHAR_W + 1e-3).floor();
+    let room = ((chip_width - CHIP_CHROME) / char_w + 1e-3).floor();
     if room >= 1. {
         room as usize
     } else {
@@ -63,7 +65,7 @@ pub fn cut_in_the_middle(name: &str, budget: usize) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::columns::label_width;
+    use crate::graph::columns::{label_width, label_width_in};
 
     fn owned(name: &str, budget: usize) -> String {
         cut_in_the_middle(name, budget).into_owned()
@@ -158,21 +160,39 @@ mod tests {
 
     #[test]
     fn the_room_grows_with_the_chip_and_is_at_least_one_character() {
-        assert_eq!(chars_fitting(0.), 1);
-        assert_eq!(chars_fitting(20.), 1);
-        assert!(chars_fitting(100.) < chars_fitting(168.));
-        assert!(chars_fitting(168.) >= 20);
+        assert_eq!(chars_fitting(0., false), 1);
+        assert_eq!(chars_fitting(20., false), 1);
+        assert_eq!(chars_fitting(20., true), 1);
+        assert!(chars_fitting(100., false) < chars_fitting(168., false));
+        assert!(chars_fitting(168., false) >= 20);
+    }
+
+    #[test]
+    fn a_bold_chip_has_room_for_fewer_characters_than_a_regular_one() {
+        // Bold letters are wider: measured on the Mac's system font, a name that fills a regular
+        // chip overflows a bold one by up to 8 % (see DES-0159).
+        for width in [60., 84., 100., 120., 168.] {
+            assert!(
+                chars_fitting(width, true) < chars_fitting(width, false),
+                "{width}"
+            );
+        }
+        assert_eq!(chars_fitting(168., false), 23);
+        assert_eq!(chars_fitting(168., true), 20);
     }
 
     #[test]
     fn a_name_the_chip_width_estimate_fits_is_never_cut() {
         for name in ["main", "feature/offline-sync", "origin/feature/sel", "ééé"] {
-            let width = label_width(name);
-            assert!(
-                chars_fitting(width) >= name.chars().count(),
-                "{name}: {} characters fit in {width}",
-                chars_fitting(width)
-            );
+            for bold in [false, true] {
+                let width = label_width_in(name, bold);
+                assert!(
+                    chars_fitting(width, bold) >= name.chars().count(),
+                    "{name} (bold {bold}): {} characters fit in {width}",
+                    chars_fitting(width, bold)
+                );
+            }
+            assert_eq!(label_width(name), label_width_in(name, false));
         }
     }
 }

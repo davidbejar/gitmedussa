@@ -6,7 +6,7 @@
 //! them). The date is rebuilt when the minute changes; the labels are dropped with
 //! [`TextCache::clear`] when refs are set again.
 
-use super::columns::label_width;
+use super::columns::label_width_in;
 use super::cut::{chars_fitting, cut_in_the_middle};
 use super::text::{author_label, avatar_color, initials, relative_date};
 use gitmedussa_core::{CommitView, GitRef, RefKind, RowIndex};
@@ -44,6 +44,11 @@ impl PartialEq for CutMemo {
 }
 
 impl LabelText {
+    /// Whether the chip is drawn filled and in bold: the checked-out branch and `HEAD`.
+    pub fn is_filled(&self) -> bool {
+        self.checked_out || self.kind == RefKind::Head
+    }
+
     /// The number of characters the last cut was made for, if one was made.
     #[cfg(test)]
     pub(crate) fn cut_budget(&self) -> Option<usize> {
@@ -56,7 +61,7 @@ impl LabelText {
     /// number of characters the chip has room for and then handed out again, so a frame drawn
     /// again at the same width builds nothing.
     pub fn shown(&self, chip_width: f32) -> SharedString {
-        let budget = chars_fitting(chip_width);
+        let budget = chars_fitting(chip_width, self.is_filled());
         if self.chars <= budget {
             return self.name.clone();
         }
@@ -118,7 +123,10 @@ impl RowText {
                 name: SharedString::from(label.name.clone()),
                 kind: label.kind,
                 checked_out: label.is_checked_out,
-                width: label_width(&label.name),
+                width: label_width_in(
+                    &label.name,
+                    label.is_checked_out || label.kind == RefKind::Head,
+                ),
                 chars: label.name.chars().count(),
                 cut: CutMemo::default(),
             })
@@ -202,6 +210,7 @@ impl TextCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::columns::label_width;
     use gitmedussa_core::ObjectId;
 
     const NOW: i64 = 1_800_000_000;
@@ -314,7 +323,9 @@ mod tests {
         assert_eq!(&*text.labels[1].name, "feature/x");
         assert_eq!(text.labels[1].kind, RefKind::LocalBranch);
         assert_eq!(text.label_widths.len(), 2);
-        assert_eq!(text.label_widths[0], label_width("main"));
+        // "main" is the checked-out branch: a bold chip, sized for wider letters.
+        assert_eq!(text.label_widths[0], label_width_in("main", true));
+        assert!(text.label_widths[0] > label_width("main"));
         assert_eq!(text.labels[1].width, label_width("feature/x"));
     }
 
@@ -367,6 +378,31 @@ mod tests {
         let wider = label.shown(32. * 6.4 + 18.);
         assert_eq!(wider.chars().count(), 32);
         assert_eq!(&*label.shown(width), &*first);
+    }
+
+    #[test]
+    fn the_chip_of_the_checked_out_branch_is_bold_and_is_cut_for_wider_letters() {
+        let name = "origin/feature/selection-hide-solo";
+        let plain = RowText::build(&commit(&[], "x"), &[branch(name, false)], NOW);
+        let current = RowText::build(&commit(&[], "x"), &[branch(name, true)], NOW);
+        let head = RowText::build(
+            &commit(&[], "x"),
+            &[GitRef {
+                kind: RefKind::Head,
+                name: "HEAD".into(),
+                target: id(0xab),
+                is_checked_out: false,
+            }],
+            NOW,
+        );
+        assert!(!plain.labels[0].is_filled());
+        assert!(current.labels[0].is_filled());
+        assert!(head.labels[0].is_filled());
+        // The same chip width: a bold chip shows fewer characters, but still start and ending.
+        let (a, b) = (plain.labels[0].shown(168.), current.labels[0].shown(168.));
+        assert_eq!(a.chars().count(), 23);
+        assert_eq!(b.chars().count(), 20);
+        assert!(b.starts_with("origin/…") && b.ends_with("hide-solo"), "{b}");
     }
 
     #[test]
