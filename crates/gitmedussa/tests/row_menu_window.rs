@@ -8,8 +8,8 @@ mod worker;
 use gitmedussa::{RowMenuRequested, Session};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
 use gpui::{
-    point, px, size, Modifiers, MouseButton, Point, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext,
+    point, px, size, Focusable, Modifiers, MouseButton, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -479,4 +479,25 @@ fn the_right_click_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
             "the keyboard goes back to the file list, not to the graph"
         )
     });
+}
+
+/// A right press that opens no menu (the uncommitted row, the space below the last row) does
+/// what it did before the row menu: the graph takes the keyboard, as on any press.
+#[gpui::test]
+fn a_right_press_that_opens_no_menu_still_gives_the_graph_the_keyboard(cx: &mut TestAppContext) {
+    let mut o = open_events(cx, events(12, true));
+    click(o.cx, "graph-row-3");
+    let files = o.rig.panel.read_with(o.cx, |p, _| p.files_focus().clone());
+    let graph = o.rig.graph.read_with(o.cx, |g, cx| g.focus_handle(cx));
+    for at in [
+        center(o.cx, "wip-row".into()),
+        o.cx.debug_bounds("graph-list").unwrap().bottom_left() + point(px(200.), px(-4.)),
+    ] {
+        o.cx.update(|window, app| window.focus(&files, app));
+        o.cx.run_until_parked();
+        right_click(o.cx, at);
+        assert_eq!(words(&mut o), None);
+        o.cx.update(|window, _| assert!(graph.is_focused(window), "at {at:?}"));
+    }
+    assert_eq!(o.asked.get(), 0);
 }
