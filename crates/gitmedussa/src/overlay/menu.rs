@@ -41,18 +41,26 @@ impl MenuItem {
 
     /// A note: a line of plain muted text that is not an item (see [`MenuItem::note`]).
     pub fn note(text: impl Into<SharedString>) -> MenuItem {
-        todo!("{}", text.into())
+        MenuItem {
+            note: true,
+            ..MenuItem::new(text).enabled(false)
+        }
     }
 
     /// The same item, with `children` as its submenu.
-    pub fn submenu(self, children: Vec<MenuItem>) -> MenuItem {
-        let _ = children;
+    pub fn submenu(mut self, children: Vec<MenuItem>) -> MenuItem {
+        self.children = children;
         self
     }
 
     /// True when the item has a submenu.
     pub fn has_submenu(&self) -> bool {
-        false
+        !self.children.is_empty()
+    }
+
+    /// True when the item can show its submenu: it has one and is enabled.
+    fn opens(&self) -> bool {
+        self.enabled && self.has_submenu()
     }
 
     /// The same item, with a separator line above it.
@@ -104,68 +112,114 @@ impl MenuState {
 
     /// The item whose submenu is shown, if any.
     pub fn submenu(&self) -> Option<usize> {
-        None
+        self.shown
     }
 
     /// The items of the shown submenu; empty when none is shown.
     pub fn children(&self) -> &[MenuItem] {
-        &[]
+        self.shown
+            .map_or(&[][..], |item| self.items[item].children.as_slice())
     }
 
     /// The highlighted item of the shown submenu, if any.
     pub fn child_highlighted(&self) -> Option<usize> {
-        None
+        self.child_highlighted
     }
 
     /// True when the keys act in the shown submenu.
     pub fn in_submenu(&self) -> bool {
-        false
+        self.in_submenu
     }
 
     /// The pointer rested on item `item` (`Some`) or on a line without a submenu (`None`):
     /// shows that item's submenu, highlighted, or closes the shown one. An item without a
     /// submenu, or a disabled one, closes it too. True when something changed.
     pub fn show_submenu(&mut self, item: Option<usize>) -> bool {
-        let _ = item;
-        false
+        let item = item.filter(|&index| self.items.get(index).is_some_and(MenuItem::opens));
+        if item == self.shown {
+            return false;
+        }
+        self.close_submenu();
+        if let Some(index) = item {
+            self.highlighted = Some(index);
+            self.shown = Some(index);
+        }
+        true
+    }
+
+    /// Hides the shown submenu, if any, and gives the keys back to the top level.
+    fn close_submenu(&mut self) {
+        self.shown = None;
+        self.child_highlighted = None;
+        self.in_submenu = false;
     }
 
     /// Right arrow, or Enter on an item with a submenu: shows the highlighted item's submenu and
     /// takes the keys into it, on its first enabled item. True when something changed.
     pub fn enter_submenu(&mut self) -> bool {
-        false
+        let Some(index) = self.highlighted else {
+            return false;
+        };
+        if self.in_submenu || !self.items[index].opens() {
+            return false;
+        }
+        self.shown = Some(index);
+        self.in_submenu = true;
+        self.child_highlighted = step(self.children(), None, true);
+        true
     }
 
     /// Left arrow, or Escape while a submenu is shown: closes it and gives the keys back to the
     /// top level, where its item stays highlighted. True when a submenu was shown.
     pub fn leave_submenu(&mut self) -> bool {
-        false
+        if self.shown.is_none() {
+            return false;
+        }
+        self.close_submenu();
+        true
     }
 
     /// The pointer is on item `child` of the shown submenu: highlights it when it is enabled, and
     /// the keys go into the submenu. True when something changed.
     pub fn highlight_child(&mut self, child: usize) -> bool {
-        let _ = child;
-        false
+        if !self.children().get(child).is_some_and(|item| item.enabled)
+            || (self.in_submenu && self.child_highlighted == Some(child))
+        {
+            return false;
+        }
+        self.highlighted = self.shown;
+        self.child_highlighted = Some(child);
+        self.in_submenu = true;
+        true
     }
 
     /// Takes the highlight off item `child` of the shown submenu. True when it changed.
     pub fn unhighlight_child(&mut self, child: usize) -> bool {
-        let _ = child;
-        false
+        if self.child_highlighted != Some(child) {
+            return false;
+        }
+        self.child_highlighted = None;
+        true
     }
 
     /// The submenu item Enter would choose, as (item, child): the highlighted one, while the keys
     /// are in the submenu.
     pub fn chosen_child(&self) -> Option<(usize, usize)> {
-        None
+        if !self.in_submenu {
+            return None;
+        }
+        self.child_highlighted
+            .and_then(|child| self.choose_child(child))
     }
 
     /// (item, `child`) when `child` of the shown submenu exists and is enabled: what a click on
     /// it chooses.
     pub fn choose_child(&self, child: usize) -> Option<(usize, usize)> {
-        let _ = child;
-        None
+        let item = self.shown?;
+        self.children()
+            .get(child)
+            .is_some_and(|line| line.enabled)
+            .then_some((item, child))
     }
 
     /// The items, in order.
@@ -179,19 +233,23 @@ impl MenuState {
     }
 
     /// Highlights `index` when that item exists and is enabled. True when the highlight changed.
+    /// The keys come back to the top level if they were in the submenu.
     pub fn highlight(&mut self, index: usize) -> bool {
         if !self.items.get(index).is_some_and(|item| item.enabled)
-            || self.highlighted == Some(index)
+            || (self.highlighted == Some(index) && !self.in_submenu)
         {
             return false;
         }
         self.highlighted = Some(index);
+        self.child_highlighted = None;
+        self.in_submenu = false;
         true
     }
 
     /// Takes the highlight off `index` when it is the highlighted item. True when it changed.
+    /// The item whose submenu is shown keeps it: the pointer leaves it on its way to the submenu.
     pub fn unhighlight(&mut self, index: usize) -> bool {
-        if self.highlighted != Some(index) {
+        if self.highlighted != Some(index) || self.shown == Some(index) {
             return false;
         }
         self.highlighted = None;
@@ -199,53 +257,70 @@ impl MenuState {
     }
 
     /// Moves the highlight to the next enabled item, past the last to the first. With nothing
-    /// highlighted it goes to the first enabled item.
+    /// highlighted it goes to the first enabled item. It moves in the submenu while the keys are
+    /// in it; on the top level, a move away from the item whose submenu is shown closes it.
     pub fn next(&mut self) {
-        self.step(true);
+        self.walk(true);
     }
 
     /// Moves the highlight to the previous enabled item, past the first to the last. With nothing
-    /// highlighted it goes to the last enabled item.
+    /// highlighted it goes to the last enabled item. The levels as for [`MenuState::next`].
     pub fn previous(&mut self) {
-        self.step(false);
+        self.walk(false);
     }
 
-    /// Walks the ring of items one place at a time, forward or backward, to the first enabled
-    /// one. With nothing highlighted, forward starts before the first item and backward after the
-    /// last, so the walk ends on the first or the last enabled item.
-    fn step(&mut self, forward: bool) {
-        let len = self.items.len();
-        let mut at = match (self.highlighted, forward) {
-            (Some(at), _) => at,
-            (None, true) => len.saturating_sub(1),
-            (None, false) => 0,
-        };
-        for _ in 0..len {
-            at = if forward {
-                (at + 1) % len
-            } else {
-                (at + len - 1) % len
-            };
-            if self.items[at].enabled {
-                self.highlighted = Some(at);
-                return;
+    /// One step of the keys on the level they act on.
+    fn walk(&mut self, forward: bool) {
+        if self.in_submenu {
+            if let Some(at) = step(self.children(), self.child_highlighted, forward) {
+                self.child_highlighted = Some(at);
+            }
+            return;
+        }
+        if let Some(at) = step(&self.items, self.highlighted, forward) {
+            self.highlighted = Some(at);
+            if self.shown != Some(at) {
+                self.close_submenu();
             }
         }
     }
 
-    /// The item Enter would choose: the highlighted one.
+    /// The item Enter would choose: the highlighted one, unless it opens a submenu.
     pub fn chosen(&self) -> Option<usize> {
-        self.highlighted
-            .filter(|&index| self.items.get(index).is_some_and(|item| item.enabled))
+        self.highlighted.and_then(|index| self.choose(index))
     }
 
-    /// `index` when that item exists and is enabled: the item a click on it chooses.
+    /// `index` when that item exists, is enabled and has no submenu: the item a click on it
+    /// chooses.
     pub fn choose(&self, index: usize) -> Option<usize> {
         self.items
             .get(index)
-            .is_some_and(|item| item.enabled)
+            .is_some_and(|item| item.enabled && !item.has_submenu())
             .then_some(index)
     }
+}
+
+/// Walks the ring of `items` one place at a time from `from`, forward or backward, to the first
+/// enabled one. With nothing highlighted, forward starts before the first item and backward after
+/// the last, so the walk ends on the first or the last enabled item. `None` when none is enabled.
+fn step(items: &[MenuItem], from: Option<usize>, forward: bool) -> Option<usize> {
+    let len = items.len();
+    let mut at = match (from, forward) {
+        (Some(at), _) => at,
+        (None, true) => len.saturating_sub(1),
+        (None, false) => 0,
+    };
+    for _ in 0..len {
+        at = if forward {
+            (at + 1) % len
+        } else {
+            (at + len - 1) % len
+        };
+        if items[at].enabled {
+            return Some(at);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
