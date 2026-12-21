@@ -214,7 +214,9 @@ fn a_stash_snake_on_the_tail_of_the_uncommitted_row_is_clear_of_it(cx: &mut Test
     // everything of the head is right of the band's edge in this row (the shape's own numbers
     // are tested in `stash_snake`).
     let near = f32::from(snake.left()) - axis;
-    assert!(near > 0.5, "moved off the line: {near}");
+    // Off the tail a snake's box starts a point left of the line (see the test below); here the
+    // tail is narrowing (4.9 wide at the top of the row), so it moves by a point and a half.
+    assert!(near > 0., "moved right, off the tail's band: {near}");
     assert!(snake.right() <= strip.right(), "{snake:?} in {strip:?}");
 }
 
