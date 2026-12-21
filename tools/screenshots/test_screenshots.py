@@ -339,14 +339,14 @@ class Plans(unittest.TestCase):
         self.assertIn("type " + capture.FINDER_QUERY, finder.setup)
 
     def test_a_right_click_point_comes_from_the_state_of_the_window(self):
-        state = "loaded=true menu=false selected_row=5 row_y=300.0 row_x=148 hidden=0"
-        self.assertEqual(capture.selected_row_point(state, 800.0), (148.0, 300.0))
+        state = "loaded=true menu=false selected_row=5 row_y=300.0 row_x=148 message_x=612.5 hidden=0"
+        self.assertEqual(capture.selected_row_point(state, 800.0), (612.5, 300.0))  # in the message column, not at row_x (a label chip)
         with self.assertRaises(ValueError):
-            capture.selected_row_point("selected_row=-1 row_y=-1 row_x=-1", 800.0)
+            capture.selected_row_point("selected_row=-1 row_y=-1 row_x=-1 message_x=-1", 800.0)
         with self.assertRaises(ValueError):  # too near the bottom for the menu to open below the pointer
-            capture.selected_row_point("selected_row=20 row_y=700 row_x=148", 800.0)
+            capture.selected_row_point("selected_row=20 row_y=700 row_x=148 message_x=600", 800.0)
         with self.assertRaises(ValueError):  # scrolled under the header
-            capture.selected_row_point("selected_row=2 row_y=90 row_x=148", 800.0)
+            capture.selected_row_point("selected_row=2 row_y=90 row_x=148 message_x=600", 800.0)
         self.assertEqual(capture.row_menu_commands(148.0, 300.0),
                          ["mouse move 148.0 300.0", "mouse down 148.0 300.0 right", "mouse up 148.0 300.0 right"])
         x, y = capture.menu_line_point((148.0, 300.0), 1)
@@ -360,7 +360,7 @@ class Plans(unittest.TestCase):
 
             def send(self, command, timeout=60):
                 self.sent.append(command)
-                return "selected_row=7 row_y=260 row_x=150" if command == "state" else "ok"
+                return "selected_row=7 row_y=260 row_x=150 message_x=560" if command == "state" else "ok"
 
         rig, context = Rig(), {"window_h": 800.0}
         with mock.patch.object(capture.time, "sleep"):
@@ -368,10 +368,10 @@ class Plans(unittest.TestCase):
             capture.run_setup_command(rig, "@right-click-selected", {}, context)
             capture.run_setup_command(rig, "@hover-menu-line 1", {}, context)
         self.assertIn("scroll-row 4", rig.sent)
-        down = rig.sent.index("mouse down 150.0 260.0 right")
-        self.assertEqual(rig.sent[down - 1], "mouse move 150.0 260.0")
-        self.assertEqual(rig.sent[down + 1], "mouse up 150.0 260.0 right")
-        self.assertEqual(context["click"], (150.0, 260.0))
+        down = rig.sent.index("mouse down 560.0 260.0 right")
+        self.assertEqual(rig.sent[down - 1], "mouse move 560.0 260.0")
+        self.assertEqual(rig.sent[down + 1], "mouse up 560.0 260.0 right")
+        self.assertEqual(context["click"], (560.0, 260.0))
         self.assertTrue(rig.sent[-1].startswith("mouse move "))
 
     def test_the_filter_box_is_clicked_inside_its_drawn_box(self):

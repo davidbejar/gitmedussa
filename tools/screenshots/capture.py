@@ -437,14 +437,18 @@ def shots():
                     "mouse up {menu_x} {menu_y} right", "mouse move {item_x} {item_y}"], settle=1.0, expect={"menu": "true"},
              note="the pointer position of the file row is a guess (RIGHT_CLICK_OFFSET): look at the first picture and pass --menu-at X,Y"),
         Shot("row-menu", "still", STANDARD_SIZE, "user guide: the right-click menu on a commit row with two branches (flat)",
-             setup=["commit {two}", "@scroll-to-selected", "wait 0.6", "@right-click-selected"], settle=1.0, expect={"menu": "true"},
+             setup=["commit {two}", "@scroll-to-selected", "wait 0.6", "@right-click-selected"], settle=1.0,
+             expect={"menu": "true", "menu_items": flat_row_menu}, post_expect={"menu": "true"},
              note="a commit with two branches, right-clicked: Hide and Solo for each branch in one flat list, then Show all (greyed out while nothing is hidden)"),
         Shot("row-menu-submenu", "still", STANDARD_SIZE, "user guide: the right-click menu on a commit row with five branches (submenus)",
              setup=["commit {five}", "@scroll-to-selected", "wait 0.6", "@right-click-selected", "wait 0.5", "@hover-menu-line 1", "wait 0.6"],
-             settle=1.0, expect={"menu": "true"}, variant="five-branches",
+             settle=1.0, variant="five-branches",
+             expect={"menu": "true", "menu_items": submenu_row_menu, "menu_submenu": "1", "menu_children": lambda v: menu_lines(v)[:2] == ["Hide", "Solo"]},
+             post_expect={"menu": "true", "menu_submenu": "1"},
              note="a commit with five branches, in a copy of the demo repository: one line per branch, the second one's submenu (Hide, Solo) open"),
         Shot("row-menu-no-branch", "still", STANDARD_SIZE, "user guide: the right-click menu on a commit with no branch",
-             setup=["commit {nobranch}", "@scroll-to-selected", "wait 0.6", "@right-click-selected"], settle=1.0, expect={"menu": "true"},
+             setup=["commit {nobranch}", "@scroll-to-selected", "wait 0.6", "@right-click-selected"], settle=1.0,
+             expect={"menu": "true", "menu_items": no_branch_row_menu}, post_expect={"menu": "true"},
              note="a commit that no branch points at: Hide and Solo greyed out, the line This commit has no branch"),
         Shot("details-no-branch", "still", STANDARD_SIZE, "user guide: the details panel of a commit with no branch",
              setup=["commit {nobranch}"], settings={"details.layout": "tree"}, settle=1.5, expect={"details": "true", "files": lambda v: int(v) >= 1},
@@ -723,19 +727,48 @@ def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=No
     return image
 
 
-# The row menu opens with its top left corner at the right-click. Its first line is about 22 points below
-# the click and 16 in, and the lines are 24 points apart (read off the first captures: correct them by
-# looking at `row-menu-submenu`). `@hover-menu-line K` rests the pointer on line K (0 is the first).
-MENU_FIRST_LINE = (40.0, 22.0)
-MENU_LINE_H = 26.0
+# The menu opens with its top left corner at the right-click. Its lines are 28 points high (`ITEM_HEIGHT` in
+# crates/gitmedussa/src/overlay/menu_view.rs) inside 5 points of padding and a 1 point border, so the middle of
+# the first line is 20 points below the click; 40 points in is on its text. Worked out from the code, NOT yet
+# checked on a capture: the state's `menu_submenu` says whether the submenu opened. `@hover-menu-line K` rests
+# the pointer on line K (0 is the first; a line with a separator above it, such as the last one, is a little lower).
+MENU_FIRST_LINE = (40.0, 20.0)
+MENU_LINE_H = 28.0
 MENU_ROOM_BELOW = 220.0  # points under the clicked row that the menu needs inside the window
+
+
+def menu_lines(value):
+    """The lines of `menu_items` or `menu_children` of the rig's `state`: `_` stands for a space, `|` separates lines."""
+    return [] if value in ("", "-") else value.replace("_", " ").split("|")
+
+
+def flat_row_menu(value):
+    """True when `menu_items` is the flat menu of a commit with two branches: Hide and Solo for each (named), then Show all."""
+    lines = menu_lines(value)
+    return (len(lines) == 5 and lines[0].startswith("Hide ") and lines[1].startswith("Solo ")
+            and lines[2].startswith("Hide ") and lines[3].startswith("Solo ") and lines[4] == "Show all")
+
+
+def submenu_row_menu(value):
+    """True when `menu_items` is the menu of a commit with five branches: one line for each and Show all, none of them a Hide or Solo."""
+    lines = menu_lines(value)
+    return len(lines) == 6 and lines[-1] == "Show all" and not any(l.startswith(("Hide", "Solo")) for l in lines)
+
+
+def no_branch_row_menu(value):
+    """True when `menu_items` holds the note of a commit with no branch, between greyed Hide and Solo and Show all."""
+    lines = menu_lines(value)
+    return "This commit has no branch" in lines and lines[-1] == "Show all" and lines[0] == "Hide" and lines[1] == "Solo"
 
 
 def selected_row_point(state_text, window_h):
     """Where to right-click the selected commit row, from the rig's `state` text: (x, y) in window points.
     Raises ValueError when no commit row is selected or the row is not where a menu has room to open."""
     seen = parse_kv(state_text)
-    row, x, y = int(seen.get("selected_row", "-1")), float(seen.get("row_x", "-1")), float(seen.get("row_y", "-1"))
+    # the message column, not the first column: a right-click on a label chip opens that branch's own menu
+    row, x, y = int(seen.get("selected_row", "-1")), float(seen.get("message_x", "-1")), float(seen.get("row_y", "-1"))
+    if row >= 0 and x < 0:
+        raise ValueError("the window reports no message column")
     if row < 0:
         raise ValueError("no commit row is selected")
     if y < 140.0 or y > window_h - MENU_ROOM_BELOW:

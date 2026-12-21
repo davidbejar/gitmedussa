@@ -725,6 +725,54 @@ fn the_state_says_where_the_selected_row_is_drawn(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// `state` says what an open menu holds, so that a picture's script can tell the menu of a commit
+/// row (a line for each branch) from the menu of a label, and see that a submenu is open.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_state_says_what_the_open_menu_holds(cx: &mut TestAppContext) {
+    let folder = repository("menu-state");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let closed = run(cx, window, "state").unwrap();
+    assert!(
+        closed.contains("menu_items=- menu_submenu=-1 menu_children=-"),
+        "{closed}"
+    );
+    assert!(run(cx, window, "row 1").is_ok());
+    assert!(run(cx, window, "scroll-row 0").is_ok());
+    let state = run(cx, window, "state").unwrap();
+    let value = |state: &str, key: &str| -> String {
+        state
+            .split(' ')
+            .find_map(|part| part.strip_prefix(&format!("{key}=")))
+            .unwrap_or_else(|| panic!("{state} has no {key}"))
+            .to_string()
+    };
+    // The point in the message column is off the label chips, so the menu is the row's own.
+    let (x, y) = (value(&state, "message_x"), value(&state, "row_y"));
+    let message_x: f32 = x.parse().unwrap();
+    assert!(message_x > value(&state, "row_x").parse::<f32>().unwrap(), "{state}");
+    for line in [
+        format!("mouse move {x} {y}"),
+        format!("mouse down {x} {y} right"),
+        format!("mouse up {x} {y} right"),
+    ] {
+        assert!(run(cx, window, &line).is_ok(), "{line}");
+    }
+    let open = run(cx, window, "state").unwrap();
+    assert!(open.contains("menu=true"), "{open}");
+    let items = value(&open, "menu_items");
+    assert!(items.ends_with("|Show_all"), "{items}");
+    assert!(items.split('|').count() >= 2, "{items}");
+    assert_eq!(value(&open, "menu_submenu"), "-1", "{open}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The point the rig clicks for a row is on that row as the window draws it (the constants of
 /// `scenes.rs` against the drawn rows), with and without the uncommitted row above the commits.
 #[gpui::test]
