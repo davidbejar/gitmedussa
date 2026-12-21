@@ -195,6 +195,8 @@ impl MainView {
     fn file_menu_event(&mut self, event: MenuEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             MenuEvent::Closed => self.close_file_menu(window, cx),
+            // No menu of this slot has a submenu yet.
+            MenuEvent::ChosenInSubmenu { .. } => self.close_file_menu(window, cx),
             MenuEvent::Chosen(index) => {
                 let open = self
                     .file_menu

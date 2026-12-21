@@ -18,6 +18,7 @@ use gpui::{
     MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Window,
 };
+use std::time::Duration;
 
 /// The mockup's menu: at least this wide.
 const MIN_WIDTH: f32 = 200.;
@@ -62,6 +63,13 @@ pub fn bind_menu_keys(cx: &mut App) {
 pub enum MenuEvent {
     /// The user chose item `n` (an enabled one).
     Chosen(usize),
+    /// The user chose item `child` of the submenu of item `item` (an enabled one).
+    ChosenInSubmenu {
+        /// The item whose submenu it is.
+        item: usize,
+        /// The item chosen in that submenu.
+        child: usize,
+    },
     /// The user closed the menu without choosing: Escape, a press outside, the wheel, or the
     /// window lost the keyboard.
     Closed,
@@ -84,6 +92,10 @@ impl Focusable for ContextMenu {
 }
 
 impl ContextMenu {
+    /// How long the pointer rests on an item before its submenu opens, or before the shown
+    /// submenu closes when the pointer rests on another item.
+    pub const SUBMENU_DELAY: Duration = Duration::from_millis(200);
+
     /// A menu with `items`, whose top left corner is at `position` (window coordinates) unless
     /// the window is too small there: it then opens to the other side of the point.
     pub fn new(

@@ -517,7 +517,11 @@ mod tests {
         state.next();
         assert_eq!(state.child_highlighted(), Some(2), "b is disabled");
         state.next();
-        assert_eq!(state.child_highlighted(), Some(0), "wraps inside the submenu");
+        assert_eq!(
+            state.child_highlighted(),
+            Some(0),
+            "wraps inside the submenu"
+        );
         state.previous();
         assert_eq!(state.child_highlighted(), Some(2));
         assert_eq!(state.highlighted(), Some(1), "the top level did not move");
@@ -537,7 +541,11 @@ mod tests {
         assert_eq!(state.child_highlighted(), None);
         assert_eq!(state.highlighted(), Some(1));
         state.next();
-        assert_eq!(state.highlighted(), Some(2), "the keys walk the top level again");
+        assert_eq!(
+            state.highlighted(),
+            Some(2),
+            "the keys walk the top level again"
+        );
     }
 
     #[test]
@@ -564,7 +572,10 @@ mod tests {
         assert!(state.show_submenu(Some(2)));
         assert_eq!(state.submenu(), Some(2), "the other one is closed");
         assert_eq!(state.children().len(), 1);
-        assert!(state.show_submenu(Some(0)), "item 0 has no submenu: closes it");
+        assert!(
+            state.show_submenu(Some(0)),
+            "item 0 has no submenu: closes it"
+        );
         assert_eq!(state.submenu(), None);
         assert!(state.show_submenu(Some(2)));
         assert!(state.show_submenu(None));
@@ -605,7 +616,10 @@ mod tests {
     fn the_parent_of_the_shown_submenu_keeps_its_highlight_when_the_pointer_leaves_it() {
         let mut state = with_submenus();
         state.show_submenu(Some(1));
-        assert!(!state.unhighlight(1), "the pointer is on its way to the submenu");
+        assert!(
+            !state.unhighlight(1),
+            "the pointer is on its way to the submenu"
+        );
         assert_eq!(state.highlighted(), Some(1));
     }
 
@@ -617,7 +631,11 @@ mod tests {
         assert!(state.highlight(1), "the keys leave the submenu: a change");
         assert!(!state.in_submenu());
         assert_eq!(state.child_highlighted(), None);
-        assert_eq!(state.submenu(), Some(1), "the submenu stays until the pointer rests");
+        assert_eq!(
+            state.submenu(),
+            Some(1),
+            "the submenu stays until the pointer rests"
+        );
     }
 
     #[test]
