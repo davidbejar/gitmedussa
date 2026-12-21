@@ -162,11 +162,14 @@ impl GraphView {
             {
                 return;
             }
-            // The keyboard stays where it is: the menu takes it and gives it back.
-            window.prevent_default();
-            pressed
+            let asked = pressed
                 .update(cx, |this, cx| this.row_menu_at(event.position, rows, cx))
-                .ok();
+                .unwrap_or(false);
+            // The keyboard stays where it is: the menu takes it and gives it back. A press that
+            // opens no menu focuses the graph, as any press does.
+            if asked {
+                window.prevent_default();
+            }
         });
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {

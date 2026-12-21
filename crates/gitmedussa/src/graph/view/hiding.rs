@@ -135,15 +135,15 @@ impl GraphView {
     /// menu of Hide and Solo for the branches at that commit (DES-0157), hidden ones included.
     /// Nothing on the uncommitted-changes row, on a stash row, outside the rows, and while the
     /// rows are frozen by a rebuild (their refs may not be known yet). The row is found from
-    /// geometry, and the branches are looked up only now.
+    /// geometry, and the branches are looked up only now. True when it asked for the menu.
     pub(super) fn row_menu_at(
         &mut self,
         position: gpui::Point<gpui::Pixels>,
         drawn_rows: usize,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if self.frozen.is_some() {
-            return;
+            return false;
         }
         let (area, contents) = {
             let list = self.scroll.0.borrow();
@@ -155,29 +155,29 @@ impl GraphView {
         let local = position - area.origin;
         let (x, y) = (f32::from(local.x), f32::from(local.y));
         if !(0.0..f32::from(area.size.width)).contains(&x) || y >= f32::from(area.size.height) {
-            return;
+            return false;
         }
         // From the frame the press was on: its rows, and the height the list measured them at.
         let Some(index) = row_under(y, self.scroll_top(), contents, drawn_rows) else {
-            return;
+            return false;
         };
         if index >= self.list_len() {
-            return;
+            return false;
         }
         let Item::Commit(row) = self.list_map().item(index) else {
-            return;
+            return false;
         };
         let Some(session) = self.session.as_mut() else {
-            return;
+            return false;
         };
         let (store, _) = session.parts();
         let Some(id) = store.commit(row).map(|commit| commit.id) else {
-            return;
+            return false;
         };
         let is_stash = row_text(&None, &mut self.texts, &store, row, unix_now())
             .is_some_and(|text| text.is_stash);
         if is_stash {
-            return;
+            return false;
         }
         let branches = self
             .refs()
@@ -187,6 +187,7 @@ impl GraphView {
             .collect();
         self.hover_clear(true, cx);
         cx.emit(crate::shell::branch_visibility::RowMenuRequested { position, branches });
+        true
     }
 
     /// Shows the branch `branch` again. True when it was hidden.
