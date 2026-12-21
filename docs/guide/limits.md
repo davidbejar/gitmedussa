@@ -125,9 +125,9 @@ Known issues in 0.6.0, the ones you are most likely to meet first:
 - In a repository that uses Git's newer "reftable" format, a cherry-pick or revert of a single
   commit that stopped shows no "in progress" notice.
 - In the wide layout, a column line is drawn through the summary text of the "Uncommitted changes"
-  row. New in 0.6.0; it is to be fixed in 0.6.1 or 0.7.0.
+  row. New in 0.6.0; it is to be fixed in 0.6.1.
 - On a branch that is hidden, the closed-eye icon on its row in the branches panel is faint and
-  easy to miss. New in 0.6.0; it is to be fixed in 0.6.1 or 0.7.0.
+  easy to miss. New in 0.6.0; it is to be fixed in 0.6.1.
 - Scrolling a very large history has a slightly larger share of slow frames than in 0.5.1 at the
   default window size. This was seen in one measurement and not proven on the real window; see
   [Frame timing](../project/iterations/iteration-6.md#frame-timing).

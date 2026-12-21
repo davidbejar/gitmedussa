@@ -240,9 +240,17 @@ Also on 2026-12-16, after the report:
 - The left panel cache may be tried, and dropped if there is no relevant improvement ("we can give it a try and drop it if there's no relevant improvement"). Tried, measured and dropped by that rule: see "The left panel cache".
 - Accepting the frame-timing drop is OK.
 - The panel defaults are not moved back (210 and 330 points stay).
-- The two faults new in 0.6.0 that were seen on the real window (the column line through the summary of the "Uncommitted changes" row in the wide layout, and the faint closed-eye icon on hidden rows of the branches panel; see "Seen on the real window"): "fix them in 0.6.1 or 0.7.0" (2026-12-16). Which of the two versions is not decided.
+- The two faults new in 0.6.0 that were seen on the real window (the column line through the summary of the "Uncommitted changes" row in the wide layout, and the faint closed-eye icon on hidden rows of the branches panel; see "Seen on the real window"): "fix them in 0.6.1 or 0.7.0" (2026-12-16). On 2026-12-21 the maintainer settled it: both are fixed in 0.6.1.
 
 After the release, the version mentions that had been left at 0.5.1 (the README's "current version" and figures, `docs/guide/install.md`, the Windows paragraph and "Known issues" of `docs/guide/limits.md`, and the roadmap's statement of the current version) were updated to 0.6.0 in the documentation change `docs/0.6.0-version-mentions`.
+
+### Decided on 2026-12-21: fix round 0.6.1
+
+On 2026-12-21 the maintainer decided the scope of the fix round of this iteration, version 0.6.1. It is decided and **not started**. The full list is on the page [Fix round 0.6.1](fix-round-0-6-1.md) and in [ADR-0130](../../decisions/adr/0130-fix-round-0-6-1-and-its-scope.md). In short:
+
+- Moved into 0.6.1: the status bar's commit count while branches are hidden (shown of total, [DES-0160](../../decisions/design/0160-status-bar-count-shown-of-total.md)); measuring the scroll figures with several launches per run, with the median ([ADR-0131](../../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)); the fault (c), the older faults (d) and (e) above, and the two tool findings (the rig's `narrow-edge` command, and a short, bounded look at the `screenshot_scenes` failure in release builds); and the retake of the guide pictures.
+- Not investigated unless it is seen again: the idle memory that is about 2.5 MB higher.
+- **The other open questions and assumptions listed in this outcome move to the interview of iteration 7 (version 0.7.0).** None of them is answered yet.
 
 ### Code written under the standing exception
 
