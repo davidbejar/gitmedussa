@@ -499,7 +499,7 @@ impl GraphView {
                     .gap(px(4.))
                     .py(px(1.))
                     .children(target.text.labels.iter().enumerate().map(|(i, label)| {
-                        chip(label, label.width, lane)
+                        chip(label, label.name.clone(), label.width, lane)
                             .debug_selector(move || format!("graph-tip-label-{i}"))
                     }))
                     .into_any_element(),

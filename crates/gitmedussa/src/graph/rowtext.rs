@@ -44,6 +44,12 @@ impl PartialEq for CutMemo {
 }
 
 impl LabelText {
+    /// The number of characters the last cut was made for, if one was made.
+    #[cfg(test)]
+    pub(crate) fn cut_budget(&self) -> Option<usize> {
+        self.cut.0.borrow().as_ref().map(|(budget, _)| *budget)
+    }
+
     /// The text a chip `chip_width` wide draws: the whole name when it fits, else the name cut in
     /// the middle (DES-0159). The width is only estimated (no text is shaped, see
     /// [`chars_fitting`]). A name that fits is the name itself; a cut one is built once for each
