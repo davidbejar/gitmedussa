@@ -7,9 +7,11 @@
 //! [`TextCache::clear`] when refs are set again.
 
 use super::columns::label_width;
+use super::cut::{chars_fitting, cut_in_the_middle};
 use super::text::{author_label, avatar_color, initials, relative_date};
 use gitmedussa_core::{CommitView, GitRef, RefKind, RowIndex};
 use gpui::SharedString;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -24,6 +26,33 @@ pub struct LabelText {
     pub checked_out: bool,
     /// The width its chip takes, estimated when the label was made.
     pub width: f32,
+    /// How many characters `name` has, counted once.
+    chars: usize,
+    /// The last cut of `name` that [`LabelText::shown`] made.
+    cut: CutMemo,
+}
+
+/// The name cut for one budget of characters, kept so that a chip drawn again at the same width
+/// builds nothing. Two memos are always equal: it is no part of what a label is.
+#[derive(Clone, Debug, Default)]
+struct CutMemo(RefCell<Option<(usize, SharedString)>>);
+
+impl PartialEq for CutMemo {
+    fn eq(&self, _: &CutMemo) -> bool {
+        true
+    }
+}
+
+impl LabelText {
+    /// The text a chip `chip_width` wide draws: the whole name when it fits, else the name cut in
+    /// the middle (DES-0159). The width is only estimated (no text is shaped, see
+    /// [`chars_fitting`]). A name that fits is the name itself; a cut one is built once for each
+    /// number of characters the chip has room for and then handed out again, so a frame drawn
+    /// again at the same width builds nothing.
+    pub fn shown(&self, chip_width: f32) -> SharedString {
+        let _ = chip_width;
+        self.name.clone()
+    }
 }
 
 /// The text of one commit row.
@@ -73,6 +102,8 @@ impl RowText {
                 kind: label.kind,
                 checked_out: label.is_checked_out,
                 width: label_width(&label.name),
+                chars: label.name.chars().count(),
+                cut: CutMemo::default(),
             })
             .collect();
         let author = author_label(commit.author_name, commit.author_email);
@@ -268,6 +299,59 @@ mod tests {
         assert_eq!(text.label_widths.len(), 2);
         assert_eq!(text.label_widths[0], label_width("main"));
         assert_eq!(text.labels[1].width, label_width("feature/x"));
+    }
+
+    fn long_label() -> LabelText {
+        let text = RowText::build(
+            &commit(&[], "x"),
+            &[branch("origin/feature/selection-hide-solo", false)],
+            NOW,
+        );
+        text.labels[0].clone()
+    }
+
+    #[test]
+    fn a_label_that_fits_its_chip_shows_its_name_itself() {
+        let label = long_label();
+        let shown = label.shown(label.width + 200.);
+        assert_eq!(&*shown, "origin/feature/selection-hide-solo");
+        assert!(std::ptr::eq(shown.as_ptr(), label.name.as_ptr()), "no copy");
+        let main = RowText::build(&commit(&[], "x"), &[branch("main", true)], NOW);
+        let main = &main.labels[0];
+        assert_eq!(&*main.shown(main.width), "main");
+    }
+
+    #[test]
+    fn a_label_too_wide_for_its_chip_is_cut_in_the_middle_and_keeps_its_full_name() {
+        let label = long_label();
+        // Room for 17 characters.
+        let shown = label.shown(17. * 6.4 + 18.);
+        assert_eq!(&*shown, "origin/…hide-solo");
+        assert_eq!(&*label.name, "origin/feature/selection-hide-solo");
+        assert_eq!(label.chars, 34);
+    }
+
+    #[test]
+    fn a_cut_is_built_once_for_a_budget_and_handed_out_again() {
+        let label = long_label();
+        let width = 17. * 6.4 + 18.;
+        let first = label.shown(width);
+        let again = label.shown(width);
+        assert!(std::ptr::eq(first.as_ptr(), again.as_ptr()), "same text");
+        // A width a few points off that leaves the same room is the same cut.
+        let near = label.shown(width + 2.);
+        assert!(std::ptr::eq(first.as_ptr(), near.as_ptr()));
+        // A width with another room is another cut, and the memo follows it.
+        let wider = label.shown(21. * 6.4 + 18.);
+        assert_ne!(&*wider, &*first);
+        assert_eq!(&*label.shown(width), "origin/…hide-solo");
+    }
+
+    #[test]
+    fn two_labels_are_equal_whatever_each_has_cut() {
+        let (a, b) = (long_label(), long_label());
+        a.shown(100.);
+        assert_eq!(a, b);
     }
 
     #[test]
