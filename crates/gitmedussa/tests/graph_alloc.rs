@@ -171,6 +171,33 @@ fn one_redraw(cx: &mut TestAppContext, window_size: (f32, f32), left_open: bool)
     allocations(|| redraw(cx))
 }
 
+/// The allocations of a redraw of the graph with the uncommitted row in the list, scrolled so
+/// that the row is half in view (the lines leave it out in two pieces).
+fn redraw_with_the_uncommitted_row(cx: &mut TestAppContext, window_size: (f32, f32)) -> u64 {
+    let (view, cx) = open_graph(cx, window_size);
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    show_dirty(&graph, cx);
+    graph.update(cx, |g, cx| g.scroll_by(17., cx));
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    allocations(|| redraw(cx))
+}
+
+#[gpui::test]
+fn the_uncommitted_rows_gap_in_the_edges_costs_no_allocation(cx: &mut TestAppContext) {
+    let n = redraw_with_the_uncommitted_row(cx, WIDE);
+    eprintln!("ALLOC wide, uncommitted row half in view: {n}");
+    assert!(
+        n <= WIDE_UNCOMMITTED_BOUND,
+        "wide with the uncommitted row: {n} allocations, bound {WIDE_UNCOMMITTED_BOUND}"
+    );
+}
+
 #[gpui::test]
 fn one_redraw_of_the_wide_graph_stays_within_its_bound(cx: &mut TestAppContext) {
     let n = one_redraw(cx, WIDE, true);
@@ -231,6 +258,9 @@ const WIDE_BOUND: u64 = 2459 + 5;
 const COMPACT_BOUND: u64 = 1784 + 5;
 const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
 const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
+/// A redraw with the uncommitted row half scrolled out, measured at the base of fix round 0.6.1
+/// (before the lines left that row out) plus 5: the gap must cost no allocation.
+const WIDE_UNCOMMITTED_BOUND: u64 = 2582 + 5;
 
 // ---- the pointer on an edge does not redraw the graph ----------------------------------------------
 
