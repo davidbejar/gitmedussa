@@ -123,8 +123,14 @@ fn open_graph_with_labels(
     (view, cx)
 }
 
-/// The allocations of a redraw of the wide graph whose labels are `name(n)`, after warm-up.
-fn redraw_with_labels(cx: &mut TestAppContext, name: impl Fn(u32) -> String) -> u64 {
+/// The allocations of a redraw of the wide graph whose labels are `name(n)`, after warm-up. With
+/// `scrolled`, the measured frame is the one after the list scrolled back by a row, to rows the
+/// cache of row texts still has.
+fn redraw_with_labels(
+    cx: &mut TestAppContext,
+    name: impl Fn(u32) -> String,
+    scrolled: bool,
+) -> u64 {
     let (view, cx) = open_graph_with_labels(cx, WIDE, name);
     let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
     let redraw = |cx: &mut VisualTestContext| {
@@ -134,7 +140,33 @@ fn redraw_with_labels(cx: &mut TestAppContext, name: impl Fn(u32) -> String) -> 
     for _ in 0..4 {
         redraw(cx);
     }
-    allocations(|| redraw(cx))
+    if !scrolled {
+        return allocations(|| redraw(cx));
+    }
+    for _ in 0..2 {
+        graph.update(cx, |g, cx| g.scroll_by(34., cx));
+        cx.run_until_parked();
+    }
+    allocations(|| {
+        graph.update(cx, |g, cx| g.scroll_by(-34., cx));
+        cx.run_until_parked();
+    })
+}
+
+#[gpui::test]
+fn labels_cut_in_the_middle_are_not_cut_again_when_their_rows_scroll_back_into_view(
+    cx: &mut TestAppContext,
+) {
+    let n = redraw_with_labels(
+        cx,
+        |n| format!("origin/feature/selection-hide-solo-{n:02}"),
+        true,
+    );
+    eprintln!("ALLOC scrolled back by a row, labels cut in the middle: {n}");
+    assert!(
+        n <= SCROLLED_BACK_BOUND,
+        "scrolled back: {n} allocations, bound {SCROLLED_BACK_BOUND}"
+    );
 }
 
 #[gpui::test]
@@ -143,8 +175,12 @@ fn a_redraw_of_labels_cut_in_the_middle_costs_no_more_than_one_of_labels_that_fi
 ) {
     // The column is 184 wide: room for about 23 characters. The long names are cut, the short
     // ones fit; every label has a name of its own, so no text is shared between rows.
-    let fits = redraw_with_labels(cx, |n| format!("topic-{n:02}"));
-    let cut = redraw_with_labels(cx, |n| format!("origin/feature/selection-hide-solo-{n:02}"));
+    let fits = redraw_with_labels(cx, |n| format!("topic-{n:02}"), false);
+    let cut = redraw_with_labels(
+        cx,
+        |n| format!("origin/feature/selection-hide-solo-{n:02}"),
+        false,
+    );
     eprintln!("ALLOC labels that fit: {fits}, labels cut in the middle: {cut}");
     assert!(
         cut <= fits + 5,
@@ -261,6 +297,12 @@ const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
 /// A redraw with the uncommitted row half scrolled out, measured at the base of fix round 0.6.1
 /// (before the lines left that row out) plus 5: the gap must cost no allocation.
 const WIDE_UNCOMMITTED_BOUND: u64 = 2582 + 5;
+/// A redraw after the list scrolled back by a row, with 38-character branch names that the chips
+/// cut: what the tree measured at the head of the fix round's branch before the labels were cut
+/// (the names drawn whole and ellipsised at their end), 3707, plus 5. The cuts are made once for a
+/// row text that the cache keeps, so scrolling back must not make them again (without the memo
+/// this figure is over 3750).
+const SCROLLED_BACK_BOUND: u64 = 3707 + 5;
 
 // ---- the pointer on an edge does not redraw the graph ----------------------------------------------
 
