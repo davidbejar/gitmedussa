@@ -2184,7 +2184,8 @@ fn label_chip(
 ) -> gpui::Div {
     let branch = matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch);
     let (view, kind, name) = (view.clone(), label.kind, label.name.clone());
-    chip(label, label.name.clone(), width, lane_color)
+    // The text is cut in the middle for the chip's width (DES-0159); the tooltip keeps the name.
+    chip(label, label.shown(width), width, lane_color)
         .debug_selector(move || format!("graph-row-{row}-label-{index}"))
         .when(branch, |chip| {
             // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
