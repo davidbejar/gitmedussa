@@ -1379,7 +1379,9 @@ def summarise(folder):
     recorded_only = bool(machine.get("recorded_only"))
     problems = []
     for scenario, planned in sorted(({} if recorded_only else (machine.get("plan") or {})).items()):
-        if scenario == DIFF_PLAN_NAME:
+        # Neither is gated: the diff and the 90-second scroll launches are recorded figures. The script plans the second under
+        # `recorded_plan` only, but a count of them that reached `plan` must not make a run unofficial.
+        if scenario in (DIFF_PLAN_NAME, SCROLL_FRAMES_PLAN_NAME):
             continue
         got = len(runs_named(valid, scenario))
         if got < planned:

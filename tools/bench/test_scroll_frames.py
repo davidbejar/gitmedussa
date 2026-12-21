@@ -2,6 +2,8 @@
 median of the five, with the lowest and highest beside it, and never lets them touch a gate. The growth gate still reads
 the one 300-second launch planned as `scroll`.
 Run: /usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'"""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -89,6 +91,16 @@ class Fixture(unittest.TestCase):
     def section(self):
         return self.summary()["scroll_frames"]
 
+    def baseline(self):
+        plain = os.path.join(self.root, "plain")
+        shutil.copytree(TESTDATA, os.path.join(plain, "iteration-7", "attempt-1-20261230T120000Z"))
+        folder = os.path.join(plain, "iteration-7", "attempt-1-20261230T120000Z")
+        with open(os.path.join(folder, "machine.json")) as f:
+            machine = json.load(f)
+        machine.update(label="iteration-7", attempt=1, start_utc="2026-12-30T12:00:00Z")
+        write_json(os.path.join(folder, "machine.json"), machine)
+        return analyze.analyze_folder(folder, plain, write=False)
+
 
 class MedianOfFive(Fixture):
     def test_the_median_of_the_five_launches_is_reported_per_figure_with_the_lowest_and_highest(self):
@@ -133,16 +145,6 @@ class MedianOfFive(Fixture):
 
 
 class GatesAreUntouched(Fixture):
-    def baseline(self):
-        plain = os.path.join(self.root, "plain")
-        shutil.copytree(TESTDATA, os.path.join(plain, "iteration-7", "attempt-1-20261230T120000Z"))
-        folder = os.path.join(plain, "iteration-7", "attempt-1-20261230T120000Z")
-        with open(os.path.join(folder, "machine.json")) as f:
-            machine = json.load(f)
-        machine.update(label="iteration-7", attempt=1, start_utc="2026-12-30T12:00:00Z")
-        write_json(os.path.join(folder, "machine.json"), machine)
-        return analyze.analyze_folder(folder, plain, write=False)
-
     def test_the_gates_verdict_and_official_flag_are_the_same_with_the_five_launches(self):
         base = self.baseline()
         self.add_all()
@@ -183,6 +185,101 @@ class GatesAreUntouched(Fixture):
         self.assertEqual((s["scroll_frames"]["valid"], s["scroll_frames"]["planned"]), (0, 5))
         self.assertIsNone(s["scroll_frames"]["figures"])
         self.assertIn("0 of 5", s["scroll_frames"]["label"])
+
+
+class HolesTried(Fixture):
+    """Adversarial inputs from the review of P6: whatever the 90-second launches look like, no gate, problem, verdict or
+    official flag may be reached from them, and a 300-second launch that is missing is not replaced by them."""
+
+    def scroll_lines(self, edit):
+        self.edit_launches(lambda lines: [edit(l) for l in lines if l["scenario"] == "scroll"])
+
+    def test_a_discarded_300_second_launch_beside_five_good_90_second_ones_is_not_covered_for(self):
+        self.add_all()
+        self.scroll_lines(lambda l: l.update(discarded="exit code 9"))
+        s = self.summary()
+        growth = [g for g in s["gates"] if g["id"] == "memory_growth"][0]
+        self.assertEqual(growth["status"], "NOT MEASURED")
+        self.assertNotEqual(s["verdict"], "PASS")
+        self.assertFalse(s["official"])
+        self.assertTrue(any(p.startswith("scroll: only 0 of 1") for p in s["problems"]), s["problems"])
+        self.assertEqual(s["scroll_frames"]["valid"], 5)
+
+    def test_a_run_with_only_the_90_second_launches_has_no_growth_gate_result(self):
+        self.add_all()
+        self.edit_launches(lambda lines: lines.__setitem__(slice(None), [l for l in lines if l["scenario"] != "scroll"]))
+        s = self.summary()
+        growth = [g for g in s["gates"] if g["id"] == "memory_growth"][0]
+        self.assertEqual(growth["status"], "NOT MEASURED")
+        self.assertIsNone(growth["value"])
+        self.assertFalse(s["official"])
+        self.assertEqual(s["scroll_frames"]["valid"], 5)
+
+    def test_memory_samples_on_a_90_second_launch_are_never_read_by_the_growth_gate(self):
+        base = self.baseline()
+        self.add_all()
+        huge = [{"t_s": 15, "label": "growth_start", "footprint_bytes": 100_000_000},
+                {"t_s": 285, "label": "growth_end", "footprint_bytes": 900_000_000}]
+        self.edit_launches(lambda lines: [l.update(mem=huge) for l in lines if l["scenario"] == "scroll-frames"])
+        s = self.summary()
+        self.assertEqual(s["gates"], base["gates"])
+        self.assertEqual(s["verdict"], "PASS")
+
+    def test_a_90_second_result_that_claims_another_scenario_reaches_no_gate_or_figure_group(self):
+        base = self.baseline()
+        for scenario in ("idle", "first-rows", "startup"):
+            self.add_all()
+            for k in range(1, 6):
+                self.edit_result("scroll-frames-%02d.json" % k, lambda r, sc=scenario: r.update(scenario=sc, first_rows_since_launch_ms=1.0))
+            s = self.summary()
+            self.assertEqual((s["gates"], s["verdict"], s["problems"], s["figures"]),
+                             (base["gates"], base["verdict"], base["problems"], base["figures"]), scenario)
+            self.assertEqual(s["scroll_frames"]["valid"], 0)
+            self.edit_launches(lambda lines: lines.__setitem__(slice(None), [l for l in lines if l["scenario"] != "scroll-frames"]))
+
+    def test_the_file_name_of_a_90_second_launch_does_not_classify_it(self):
+        # The plan name in launches.jsonl decides; a result file that merely has the name of a gate launch is no gate launch.
+        base = self.baseline()
+        self.add_all()
+        os.rename(os.path.join(self.folder, "runs", "scroll-frames-01.json"), os.path.join(self.folder, "runs", "first-rows-09.json"))
+        self.edit_launches(lambda lines: [l.update(file="runs/first-rows-09.json") for l in lines if l["index"] == 1 and l["scenario"] == "scroll-frames"])
+        s = self.summary()
+        self.assertEqual((s["gates"], s["verdict"], s["problems"], s["discarded"]), (base["gates"], base["verdict"], base["problems"], base["discarded"]))
+        self.assertEqual(s["scroll_frames"]["valid"], 5)
+
+    def test_frame_launches_with_an_old_machine_json_that_planned_none_change_no_gate(self):
+        base = self.baseline()
+        self.add_all()
+        self.edit_machine(lambda m: (m.pop("recorded_plan"), m.pop("scroll_frames_seconds")))
+        s = self.summary()
+        self.assertEqual((s["gates"], s["verdict"], s["official"], s["problems"]), (base["gates"], base["verdict"], base["official"], base["problems"]))
+        self.assertEqual(s["scroll_frames"]["valid"], 5)
+        self.assertIsNone(s["scroll_frames"]["planned"])
+        self.assertIsNone(s["scroll_frames"]["complete"])
+
+    def test_the_name_in_the_plan_of_a_gate_launch_by_mistake_never_makes_the_run_unofficial(self):
+        # The script plans the 90-second launches under `recorded_plan` only. If a machine.json ever carried the name in
+        # `plan`, the run would be unofficial for a figure that is not gated: the planned count must not be read as a gate's.
+        base = self.baseline()
+        self.add_all(3)
+        self.edit_machine(lambda m: m["plan"].update({"scroll-frames": 5}))
+        s = self.summary()
+        self.assertEqual((s["verdict"], s["official"], s["problems"]), (base["verdict"], base["official"], base["problems"]))
+
+    def test_a_malformed_planned_count_is_not_trusted(self):
+        self.add_all()
+        for bad in ("5", 5.0, True, None, [5]):
+            self.edit_machine(lambda m, b=bad: m.update(recorded_plan={"scroll-frames": b}))
+            s = self.section()
+            self.assertEqual(s["valid"], 5)
+            self.assertNotEqual(s["complete"], False)
+
+    def test_the_exit_code_is_the_same_with_and_without_the_90_second_launches(self):
+        self.add_all()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(analyze.main([self.folder, "--results-root", self.root, "--no-index"]), 0)
+            self.edit_launches(lambda lines: [l.update(discarded="killed") for l in lines if l["scenario"] == "scroll-frames"])
+            self.assertEqual(analyze.main([self.folder, "--results-root", self.root, "--no-index"]), 0)
 
 
 class MissingOrDiscardedLaunches(Fixture):
