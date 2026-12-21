@@ -369,6 +369,161 @@ fn every_edge_of_the_compact_layout_shows_a_one_px_line_at_rest(cx: &mut TestApp
     check_resting_marks(cx, &COMPACT_EDGES, "compact");
 }
 
+// ---- the uncommitted row's summary has no line through it ---------------------------------------
+
+/// The painted pieces, as (top, bottom), of the line `strip` has: the quads in `colour`, 1 or 2
+/// points wide, whose right edge (or middle, for the 2 point line) is on the strip's middle.
+fn pieces_of(cx: &mut VisualTestContext, strip: &'static str, colour: Hsla) -> Vec<(f32, f32)> {
+    let middle = f32::from(bounds(cx, strip).center().x);
+    let view = bounds(cx, "graph-view");
+    let (top, bottom) = (f32::from(view.top()), f32::from(view.bottom()));
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let mut found: Vec<(f32, f32)> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.background.as_solid().is_some_and(|c| close(c, colour)))
+            .filter_map(|q| {
+                let b = q.bounds;
+                let (left, width) = (b.origin.x.0 / scale, b.size.width.0 / scale);
+                let (y, h) = (b.origin.y.0 / scale, b.size.height.0 / scale);
+                let on_strip = ((left + width) - middle).abs() < 0.01
+                    || ((left + width / 2.) - middle).abs() < 0.51;
+                (on_strip && width < 2.5 && y >= top - 0.6 && y + h <= bottom + 0.6)
+                    .then_some((y, y + h))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found
+    })
+}
+
+fn rest_colour() -> Hsla {
+    Hsla::from(gpui::rgb(BORDER))
+}
+
+const RIGHT_STRIPS: [&str; 3] = [
+    "graph-divider-message-author",
+    "graph-divider-author-date",
+    "graph-divider-date-sha",
+];
+const LEFT_STRIPS: [&str; 2] = ["graph-divider-labels-graph", "graph-column-resize"];
+
+fn show_the_uncommitted_row(view: &Entity<MainView>, cx: &mut VisualTestContext) {
+    let graph = graph(view, cx);
+    show_dirty(&graph, cx);
+}
+
+#[gpui::test]
+fn no_line_runs_through_the_uncommitted_row_right_of_the_graph(cx: &mut TestAppContext) {
+    let (view, cx) = open_graph(cx, WIDE);
+    show_the_uncommitted_row(&view, cx);
+    let wip = bounds(cx, "wip-row");
+    let (top, bottom) = (f32::from(wip.top()), f32::from(wip.bottom()));
+    for strip in RIGHT_STRIPS {
+        let pieces = pieces_of(cx, strip, rest_colour());
+        assert_eq!(pieces.len(), 2, "{strip}: {pieces:?}");
+        assert!(
+            (pieces[0].1 - top).abs() < 0.6,
+            "{strip}: ends at the row: {pieces:?}"
+        );
+        assert!(
+            (pieces[1].0 - bottom).abs() < 0.6,
+            "{strip}: starts below it: {pieces:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn the_two_edges_that_bound_the_uncommitted_rows_cell_keep_their_whole_line(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open_graph(cx, WIDE);
+    show_the_uncommitted_row(&view, cx);
+    let height = f32::from(bounds(cx, "graph-view").size.height);
+    for strip in LEFT_STRIPS {
+        let pieces = pieces_of(cx, strip, rest_colour());
+        assert_eq!(pieces.len(), 1, "{strip}: {pieces:?}");
+        assert!(
+            (pieces[0].1 - pieces[0].0 - height).abs() < 0.6,
+            "{strip}: {pieces:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn the_compact_layouts_edge_leaves_the_uncommitted_row_too(cx: &mut TestAppContext) {
+    let (view, cx) = open_graph(cx, COMPACT);
+    show_the_uncommitted_row(&view, cx);
+    let wip = bounds(cx, "wip-row");
+    // The compact layout has no header: the row is at the very top, so one piece is left, from
+    // the row's bottom down.
+    let pieces = pieces_of(cx, "graph-divider-message-meta", rest_colour());
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    assert!(
+        (pieces[0].0 - f32::from(wip.bottom())).abs() < 0.6,
+        "{pieces:?}"
+    );
+}
+
+#[gpui::test]
+fn the_gap_follows_the_row_as_the_list_scrolls_and_is_gone_with_it(cx: &mut TestAppContext) {
+    let (view, cx) = open_graph(cx, WIDE);
+    show_the_uncommitted_row(&view, cx);
+    let graph = graph(&view, cx);
+    let strip = "graph-divider-message-author";
+    let height = f32::from(bounds(cx, "graph-view").size.height);
+    // Half a row up: the visible half of the row is the gap.
+    graph.update(cx, |g, cx| g.scroll_by(17., cx));
+    cx.run_until_parked();
+    let wip = bounds(cx, "wip-row");
+    let list_top = f32::from(bounds(cx, "graph-list").top());
+    let pieces = pieces_of(cx, strip, rest_colour());
+    assert_eq!(pieces.len(), 2, "{pieces:?}");
+    assert!((pieces[0].1 - list_top).abs() < 0.6, "{pieces:?}");
+    assert!(
+        (pieces[1].0 - f32::from(wip.bottom())).abs() < 0.6,
+        "{pieces:?}"
+    );
+    // Scrolled out of the list: the line is whole again.
+    graph.update(cx, |g, cx| g.scroll_by(200., cx));
+    cx.run_until_parked();
+    let pieces = pieces_of(cx, strip, rest_colour());
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    assert!(
+        (pieces[0].1 - pieces[0].0 - height).abs() < 0.6,
+        "{pieces:?}"
+    );
+}
+
+#[gpui::test]
+fn the_line_under_the_pointer_and_the_held_line_leave_the_row_too(cx: &mut TestAppContext) {
+    let (view, cx) = open_graph(cx, WIDE);
+    show_the_uncommitted_row(&view, cx);
+    let wip = bounds(cx, "wip-row");
+    let at = on_strip(cx, "graph-divider-author-date");
+    // Away from the row, on the same strip.
+    let at = point(at.x, wip.bottom() + px(200.));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+    let hover = pieces_of(cx, "graph-divider-author-date", hover_colour());
+    assert_eq!(hover.len(), 2, "{hover:?}");
+    assert!((hover[0].1 - f32::from(wip.top())).abs() < 0.6, "{hover:?}");
+    assert!(
+        (hover[1].0 - f32::from(wip.bottom())).abs() < 0.6,
+        "{hover:?}"
+    );
+    // The edge that bounds the cell is whole.
+    let at = on_strip(cx, "graph-column-resize");
+    let at = point(at.x, wip.bottom() + px(200.));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        pieces_of(cx, "graph-column-resize", hover_colour()).len(),
+        1
+    );
+}
+
 #[gpui::test]
 fn the_resting_lines_take_no_layout_width(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, WIDE);

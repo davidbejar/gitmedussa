@@ -10,7 +10,7 @@ mod common;
 
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
-use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
+use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -84,6 +84,72 @@ fn open_graph(
     cx.simulate_resize(size(px(window_size.0), px(window_size.1)));
     cx.run_until_parked();
     (view, cx)
+}
+
+/// `open_graph` with a branch on each of the first 40 commits, named by `name`.
+fn open_graph_with_labels(
+    cx: &mut TestAppContext,
+    window_size: (f32, f32),
+    name: impl Fn(u32) -> String,
+) -> (Entity<MainView>, &mut VisualTestContext) {
+    let (tx, session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 500, 500)))
+        .unwrap();
+    let refs = (0..40)
+        .map(|n| GitRef {
+            kind: RefKind::LocalBranch,
+            name: name(n),
+            target: oid(n),
+            is_checked_out: false,
+        })
+        .collect();
+    tx.unbounded_send(LoadEvent::RefsKnown(refs)).unwrap();
+    std::mem::forget(tx);
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_, _| Session::injected().1),
+            cx,
+        )
+    });
+    let view = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.simulate_resize(size(px(window_size.0), px(window_size.1)));
+    cx.run_until_parked();
+    (view, cx)
+}
+
+/// The allocations of a redraw of the wide graph whose labels are `name(n)`, after warm-up.
+fn redraw_with_labels(cx: &mut TestAppContext, name: impl Fn(u32) -> String) -> u64 {
+    let (view, cx) = open_graph_with_labels(cx, WIDE, name);
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    allocations(|| redraw(cx))
+}
+
+#[gpui::test]
+fn a_redraw_of_labels_cut_in_the_middle_costs_no_more_than_one_of_labels_that_fit(
+    cx: &mut TestAppContext,
+) {
+    // The column is 184 wide: room for about 23 characters. The long names are cut, the short
+    // ones fit; every label has a name of its own, so no text is shared between rows.
+    let fits = redraw_with_labels(cx, |n| format!("topic-{n:02}"));
+    let cut = redraw_with_labels(cx, |n| format!("origin/feature/selection-hide-solo-{n:02}"));
+    eprintln!("ALLOC labels that fit: {fits}, labels cut in the middle: {cut}");
+    assert!(
+        cut <= fits + 5,
+        "cut labels cost {cut} allocations in a redraw, labels that fit {fits}"
+    );
 }
 
 /// The allocations of one redraw of the graph, after a few that warm the caches, with the left

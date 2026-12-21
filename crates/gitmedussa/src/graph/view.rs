@@ -1603,6 +1603,9 @@ impl GraphView {
                 held,
                 Rc::clone(&self.hovered_edge),
                 Rc::clone(&self.pressed_edge),
+                self.list_map()
+                    .has_wip
+                    .then(|| self.scroll.0.borrow().base_handle.clone()),
                 cx.weak_entity(),
             ))
             .children(self.hover_tip())
@@ -2197,7 +2200,8 @@ fn label_chip(
 ) -> gpui::Div {
     let branch = matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch);
     let (view, kind, name) = (view.clone(), label.kind, label.name.clone());
-    chip(label, width, lane_color)
+    // The text is cut in the middle for the chip's width (DES-0159); the tooltip keeps the name.
+    chip(label, label.shown(width), width, lane_color)
         .debug_selector(move || format!("graph-row-{row}-label-{index}"))
         .when(branch, |chip| {
             // A right-click on a branch label asks for the menu of Hide, Solo and Show all.
@@ -2214,7 +2218,7 @@ fn label_chip(
 
 /// The look of a label chip, without a place or a handler: the graph's own, which the tooltip of
 /// the "+N" chip draws again.
-fn chip(label: &LabelText, width: f32, lane_color: Hsla) -> gpui::Div {
+fn chip(label: &LabelText, name: SharedString, width: f32, lane_color: Hsla) -> gpui::Div {
     let filled = label.checked_out || label.kind == RefKind::Head;
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
@@ -2250,7 +2254,7 @@ fn chip(label: &LabelText, width: f32, lane_color: Hsla) -> gpui::Div {
         } else {
             FontWeight::MEDIUM
         })
-        .child(div().min_w_0().truncate().child(label.name.clone()))
+        .child(div().min_w_0().truncate().child(name))
 }
 
 #[cfg(test)]
@@ -2279,6 +2283,77 @@ mod sha_cell_tests {
         let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
         assert_eq!(narrow.size.width, px(30.));
         assert_eq!(narrow.size.height, one.size.height, "{narrow:?} {one:?}");
+    }
+}
+
+#[cfg(test)]
+mod label_text_tests {
+    use super::*;
+    use gitmedussa_core::{CommitView, GitRef, ObjectId};
+    use gpui::{Context, Render, TestAppContext, Window};
+
+    /// A row with one long branch name, shared by the cell and by the tooltip's chip.
+    fn row_text() -> Rc<RowText> {
+        let id = ObjectId::from_bytes([7; 20]);
+        let commit = CommitView {
+            id,
+            parents: &[],
+            author_name: "Ada",
+            author_email: "ada@example.org",
+            author_time: 0,
+            author_utc_offset_minutes: 0,
+            subject: "x",
+        };
+        let label = GitRef {
+            kind: RefKind::RemoteBranch,
+            name: "origin/feature/selection-hide-solo".into(),
+            target: id,
+            is_checked_out: false,
+        };
+        Rc::new(RowText::build(&commit, &[label], 0))
+    }
+
+    struct Cell {
+        text: Rc<RowText>,
+        tooltip: bool,
+    }
+
+    impl Render for Cell {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let lane: Hsla = theme::lane_color(1).into();
+            if self.tooltip {
+                // What the tooltip of the "+N" chip draws.
+                let label = &self.text.labels[0];
+                chip(label, label.name.clone(), label.width, lane).into_any_element()
+            } else {
+                let view = gpui::WeakEntity::new_invalid();
+                labels_cell(1, &self.text, lane, 100., &view).into_any_element()
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_chip_in_the_labels_column_shows_its_name_cut_for_its_width(cx: &mut TestAppContext) {
+        let text = row_text();
+        let (_, cx) = cx.add_window_view(|_, _| Cell {
+            text: Rc::clone(&text),
+            tooltip: false,
+        });
+        cx.run_until_parked();
+        // The column is 100 wide, 84 inside its padding: room for 10 characters.
+        assert_eq!(text.labels[0].cut_budget(), Some(10));
+        assert_eq!(&*text.labels[0].name, "origin/feature/selection-hide-solo");
+    }
+
+    #[gpui::test]
+    fn the_chip_of_the_tooltip_shows_the_whole_name(cx: &mut TestAppContext) {
+        let text = row_text();
+        let (_, cx) = cx.add_window_view(|_, _| Cell {
+            text: Rc::clone(&text),
+            tooltip: true,
+        });
+        cx.run_until_parked();
+        assert_eq!(text.labels[0].cut_budget(), None, "nothing was cut for it");
     }
 }
 
