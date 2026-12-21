@@ -151,7 +151,7 @@ What the later measurements say, with their limits:
 - The comparison's five launches of build `76d06be3` (0.6.0's product code plus the file-list page keys, without the cache) gave a median p95 of 9.4 ms and a median p99 of 11.9 ms, with 0.2 % over 16.67 ms. Those were 90-second launches (the official runs scroll for 300 seconds), under some load (load average 2.5 to 4.6 from other programs), so they are not exactly comparable with the official launches. Still, the five launches of one build spread widely, and their median is below run (i)'s 10.6 and 14.6 ms: **part of the reported drop was probably run-to-run variation.** It is not shown how much.
 - **A gap to 0.5.1's single launch probably remains.** One likely reason: the 1280 point window now opens in the wide layout, which was measured headless at +0.16 ms per frame. That is not proven on the real window.
 - 0.5.1 was **not re-measured with several launches**, so the size of the remaining gap is not known.
-- **Open point:** the benchmark's scroll figures come from one launch and vary by more than a few percent between runs. Suggestion for the maintainer, not decided: several scroll launches per run, with the median reported.
+- **Open point:** the benchmark's scroll figures come from one launch and vary by more than a few percent between runs. Suggestion for the maintainer, not decided when written: several scroll launches per run, with the median reported. The maintainer agreed on 2026-12-21; see "Decided on 2026-12-21: fix round 0.6.1" below.
 - The first-rows median of the ten gated launches moved by +5.4 % only in run (i).
 - Candidates for a real cause, from before the comparison and still not tested: the per-row check of the multi-selection, the tooltip's and edge-drag's mouse listeners in the graph's measuring canvas, the right-click handlers on label chips, the `ShownRows` adapter, the dimming of hidden rows.
 
@@ -197,7 +197,7 @@ The maintainer answered none of these in the report, except that solo "just hide
 
 *Seen on the real window*
 
-The pictures of 2026-12-16 were the first time the 0.6.0 interface was seen on a real screen. These are for the maintainer to decide. **None is fixed.**
+The pictures of 2026-12-16 were the first time the 0.6.0 interface was seen on a real screen. These are for the maintainer to decide. **None is fixed.** On 2026-12-21 he decided to fix (a) to (e) in 0.6.1; see "Decided on 2026-12-21: fix round 0.6.1" below.
 
 - (a) A column divider line cuts through "1 unstaged" on the Uncommitted-changes row in the wide layout (`uncommitted.png`, `stash-row.png`, `search.png`, `compare.png`). It is probably new in 0.6.0: the lines are now always visible and the default window opens in the wide layout.
 - (b) The closed-eye icon on hidden rows of the branches panel is very faint (`hide-and-solo.png`). New in 0.6.0.
@@ -240,9 +240,17 @@ Also on 2026-12-16, after the report:
 - The left panel cache may be tried, and dropped if there is no relevant improvement ("we can give it a try and drop it if there's no relevant improvement"). Tried, measured and dropped by that rule: see "The left panel cache".
 - Accepting the frame-timing drop is OK.
 - The panel defaults are not moved back (210 and 330 points stay).
-- The two faults new in 0.6.0 that were seen on the real window (the column line through the summary of the "Uncommitted changes" row in the wide layout, and the faint closed-eye icon on hidden rows of the branches panel; see "Seen on the real window"): "fix them in 0.6.1 or 0.7.0" (2026-12-16). Which of the two versions is not decided.
+- The two faults new in 0.6.0 that were seen on the real window (the column line through the summary of the "Uncommitted changes" row in the wide layout, and the faint closed-eye icon on hidden rows of the branches panel; see "Seen on the real window"): "fix them in 0.6.1 or 0.7.0" (2026-12-16). On 2026-12-21 the maintainer settled it: both are fixed in 0.6.1.
 
 After the release, the version mentions that had been left at 0.5.1 (the README's "current version" and figures, `docs/guide/install.md`, the Windows paragraph and "Known issues" of `docs/guide/limits.md`, and the roadmap's statement of the current version) were updated to 0.6.0 in the documentation change `docs/0.6.0-version-mentions`.
+
+### Decided on 2026-12-21: fix round 0.6.1
+
+On 2026-12-21 the maintainer decided the scope of the fix round of this iteration, version 0.6.1. It is decided and **not started**. The full list is on the page [Fix round 0.6.1](fix-round-0-6-1.md) and in [ADR-0130](../../decisions/adr/0130-fix-round-0-6-1-and-its-scope.md). In short:
+
+- Moved into 0.6.1: the status bar's commit count while branches are hidden (shown of total, [DES-0160](../../decisions/design/0160-status-bar-count-shown-of-total.md)); measuring the scroll figures with several launches per run, with the median ([ADR-0131](../../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)); the fault (c), the older faults (d) and (e) above, and the two tool findings (the rig's `narrow-edge` command, and a short, bounded look at the `screenshot_scenes` failure in release builds); and the retake of the guide pictures.
+- Not investigated unless it is seen again: the idle memory that is about 2.5 MB higher.
+- **The other open questions and assumptions listed in this outcome move to the interview of iteration 7 (version 0.7.0).** None of them is answered yet.
 
 ### Code written under the standing exception
 

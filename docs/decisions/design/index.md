@@ -180,6 +180,10 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0154](0154-hidden-commit-dialog.md) | A jump to a hidden commit opens a dialog that gives the reason and asks "keep hidden" or "show all" | 2026-12-15 | Accepted | Graph |
 | [DES-0155](0155-stash-marker-tiny-snake.md) | A stash is marked by a tiny snake leaning out of its lane, in both graphs | 2026-12-15 | Accepted | Graph |
 | [DES-0156](0156-multi-selection-and-comparison.md) | Selecting several commits: keys, Esc and what the comparison shows | 2026-12-15 | Accepted | Interaction |
+| [DES-0157](0157-right-click-menu-on-a-commit-row.md) | A right-click on a commit row opens a menu with Hide and Solo for its branches | 2026-12-21 | Accepted | Graph |
+| [DES-0158](0158-details-panel-commit-with-no-branch.md) | The details panel shows a dimmed eye and viewfinder for a commit with no branch | 2026-12-16 | Accepted | Panels |
+| [DES-0159](0159-cut-long-labels-in-the-middle.md) | A long name in the Branch/tag column is cut in the middle | 2026-12-21 | Accepted | Graph |
+| [DES-0160](0160-status-bar-count-shown-of-total.md) | While branches are hidden, the status bar counts shown commits of the total | 2026-12-21 | Accepted | Layout |
 
 ## By area
 
@@ -211,6 +215,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0145: Interface zoom is placed in milestone 1](0145-interface-zoom-in-milestone-1.md) (Accepted)
 - [DES-0146: The window's size and position, remembered between launches, are placed in milestone 1](0146-window-size-and-position-remembered-in-milestone-1.md) (Accepted)
 - [DES-0148: What should change so that the default window does not open in the compact graph layout?](0148-open-default-window-layout.md) (Accepted)
+- [DES-0160: While branches are hidden, the status bar counts shown commits of the total](0160-status-bar-count-shown-of-total.md) (Accepted)
 
 ### Graph
 
@@ -241,6 +246,8 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0153: Co-authors are shown in the avatar's tooltip and in the details panel](0153-co-authors-in-tooltip-and-details.md) (Accepted)
 - [DES-0154: A jump to a hidden commit opens a dialog that gives the reason and asks "keep hidden" or "show all"](0154-hidden-commit-dialog.md) (Accepted)
 - [DES-0155: A stash is marked by a tiny snake leaning out of its lane, in both graphs](0155-stash-marker-tiny-snake.md) (Accepted)
+- [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md) (Accepted)
+- [DES-0159: A long name in the Branch/tag column is cut in the middle](0159-cut-long-labels-in-the-middle.md) (Accepted)
 
 ### Panels
 
@@ -266,6 +273,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0128: Should a details panel closed or opened by hand stay so across selection changes and restarts?](0128-open-manual-details-choice-persists.md) (Accepted)
 - [DES-0136: Should the left panel's collapse control stay in the filter row?](0136-open-left-panel-control-place.md) (Accepted)
 - [DES-0142: "View all files" of a past commit, its whole tree, is placed in milestone 1](0142-view-all-files-in-milestone-1.md) (Accepted)
+- [DES-0158: The details panel shows a dimmed eye and viewfinder for a commit with no branch](0158-details-panel-commit-with-no-branch.md) (Accepted)
 
 ### Diff
 
@@ -368,6 +376,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0135: Where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (Accepted)
 - [DES-0141: Arrow keys that move between the files of a commit are placed in milestone 1](0141-arrow-keys-between-files-in-milestone-1.md) (Accepted)
 - [DES-0156: Selecting several commits: keys, Esc and what the comparison shows](0156-multi-selection-and-comparison.md) (Accepted)
+- [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md) (Accepted)
 
 ### Project
 

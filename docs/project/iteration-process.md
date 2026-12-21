@@ -104,6 +104,8 @@ the maintainer decides what to do.
 
 ### Conditions for a run
 
+*Decided for 0.6.1, not yet built ([ADR-0131](../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)): a run will make several scroll launches and report the median, instead of one launch; the proposal the maintainer agreed to is five launches of 90 seconds. The tool and the text below still describe one launch until fix round 0.6.1 builds it.*
+
 - It runs as soon as the iteration's work is done.
 - The machine is kept awake with `caffeinate`, display included, so the screen does not lock by
   itself.
