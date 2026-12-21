@@ -269,7 +269,10 @@ impl MainView {
                 if let (Some(command), Some(graph)) =
                     (command, self.page(page).and_then(|page| page.graph.clone()))
                 {
-                    branch_visibility::apply(&graph, &command, cx);
+                    // The menu may have stayed open while a refresh changed the branches.
+                    if branch_visibility::still_listed(&command, graph.read(cx).refs()) {
+                        branch_visibility::apply(&graph, &command, cx);
+                    }
                 }
             }
         }

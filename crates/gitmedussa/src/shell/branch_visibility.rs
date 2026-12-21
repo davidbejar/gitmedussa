@@ -161,6 +161,18 @@ fn shown_name(branch: &GitRef) -> String {
     cut_in_the_middle(&branch.name, ROW_MENU_NAME_CHARS).into_owned()
 }
 
+/// False when `command` hides or solos a branch that `refs` no longer lists (by kind and name):
+/// a menu stayed open while a refresh took the branch away. Hiding it would hide a name that
+/// is not drawn, and soloing it would hide every other branch.
+pub(crate) fn still_listed(command: &BranchCommand, refs: &[GitRef]) -> bool {
+    match command {
+        BranchCommand::Hide(branch) | BranchCommand::Solo(branch) => refs
+            .iter()
+            .any(|r| r.kind == branch.kind && r.name == branch.name),
+        _ => true,
+    }
+}
+
 /// Applies `command` to `graph`.
 pub(crate) fn apply(graph: &Entity<GraphView>, command: &BranchCommand, cx: &mut App) {
     graph.update(cx, |graph, cx| {
