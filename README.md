@@ -159,9 +159,9 @@ had less use by hand there than on the Mac, and its speed has been measured only
 ## Speed and memory
 
 Speed and low memory come first in this project, ahead of every feature. Each release is measured
-once on a generated repository of 100,000 commits and about 400 branches. For 0.6.0, on a MacBook
-Pro with an M1 Pro chip: the first rows in a median of 229 ms over ten launches after two warm-up
-launches, and at most 79.4 MB of memory at rest, about 105 MB while scrolling. That is one run on one Mac.
+once on a generated repository of 100,000 commits and about 400 branches. For 0.6.1, on a MacBook
+Pro with an M1 Pro chip: the first rows in a median of 197 ms over ten launches after two warm-up
+launches, and at most 80.1 MB of memory at rest, about 106 MB after five minutes of scrolling. That is one run on one Mac.
 [Performance](https://davidbejar.github.io/gitmedussa/performance/overview/) has the method, the
 limits, every result and the cases that use more memory.
 
