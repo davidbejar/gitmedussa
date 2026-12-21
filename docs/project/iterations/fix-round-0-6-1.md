@@ -95,6 +95,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting)
 Plain facts, from the packages' reports and the orchestrator.
 
 - Test-first lapses admitted: P2's three no-branch tests were not run red before the code (the reviewer argued from the selectors that they would fail); the regression tests that reviewers added for behaviour that already held (P5) could not fail first.
+- P10 (the words "No branch"): the code and its test were written together and the test was never seen failing. The reviewer reverted the production change and ran the test: it failed, as it should. The reviewer then added a check of the 4-point space between the words and the eye first; it failed, and the code was fixed.
 - A writer of P2 made its first edits in the main checkout by mistake; they were reverted and the checkout was checked clean.
 - A reviewer ran `pkill -f pgrep` by mistake; no harm was found.
 - P2's formatting commit was never pushed; the reviewer formatted the code.
@@ -158,3 +159,4 @@ Written on 2026-12-21 from the pictures of the retake, the first time anyone saw
 12. *Carried, undecided:* the idle memory of 2026-12-16 (see above); the other open questions of iteration 6's outcome go to the interview of iteration 7.
 13. *The full suite on the final head* runs in the pull request's checks (see "Where the method was not kept").
 14. *The five-branch demo commit* of the row menu's submenu picture uses invented branch names, visible only in the menu; the picture is taken in a temporary copy of the demo repository, and the cached demo repository is not changed.
+15. *The words "No branch"* start at the row's left edge, level with the chips' boxes and the message card, not 8 points in where a chip's text sits. Seen only in the retaken picture; the maintainer may prefer the other place. The tooltip is on the words and on each icon separately, with the same text.

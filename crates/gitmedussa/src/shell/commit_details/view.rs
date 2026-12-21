@@ -861,8 +861,9 @@ pub(super) const NO_BRANCH_TIP: &str = "This commit has no branch";
 
 /// The words "No branch" in muted text at the row's left edge (no box: a statement, not a
 /// label), then the eye and the viewfinder of a commit that no branch reaches: the disabled Hide
-/// and Solo controls. The words never wrap and have the tooltip too. The icons have the size of a chip's icons and the space a chip puts between them (4
-/// points), in a row of the chip's height, so they sit where a chip's icons would. They are
+/// and Solo controls. The words never wrap and have the tooltip too. The icons have the size of
+/// a chip's icons and the space a chip puts between them (4 points; the same 4 separate the words
+/// from the eye), in a row of the chip's height, so they sit where a chip's icons would. They are
 /// dimmed as every disabled control of the product is ([`dimmed`], `theme::DISABLED_OPACITY`),
 /// and have a tooltip, no click handler, no hover and no pointer, so they do nothing. The size,
 /// the spacing and the place are tested; the dimming is painting that no test sees.
@@ -893,7 +894,6 @@ fn no_branch_icons() -> AnyElement {
                 .debug_selector(|| "details-no-branch-text".into())
                 .flex_none()
                 .whitespace_nowrap()
-                .mr(px(4.))
                 .text_size(px(11.5))
                 .text_color(theme::muted())
                 .tooltip(text_tip(NO_BRANCH_TIP.into()))

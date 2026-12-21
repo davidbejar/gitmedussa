@@ -641,6 +641,10 @@ fn the_row_of_a_commit_with_no_branch_starts_with_the_words_no_branch(cx: &mut T
         let hide = bounds(cx, "details-no-branch-hide".into());
         let solo = bounds(cx, "details-no-branch-solo".into());
         assert!(text.right() <= hide.left(), "left of the icons");
+        assert!(
+            (f32::from(hide.left() - text.right()) - 4.).abs() <= 0.5,
+            "4 points between the words and the eye, as in a chip"
+        );
         assert!(hide.right() <= solo.left());
         assert!(
             f32::from((text.center().y - hide.center().y).abs()) <= 1.,
@@ -679,6 +683,7 @@ fn no_commit_selected_shows_no_labels_row(cx: &mut TestAppContext) {
     let (_rig, cx) = open(cx);
     assert!(cx.debug_bounds("details-labels").is_none());
     assert!(cx.debug_bounds("details-no-branch-hide").is_none());
+    assert!(cx.debug_bounds("details-no-branch-text").is_none());
 }
 
 #[gpui::test]
