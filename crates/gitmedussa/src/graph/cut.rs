@@ -65,7 +65,7 @@ pub fn cut_in_the_middle(name: &str, budget: usize) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::columns::{label_width, label_width_in};
+    use crate::graph::columns::label_width;
 
     fn owned(name: &str, budget: usize) -> String {
         cut_in_the_middle(name, budget).into_owned()
@@ -185,14 +185,13 @@ mod tests {
     fn a_name_the_chip_width_estimate_fits_is_never_cut() {
         for name in ["main", "feature/offline-sync", "origin/feature/sel", "ééé"] {
             for bold in [false, true] {
-                let width = label_width_in(name, bold);
+                let width = label_width(name, bold);
                 assert!(
                     chars_fitting(width, bold) >= name.chars().count(),
                     "{name} (bold {bold}): {} characters fit in {width}",
                     chars_fitting(width, bold)
                 );
             }
-            assert_eq!(label_width(name), label_width_in(name, false));
         }
     }
 }

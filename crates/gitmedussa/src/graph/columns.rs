@@ -475,12 +475,9 @@ const CHIP_MIN: f32 = 20.;
 
 /// The width a chip for `name` takes: a text width estimated from the number of characters (no
 /// text is shaped for this) plus its padding, at most [`CHIP_MAX`].
-pub fn label_width(name: &str) -> f32 {
-    label_width_in(name, false)
-}
-
-/// [`label_width`] for a chip drawn in bold (`bold`), whose letters are wider.
-pub fn label_width_in(name: &str, bold: bool) -> f32 {
+///
+/// A chip drawn in bold (`bold`: the checked-out branch's and `HEAD`'s) has wider letters.
+pub fn label_width(name: &str, bold: bool) -> f32 {
     let char_w = if bold { CHAR_W_BOLD } else { CHAR_W };
     (name.chars().count() as f32 * char_w + CHIP_CHROME).min(CHIP_MAX)
 }
@@ -552,15 +549,15 @@ mod tests {
 
     #[test]
     fn a_chip_is_wider_for_a_longer_name_and_never_wider_than_the_cap() {
-        assert!(label_width("main") < label_width("feature/offline-sync"));
-        assert!(label_width("main") > 20.);
-        assert_eq!(label_width(&"x".repeat(500)), CHIP_MAX);
-        assert!(label_width("") > 0.);
+        assert!(label_width("main", false) < label_width("feature/offline-sync", false));
+        assert!(label_width("main", false) > 20.);
+        assert_eq!(label_width(&"x".repeat(500), false), CHIP_MAX);
+        assert!(label_width("", false) > 0.);
     }
 
     #[test]
     fn a_chip_width_counts_characters_not_bytes() {
-        assert_eq!(label_width("ééééé"), label_width("eeeee"));
+        assert_eq!(label_width("ééééé", false), label_width("eeeee", false));
     }
 
     #[test]

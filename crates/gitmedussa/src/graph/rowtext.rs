@@ -6,7 +6,7 @@
 //! them). The date is rebuilt when the minute changes; the labels are dropped with
 //! [`TextCache::clear`] when refs are set again.
 
-use super::columns::label_width_in;
+use super::columns::label_width;
 use super::cut::{chars_fitting, cut_in_the_middle};
 use super::text::{author_label, avatar_color, initials, relative_date};
 use gitmedussa_core::{CommitView, GitRef, RefKind, RowIndex};
@@ -123,7 +123,7 @@ impl RowText {
                 name: SharedString::from(label.name.clone()),
                 kind: label.kind,
                 checked_out: label.is_checked_out,
-                width: label_width_in(
+                width: label_width(
                     &label.name,
                     label.is_checked_out || label.kind == RefKind::Head,
                 ),
@@ -324,9 +324,9 @@ mod tests {
         assert_eq!(text.labels[1].kind, RefKind::LocalBranch);
         assert_eq!(text.label_widths.len(), 2);
         // "main" is the checked-out branch: a bold chip, sized for wider letters.
-        assert_eq!(text.label_widths[0], label_width_in("main", true));
-        assert!(text.label_widths[0] > label_width("main"));
-        assert_eq!(text.labels[1].width, label_width("feature/x"));
+        assert_eq!(text.label_widths[0], label_width("main", true));
+        assert!(text.label_widths[0] > label_width("main", false));
+        assert_eq!(text.labels[1].width, label_width("feature/x", false));
     }
 
     fn long_label() -> LabelText {
