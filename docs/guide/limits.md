@@ -1,9 +1,9 @@
 # What is not there yet
 
-This page lists what gitMedussa 0.6.0 does not do, the limits it has, and its known issues, grouped
+This page lists what gitMedussa 0.6.1 does not do, the limits it has, and its known issues, grouped
 the way you would look for them. Read it before you decide whether gitMedussa fits your work.
 
-gitMedussa 0.6.0 is a read-only viewer of Git history. It reads repositories and never changes
+gitMedussa 0.6.1 is a read-only viewer of Git history. It reads repositories and never changes
 them. The project builds it in four **milestones**: milestone 1 is this read-only viewer and will
 be version 1.0.0; milestones 2 to 4 add the actions that write. The
 [roadmap](../project/roadmap.md) sets no delivery dates for them.
