@@ -570,6 +570,55 @@ fn a_commit_with_no_branch_shows_a_dimmed_eye_and_viewfinder_with_a_tooltip(
     assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
 }
 
+/// The size of the eye and of the viewfinder, the top of each relative to the labels row, and
+/// the distance from the eye's left edge to the viewfinder's.
+fn icon_geometry(
+    cx: &mut VisualTestContext,
+    hide: String,
+    solo: String,
+) -> (
+    gpui::Size<gpui::Pixels>,
+    gpui::Size<gpui::Pixels>,
+    f32,
+    f32,
+    f32,
+) {
+    let row = bounds(cx, "details-labels".into());
+    let (hide, solo) = (bounds(cx, hide), bounds(cx, solo));
+    (
+        hide.size,
+        solo.size,
+        f32::from(hide.top() - row.top()),
+        f32::from(solo.top() - row.top()),
+        f32::from(solo.left() - hide.left()),
+    )
+}
+
+#[gpui::test]
+fn the_no_branch_icons_are_the_size_height_and_spacing_of_a_chips_icons(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 2);
+    let chip = icon_geometry(
+        cx,
+        "details-label-hide-0".into(),
+        "details-label-solo-0".into(),
+    );
+    let chip_row = bounds(cx, "details-labels".into()).size.height;
+    select(&rig, cx, 3);
+    let none = icon_geometry(
+        cx,
+        "details-no-branch-hide".into(),
+        "details-no-branch-solo".into(),
+    );
+    let none_row = bounds(cx, "details-labels".into()).size.height;
+    assert_eq!(none.0, chip.0, "the eye's size");
+    assert_eq!(none.1, chip.1, "the viewfinder's size");
+    assert_eq!(none.2, chip.2, "the eye's top in the row");
+    assert_eq!(none.3, chip.3, "the viewfinder's top in the row");
+    assert_eq!(none.4, chip.4, "the space between the two");
+    assert_eq!(none_row, chip_row, "the row keeps its height");
+}
+
 #[gpui::test]
 fn a_commit_with_only_a_tag_has_no_branch_either(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
