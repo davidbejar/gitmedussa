@@ -43,6 +43,8 @@ The workspace version in `Cargo.toml` is still 0.6.0. A release is made only on 
 
 Not started. The round has no go from the maintainer, no branch and no code. The product is at version 0.6.0. This record and the design records it links hold decisions only.
 
+**Item 10, the rig and the release-build test (package P7a, built and reviewed 2026-12-21).** The decision above gave the cause of the `narrow-edge` failure as "its events are sent at once" and left the release failure open; both statements were wrong or unknown, and the record is not rewritten. What was found: a real window hit-tests a pointer event against the last frame it drew, and draws only at the display's next tick, while the test platform draws at the end of every update. The commands before `narrow-edge` (`left off`, `file 0`, `scroll-row 0`) had changed the window without a frame, so the press landed on the old frame and clicked a row. The fix is in the example only: `narrow-edge` waits 250 ms before its first event and 100 ms after each, on the executor's clock, and every other command still runs in one turn. The release failure is explained: GPUI records `debug_selector` only in debug builds (`any(test, all(debug_assertions, feature = "test-support"))`), so `debug_bounds` is `None` in a release build and the scenes test timed out waiting for the rows. The window tests of `screenshot_scenes` are ignored in release builds, with that reason; they are run in the debug profile, as CI does.
+
 ## Related
 
 - [ADR-0106: Version the product: `0.<iteration>.0`, one source in `Cargo.toml`](0106-version-the-product-from-0-4-0.md)

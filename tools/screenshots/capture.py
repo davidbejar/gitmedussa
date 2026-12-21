@@ -253,27 +253,9 @@ FILTER_POINT = (90.0, 125.0)
 # hiding them changed no row).
 HIDDEN_BRANCHES = ("docs/protocol-v3", "chore/ci-cache")
 # How wide the one-column graph is dragged for `one-column-labels`: the strip (44 points) and a labels
-# column of 256 points, which holds a branch chip and a tag chip.
+# column of 256 points, which holds a branch chip and a tag chip. The rig's one-line `narrow-edge` does
+# the drag; it waits for the window to draw before its first pointer event and after each (about 0.75 s).
 NARROW_EDGE_WIDTH = 300
-# Where the edge of the one-column graph is (the numbers of `scenes.rs`: STRIP_W, LIST_TOP, ROW_H and the
-# 4 points inside the strip's right end that the rig grabs it at). With the left panel collapsed the graph
-# starts at the strip, 28 points in; the strip is 44 points wide.
-NARROW_STRIP_W, NARROW_GRAPH_LEFT, NARROW_EDGE_Y = 44.0, 28.0, 130.0 + 2 * 34.0
-
-
-def narrow_edge_commands(width=NARROW_EDGE_WIDTH, pause=0.25):
-    """The drag of the one-column graph's edge as pointer commands, a pause between the events. The rig's
-    one-line `narrow-edge` sends the five events in one go; on the real window that missed the edge and
-    clicked a row (it passes on the test platform, which draws between events), so the tool paces them."""
-    y = NARROW_EDGE_Y
-    grab = NARROW_GRAPH_LEFT + NARROW_STRIP_W - 4.0
-    end = NARROW_GRAPH_LEFT + width
-    events = ["mouse move %g %g" % (grab, y), "mouse down %g %g" % (grab, y),
-              "mouse move %g %g held" % ((grab + end) / 2.0, y), "mouse move %g %g held" % (end, y), "mouse up %g %g" % (end, y)]
-    out = []
-    for event in events:
-        out += ["wait %g" % pause, event]
-    return out
 SCROLL_CAPTION = ("A scripted scroll through the {count}-commit demo repository, captured one frame at a time and "
                   "played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.")
 # A query that no repository name can match: none of "aurora-station", "aurora-dashboard" and
@@ -327,7 +309,7 @@ def shots():
              setup=["scroll-row 0", "hide " + " ".join(HIDDEN_BRANCHES)], settle=1.5, expect={"hidden": "2"},
              note="two branches hidden: dimmed rows with the closed eye in the left panel, the Show all row under the filter box, the note in the status bar"),
         Shot("one-column-labels", "still", STANDARD_SIZE, "user guide: the graph (the one-column graph with its labels column)",
-             setup=["left off", "commit {diffc}", "file 0", "scroll-row 0"] + narrow_edge_commands(),
+             setup=["left off", "commit {diffc}", "file 0", "scroll-row 0", "narrow-edge %d" % NARROW_EDGE_WIDTH],
              settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8, expect={"diff": "true", "narrow": "true"},
              note="a diff open beside the one-column graph, its edge dragged out so that the labels column shows the chips; the history is scrolled to the top where the labels are"),
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",

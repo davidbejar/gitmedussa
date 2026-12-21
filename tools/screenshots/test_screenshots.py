@@ -286,19 +286,13 @@ class Plans(unittest.TestCase):
         self.assertEqual(sorted(hide.setup[-1].split()[1:]), ["chore/ci-cache", "docs/protocol-v3"])
         # a diff open beside the one-column graph, whose edge is dragged out
         labels = by_name["one-column-labels"]
-        # the drag is a pointer sequence with a pause between its events: the rig's `narrow-edge`, which sends all
-        # five in one go, was seen on the real window to miss the edge and click a row instead (2026-12-16)
-        self.assertFalse(any(c.startswith("narrow-edge") for c in labels.setup), labels.setup)
-        down = [i for i, c in enumerate(labels.setup) if c.startswith("mouse down ")]
-        self.assertEqual(len(down), 1, labels.setup)
-        self.assertLess(labels.setup.index("file 0"), down[0])
-        self.assertLess(labels.setup.index("scroll-row 0"), down[0])
-        self.assertEqual(labels.setup[down[0]], "mouse down 68 198")  # 4 points inside the strip's right end, on the third row
-        drag = labels.setup[down[0] - 1:]  # from the pause before the press
-        self.assertTrue(drag[-1].startswith("mouse up 328 "), drag)  # 28 (the left strip) + 300
-        for i, command in enumerate(drag):
-            if command.startswith("mouse") and i > 0:
-                self.assertTrue(drag[i - 1].startswith("wait "), (command, drag))
+        # the drag is the rig's one-line `narrow-edge`, which waits for the window to draw (0.6.1: the pointer
+        # commands with pauses that stood here were a workaround for the command sending its events at once)
+        drag = [c for c in labels.setup if c.startswith(("narrow-edge", "mouse", "wait"))]
+        self.assertEqual(drag, ["narrow-edge 300"], labels.setup)
+        self.assertEqual(labels.setup[-1], "narrow-edge 300")
+        self.assertLess(labels.setup.index("file 0"), labels.setup.index("narrow-edge 300"))
+        self.assertLess(labels.setup.index("scroll-row 0"), labels.setup.index("narrow-edge 300"))
         self.assertEqual(labels.expect.get("narrow"), "true")
         self.assertEqual(labels.expect.get("diff"), "true")
         # the details picture shows a commit that carries labels
