@@ -78,11 +78,11 @@ fn items() -> Vec<MenuItem> {
     ]
 }
 
-fn open_with<'a>(
-    cx: &'a mut TestAppContext,
+fn open_with(
+    cx: &mut TestAppContext,
     items: Vec<MenuItem>,
     at: Point<Pixels>,
-) -> (Entity<Host>, &'a mut VisualTestContext) {
+) -> (Entity<Host>, &mut VisualTestContext) {
     cx.update(bind_menu_keys);
     let (host, cx) = cx.add_window_view(|_, _| Host {
         menu: None,
@@ -99,10 +99,7 @@ fn open_with<'a>(
     (host, cx)
 }
 
-fn open<'a>(
-    cx: &'a mut TestAppContext,
-    at: Point<Pixels>,
-) -> (Entity<Host>, &'a mut VisualTestContext) {
+fn open(cx: &mut TestAppContext, at: Point<Pixels>) -> (Entity<Host>, &mut VisualTestContext) {
     open_with(cx, items(), at)
 }
 
