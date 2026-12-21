@@ -550,16 +550,29 @@ impl GraphView {
 
     /// The number of commits loaded so far, the stash rows left out (hidden commits counted).
     pub fn commit_count(&self) -> u32 {
+        self.commit_counts().0
+    }
+
+    /// The commits loaded and the commits shown, the stash rows left out of both. Each stash is
+    /// looked up once (a stash is no ref's target, so the lookup scans the loaded ids): the status
+    /// bar asks for both on every drain, and hiding must not double that scan.
+    pub(crate) fn commit_counts(&self) -> (u32, u32) {
         let Some(session) = self.session.as_ref() else {
-            return 0;
+            return (0, 0);
         };
         let store = session.store();
-        let stash_rows = session
-            .stashes()
-            .iter()
-            .filter(|stash| store.row_of_commit(&stash.id).is_some())
-            .count() as u32;
-        store.row_count().saturating_sub(stash_rows)
+        let rows = session.rows();
+        let (mut loaded_stashes, mut shown_stashes) = (0u32, 0u32);
+        for stash in session.stashes() {
+            if let Some(row) = store.row_of_commit(&stash.id) {
+                loaded_stashes += 1;
+                shown_stashes += u32::from(rows.shown_row(row).is_some());
+            }
+        }
+        (
+            store.row_count().saturating_sub(loaded_stashes),
+            rows.row_count().saturating_sub(shown_stashes),
+        )
     }
 
     /// True once the loader has said it finished.

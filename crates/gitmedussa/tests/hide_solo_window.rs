@@ -648,3 +648,88 @@ fn a_refresh_that_changes_the_refs_of_the_selected_commit_updates_its_chips(
         "the chips follow the refresh"
     );
 }
+
+#[gpui::test]
+fn the_status_count_reads_shown_of_loaded_while_branches_are_hidden(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let text = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.main.read_with(cx, |m, _| m.status_text().to_string())
+    };
+    assert_eq!(text(&rig, cx), "12 commits loaded");
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+    let (shown, all) = rig
+        .graph
+        .read_with(cx, |g, _| (g.row_count(), g.commit_count()));
+    assert!(shown < all);
+    assert_eq!(text(&rig, cx), format!("{shown} of {all} commits loaded"));
+    let main_branch = git_ref(RefKind::LocalBranch, "main", 0, true);
+    rig.graph.update(cx, |g, cx| g.solo(&main_branch, cx));
+    cx.run_until_parked();
+    let shown = rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(text(&rig, cx), format!("{shown} of 12 commits loaded"));
+    rig.graph.update(cx, |g, cx| g.show_all(cx));
+    cx.run_until_parked();
+    assert_eq!(text(&rig, cx), "12 commits loaded");
+}
+
+/// Regression test (the behaviour held when it was written): a refresh that adds a commit while a
+/// branch is hidden moves both numbers of the text.
+#[gpui::test]
+fn a_refresh_that_adds_a_commit_while_a_branch_is_hidden_updates_both_numbers(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+    let text = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.main.read_with(cx, |m, _| m.status_text().to_string())
+    };
+    let before = text(&rig, cx);
+    let shown = rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(before, format!("{shown} of 12 commits loaded"));
+    // One more commit on top of main (a new commit 0; the old ones move down a row).
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut events = history_from(
+        &[
+            &[1],
+            &[2],
+            &[3],
+            &[4],
+            &[5],
+            &[7],
+            &[7],
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[12],
+            &[],
+        ],
+        false,
+    );
+    events.push(LoadEvent::RefsKnown(vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "feature/a", 6, false),
+        git_ref(RefKind::RemoteBranch, "origin/main", 3, false),
+        git_ref(RefKind::Tag, "v1.0", 10, false),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 13,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    assert!(rig.graph.update(cx, |g, cx| g.check(session, cx)));
+    cx.run_until_parked();
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+    let (shown, all) = rig
+        .graph
+        .read_with(cx, |g, _| (g.row_count(), g.commit_count()));
+    assert_eq!(all, 13);
+    assert_eq!(shown, 13 - 1, "feature/a's tip stays hidden");
+    assert_eq!(text(&rig, cx), format!("{shown} of 13 commits loaded"));
+}

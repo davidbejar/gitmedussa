@@ -25,6 +25,18 @@ pub fn status_text(repository_open: bool, count: usize, loading: bool) -> String
     }
 }
 
+/// The commit count while branches are hidden: "X of N commits loaded" (`shown` of `count`
+/// loaded), with the ellipsis while `loading`. The grammar follows `count` ("0 of 1 commit
+/// loaded"). Nothing loaded yet says "Loading commits…", as without hiding.
+pub fn hidden_status_text(count: usize, shown: usize, loading: bool) -> String {
+    if count == 0 && loading {
+        return "Loading commits\u{2026}".to_string();
+    }
+    let noun = if count == 1 { "commit" } else { "commits" };
+    let dots = if loading { "\u{2026}" } else { "" };
+    format!("{shown} of {count} {noun} loaded{dots}")
+}
+
 /// The note of the partial graph: a small text in the status bar that, when clicked, goes back to
 /// the error page (where the load can be tried again).
 pub fn incomplete_note(
@@ -124,4 +136,45 @@ pub fn status_bar(
         .child(dimmed(
             div().flex_none().px(px(6.)).rounded(px(4.)).child("100%"),
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_nothing_hidden_the_text_is_what_it_was() {
+        assert_eq!(status_text(true, 0, true), "Loading commits\u{2026}");
+        assert_eq!(status_text(true, 1, false), "1 commit loaded");
+        assert_eq!(status_text(true, 1200, false), "1200 commits loaded");
+        assert_eq!(status_text(true, 7, true), "7 commits loaded\u{2026}");
+        assert_eq!(status_text(false, 0, false), "No repository open");
+    }
+
+    #[test]
+    fn while_something_is_hidden_the_text_says_shown_of_loaded() {
+        assert_eq!(
+            hidden_status_text(100_000, 1_240, false),
+            "1240 of 100000 commits loaded"
+        );
+        assert_eq!(
+            hidden_status_text(500, 40, true),
+            "40 of 500 commits loaded\u{2026}"
+        );
+    }
+
+    #[test]
+    fn the_grammar_follows_the_loaded_count() {
+        assert_eq!(hidden_status_text(5, 0, false), "0 of 5 commits loaded");
+        assert_eq!(hidden_status_text(1, 0, false), "0 of 1 commit loaded");
+        assert_eq!(
+            hidden_status_text(1, 1, true),
+            "1 of 1 commit loaded\u{2026}"
+        );
+    }
+
+    #[test]
+    fn nothing_loaded_yet_says_loading_even_while_hidden() {
+        assert_eq!(hidden_status_text(0, 0, true), "Loading commits\u{2026}");
+    }
 }

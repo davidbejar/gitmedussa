@@ -61,7 +61,8 @@ While at least one branch is hidden:
   row shows it when all of its branches are hidden.
 - A thin row under the **Filter** box says how many are hidden, such as **3 branches hidden**
   (or **1 branch hidden**), followed by **Show all**.
-- The status bar shows a closed eye and the same count.
+- The status bar shows a closed eye and the same count, and its commit count reads
+  **X of N commits loaded**: the commits the graph shows, of all that are loaded.
 - In the details panel, the chip of a hidden branch is dimmed and its eye is closed.
 
 ## Show the branches again
