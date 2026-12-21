@@ -691,3 +691,45 @@ fn in_a_window_narrower_than_two_menus_the_submenu_stays_inside_and_works(cx: &m
     );
     assert_eq!(host.read_with(cx, |h, _| h.left_clicks.get()), 0);
 }
+
+/// Five lines that all have a submenu: the first, a middle and the last parent, like the row
+/// menu's branch lines.
+fn branch_lines() -> Vec<MenuItem> {
+    (0..5)
+        .map(|n| {
+            MenuItem::new(format!("branch-{n}"))
+                .icon(Icon::EyeClosed)
+                .submenu(vec![
+                    MenuItem::new(format!("Hide {n}")).icon(Icon::EyeClosed),
+                    MenuItem::new(format!("Solo {n}")).icon(Icon::Solo),
+                ])
+        })
+        .collect()
+}
+
+/// The submenu's first line has the same top as the line that opened it, for the first, a
+/// middle and the last parent, when there is room (within half a point), at whole and at
+/// fractional click positions and display scales.
+#[gpui::test]
+fn the_first_line_of_the_submenu_has_the_same_top_as_its_parent_line(cx: &mut TestAppContext) {
+    for (scale, at) in [
+        (2.0, point(px(100.), px(100.))),
+        (2.0, point(px(100.37), px(100.61))),
+        (1.5, point(px(133.25), px(97.4))),
+        (1.25, point(px(90.1), px(120.9))),
+        (1.0, point(px(210.5), px(80.5))),
+    ] {
+        let (_host, cx) = open_with(cx, branch_lines(), at);
+        cx.simulate_scale_factor_change(scale);
+        cx.run_until_parked();
+        for parent in [0, 2, 4] {
+            click_item(cx, parent);
+            let (first, line) = (child(cx, 0), item(cx, parent));
+            let sub = submenu(cx).expect("the submenu is drawn");
+            assert!(
+                (f32::from(first.top()) - f32::from(line.top())).abs() <= 0.5,
+                "scale {scale} at {at:?}, parent {parent}: first line {first:?}, parent line {line:?}, panel {sub:?}"
+            );
+        }
+    }
+}
