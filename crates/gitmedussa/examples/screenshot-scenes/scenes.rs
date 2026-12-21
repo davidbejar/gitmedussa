@@ -29,7 +29,7 @@
 //! | `mouse down\|up\|move X Y [right] [held] [secondary] [shift]` | sends a pointer event at window point (X, Y); `held` on a move says the left button is down (a drag); `secondary` holds Cmd (Ctrl on Windows), `shift` holds Shift |
 //! | `pick ROW ROW...` | picks two or more commits for a comparison: the first row as a plain click would, each other one Cmd-clicked (Ctrl on Windows) at the point where the window draws it |
 //! | `hide NAME...`, `show-all` | hides the branches of these names (`feature/dark-mode`, `origin/main`) as the eye of the branches panel does, or shows every branch again |
-//! | `narrow-edge WIDTH [FROM]` | drags the right edge of the one-column graph (a diff is open) from where it stands (FROM points wide, 44 at rest) until the graph is WIDTH points wide: its labels column shows chips |
+//! | `narrow-edge WIDTH [FROM]` | drags the right edge of the one-column graph (a diff is open) from where it stands (FROM points wide, 44 at rest) until the graph is WIDTH points wide: its labels column shows chips. It is the one command that takes time (about 0.75 s): it waits for the window to draw before its first pointer event and after each one |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
 //! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph) |
@@ -38,9 +38,10 @@ use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selecti
 use gitmedussa_core::{ObjectId, RefKind};
 use gpui::AppContext as _;
 use gpui::{
-    point, px, App, AsyncApp, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PlatformInput, TextRun, WindowHandle,
+    point, px, App, AsyncApp, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, PlatformInput, TextRun, WindowHandle,
 };
+use std::time::Duration;
 
 /// One parsed command.
 #[derive(Debug, Clone, PartialEq)]
@@ -321,17 +322,35 @@ fn with_window<R>(
         .map_err(|_| "the window is closed".to_string())
 }
 
-/// How long `narrow-edge` waits before its first pointer event, and between its events.
-pub const EDGE_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
-pub const EDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
+/// How long `narrow-edge` waits before its first pointer event, so that the window has drawn what
+/// the commands before it changed (a collapsed panel, a diff just opened).
+pub const EDGE_SETTLE: Duration = Duration::from_millis(250);
+/// How long `narrow-edge` waits after each of its pointer events, so that the window has drawn
+/// before the next one arrives.
+pub const EDGE_PAUSE: Duration = Duration::from_millis(100);
 
-/// Runs one command as the example does. STUB (red phase): same as `apply`.
+/// Runs one command as the example does. Every command but `narrow-edge` is `apply`, in one turn,
+/// without a wait. `narrow-edge` is a drag, and a real window hit-tests each pointer event against
+/// the last frame it drew (a frame comes at the display's next tick, not at the end of an update,
+/// as it does on the test platform): sent at once, or right after the command that made the
+/// one-column graph, the press met the old frame and clicked a row. So it waits `EDGE_SETTLE`
+/// before the first event and `EDGE_PAUSE` after each, on the executor's clock: a few frames on a
+/// window that draws, and the test clock decides it on the test platform.
 pub async fn apply_paced(
     command: &Command,
     window: WindowHandle<MainView>,
     cx: &AsyncApp,
 ) -> Result<String, String> {
-    cx.update(|cx| apply(command, window, cx))
+    let Command::NarrowEdge { width, from } = command else {
+        return cx.update(|cx| apply(command, window, cx));
+    };
+    cx.background_executor().timer(EDGE_SETTLE).await;
+    let steps = cx.update(|cx| narrow_edge_events(*width, *from, window, cx))?;
+    for event in steps {
+        cx.update(|cx| with_window(window, cx, |window, cx| window.dispatch_event(event, cx)))?;
+        cx.background_executor().timer(EDGE_PAUSE).await;
+    }
+    Ok(format!("edge dragged to {width}"))
 }
 
 /// Runs one command in the window. `Ok` is the text after `OK`, `Err` the text after `ERR`.
@@ -635,7 +654,9 @@ pub fn apply(
                 }
             })
             .map_err(gone)?,
-        Command::NarrowEdge { width, from } => drag_narrow_edge(*width, *from, window, cx),
+        Command::NarrowEdge { .. } => {
+            Err("narrow-edge is a drag that needs the window's frames: run it through apply_paced".to_string())
+        }
         Command::Layout => window
             .update(cx, |main, window, cx| {
                 let size = window.viewport_size();
@@ -848,14 +869,15 @@ fn pick_rows(rows: &[u32], window: WindowHandle<MainView>, cx: &mut App) -> Resu
     }
 }
 
-/// Drags the right edge of the one-column graph (press, move, release, all inside the window) so
-/// that the graph is `width` points wide. An error when the graph is not the one-column graph.
-fn drag_narrow_edge(
+/// The five pointer events that drag the right edge of the one-column graph (move onto it, press,
+/// move held to the middle, move held to the end, release; all inside the window) so that the graph
+/// is `width` points wide. An error when the graph is not the one-column graph.
+fn narrow_edge_events(
     width: f32,
     current: f32,
     window: WindowHandle<MainView>,
     cx: &mut App,
-) -> Result<String, String> {
+) -> Result<Vec<PlatformInput>, String> {
     let (left, narrow) = window
         .update(cx, |main, _, cx| {
             let graph = main.graph().ok_or("no repository is shown")?;
@@ -877,11 +899,10 @@ fn drag_narrow_edge(
         (PointerKind::Move, to, true),
         (PointerKind::Up, to, false),
     ];
-    for (kind, x, held) in steps {
-        let event = pointer_event(kind, x, y, MouseButton::Left, held, none);
-        with_window(window, cx, |window, cx| window.dispatch_event(event, cx))?;
-    }
-    Ok(format!("edge dragged to {width}"))
+    Ok(steps
+        .into_iter()
+        .map(|(kind, x, held)| pointer_event(kind, x, y, MouseButton::Left, held, none))
+        .collect())
 }
 
 fn keystroke(window: WindowHandle<MainView>, cx: &mut App, keys: &str) -> Result<String, String> {

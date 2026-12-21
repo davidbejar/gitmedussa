@@ -172,7 +172,7 @@ fn drive(
                 }
                 scenes::Line::Run(command) => command,
             };
-            let reply = cx.update(|cx| scenes::apply(&command, window, cx));
+            let reply = scenes::apply_paced(&command, window, cx).await;
             match reply {
                 Ok(text) => println!("OK {text}"),
                 Err(text) => println!("ERR {text}"),
