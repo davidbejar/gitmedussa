@@ -549,7 +549,12 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
     });
     let width = |cx: &mut VisualTestContext| cx.debug_bounds("graph-narrow").unwrap().size.width;
     assert_eq!(f32::from(width(cx)), 44.0);
-    assert!(run(cx, window, "state").unwrap().contains("narrow=true"));
+    let narrow_state = run(cx, window, "state").unwrap();
+    assert!(narrow_state.contains("narrow=true"));
+    assert!(
+        narrow_state.contains("message_x=-1"),
+        "the one-column graph has no message column: {narrow_state}"
+    );
     assert!(run_paced(cx, window, "narrow-edge 190").is_ok());
     assert_eq!(f32::from(width(cx)), 190.0);
     assert!(run_paced(cx, window, "narrow-edge 120 190").is_ok());
@@ -756,7 +761,10 @@ fn the_state_says_what_the_open_menu_holds(cx: &mut TestAppContext) {
     // The point in the message column is off the label chips, so the menu is the row's own.
     let (x, y) = (value(&state, "message_x"), value(&state, "row_y"));
     let message_x: f32 = x.parse().unwrap();
-    assert!(message_x > value(&state, "row_x").parse::<f32>().unwrap(), "{state}");
+    assert!(
+        message_x > value(&state, "row_x").parse::<f32>().unwrap(),
+        "{state}"
+    );
     for line in [
         format!("mouse move {x} {y}"),
         format!("mouse down {x} {y} right"),
