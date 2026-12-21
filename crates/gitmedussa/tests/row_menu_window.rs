@@ -356,6 +356,42 @@ fn the_row_is_found_far_down_the_list_at_fractional_scales(cx: &mut TestAppConte
     }
 }
 
+/// Commit 0 is the tip of `side` alone, commit 1 of `main`; both lead into a line. With `side`
+/// hidden, commit 0 is not drawn and `main`'s commit is the first row: its menu is `main`'s,
+/// found among the rows that are shown.
+#[gpui::test]
+fn the_row_menu_reads_the_rows_that_are_shown_while_a_branch_is_hidden(cx: &mut TestAppContext) {
+    let parents: Vec<Vec<u32>> = (0..10u32)
+        .map(|k| match k {
+            0 => vec![2],
+            9 => vec![],
+            k => vec![k + 1],
+        })
+        .collect();
+    let slices: Vec<&[u32]> = parents.iter().map(Vec::as_slice).collect();
+    let mut events = history_from(&slices, false);
+    events.push(LoadEvent::RefsKnown(vec![
+        local("side", 0),
+        local("main", 1),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 10,
+        stashes_unresolved: false,
+    });
+    let mut o = open_events(cx, events);
+    let side = local("side", 0);
+    o.rig.graph.update(o.cx, |g, cx| g.hide(&side, cx));
+    o.cx.run_until_parked();
+    assert_eq!(o.rig.graph.read_with(o.cx, |g, _| g.row_count()), 9);
+    right_click_row(o.cx, 0);
+    assert_eq!(
+        words(&mut o).expect("a menu is open"),
+        ["Hide main", "Solo main", "Show all"]
+    );
+    choose(o.cx, 0);
+    assert!(hidden(&mut o, &local("main", 1)));
+}
+
 #[gpui::test]
 fn the_uncommitted_row_and_a_stash_row_have_no_row_menu(cx: &mut TestAppContext) {
     // Commit 8 is a stash.
@@ -500,4 +536,30 @@ fn a_right_press_that_opens_no_menu_still_gives_the_graph_the_keyboard(cx: &mut 
         o.cx.update(|window, _| assert!(graph.is_focused(window), "at {at:?}"));
     }
     assert_eq!(o.asked.get(), 0);
+}
+
+/// With the left panel collapsed the graph moves left; the last row has its menu and the space
+/// below it has none.
+#[gpui::test]
+fn with_the_left_panel_collapsed_the_last_row_has_its_menu_and_below_it_nothing(
+    cx: &mut TestAppContext,
+) {
+    let mut o = open(cx);
+    o.rig
+        .main
+        .update(o.cx, |m, cx| m.set_left_panel_open(false, cx));
+    o.cx.run_until_parked();
+    right_click_row(o.cx, 4);
+    assert_eq!(words(&mut o).unwrap()[0], "Hide feature/a");
+    o.cx.simulate_keystrokes("escape");
+    right_click_row(o.cx, 11);
+    assert_eq!(
+        words(&mut o).expect("the last row has a menu"),
+        ["Hide", "Solo", "This commit has no branch", "Show all"]
+    );
+    o.cx.simulate_keystrokes("escape");
+    let last = o.cx.debug_bounds("graph-row-11").unwrap();
+    right_click(o.cx, point(last.right() - px(60.), last.bottom() + px(10.)));
+    assert_eq!(words(&mut o), None, "below the last row");
+    assert_eq!(o.asked.get(), 2);
 }
