@@ -17,7 +17,7 @@ An iteration is one whole feature. A fix round follows an iteration: the maintai
 | [Iteration 5: file history and blame](iteration-5.md) | 0.5.0 | 2026-12-12 | The history of a file and blame, with a right-click menu on a file. |
 | [Fix round 0.5.1](fix-round-0-5-1.md) | 0.5.1 | 2026-12-13 | Draggable dividers, collapsible side panels, Show blame from the diff, and an allocation trim. |
 | [Iteration 6: compare commits, hide and solo, graph keys](iteration-6.md) | 0.6.0 | 2026-12-16 | Comparing selected commits, hiding and soloing branches, the keys of the graph and avatar hovers. Built, benchmarked and waiting for the merge; the guide's pictures are not taken; the scroll frame times are slower than in 0.5.1 and flagged. |
-| [Fix round 0.6.1](fix-round-0-6-1.md) | 0.6.1 | not started | Decided 2026-12-16 and 2026-12-21, not built: a right-click menu on a commit row, the two faults new in 0.6.0, cut labels, the status bar count, and several scroll launches per benchmark run. |
+| [Fix round 0.6.1](fix-round-0-6-1.md) | 0.6.1 | 2026-12-21 | Built and benchmarked, pull request open, not released: a right-click menu on a commit row, the two faults new in 0.6.0, cut labels, the status bar count, and five 90-second scroll launches per benchmark run. All three gates passed (first rows worst 220 ms, idle 80.1 MB, growth -4.9 %). |
 | [After iteration 5: code review and documentation](code-review-and-documentation.md) | none | 2026-12-06 to 2026-12-13 | The decisions about the review iterations and the documentation push. |
 
 Other pages of the project record:
