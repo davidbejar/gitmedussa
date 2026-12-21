@@ -1315,9 +1315,10 @@ fn show_load(
 fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
     let (count, shown, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
+        let (loaded, shown) = graph.commit_counts();
         (
-            graph.commit_count() as usize,
-            (graph.hidden_count() > 0).then(|| graph.shown_commit_count() as usize),
+            loaded as usize,
+            (graph.hidden_count() > 0).then_some(shown as usize),
             graph.commit_graph_missing(),
             graph.load_status().clone(),
             graph.head_label().map(str::to_string),

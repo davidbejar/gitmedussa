@@ -37,8 +37,9 @@ The count says how much of the whole history is shown.
 Built in fix round 0.6.1, package P5.
 
 - While at least one branch is hidden the status bar reads "X of N commits loaded" (with the ellipsis while loading, "commit" when N is 1, "0 of N" when nothing is shown). With nothing hidden the text is exactly what it was. Numbers have no thousands separators, as before.
-- X is `GraphView::shown_commit_count` and N is `GraphView::commit_count`, both with the stash rows left out. (`row_count` counts shown stash rows, so it was not used for X.)
+- X is `GraphView::shown_commit_count` and N is `GraphView::commit_count`, both with the stash rows left out (a stash row is never hidden, so it is always among the shown rows; `row_count` counts it, so it was not used for X). Both come from one pass over the stashes (`GraphView::commit_counts`), so hiding does not double the lookup the status bar already paid on each drain. X is the length of the index of shown rows: it does not walk the rows.
 - The page keeps the shown count (`None` with nothing hidden) and rebuilds the text only when the loaded count, the shown count or the loading state changes. The window syncs it on each drain and on `VisibilityChanged`; the scroll path is not touched.
+- "Something hidden" means the hidden set is not empty: hiding a branch whose commits another shown branch reaches gives "N of N commits loaded".
 - Assumption: the wording keeps the "loaded" suffix and the plain number format (the dialog's example had neither). The alternative is "1,240 of 100,000 commits" with thousands separators.
 
 ## Related

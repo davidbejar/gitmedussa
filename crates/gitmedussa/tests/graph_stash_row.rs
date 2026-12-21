@@ -56,3 +56,52 @@ fn the_shown_commit_count_is_on_the_basis_of_the_commit_count(cx: &mut TestAppCo
         .read_with(cx, |g, _| (g.shown_commit_count(), g.commit_count()));
     assert_eq!((shown, commits), (3, 3));
 }
+
+/// Commit 1 is a stash made on commit 2; commit 3 is reachable from no other branch than `side`.
+fn with_stash_and_a_side_branch() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let mut events = history_from(&[&[1], &[2], &[], &[]], true);
+    events.push(LoadEvent::RefsKnown(vec![
+        gitmedussa_core::GitRef {
+            kind: gitmedussa_core::RefKind::LocalBranch,
+            name: "main".to_string(),
+            target: oid(0),
+            is_checked_out: true,
+        },
+        gitmedussa_core::GitRef {
+            kind: gitmedussa_core::RefKind::LocalBranch,
+            name: "side".to_string(),
+            target: oid(3),
+            is_checked_out: false,
+        },
+    ]));
+    events.push(LoadEvent::StashesKnown(vec![stash(
+        1,
+        2,
+        0,
+        "WIP on main: half done",
+    )]));
+    events
+}
+
+/// Regression test (the behaviour held when it was written): a stash row is never hidden, so
+/// hiding a branch leaves the stash row out of both counts.
+#[gpui::test]
+fn hiding_a_branch_counts_the_shown_commits_without_the_stash_row(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_stash_and_a_side_branch());
+    let side = gitmedussa_core::GitRef {
+        kind: gitmedussa_core::RefKind::LocalBranch,
+        name: "side".to_string(),
+        target: oid(3),
+        is_checked_out: false,
+    };
+    let counts = |rig: &Rig, cx: &mut gpui::VisualTestContext| {
+        rig.graph
+            .read_with(cx, |g, _| (g.shown_commit_count(), g.commit_count()))
+    };
+    assert_eq!(counts(&rig, cx), (3, 3));
+    rig.graph.update(cx, |g, cx| g.hide(&side, cx));
+    cx.run_until_parked();
+    assert_eq!(counts(&rig, cx), (2, 3));
+    let rows = rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(rows, 3, "the stash row is among the rows shown");
+}
