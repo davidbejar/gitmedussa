@@ -327,6 +327,35 @@ fn the_row_is_found_in_a_scrolled_list(cx: &mut TestAppContext) {
     );
 }
 
+/// At a fractional scale a row is a whole number of device pixels, so it is not 34 points high
+/// (42.5 device pixels at 1.25 are not a whole number): far down the list, rows found from 34
+/// points would be rows away from the one under the pointer.
+#[gpui::test]
+fn the_row_is_found_far_down_the_list_at_fractional_scales(cx: &mut TestAppContext) {
+    let total = 300;
+    let mut events = events(total, false);
+    for event in &mut events {
+        if let LoadEvent::RefsKnown(refs) = event {
+            refs.push(local("deep", 250));
+        }
+    }
+    let mut o = open_events(cx, events);
+    for scale in [1.25, 1.75] {
+        o.cx.simulate_scale_factor_change(scale);
+        o.cx.run_until_parked();
+        o.rig.graph.update(o.cx, |g, cx| g.scroll_to_row(240, cx));
+        o.cx.run_until_parked();
+        right_click_row(o.cx, 250);
+        assert_eq!(
+            words(&mut o).expect("a menu is open"),
+            ["Hide deep", "Solo deep", "Show all"],
+            "at scale {scale}"
+        );
+        o.cx.simulate_keystrokes("escape");
+        assert_eq!(words(&mut o), None);
+    }
+}
+
 #[gpui::test]
 fn the_uncommitted_row_and_a_stash_row_have_no_row_menu(cx: &mut TestAppContext) {
     // Commit 8 is a stash.
