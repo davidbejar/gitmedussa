@@ -178,7 +178,9 @@ impl GraphView {
                 let view = cx.weak_entity();
                 canvas(
                     |bounds, window, _| GraphView::hover_hitbox(bounds, window),
-                    move |_, hitbox, window, cx| GraphView::hover_listen(hitbox, view, window, cx),
+                    move |_, hitbox, window, cx| {
+                        GraphView::hover_listen(hitbox, view, len, window, cx)
+                    },
                 )
                 .absolute()
                 .size_full()

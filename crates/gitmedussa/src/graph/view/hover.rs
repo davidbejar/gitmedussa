@@ -128,10 +128,12 @@ impl GraphView {
     /// pair (every move of the pointer, and its leaving the window), and the right-click that
     /// asks for a row's menu ([`GraphView::row_menu_at`]). A move that is not over the area ends
     /// the tooltip; one over it is worked out from geometry ([`GraphView::hover_move`]). Three
-    /// listeners for the whole list, none per row.
+    /// listeners for the whole list, none per row. `rows` is how many rows this frame's list
+    /// holds: a press is on this frame, whatever rows came since.
     pub(super) fn hover_listen(
         hitbox: Hitbox,
         view: WeakEntity<GraphView>,
+        rows: usize,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -163,7 +165,7 @@ impl GraphView {
             // The keyboard stays where it is: the menu takes it and gives it back.
             window.prevent_default();
             pressed
-                .update(cx, |this, cx| this.row_menu_at(event.position, cx))
+                .update(cx, |this, cx| this.row_menu_at(event.position, rows, cx))
                 .ok();
         });
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {

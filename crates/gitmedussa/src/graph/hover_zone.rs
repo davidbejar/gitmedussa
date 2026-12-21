@@ -12,8 +12,12 @@ use super::geometry::ROW_H;
 /// measured. The count is the drawn frame's, not the list's now: rows that came since would make
 /// the rows of the frame look lower. `None` above the list and below its last drawn row.
 pub fn row_under(y: f32, scroll_top: f32, contents: Option<f32>, rows: usize) -> Option<usize> {
-    let _ = (contents, rows);
-    row_at(y, scroll_top).map(|(index, _)| index)
+    if y.is_nan() || y < 0. || rows == 0 {
+        return None;
+    }
+    let row_h = contents.filter(|&h| h > 0.).map_or(ROW_H, |h| h / rows as f32);
+    let index = ((y + scroll_top.max(0.)) / row_h) as usize;
+    (index < rows).then_some(index)
 }
 
 /// The padding at both ends of the labels cell (see `labels_cell` in the graph view).
