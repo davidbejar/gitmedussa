@@ -8,7 +8,7 @@
 | Area | Panels |
 | Applies from | Fix round 0.6.1 |
 
-This record decides what the details panel shows in place of the branch chips when the selected commit has no branch. It is decided and not yet built.
+This record decides what the details panel shows in place of the branch chips when the selected commit has no branch. It is decided and built in fix round 0.6.1.
 
 ## Context
 
@@ -28,7 +28,12 @@ The panel keeps the same shape for every commit, and the user sees why Hide and 
 
 ## As built
 
-Not built. Fix round 0.6.1 has not started.
+Built in fix round 0.6.1 (package P2), in `crates/gitmedussa/src/shell/commit_details/view.rs`.
+
+- The labels row under the message is now always drawn for a selected commit. When no label on the commit is a local or remote branch, the row ends with a dimmed eye and a dimmed viewfinder (opacity 0.4, the size of a chip's icons) whose tooltip is "This commit has no branch". They have no click handler and do nothing.
+- "No branch" means no local or remote branch label. A commit with only a tag, or only HEAD, counts: the tag chip is drawn as before and the two dimmed icons follow it.
+- Stash rows have their own panel, which has no labels row, and a comparison of several commits shows no labels row today; both are unchanged. Nothing is shown with no commit selected.
+- The dimming and the icons' look are painting the test platform cannot observe; the tests check that the icons exist, where they are, the tooltip text and that a click changes nothing.
 
 ## Related
 
