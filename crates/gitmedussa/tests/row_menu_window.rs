@@ -273,10 +273,7 @@ fn the_selection_stays_and_escape_gives_the_keyboard_back_to_the_graph(cx: &mut 
     );
     o.cx.simulate_keystrokes("escape");
     assert_eq!(words(&mut o), None);
-    let focus = o
-        .rig
-        .graph
-        .read_with(o.cx, |g, cx| gpui::Focusable::focus_handle(g, cx));
+    let focus = o.rig.graph.read_with(o.cx, gpui::Focusable::focus_handle);
     o.cx.update(|window, _| assert!(focus.is_focused(window)));
     assert_eq!(
         o.rig.graph.read_with(o.cx, |g, _| g.selected_commit_id()),
