@@ -420,7 +420,8 @@ class ScrollFramesLaunches(unittest.TestCase):
 
     def test_the_header_time_estimate_counts_the_frame_launches(self):
         header = text().split("set -u")[0]
-        self.assertIn("A whole pass should take about 20 minutes after the build", header)
+        self.assertIn("so about 29 minutes", header)
+        self.assertNotIn("about 12 minutes", header)
 
 
 if __name__ == "__main__":

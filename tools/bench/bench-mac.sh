@@ -47,9 +47,9 @@
 # first-rows launches, 3 idle launches on the repository (sampled at 25 s), one 300 s scroll
 # (memory sampled at 15 s and at 285 s after launch; it alone decides the memory growth gate) and five
 # `scroll-frames` launches of 90 s (no memory sample); and runs analyze.py on the results folder.
-# A whole pass should take about 20 minutes after the build (an estimate from the plan, not yet timed in
-# full: about 12 minutes for a 300 s scroll, 3 idle runs of 34 s twice and the short launches, and about 8
-# for the five 90 s launches with their pauses).
+# A whole pass took about 21 minutes in iteration 6, from start to end with the build and the recorded launches
+# (machine.json of that run); the five 90 s launches add about 8 (5 x about 93 s of wall time and a 3 s pause each),
+# so about 29 minutes. The estimate is not yet timed with them.
 #
 # The `scroll-frames` launches (fix round 0.6.1, ADR-0131) are the product's `scroll` scenario run five times
 # for 90 s, planned under their own name and under `recorded_plan` in machine.json, never under `plan`: they

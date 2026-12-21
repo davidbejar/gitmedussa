@@ -1510,7 +1510,8 @@ def compared_figures(summary):
     section = summary.get("scroll_frames")
     if section and section.get("figures"):
         for name in ("median", "p95", "p99"):
-            out.append(("scroll-frames frame_ms %s (median of launches)" % name, "ms", section["figures"][name]["median"]))
+            key = figure_key(SCROLL_FRAMES_PLAN_NAME, (summary.get("dataset") or {}).get("name"))
+            out.append(("%s frame_ms %s (median of launches)" % (key, name), "ms", section["figures"][name]["median"]))
     return out
 
 

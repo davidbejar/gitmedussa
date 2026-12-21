@@ -502,7 +502,9 @@ says "median of n of 5" (for example "median of 3 of 5"), marks the figure **inc
 retried because of it.
 
 **Length.** The five launches add about 8 minutes to a run (5 x 90 s of scrolling, with the start-up, the stop and the 3 s pause
-of each): an official pass takes about 20 minutes after the build, from about 12.
+of each). The whole pass of iteration 6 took about 21 minutes from start to end, the build and the recorded launches included
+(`start_utc` and `end_utc` in its `machine.json`), so a pass with the five launches is expected to take about 29 minutes; that
+estimate has not been timed yet.
 
 ## The refs dataset (recorded, not gated)
 
@@ -659,7 +661,7 @@ tools/bench/bench-mac.sh --label iteration-1 --attempt 1 --wait # unattended
 tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/folder --no-index
 ```
 
-After the `scroll` launch the script runs one `diff` launch on the diff dataset (see "The diff
+After the `scroll` and `scroll-frames` launches the script runs one `diff` launch on the diff dataset (see "The diff
 measurements"), recorded and not gated, and then, with a dataset, the three speed measurements of the
 automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view` launch; see "The speed
 measurements of the automatic refresh"), recorded and not gated too, and then, from iteration 4, 3 `search`, 3

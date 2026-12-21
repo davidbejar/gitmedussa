@@ -306,8 +306,18 @@ class Comparison(Fixture):
     def test_the_median_of_five_figures_are_compared_with_a_previous_run_that_has_them(self):
         self.add_all()
         names = [n for n, _u, _v in analyze.compared_figures(self.summary())]
-        self.assertIn("scroll-frames frame_ms p95 (median of launches)", names)
+        self.assertIn("scroll-frames@%s frame_ms p95 (median of launches)" % DATASET, names)
         self.assertIn("scroll@%s frame_ms p95" % DATASET, names)  # the 300 s launch's, as before
+
+    def test_a_run_on_another_dataset_is_never_compared_with_one_on_the_gate_dataset(self):
+        self.add_all()
+        gate = dict((n, v) for n, _u, v in analyze.compared_figures(self.summary()))
+        other = self.summary()
+        other["dataset"] = {"name": "synthetic-100k-refs"}
+        names = [n for n, _u, _v in analyze.compared_figures(other)]
+        self.assertIn("scroll-frames@synthetic-100k-refs frame_ms p95 (median of launches)", names)
+        self.assertNotIn("scroll-frames@synthetic-100k frame_ms p95 (median of launches)", names)
+        self.assertIn("scroll-frames@synthetic-100k frame_ms p95 (median of launches)", gate)
 
     def test_a_run_without_the_section_compares_as_it_always_did(self):
         names = [n for n, _u, _v in analyze.compared_figures(self.summary())]
