@@ -190,15 +190,22 @@ pub(super) fn edges_layer(
 /// the edges to the right of the message (and the two before it, which bound the cell, do not)
 /// cut across its words.
 pub(super) fn crosses_summary(divider: Divider) -> bool {
-    let _ = divider;
-    false
+    !matches!(divider, Divider::LabelsGraph | Divider::GraphMessage)
 }
 
 /// The pieces, as `(top, bottom)`, of a line from `top` to `bottom` that leaves out `gap`: one
 /// piece when the gap is not inside it, two when it is, none of the part that is gone.
 pub(super) fn pieces(top: f32, bottom: f32, gap: Option<(f32, f32)>) -> [Option<(f32, f32)>; 2] {
-    let _ = gap;
-    [Some((top, bottom)), None]
+    let Some((from, to)) = gap else {
+        return [Some((top, bottom)), None];
+    };
+    let above = (from > top).then(|| (top, bottom.min(from)));
+    let below = (to < bottom).then(|| (top.max(to), bottom));
+    if above.is_some() {
+        [above, below]
+    } else {
+        [below, None]
+    }
 }
 
 /// The span of the uncommitted row in the window, from the top of the list, the list's scroll
@@ -210,8 +217,9 @@ pub(super) fn wip_span(
     max_offset_y: f32,
     row_h: f32,
 ) -> Option<(f32, f32)> {
-    let _ = (list_top, offset_y, max_offset_y, row_h);
-    None
+    let top = list_top + offset_y.clamp(-max_offset_y.max(0.), 0.);
+    let bottom = top + row_h;
+    (bottom > list_top).then(|| (top.max(list_top), bottom))
 }
 
 impl GraphView {
