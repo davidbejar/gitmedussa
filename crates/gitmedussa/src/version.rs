@@ -55,7 +55,7 @@ mod tests {
     // The hard-coded number is a deliberate guard: update it with each version.
     #[test]
     fn version_is_the_workspace_version() {
-        assert_eq!(VERSION, "0.6.0");
+        assert_eq!(VERSION, "0.6.1");
     }
 
     #[test]

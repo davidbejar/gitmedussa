@@ -126,7 +126,7 @@ Every feature, shortcut and limit is in the
 
 gitMedussa is built in four milestones. The first is this read-only viewer. A few more read-only
 features come first, from version 0.6.0; it becomes version 1.0.0 once its code review and
-documentation are finished. The current version is 0.6.0.
+documentation are finished. The current version is 0.6.1.
 
 - **Milestone 2:** stage, commit, create and switch branches, fetch, pull and push.
 - **Milestones 3 and 4:** merge, rebase, cherry-pick, reset, stash and tags from right-click menus

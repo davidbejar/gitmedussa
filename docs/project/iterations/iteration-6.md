@@ -208,6 +208,8 @@ The pictures of 2026-12-16 were the first time the 0.6.0 interface was seen on a
 
 Two findings about the tools: the rig's one-line `narrow-edge` command fails on a real window, because the events are sent at once (`capture.py` paces them instead); and the `screenshot_scenes` test fails in a release build (13 of 17 scenes, "timed out waiting for the rows") and passes in debug. The cause of the second is not confirmed.
 
+*Found later (2026-12-21, fix round 0.6.1, package P7a):* neither cause was as written here. `narrow-edge` failed not because its five events were sent at once but because a real window hit-tests a pointer event against the last frame it drew, and the commands before it had not been drawn yet, so the press landed on the old frame. The release failure is explained: GPUI records `debug_selector` only in debug builds, so `debug_bounds` is always `None` in a release build and the test's `open` timed out. See [ADR-0130](../../decisions/adr/0130-fix-round-0-6-1-and-its-scope.md), "As built".
+
 *Hovers and co-authors*
 
 - The tooltip names at most 8 co-authors and then "and N more"; the details panel names 30 (the reviewer's choice). The wide layout's author-column avatar has no tooltip; the tooltip does not hide on window blur; an author also named as co-author is listed in both.

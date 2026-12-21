@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-This page lists every key binding of gitMedussa 0.6.0, for macOS and Windows side by side. A key
+This page lists every key binding of gitMedussa 0.6.1, for macOS and Windows side by side. A key
 that is not listed here does nothing.
 
 On macOS, gitMedussa's finder (the box over the window that **Cmd+P** opens; not the macOS Finder)
