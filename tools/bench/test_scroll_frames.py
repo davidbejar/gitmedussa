@@ -417,6 +417,12 @@ class QuickRun(Fixture):
         self.assertIn("quick run", text.lower())
         self.assertIn("not a result", text.lower())
 
+    def test_the_title_in_the_summary_json_of_a_quick_run_names_its_own_launch_length(self):
+        self.edit_machine(lambda m: m.update(quick=True, recorded_plan={"scroll-frames": 2}, scroll_frames_seconds=20))
+        self.add_all(2)
+        self.assertIn("20-second", self.section()["title"])
+        self.assertNotIn("90-second", self.section()["title"])
+
     def test_an_official_run_text_still_says_90_and_300(self):
         self.add_all()
         s = self.summary()

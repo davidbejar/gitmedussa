@@ -1335,16 +1335,17 @@ def scroll_frames_section(launches, machine):
         row[FIRST_ROWS_FIELD] = number(first_rows)
         per_launch.append(row)
     valid = len(per_launch)
+    seconds = machine.get("scroll_frames_seconds") if type(machine.get("scroll_frames_seconds")) is int else None
     section = {
         "id": "scroll_frames",
-        "title": "Frame timing, median of the 90-second scroll launches",
+        "title": "Frame timing, median of the %d-second scroll launches" % (seconds if seconds is not None else 90),
         "status": NOT_YET,
         "reason": None,
         "planned": planned,
         "valid": valid,
         "complete": None if planned is None else valid >= planned,
         "label": "median of %d of %d" % (valid, planned) if planned is not None else "median of %d launches" % valid,
-        "seconds": machine.get("scroll_frames_seconds") if type(machine.get("scroll_frames_seconds")) is int else None,
+        "seconds": seconds,
         "figures": None,
         "first_rows_since_launch_ms": None,
         "launches": per_launch,

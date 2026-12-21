@@ -54,8 +54,9 @@
 # The `scroll-frames` launches (fix round 0.6.1, ADR-0131) are the product's `scroll` scenario run five times
 # for 90 s, planned under their own name and under `recorded_plan` in machine.json, never under `plan`: they
 # give the frame timing, whose figures analyze.py reports as the median of the five launches with the lowest
-# and the highest beside it, and they are not gated and change no gate, verdict or exit code (a failed one is
-# only discarded, and the report says "median of n of 5"). The growth gate counts the launches planned as
+# and the highest beside it, and they are not gated and change no gate, verdict or exit code (a launch that
+# fails is discarded and tried again like every launch, up to three times; one that ran and is then left out by the
+# analysis, for a window problem or a stall, is not run again, and the report says "median of n of 5"). The growth gate counts the launches planned as
 # `scroll` only, and a 90 s launch has no sample at 285 s. A --recorded-only run makes none of them. --quick
 # makes two of 20 s so that the plumbing can be tried; they are not a result.
 #
@@ -137,7 +138,7 @@ while [ $# -gt 0 ]; do
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,111p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,112p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift

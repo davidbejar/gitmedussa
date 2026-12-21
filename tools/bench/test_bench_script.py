@@ -368,6 +368,14 @@ class ScrollFramesLaunches(unittest.TestCase):
         self.assertEqual(len(found), 1, name)
         return found[0]
 
+    def test_the_help_text_ends_with_the_last_line_of_the_header_comment(self):
+        lines = text().split("\n")
+        match = re.search(r"sed -n '2,(\d+)p'", text())
+        self.assertIsNotNone(match)
+        last = int(match.group(1))
+        self.assertTrue(lines[last - 1].startswith("# analyze.py reads the per-launch lines"), lines[last - 1])
+        self.assertEqual(lines[last], "")
+
     def test_the_frame_launches_have_their_own_plan_name_and_the_product_scroll_scenario(self):
         line = self.line("scroll-frames")
         self.assertTrue(line.startswith('echo "scroll-frames|scroll|'), line)
