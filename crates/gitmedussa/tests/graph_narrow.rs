@@ -186,6 +186,52 @@ fn the_tiny_snake_leans_right_out_of_the_line_and_stays_inside_the_strip(cx: &mu
     assert!(snake.top() >= row.top() && snake.bottom() <= row.bottom());
 }
 
+/// `HEAD` three rows down, so that the tail of the uncommitted row runs through the stash row 1.
+fn head_below_the_stash(rig: &Rig, cx: &mut VisualTestContext) {
+    rig.graph
+        .update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(3))), cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_stash_snake_on_the_tail_of_the_uncommitted_row_is_clear_of_it(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    head_below_the_stash(&rig, cx);
+    let strip = cx.debug_bounds("graph-narrow").expect("the strip");
+    let tail = cx
+        .debug_bounds("narrow-row-1-link-down")
+        .expect("the tail runs through the stash row");
+    let snake = cx.debug_bounds("narrow-row-1-stash").expect("the box");
+    // The widest the tail is in this row: its box is as wide as the tail at the head.
+    let tail_right = f32::from(tail.right());
+    let axis = f32::from(strip.left()) + 22.;
+    assert!(
+        (tail_right - axis - 3.6).abs() < 0.6,
+        "the tail's box is 7.2 wide about the line"
+    );
+    // The head is moved clear of the tail's band: the box's body root is on the band's side, and
+    // everything of the head is right of the band's edge in this row (the shape's own numbers
+    // are tested in `stash_snake`).
+    let near = f32::from(snake.left()) - axis;
+    // Off the tail a snake's box starts a point left of the line (see the test below); here the
+    // tail is narrowing (4.9 wide at the top of the row), so it moves by a point and a half.
+    assert!(near > 0., "moved right, off the tail's band: {near}");
+    assert!(snake.right() <= strip.right(), "{snake:?} in {strip:?}");
+}
+
+#[gpui::test]
+fn a_stash_snake_off_the_tail_stays_where_it_was(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_a_stash());
+    open_diff(&rig, cx);
+    // `HEAD` is the first commit, so the tail ends above the stash row.
+    assert!(!present(cx, "narrow-row-1-link-down"));
+    let strip = cx.debug_bounds("graph-narrow").expect("the strip");
+    let snake = cx.debug_bounds("narrow-row-1-stash").expect("the box");
+    let near = f32::from(snake.left()) - (f32::from(strip.left()) + 22.);
+    assert!((-1.5..=0.5).contains(&near), "starts at the line: {near}");
+}
+
 // ---- shared scroll position and selection ------------------------------------------------------
 
 #[gpui::test]

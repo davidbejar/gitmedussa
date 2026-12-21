@@ -10,7 +10,7 @@ mod common;
 
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
-use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
+use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -86,6 +86,108 @@ fn open_graph(
     (view, cx)
 }
 
+/// `open_graph` with a branch on each of the first 40 commits, named by `name`.
+fn open_graph_with_labels(
+    cx: &mut TestAppContext,
+    window_size: (f32, f32),
+    name: impl Fn(u32) -> String,
+) -> (Entity<MainView>, &mut VisualTestContext) {
+    let (tx, session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 500, 500)))
+        .unwrap();
+    let refs = (0..40)
+        .map(|n| GitRef {
+            kind: RefKind::LocalBranch,
+            name: name(n),
+            target: oid(n),
+            is_checked_out: false,
+        })
+        .collect();
+    tx.unbounded_send(LoadEvent::RefsKnown(refs)).unwrap();
+    std::mem::forget(tx);
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_, _| Session::injected().1),
+            cx,
+        )
+    });
+    let view = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.simulate_resize(size(px(window_size.0), px(window_size.1)));
+    cx.run_until_parked();
+    (view, cx)
+}
+
+/// The allocations of a redraw of the wide graph whose labels are `name(n)`, after warm-up. With
+/// `scrolled`, the measured frame is the one after the list scrolled back by a row, to rows the
+/// cache of row texts still has.
+fn redraw_with_labels(
+    cx: &mut TestAppContext,
+    name: impl Fn(u32) -> String,
+    scrolled: bool,
+) -> u64 {
+    let (view, cx) = open_graph_with_labels(cx, WIDE, name);
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    if !scrolled {
+        return allocations(|| redraw(cx));
+    }
+    for _ in 0..2 {
+        graph.update(cx, |g, cx| g.scroll_by(34., cx));
+        cx.run_until_parked();
+    }
+    allocations(|| {
+        graph.update(cx, |g, cx| g.scroll_by(-34., cx));
+        cx.run_until_parked();
+    })
+}
+
+#[gpui::test]
+fn labels_cut_in_the_middle_are_not_cut_again_when_their_rows_scroll_back_into_view(
+    cx: &mut TestAppContext,
+) {
+    let n = redraw_with_labels(
+        cx,
+        |n| format!("origin/feature/selection-hide-solo-{n:02}"),
+        true,
+    );
+    eprintln!("ALLOC scrolled back by a row, labels cut in the middle: {n}");
+    assert!(
+        n <= SCROLLED_BACK_BOUND,
+        "scrolled back: {n} allocations, bound {SCROLLED_BACK_BOUND}"
+    );
+}
+
+#[gpui::test]
+fn a_redraw_of_labels_cut_in_the_middle_costs_no_more_than_one_of_labels_that_fit(
+    cx: &mut TestAppContext,
+) {
+    // The column is 184 wide: room for about 23 characters. The long names are cut, the short
+    // ones fit; every label has a name of its own, so no text is shared between rows.
+    let fits = redraw_with_labels(cx, |n| format!("topic-{n:02}"), false);
+    let cut = redraw_with_labels(
+        cx,
+        |n| format!("origin/feature/selection-hide-solo-{n:02}"),
+        false,
+    );
+    eprintln!("ALLOC labels that fit: {fits}, labels cut in the middle: {cut}");
+    assert!(
+        cut <= fits + 5,
+        "cut labels cost {cut} allocations in a redraw, labels that fit {fits}"
+    );
+}
+
 /// The allocations of one redraw of the graph, after a few that warm the caches, with the left
 /// panel open or collapsed to its strip.
 fn one_redraw(cx: &mut TestAppContext, window_size: (f32, f32), left_open: bool) -> u64 {
@@ -103,6 +205,33 @@ fn one_redraw(cx: &mut TestAppContext, window_size: (f32, f32), left_open: bool)
         redraw(cx);
     }
     allocations(|| redraw(cx))
+}
+
+/// The allocations of a redraw of the graph with the uncommitted row in the list, scrolled so
+/// that the row is half in view (the lines leave it out in two pieces).
+fn redraw_with_the_uncommitted_row(cx: &mut TestAppContext, window_size: (f32, f32)) -> u64 {
+    let (view, cx) = open_graph(cx, window_size);
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    show_dirty(&graph, cx);
+    graph.update(cx, |g, cx| g.scroll_by(17., cx));
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    allocations(|| redraw(cx))
+}
+
+#[gpui::test]
+fn the_uncommitted_rows_gap_in_the_edges_costs_no_allocation(cx: &mut TestAppContext) {
+    let n = redraw_with_the_uncommitted_row(cx, WIDE);
+    eprintln!("ALLOC wide, uncommitted row half in view: {n}");
+    assert!(
+        n <= WIDE_UNCOMMITTED_BOUND,
+        "wide with the uncommitted row: {n} allocations, bound {WIDE_UNCOMMITTED_BOUND}"
+    );
 }
 
 #[gpui::test]
@@ -165,6 +294,15 @@ const WIDE_BOUND: u64 = 2459 + 5;
 const COMPACT_BOUND: u64 = 1784 + 5;
 const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
 const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
+/// A redraw with the uncommitted row half scrolled out, measured at the base of fix round 0.6.1
+/// (before the lines left that row out) plus 5: the gap must cost no allocation.
+const WIDE_UNCOMMITTED_BOUND: u64 = 2582 + 5;
+/// A redraw after the list scrolled back by a row, with 38-character branch names that the chips
+/// cut: what the tree measured at the head of the fix round's branch before the labels were cut
+/// (the names drawn whole and ellipsised at their end), 3707, plus 5. The cuts are made once for a
+/// row text that the cache keeps, so scrolling back must not make them again (without the memo
+/// this figure is over 3750).
+const SCROLLED_BACK_BOUND: u64 = 3707 + 5;
 
 // ---- the pointer on an edge does not redraw the graph ----------------------------------------------
 

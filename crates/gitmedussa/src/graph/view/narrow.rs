@@ -16,8 +16,8 @@ use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::search::RowMark;
 use crate::graph::snake::{bottom_y, snake_head, snake_marker};
-use crate::graph::stash_snake::{tiny_box, tiny_for, tiny_marker, Side};
-use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len};
+use crate::graph::stash_snake::{clearance, tiny_box, tiny_for, tiny_marker, Side};
+use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len, width_at, SOLID};
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::shell::divider::{
     held_line, hover_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
@@ -369,7 +369,13 @@ impl GraphView {
                             })
                             .child(if stash {
                                 // The line runs on through the row: the stash branches off it.
-                                stash_marker(row, lane_color, scale, labels_w)
+                                stash_marker(
+                                    row,
+                                    lane_color,
+                                    scale,
+                                    labels_w,
+                                    tail_clearance(&strip, scale),
+                                )
                             } else {
                                 node(
                                     kind,
@@ -558,11 +564,25 @@ fn node(
         .child(inner)
 }
 
+/// How far a stash snake in the row `strip` describes moves right, so that its head does not
+/// lie on the tail of the uncommitted row: nothing when the tail does not run through the row,
+/// else what clears the widest band of the tail that is in the row. A band is as wide as the
+/// tail at its start, and one can start up to [`SOLID`] before the row's top, so that is where
+/// the width is taken (a little more than the row needs, and never less).
+fn tail_clearance(strip: &Strip, scale: f32) -> f32 {
+    if !(strip.up_linked || strip.down_linked) {
+        return 0.;
+    }
+    let widest = width_at((strip.up_d - SOLID).max(0.), strip.taper);
+    clearance(&tiny_for(scale, Side::Right), widest, scale)
+}
+
 /// The marker of a stash row: the tiny snake of [`crate::graph::stash_snake`], leaning right out
-/// of the line, in the lane colour. The line runs on through the row.
-fn stash_marker(row: RowIndex, color: Hsla, scale: f32, shift: f32) -> gpui::Div {
+/// of the line, in the lane colour, `clear` further right when the tail of the uncommitted row
+/// runs through the row. The line runs on through the row.
+fn stash_marker(row: RowIndex, color: Hsla, scale: f32, shift: f32, clear: f32) -> gpui::Div {
     let shape = tiny_for(scale, Side::Right);
-    let place = tiny_box(LINE_X + shift + 1., &shape, scale);
+    let place = tiny_box(LINE_X + shift + 1. + clear, &shape, scale);
     tiny_marker(
         shape,
         place,
