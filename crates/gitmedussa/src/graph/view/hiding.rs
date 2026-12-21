@@ -40,6 +40,7 @@ pub struct VisibilityChanged;
 
 impl EventEmitter<VisibilityChanged> for GraphView {}
 impl EventEmitter<crate::shell::branch_visibility::BranchMenuRequested> for GraphView {}
+impl EventEmitter<crate::shell::branch_visibility::RowMenuRequested> for GraphView {}
 
 /// Where the view stood before the rows shown may change, by table row, which a change of the
 /// rows shown does not move.
