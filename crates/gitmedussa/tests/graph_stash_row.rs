@@ -47,3 +47,12 @@ fn the_commit_count_leaves_the_stash_rows_out(cx: &mut TestAppContext) {
         .read_with(cx, |g, _| (g.row_count(), g.commit_count()));
     assert_eq!((rows, commits), (4, 3));
 }
+
+#[gpui::test]
+fn the_shown_commit_count_is_on_the_basis_of_the_commit_count(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, with_stash());
+    let (shown, commits) = rig
+        .graph
+        .read_with(cx, |g, _| (g.shown_commit_count(), g.commit_count()));
+    assert_eq!((shown, commits), (3, 3));
+}

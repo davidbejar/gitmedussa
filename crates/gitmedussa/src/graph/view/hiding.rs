@@ -160,6 +160,21 @@ impl GraphView {
             .map_or(0, |session| session.hidden().len())
     }
 
+    /// The number of commits shown, the stash rows left out: on the basis of
+    /// [`GraphView::commit_count`], which counts the commits loaded.
+    pub fn shown_commit_count(&self) -> u32 {
+        let Some(session) = self.session.as_ref() else {
+            return 0;
+        };
+        let rows = session.rows();
+        let stash_rows = session
+            .stashes()
+            .iter()
+            .filter(|stash| rows.row_of_commit(&stash.id).is_some())
+            .count() as u32;
+        rows.row_count().saturating_sub(stash_rows)
+    }
+
     /// True when the commit `id` is loaded and shown in the graph.
     pub fn is_commit_visible(&self, id: &ObjectId) -> bool {
         self.session

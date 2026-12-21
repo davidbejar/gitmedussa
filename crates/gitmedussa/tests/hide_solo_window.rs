@@ -601,3 +601,28 @@ fn a_refresh_that_changes_the_refs_of_the_selected_commit_updates_its_chips(
         "the chips follow the refresh"
     );
 }
+
+#[gpui::test]
+fn the_status_count_reads_shown_of_loaded_while_branches_are_hidden(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let text = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.main.read_with(cx, |m, _| m.status_text().to_string())
+    };
+    assert_eq!(text(&rig, cx), "12 commits loaded");
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+    let (shown, all) = rig
+        .graph
+        .read_with(cx, |g, _| (g.row_count(), g.commit_count()));
+    assert!(shown < all);
+    assert_eq!(text(&rig, cx), format!("{shown} of {all} commits loaded"));
+    let main_branch = git_ref(RefKind::LocalBranch, "main", 0, true);
+    rig.graph.update(cx, |g, cx| g.solo(&main_branch, cx));
+    cx.run_until_parked();
+    let shown = rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(text(&rig, cx), format!("{shown} of 12 commits loaded"));
+    rig.graph.update(cx, |g, cx| g.show_all(cx));
+    cx.run_until_parked();
+    assert_eq!(text(&rig, cx), "12 commits loaded");
+}

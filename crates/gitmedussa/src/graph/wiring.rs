@@ -638,6 +638,12 @@ pub(crate) fn start_page(
             sync(main, id, &graph, cx)
         }),
     );
+    // Hiding changes the count of commits shown.
+    subscriptions.push(
+        cx.subscribe(&graph, move |main, graph, _: &VisibilityChanged, cx| {
+            sync(main, id, &graph, cx)
+        }),
+    );
     let mut session = session.unwrap_or_else(|| (starters.start_load)(&path, RunOrigin::User));
     let refresh = watched(
         id,
@@ -1307,10 +1313,11 @@ fn show_load(
 
 /// Copies what the load reports to page `id`. Idempotent: it may run after every drain.
 fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
-    let (count, missing, status, head, work_tree) = {
+    let (count, shown, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
         (
             graph.commit_count() as usize,
+            (graph.hidden_count() > 0).then(|| graph.shown_commit_count() as usize),
             graph.commit_graph_missing(),
             graph.load_status().clone(),
             graph.head_label().map(str::to_string),
@@ -1325,6 +1332,7 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
         .is_some_and(|top| page.set_work_tree(top, cx));
     page.set_branch(head.as_deref(), cx);
     page.set_commits_loaded(count, cx);
+    page.set_commits_shown(shown, cx);
     // The count only grows, so once the threshold is passed the hint stays: no flicker.
     page.set_commit_graph_hint_visible(
         missing && count >= COMMIT_GRAPH_HINT_MIN_COMMITS as usize,
