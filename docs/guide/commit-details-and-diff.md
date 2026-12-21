@@ -24,8 +24,8 @@ Click a commit in the graph. The details panel opens on the right with:
 - **The labels**, when branches or tags point at the commit: one chip each, under the message. A
   branch chip has two small icons, an eye that hides the branch in the graph and a viewfinder that
   shows only that branch; a tag chip has none. A hidden branch's chip is dimmed, with a closed eye
-  that shows it again. A commit that no branch points at shows a dimmed eye and viewfinder after
-  the chips, if there are any. See [Hide and solo branches](hide-and-solo.md).
+  that shows it again. A commit that no branch points at shows the words "No branch" and then a
+  dimmed eye and viewfinder, after the chips if there are any. See [Hide and solo branches](hide-and-solo.md).
 - **A line of counts**: how many files were added, modified and deleted (for example
   **3 added**, **5 modified**, **0 deleted**), and how many were renamed when there are any.
 - **The changed files**, with the number of files over the list.

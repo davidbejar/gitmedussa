@@ -26,13 +26,13 @@ Any of these hides a local or remote branch:
   under the message. Each branch chip has two small icons: the eye hides the branch, the
   viewfinder solos it. Their tooltips say **Hide from the graph** and **Show only this branch**; on a
   hidden branch the eye's tooltip says **Show in the graph**.
-  When the selected commit has no branch (no label at all, or only tags), a dimmed eye and a dimmed
-  viewfinder stand after the chips; their tooltip says **This commit has no branch**, and clicking
-  them does nothing.
+  When the selected commit has no branch (no label at all, or only tags), the row reads **No branch**,
+  followed by a dimmed eye and a dimmed viewfinder, after the chips if there are any. The tooltip says
+  **This commit has no branch**, and clicking the words or the icons does nothing.
 
 <figure markdown="span">
-  ![The details panel of a commit that no branch points at: under the message, with no label chip, a dimmed eye and a dimmed viewfinder stand alone](../assets/screens/details-no-branch.png)
-  <figcaption>A commit with no branch: the eye and the viewfinder are dimmed, and clicking them does nothing.</figcaption>
+  ![The details panel of a commit that no branch points at: under the message, the words No branch and then a dimmed eye and a dimmed viewfinder](../assets/screens/details-no-branch.png)
+  <figcaption>A commit with no branch: the row says No branch, the eye and the viewfinder are dimmed, and clicking them does nothing.</figcaption>
 </figure>
 
 ## Solo a branch
