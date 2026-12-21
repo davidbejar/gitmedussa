@@ -185,6 +185,35 @@ pub(super) fn edges_layer(
     .size_full()
 }
 
+/// Whether `divider` runs through the summary of the uncommitted-changes row. That row's text
+/// cell begins at the edge between the graph and the message and takes the rest of the row, so
+/// the edges to the right of the message (and the two before it, which bound the cell, do not)
+/// cut across its words.
+pub(super) fn crosses_summary(divider: Divider) -> bool {
+    let _ = divider;
+    false
+}
+
+/// The pieces, as `(top, bottom)`, of a line from `top` to `bottom` that leaves out `gap`: one
+/// piece when the gap is not inside it, two when it is, none of the part that is gone.
+pub(super) fn pieces(top: f32, bottom: f32, gap: Option<(f32, f32)>) -> [Option<(f32, f32)>; 2] {
+    let _ = gap;
+    [Some((top, bottom)), None]
+}
+
+/// The span of the uncommitted row in the window, from the top of the list, the list's scroll
+/// offset (zero or negative, as the list holds it) and how far it can scroll; `None` when none of
+/// the row is in view. The row is the first of the list, `row_h` high.
+pub(super) fn wip_span(
+    list_top: f32,
+    offset_y: f32,
+    max_offset_y: f32,
+    row_h: f32,
+) -> Option<(f32, f32)> {
+    let _ = (list_top, offset_y, max_offset_y, row_h);
+    None
+}
+
 impl GraphView {
     /// Follows a drag of `divider`: it moves to `x` from the left edge of the view, within the
     /// limits of the two columns next to it. Notifies only when a width or the held edge changed,
@@ -260,5 +289,62 @@ impl GraphView {
             self.chosen.set(chosen);
         }
         self.settle_columns(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_edges_right_of_the_graph_cross_the_summary_and_the_first_two_do_not() {
+        assert!(!crosses_summary(Divider::LabelsGraph));
+        assert!(!crosses_summary(Divider::GraphMessage));
+        assert!(crosses_summary(Divider::MessageRight));
+        assert!(crosses_summary(Divider::AuthorDate));
+        assert!(crosses_summary(Divider::DateSha));
+    }
+
+    #[test]
+    fn a_line_without_a_gap_is_one_piece() {
+        assert_eq!(pieces(0., 100., None), [Some((0., 100.)), None]);
+    }
+
+    #[test]
+    fn a_gap_inside_the_line_leaves_two_pieces() {
+        assert_eq!(
+            pieces(0., 100., Some((30., 64.))),
+            [Some((0., 30.)), Some((64., 100.))]
+        );
+    }
+
+    #[test]
+    fn a_gap_at_either_end_leaves_one_piece() {
+        assert_eq!(pieces(30., 100., Some((30., 64.))), [Some((64., 100.)), None]);
+        assert_eq!(pieces(0., 64., Some((30., 64.))), [Some((0., 30.)), None]);
+    }
+
+    #[test]
+    fn a_gap_outside_the_line_or_covering_it_changes_nothing_or_removes_it() {
+        assert_eq!(pieces(0., 100., Some((120., 154.))), [Some((0., 100.)), None]);
+        assert_eq!(pieces(40., 100., Some((0., 34.))), [Some((40., 100.)), None]);
+        assert_eq!(pieces(0., 100., Some((-10., 110.))), [None, None]);
+    }
+
+    #[test]
+    fn the_uncommitted_row_is_the_first_row_of_the_list_and_moves_up_as_the_list_scrolls() {
+        assert_eq!(wip_span(30., 0., 900., 34.), Some((30., 64.)));
+        assert_eq!(wip_span(30., -10., 900., 34.), Some((30., 54.)));
+        assert_eq!(wip_span(30., -33., 900., 34.), Some((30., 31.)));
+        assert_eq!(wip_span(30., -34., 900., 34.), None);
+        assert_eq!(wip_span(30., -500., 900., 34.), None);
+    }
+
+    #[test]
+    fn an_offset_that_overshoots_the_ends_is_clamped_as_the_list_will_clamp_it() {
+        // Positive (pulled past the top) is no offset; past the end is the end.
+        assert_eq!(wip_span(30., 12., 900., 34.), Some((30., 64.)));
+        assert_eq!(wip_span(30., -5000., 900., 34.), None);
+        assert_eq!(wip_span(30., -5., 0., 34.), Some((30., 64.)));
     }
 }
