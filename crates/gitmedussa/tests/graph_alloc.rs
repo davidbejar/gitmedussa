@@ -1,4 +1,5 @@
-//! What one redraw of the graph costs in allocations, in the wide and in the compact layout.
+//! What one redraw of the graph costs in allocations, in the wide, the compact and the one-column
+//! layout.
 //!
 //! GPUI allocates while it builds and draws a frame (the element tree), so a frame cannot be
 //! asserted to be free. What is fixed here is a bound on the whole redraw of a full window, so
@@ -294,6 +295,40 @@ const WIDE_BOUND: u64 = 2459 + 5;
 const COMPACT_BOUND: u64 = 1784 + 5;
 const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
 const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
+
+/// One redraw of the one-column graph (what the graph is while a diff is open beside it), drawn
+/// in the wide window, after a few that warm the caches.
+fn one_redraw_of_one_column(cx: &mut TestAppContext) -> u64 {
+    let (view, cx) = open_graph(cx, WIDE);
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    graph.update(cx, |g, cx| g.set_narrow(true, cx));
+    cx.run_until_parked();
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    allocations(|| redraw(cx))
+}
+
+#[gpui::test]
+fn one_redraw_of_the_one_column_graph_stays_within_its_bound(cx: &mut TestAppContext) {
+    let n = one_redraw_of_one_column(cx);
+    eprintln!("ALLOC one-column: {n}");
+    assert!(
+        n <= ONE_COLUMN_BOUND,
+        "one-column: {n} allocations, bound {ONE_COLUMN_BOUND}"
+    );
+}
+
+/// The bound on one redraw of the one-column graph, as the others: measured, plus 5. 1495 on the
+/// iteration branch of fix round 0.6.1 before the row menu (`42389c9d`); 1496 with it, the one
+/// boxed listener that hears the right-click (fix round 0.6.1, package P1). The full graph pays
+/// for that listener with the edges' hitboxes copied instead of shared (`b4e2ec3f`); this
+/// layout has no edges to take it from.
+const ONE_COLUMN_BOUND: u64 = 1496 + 5;
 /// A redraw with the uncommitted row half scrolled out, measured at the base of fix round 0.6.1
 /// (before the lines left that row out) plus 5: the gap must cost no allocation.
 const WIDE_UNCOMMITTED_BOUND: u64 = 2582 + 5;
