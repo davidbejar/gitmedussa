@@ -726,6 +726,12 @@ fn the_first_line_of_the_submenu_has_the_same_top_as_its_parent_line(cx: &mut Te
             click_item(cx, parent);
             let (first, line) = (child(cx, 0), item(cx, parent));
             let sub = submenu(cx).expect("the submenu is drawn");
+            let panel = bounds(cx, "context-menu").unwrap();
+            let gap = f32::from(sub.left() - panel.right());
+            assert!(
+                (-0.5..=0.5).contains(&gap),
+                "scale {scale} at {at:?}: gap {gap} between {panel:?} and {sub:?}"
+            );
             assert!(
                 (f32::from(first.top()) - f32::from(line.top())).abs() <= 0.5,
                 "scale {scale} at {at:?}, parent {parent}: first line {first:?}, parent line {line:?}, panel {sub:?}"

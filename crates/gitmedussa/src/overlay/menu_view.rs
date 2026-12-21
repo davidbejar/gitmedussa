@@ -44,10 +44,18 @@ const ITEM_HEIGHT: f32 = 28.;
 /// The panel's padding.
 const PADDING: f32 = 5.;
 
-/// From an item's edge to the panel's outer edge: the padding and the 1 px border. A submenu is
-/// moved this far out from its item, so that it starts at the panel's edge and its first item is
-/// level with the item that opened it.
-const INSET: f32 = PADDING + 1.;
+/// From an item's edge to the panel's outer edge: the padding and the 1 px border, as layout
+/// makes them at display scale `scale`. Layout rounds each of the two to whole device pixels
+/// (ties toward zero, a border to at least one), so at 1.5 the 5 and 1 points of the panel are 7
+/// and 1 device pixels, 5.33 points, not 6. A submenu is moved this far out from its item, so
+/// that it starts at the panel's edge and its first item is level with the item that opened it,
+/// at every scale. Proof: `gpui:src/util.rs#pub(crate) fn round_stroke_to_device_pixel`,
+/// `gpui:src/taffy.rs#fn border_widths_to_taffy`.
+fn inset(scale: f32) -> Pixels {
+    // Ties toward zero, as layout rounds.
+    let device = |points: f32| (points * scale - 0.5).ceil();
+    px((device(PADDING) + device(1.).max(1.)) / scale)
+}
 
 actions!(
     context_menu,
@@ -463,7 +471,7 @@ impl ContextMenu {
     }
 
     /// The shown submenu, beside the item it belongs to, or nothing.
-    fn submenu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    fn submenu(&self, scale: f32, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let Some(item) = self.state.submenu() else {
             self.submenu_bounds.set(None);
             return None;
@@ -514,7 +522,7 @@ impl ContextMenu {
             anchored()
                 .attach(target, Anchor::TopRight)
                 .anchor(Anchor::TopLeft)
-                .offset(point(px(INSET), px(-INSET)))
+                .offset(point(inset(scale), -inset(scale)))
                 .child(panel),
         )
     }
@@ -537,7 +545,7 @@ fn panel(panel: Stateful<Div>) -> Stateful<Div> {
 }
 
 impl Render for ContextMenu {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items: Vec<_> = self
             .state
             .items()
@@ -548,7 +556,7 @@ impl Render for ContextMenu {
                 self.line(Level::Top, index, item, highlighted, cx)
             })
             .collect();
-        let submenu = self.submenu(cx);
+        let submenu = self.submenu(window.scale_factor(), cx);
         let panel = panel(div().id("context-menu"))
             .debug_selector(|| "context-menu".into())
             .key_context(KEY_CONTEXT)
