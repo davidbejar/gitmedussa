@@ -465,6 +465,45 @@ branches tried), `hide_branch_rows_removed` (rows its hide removed), `hide_reps`
 `hide_idle_started_ms`. The analysis does not count a launch whose arrays are missing, empty or of different lengths, whose whole-history
 row count is not the result's `commits`, or whose hide removed no row.
 
+## Frame timing: the median of five 90-second launches (recorded, not gated)
+
+From fix round 0.6.1 ([ADR-0131](../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)) an official run
+keeps its **one 300 s scroll launch**, which still decides the memory growth gate (samples at 15 s and at 285 s), exactly as
+before, and adds **five scroll launches of 90 s**. They are the product's `scroll` scenario run with `--seconds 90`, planned
+right after the 300 s launch under their own plan name, `scroll-frames` (result files `runs/scroll-frames-01.json` to `-05`), with
+no memory sample, and under `recorded_plan` in `machine.json` (not `plan`), together with `scroll_frames_seconds`. A
+`--recorded-only` run makes none of them; `--quick` makes two of 20 s so that the plumbing can be tried. Reason: one scroll
+launch varies from run to run by more than the effects being measured (see "Frame timing" in
+[the outcome of iteration 6](../project/iterations/iteration-6.md#frame-timing)).
+
+**Why a name of their own.** The growth gate counts every valid launch planned as `scroll` and reads the samples at 15 s and 285 s
+from each; a 90 s launch has no sample at 285 s. The `scroll-frames` launches are kept out of every gate, group figure, problem,
+discarded list and the exit code, like the other recorded launches, and the tests of the analysis check that the gates, the verdict,
+the 300 s launch's own figures and every recorded result of an earlier iteration are the same with and without them.
+
+**What is reported.** For each launch the frame figures are worked out as for the 300 s launch (median, p95, p99, longest, and the
+share of frames over 8.33 ms and over 16.67 ms; nearest rank) and the first rows since launch is read. Then, per figure, the
+**median of the launches**, with the **lowest** and the **highest**, and how many launches counted (`scroll_frames` in
+`summary.json`, "Frame timing of the 90-second scroll launches" in `summary.md`, one table in
+[the results page](../performance/results.md#frame-times-while-scrolling)). The figures are not pooled: the median of five p95
+values is not the p95 of the 500 frames. The comparison with the previous result gets rows for the median of the launches' median,
+p95 and p99 when the previous result has them.
+
+**The 300 s launch's own frame figures** stay where they were (`figures` and `frame_timing` in `summary.json`, the row
+`scroll@synthetic-100k` of the frame timing table): every frame of that one launch, pooled. Older and newer runs can still be
+compared like for like on that row. **The first median of five has no such baseline:** 0.6.0's official frame figures come from
+one 300 s launch, so the five 90 s launches of 0.6.1 can only be read against that launch's row, not against an earlier median.
+
+**A launch that is missing.** Frame timing is not a gate. A launch that was discarded or never ran, whose window had a problem (the
+size was not the pinned one, or the window was not active at the end), whose window stopped drawing for a second or more, whose
+result is of another dataset or scenario, or that has no usable frame list, is left out and listed with its reason. The report then
+says "median of n of 5" (for example "median of 3 of 5"), marks the figure **incomplete**, and with no valid launch says
+**NOT MEASURED**. None of this changes a gate, the verdict, whether the run is official, or the exit code. The run is not
+retried because of it.
+
+**Length.** The five launches add about 8 minutes to a run (5 x 90 s of scrolling, with the start-up, the stop and the 3 s pause
+of each): an official pass takes about 20 minutes after the build, from about 12.
+
 ## The refs dataset (recorded, not gated)
 
 By the maintainer's decision of 2026-12-06 the three speed gates keep running on the unchanged
@@ -637,13 +676,14 @@ datasets, then stop: nothing is measured). Without
 repository (`tools/bench/prepare-dataset.sh --print-default-dir`).
 
 `--quick` (2 start-ups, one 8 s idle run sampled at 5 s and, with the dataset, 2 first-rows launches,
-one idle run on the dataset and a 20 s scroll sampled at 5 s and 15 s) tests the script itself; a
-quick result is never official. The script uses the `stable-*` Rust toolchain if one is installed (an
+one idle run on the dataset, a 20 s scroll sampled at 5 s and 15 s and 2 `scroll-frames` launches of 20 s) tests the
+script itself; a quick result is never official. The script uses the `stable-*` Rust toolchain if one is installed (an
 older toolchain cannot build GPUI), builds with `--locked`, then runs: one discarded warm-up
 launch, 10 warm start-up launches and 3 idle launches; then, when the dataset is there, one
 discarded warm-up `first-rows` launch on it, 10 `first-rows` launches (plan name `first-rows`), 3
-idle launches on the dataset (plan name `idle-repo`, product scenario `idle`) and one 300 s scroll
-(plan name `scroll`). A launch that fails or is disturbed (screen locked, no frame in 30 s, a load
+idle launches on the dataset (plan name `idle-repo`, product scenario `idle`), one 300 s scroll
+(plan name `scroll`) and five 90 s scroll launches (plan name `scroll-frames`, see "Frame timing: the median of five 90-second
+launches"). A launch that fails or is disturbed (screen locked, no frame in 30 s, a load
 that failed) is discarded, recorded with its reason and tried again, up to three times. The plan
 names and their counts are in `machine.json` (`plan`), which the analysis checks the valid launches
 against. The whole pass runs unattended under `caffeinate`.
