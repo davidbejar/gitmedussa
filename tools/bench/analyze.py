@@ -1946,19 +1946,25 @@ SCROLL_FRAMES_ROWS = (
 )
 
 
-def render_scroll_frames(section, dataset):
-    """The lines of the frame timing of the 90-second scroll launches, under the frame timing of the 300-second one."""
+def render_scroll_frames(section, dataset, quick=False):
+    """The lines of the frame timing of the 90-second scroll launches, under the frame timing of the 300-second one. A
+    quick run makes shorter and fewer launches (its length is in the section): the text then names that length, does not
+    name the official lengths, and says that the figures are not a result."""
     lines = []
     add = lines.append
     key = figure_key("scroll", (dataset or {}).get("name"))
+    seconds = section["seconds"] if section["seconds"] is not None else 90
+    long_launch = "the one scroll launch" if quick else "the one 300-second scroll launch"
     add("")
-    add("### Frame timing of the 90-second scroll launches (%s)" % section["label"])
+    add("### Frame timing of the %d-second scroll launches (%s)" % (seconds, section["label"]))
     add("")
-    add("Recorded, never gated (fix round 0.6.1, ADR-0131). The table above is the one 300-second scroll launch (row `%s`):" % key)
+    if quick:
+        add("**Quick run: it tests the script, these figures are not a result.**")
+        add("")
+    add("Recorded, never gated (fix round 0.6.1, ADR-0131). The table above is %s (row `%s`):" % (long_launch, key))
     add("every frame of that launch pooled, the same figures as in the results of earlier runs, so older and newer runs can still")
-    add("be compared like for like. This section is the %s scroll launches of %s seconds each that the run makes beside it. Each" % (
-        "planned" if section["planned"] is None else str(section["planned"]),
-        section["seconds"] if section["seconds"] is not None else "90"))
+    add("be compared like for like. This section is the %s scroll launches of %d seconds each that the run makes beside it. Each" % (
+        "planned" if section["planned"] is None else str(section["planned"]), seconds))
     add("figure is taken per launch, and the table gives the **median of the launches**, with the lowest and the highest")
     add("beside it so that the spread is visible.")
     add("None of it changes a gate, the verdict or whether the run is official.")
@@ -2077,7 +2083,7 @@ def render_markdown(s):
                 key, fr["n"], ms(fr["median"]), ms(fr["p95"]), ms(fr["p99"]), ms(fr["max"]),
                 fr["over_8_33"], fr["over_8_33_pct"], fr["over_16_67"], fr["over_16_67_pct"]))
     if s.get("scroll_frames"):
-        lines.extend(render_scroll_frames(s["scroll_frames"], s["dataset"]))
+        lines.extend(render_scroll_frames(s["scroll_frames"], s["dataset"], quick=bool(s.get("quick"))))
     add("")
     add("## Diff measurements (recorded, not gated)")
     add("")

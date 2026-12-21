@@ -399,6 +399,46 @@ class Rendering(Fixture):
             self.assertEqual(json.load(f)["scroll_frames"]["valid"], 5)
 
 
+class QuickRun(Fixture):
+    """A quick run makes two launches of 20 seconds to try the plumbing: its text must not say five or 90 or 300, and must
+    say that it is not a result."""
+
+    def quick_text(self):
+        self.edit_machine(lambda m: m.update(quick=True, recorded_plan={"scroll-frames": 2}, scroll_frames_seconds=20))
+        self.add_all(2)
+        s = self.summary()
+        return "\n".join(analyze.render_scroll_frames(s["scroll_frames"], s["dataset"], quick=s["quick"]))
+
+    def test_a_quick_run_names_its_own_launch_length_and_says_it_is_not_a_result(self):
+        text = self.quick_text()
+        self.assertIn("20-second", text)
+        self.assertNotIn("90-second", text)
+        self.assertNotIn("300-second", text)
+        self.assertIn("quick run", text.lower())
+        self.assertIn("not a result", text.lower())
+
+    def test_an_official_run_text_still_says_90_and_300(self):
+        self.add_all()
+        s = self.summary()
+        text = "\n".join(analyze.render_scroll_frames(s["scroll_frames"], s["dataset"], quick=False))
+        self.assertIn("90-second", text)
+        self.assertIn("300-second", text)
+        self.assertNotIn("not a result", text.lower())
+
+    def test_a_quick_run_never_gets_a_row_in_the_results_tables(self):
+        import results_tables
+        self.quick_text()
+        os.rename(os.path.join(self.root, "iteration-7"), os.path.join(self.root, "iteration-6-fixes"))
+        path = os.path.join(self.root, "iteration-6-fixes", "attempt-1-20261230T120000Z", "summary.json")
+        with open(path) as f:
+            summary = json.load(f)
+        summary["label"] = "iteration-6-fixes"
+        write_json(path, summary)
+        runs = results_tables.load_runs(self.root)
+        self.assertEqual([r["kind"] for r in runs], ["unofficial"])
+        self.assertEqual(results_tables.frames_median_table(runs), "")
+
+
 class Comparison(Fixture):
     def test_the_median_of_five_figures_are_compared_with_a_previous_run_that_has_them(self):
         self.add_all()
