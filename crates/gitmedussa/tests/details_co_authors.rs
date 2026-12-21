@@ -43,6 +43,22 @@ fn selecting_a_commit_asks_for_its_co_authors_and_shows_them_under_the_author(
 }
 
 #[gpui::test]
+fn the_co_authors_label_stays_on_one_line_like_its_neighbours(cx: &mut gpui::TestAppContext) {
+    let (_rig, peek, cx) = open_peek(cx);
+    click(cx, "graph-row-3");
+    peek.answer_last(cx, &["Claude Opus 5.5"]);
+    let author = cx.debug_bounds("details-grid-label-Author").expect("Author");
+    let label = cx
+        .debug_bounds("details-grid-label-Co-authors")
+        .expect("the label");
+    assert_eq!(label.size.height, author.size.height, "one line, not two");
+    let value = cx.debug_bounds("details-co-authors").expect("the names");
+    assert!(label.right() <= value.left(), "{label:?} before {value:?}");
+    let date = cx.debug_bounds("details-grid-label-Date").expect("Date");
+    assert_eq!(label.right(), date.right(), "labels stay aligned");
+}
+
+#[gpui::test]
 fn a_very_long_list_is_cut_to_what_one_line_can_use(cx: &mut gpui::TestAppContext) {
     let (rig, peek, cx) = open_peek(cx);
     click(cx, "graph-row-3");

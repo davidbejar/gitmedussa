@@ -848,7 +848,13 @@ fn message_card(shown: &Shown, derived: &Derived) -> impl IntoElement {
         }))
 }
 
-/// One labelled row of the grid: the label right-aligned in 64 pixels, then the value.
+/// The least width of the grid's label column. "Co-authors" is the longest label and needs more
+/// than the 64 pixels the column had, so it broke after "Co-"; the column keeps this width and
+/// never wraps, and a label wider still pushes its own value, not the others.
+const LABEL_MIN_W: f32 = 72.;
+
+/// One labelled row of the grid: the label right-aligned in at least `LABEL_MIN_W` pixels, on one
+/// line, then the value.
 fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
     div()
         .flex()
@@ -856,8 +862,10 @@ fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
         .gap(px(12.))
         .child(
             div()
+                .debug_selector(move || format!("details-grid-label-{label}"))
                 .flex_none()
-                .w(px(64.))
+                .min_w(px(LABEL_MIN_W))
+                .whitespace_nowrap()
                 .text_right()
                 .text_color(theme::muted())
                 .child(label),
