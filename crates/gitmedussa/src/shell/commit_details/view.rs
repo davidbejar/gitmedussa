@@ -87,7 +87,7 @@ impl CommitDetailsPanel {
                     .overflow_y_scroll()
                     .child(author_row(shown, header))
                     .child(message_card(shown, derived))
-                    .children(self.labels_row(cx))
+                    .child(self.labels_row(cx))
                     .child(self.grid(shown, header, cx)),
             )
             .child(counts_bar(&derived.counts))
@@ -179,12 +179,15 @@ impl CommitDetailsPanel {
 
     /// The row of the commit's labels under the message: a chip for each branch and tag. A
     /// branch chip has a hide and a solo icon; a hidden one is dimmed and shows the closed eye.
-    /// `None` for a commit with no labels. The row wraps.
-    fn labels_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.labels().is_empty() {
-            return None;
-        }
-        let chips: Vec<AnyElement> = self
+    /// A commit with no branch label (none at all, or tags only) gets a dimmed eye and viewfinder
+    /// after the chips instead, with the tooltip `NO_BRANCH_TIP` and no action (DES-0158). The row
+    /// wraps.
+    fn labels_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let has_branch = self
+            .labels()
+            .iter()
+            .any(|(label, _)| matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch));
+        let mut chips: Vec<AnyElement> = self
             .labels()
             .iter()
             .enumerate()
@@ -253,18 +256,19 @@ impl CommitDetailsPanel {
                     .into_any_element()
             })
             .collect();
-        Some(
-            div()
-                .debug_selector(|| "details-labels".into())
-                .flex()
-                .flex_wrap()
-                .flex_none()
-                .gap(px(6.))
-                .mx(px(PAD))
-                .mt(px(10.))
-                .children(chips)
-                .into_any_element(),
-        )
+        if !has_branch {
+            chips.push(no_branch_icons());
+        }
+        div()
+            .debug_selector(|| "details-labels".into())
+            .flex()
+            .flex_wrap()
+            .flex_none()
+            .gap(px(6.))
+            .mx(px(PAD))
+            .mt(px(10.))
+            .children(chips)
+            .into_any_element()
     }
 
     /// The mockup's grid of labelled values: id, parents, author, date.
@@ -848,7 +852,43 @@ fn message_card(shown: &Shown, derived: &Derived) -> impl IntoElement {
         }))
 }
 
-/// One labelled row of the grid: the label right-aligned in 64 pixels, then the value.
+/// What the dimmed icons of a commit with no branch say.
+pub(super) const NO_BRANCH_TIP: &str = "This commit has no branch";
+
+/// The eye and the viewfinder of a commit that no branch reaches: dimmed, with a tooltip, and no
+/// click handler, so they do nothing. The look (the dimming) is painting that no test sees.
+fn no_branch_icons() -> AnyElement {
+    let one = |id: &'static str, which: Icon| {
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(18.))
+            .opacity(0.4)
+            .tooltip(text_tip(NO_BRANCH_TIP.into()))
+            .child(icon(which, 13., 1.8, theme::muted()))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(24.))
+        .child(one("details-no-branch-hide", Icon::Eye))
+        .child(one("details-no-branch-solo", Icon::Solo))
+        .into_any_element()
+}
+
+/// The least width of the grid's label column. "Co-authors" is the longest label: it measures 72
+/// pixels on the Mac, more than the 64 the column had, so it broke after "Co-". The column keeps
+/// a margin over that (other fonts differ), so every value starts at the same x; it
+/// never wraps, and a label wider still pushes its own value, not the others.
+const LABEL_MIN_W: f32 = 76.;
+
+/// One labelled row of the grid: the label right-aligned in at least `LABEL_MIN_W` pixels, on one
+/// line, then the value.
 fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
     div()
         .flex()
@@ -856,8 +896,10 @@ fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
         .gap(px(12.))
         .child(
             div()
+                .debug_selector(move || format!("details-grid-label-{label}"))
                 .flex_none()
-                .w(px(64.))
+                .min_w(px(LABEL_MIN_W))
+                .whitespace_nowrap()
                 .text_right()
                 .text_color(theme::muted())
                 .child(label),

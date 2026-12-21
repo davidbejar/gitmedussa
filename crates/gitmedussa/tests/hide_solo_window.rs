@@ -483,9 +483,56 @@ fn a_tag_chip_has_no_icons_and_a_commit_without_labels_has_no_row(cx: &mut TestA
     assert!(cx.debug_bounds("details-label-0").is_some());
     assert!(cx.debug_bounds("details-label-hide-0").is_none());
     assert!(cx.debug_bounds("details-label-solo-0").is_none());
+}
+
+#[gpui::test]
+fn a_commit_with_no_branch_shows_a_dimmed_eye_and_viewfinder_with_a_tooltip(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
     select(&rig, cx, 3);
     assert!(labels(&rig, cx).is_empty());
+    assert!(cx.debug_bounds("details-label-0").is_none(), "no chip");
+    let row = bounds(cx, "details-labels".into());
+    let message = bounds(cx, "details-message".into());
+    assert!(row.top() >= message.bottom(), "where the chips would be");
+    let hide = bounds(cx, "details-no-branch-hide".into());
+    let solo = bounds(cx, "details-no-branch-solo".into());
+    assert!(hide.right() <= solo.left());
+    // Hovering shows the tooltip.
+    cx.simulate_mouse_move(hide.center(), None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("text-tip: This commit has no branch")
+            .is_some(),
+        "the tooltip"
+    );
+    // Clicking does nothing.
+    cx.simulate_click(hide.center(), Modifiers::none());
+    cx.simulate_click(solo.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+}
+
+#[gpui::test]
+fn a_commit_with_only_a_tag_has_no_branch_either(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 9);
+    assert!(cx.debug_bounds("details-label-0").is_some(), "the tag chip");
+    assert!(cx.debug_bounds("details-label-hide-0").is_none());
+    assert!(cx.debug_bounds("details-no-branch-hide").is_some());
+    assert!(cx.debug_bounds("details-no-branch-solo").is_some());
+    select(&rig, cx, 2);
+    assert!(cx.debug_bounds("details-no-branch-hide").is_none());
+}
+
+#[gpui::test]
+fn no_commit_selected_shows_no_labels_row(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx);
     assert!(cx.debug_bounds("details-labels").is_none());
+    assert!(cx.debug_bounds("details-no-branch-hide").is_none());
 }
 
 #[gpui::test]
