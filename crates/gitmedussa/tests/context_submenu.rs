@@ -511,3 +511,96 @@ fn a_note_is_muted_text_that_the_keys_and_the_pointer_never_reach(cx: &mut TestA
     assert!(events(&host, cx).is_empty());
     assert!(is_open(&host, cx));
 }
+
+#[gpui::test]
+fn touching_an_item_and_leaving_the_menu_opens_nothing(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, point(px(100.), px(100.)));
+    hover_item(cx, 1);
+    hover(cx, point(px(700.), px(500.)));
+    rest(cx);
+    assert_eq!(shown(&host, cx), None);
+    assert!(submenu(cx).is_none());
+}
+
+#[gpui::test]
+fn right_opens_the_submenu_under_a_resting_pointer_before_the_delay(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, point(px(100.), px(100.)));
+    hover_item(cx, 1);
+    cx.simulate_keystrokes("right");
+    assert_eq!(shown(&host, cx), Some(1));
+    assert_eq!(child_highlighted(&host, cx), Some(0));
+    rest(cx);
+    assert_eq!(
+        shown(&host, cx),
+        Some(1),
+        "the pointer's wait changes nothing"
+    );
+    assert_eq!(child_highlighted(&host, cx), Some(0));
+}
+
+#[gpui::test]
+fn the_keys_work_on_from_where_the_pointer_rests_in_the_submenu(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, point(px(100.), px(100.)));
+    click_item(cx, 3);
+    hover_child(cx, 0);
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(
+        events(&host, cx),
+        [MenuEvent::ChosenInSubmenu { item: 3, child: 1 }]
+    );
+}
+
+#[gpui::test]
+fn a_key_before_the_delay_cancels_the_pointer_s_wait(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, point(px(100.), px(100.)));
+    hover_item(cx, 1);
+    cx.simulate_keystrokes("down");
+    rest(cx);
+    assert_eq!(shown(&host, cx), None);
+    assert_eq!(highlighted(&host, cx), Some(2));
+}
+
+#[gpui::test]
+fn resting_on_a_disabled_item_closes_the_submenu(cx: &mut TestAppContext) {
+    let list = vec![
+        MenuItem::new("main").submenu(vec![MenuItem::new("Hide main")]),
+        MenuItem::new("Off").enabled(false),
+    ];
+    let (host, cx) = open_with(cx, list, point(px(100.), px(100.)));
+    click_item(cx, 0);
+    assert_eq!(shown(&host, cx), Some(0));
+    hover_item(cx, 1);
+    rest(cx);
+    assert_eq!(shown(&host, cx), None);
+}
+
+#[gpui::test]
+fn a_submenu_draws_its_notes_and_separators_and_its_items_open_nothing_further(
+    cx: &mut TestAppContext,
+) {
+    let list = vec![MenuItem::new("main").submenu(vec![
+        MenuItem::new("Deeper").submenu(vec![MenuItem::new("Never shown")]),
+        MenuItem::note("A note"),
+        MenuItem::new("Last").separated(),
+    ])];
+    let (host, cx) = open_with(cx, list, point(px(100.), px(100.)));
+    click_item(cx, 0);
+    assert!(bounds(cx, "context-menu-subnote-1").is_some(), "the note");
+    assert!(
+        bounds(cx, "context-menu-subitem-1").is_none(),
+        "is not an item"
+    );
+    let line = bounds(cx, "context-menu-subseparator-2").expect("the separator");
+    let (note, last) = (bounds(cx, "context-menu-subnote-1").unwrap(), child(cx, 2));
+    assert!(line.top() >= note.bottom() && line.bottom() <= last.top());
+    assert!(
+        bounds(cx, "context-menu-subitem-marker-0").is_none(),
+        "one level only: no marker"
+    );
+    click_child(cx, 0);
+    assert_eq!(
+        events(&host, cx),
+        [MenuEvent::ChosenInSubmenu { item: 0, child: 0 }],
+        "its children are ignored: it is chosen"
+    );
+}
