@@ -2,6 +2,12 @@
 //! real repository in the window on GPUI's test platform: what each command does to the window,
 //! and that a wrong command is an error and not a panic. The example's own entry point (its
 //! window size, its reader of standard input) is not covered here: it is program entry.
+//!
+//! Debug builds only. The tests find the drawn rows by `debug_selector`, which GPUI records only
+//! when `debug_assertions` is on (gpui-rules X4); in a release build `debug_bounds` is `None`, so
+//! `open` waited 20 s for "the rows" and every test that opens the window failed (13 of 17 on
+//! 2026-12-21; the four that passed are the parse tests of `scenes.rs`). In a release build the
+//! window tests are therefore ignored, with that reason, instead of failing.
 #![allow(dead_code)]
 
 mod common;
@@ -197,6 +203,10 @@ fn run_paced(
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppContext) {
     let folder = repository("row");
     let (window, main, cx) = open(cx, &folder);
@@ -227,6 +237,10 @@ fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppC
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_commit_by_id_and_the_uncommitted_row_can_be_selected(cx: &mut TestAppContext) {
     let folder = repository("id");
     let (window, main, cx) = open(cx, &folder);
@@ -242,6 +256,10 @@ fn a_commit_by_id_and_the_uncommitted_row_can_be_selected(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_panels_the_search_and_the_scroll_obey(cx: &mut TestAppContext) {
     let folder = repository("panels");
     let (window, main, cx) = open(cx, &folder);
@@ -266,6 +284,10 @@ fn the_panels_the_search_and_the_scroll_obey(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
     let folder = repository("search-step");
     let (window, main, cx) = open(cx, &folder);
@@ -309,6 +331,10 @@ fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
     let folder = repository("overlays");
     let (window, main, cx) = open(cx, &folder);
@@ -345,6 +371,10 @@ fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
     let folder = repository("history");
     let (window, main, cx) = open(cx, &folder);
@@ -363,6 +393,10 @@ fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppContext) {
     let folder = repository("reports");
     let (window, main, cx) = open(cx, &folder);
@@ -406,6 +440,10 @@ fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
     let folder = repository("errors");
     let (window, _main, cx) = open(cx, &folder);
@@ -428,6 +466,10 @@ fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
 /// The newest rows picked for a comparison: the first plain, the others Cmd-clicked (Ctrl on
 /// Windows) at the point where the real window draws them.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppContext) {
     let folder = repository("pick");
     let (window, main, cx) = open(cx, &folder);
@@ -463,6 +505,10 @@ fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_branch_is_hidden_by_name_and_shown_again(cx: &mut TestAppContext) {
     let folder = repository("hide");
     git(&folder, &["branch", "feature/one", "HEAD~1"]);
@@ -485,6 +531,10 @@ fn a_branch_is_hidden_by_name_and_shown_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContext) {
     let folder = repository("edge");
     let (window, main, cx) = open(cx, &folder);
@@ -524,6 +574,10 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
 /// (width 44, not 160; seen on 2026-12-21 before the fix). The drag therefore may not run in one
 /// turn: the plain `apply` refuses it, and `apply_paced` is the way in.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_edge_drag_does_not_run_in_one_turn(cx: &mut TestAppContext) {
     let folder = repository("oneturn");
     let (window, main, cx) = open(cx, &folder);
@@ -541,6 +595,10 @@ fn the_edge_drag_does_not_run_in_one_turn(cx: &mut TestAppContext) {
 /// The five events of the drag are spread over time: none before the settle pause, then one
 /// after each pause, and the command answers only after the last has been followed by a pause.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_edge_drag_sends_one_pointer_event_per_pause(cx: &mut TestAppContext) {
     let folder = repository("paced");
     let (window, main, cx) = open(cx, &folder);
@@ -592,6 +650,10 @@ fn the_edge_drag_sends_one_pointer_event_per_pause(cx: &mut TestAppContext) {
 
 /// Only `narrow-edge` pauses: every other command answers in the same turn, without the clock.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_other_commands_do_not_wait(cx: &mut TestAppContext) {
     let folder = repository("unpaced");
     let (window, _main, cx) = open(cx, &folder);
@@ -612,6 +674,10 @@ fn the_other_commands_do_not_wait(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
     let folder = repository("modifiers");
     let (window, _main, cx) = open(cx, &folder);
@@ -629,6 +695,10 @@ fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
 /// The point the rig clicks for a row is on that row as the window draws it (the constants of
 /// `scenes.rs` against the drawn rows), with and without the uncommitted row above the commits.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_rig_knows_where_the_rows_are_drawn(cx: &mut TestAppContext) {
     let folder = repository("geometry");
     let (window, main, cx) = open(cx, &folder);
