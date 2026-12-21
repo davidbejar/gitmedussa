@@ -1590,9 +1590,7 @@ impl GraphView {
                 held,
                 Rc::clone(&self.hovered_edge),
                 Rc::clone(&self.pressed_edge),
-                self.list_map()
-                    .has_wip
-                    .then(|| self.scroll.0.borrow().base_handle.clone()),
+                self.list_map().has_wip.then(|| (self.scroll.clone(), len)),
                 cx.weak_entity(),
             ))
             .children(self.hover_tip())

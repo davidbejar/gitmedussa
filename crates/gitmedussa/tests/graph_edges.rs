@@ -496,6 +496,64 @@ fn the_gap_follows_the_row_as_the_list_scrolls_and_is_gone_with_it(cx: &mut Test
     );
 }
 
+/// The painted pieces of a rest line, as (top, bottom) in whole device pixels.
+fn device_pieces(cx: &mut VisualTestContext, strip: &'static str) -> Vec<(f32, f32)> {
+    let middle = f32::from(bounds(cx, strip).center().x);
+    let colour = rest_colour();
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let mut found: Vec<(f32, f32)> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.background.as_solid().is_some_and(|c| close(c, colour)))
+            .filter(|q| {
+                let b = q.bounds;
+                let right = (b.origin.x.0 + b.size.width.0) / scale;
+                (right - middle).abs() < 0.6 && b.size.width.0 / scale < 2.5
+            })
+            .map(|q| {
+                (
+                    q.bounds.origin.y.0,
+                    q.bounds.origin.y.0 + q.bounds.size.height.0,
+                )
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found
+    })
+}
+
+#[gpui::test]
+fn the_gap_is_exactly_the_uncommitted_row_at_every_scale_and_scroll(cx: &mut TestAppContext) {
+    let (view, cx) = open_graph(cx, WIDE);
+    show_the_uncommitted_row(&view, cx);
+    let graph = graph(&view, cx);
+    let strip = "graph-divider-message-author";
+    for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
+        cx.simulate_scale_factor_change(scale);
+        graph.update(cx, |g, cx| g.scroll_by(-100000., cx));
+        cx.run_until_parked();
+        for scrolled in [0., 5., 17., 33.] {
+            graph.update(cx, |g, cx| g.scroll_by(-100000., cx));
+            graph.update(cx, |g, cx| g.scroll_by(scrolled, cx));
+            cx.run_until_parked();
+            let wip = bounds(cx, "wip-row");
+            let list_top = f32::from(bounds(cx, "graph-list").top()) * scale;
+            let top = (f32::from(wip.top()) * scale).max(list_top);
+            let bottom = f32::from(wip.bottom()) * scale;
+            let pieces = device_pieces(cx, strip);
+            let why =
+                format!("scale {scale}, scrolled {scrolled}: row {top}..{bottom}, {pieces:?}");
+            // Below the row the line is back at once; above it, it ends where the row starts.
+            let below = pieces.iter().find(|p| p.0 >= top).expect(&why);
+            assert!((below.0 - bottom).abs() < 0.01, "{why}");
+            if let Some(above) = pieces.iter().find(|p| p.1 <= bottom && p.0 < top) {
+                assert!((above.1 - top).abs() < 0.01, "{why}");
+            }
+        }
+    }
+}
+
 #[gpui::test]
 fn the_line_under_the_pointer_and_the_held_line_leave_the_row_too(cx: &mut TestAppContext) {
     let (view, cx) = open_graph(cx, WIDE);
