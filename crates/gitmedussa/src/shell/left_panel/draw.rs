@@ -19,6 +19,9 @@ use gpui::{
 };
 use std::ops::Range;
 
+/// How much of its strength a hidden row's content keeps. The eye is not part of it: it keeps
+/// full strength so that a hidden row reads as hidden at a glance.
+const HIDDEN_OPACITY: f32 = 0.55;
 /// The height of every row.
 pub const ROW_H: f32 = 28.;
 /// The space kept free at the right end of every row: the scrollbar's track (its width and its
@@ -128,6 +131,12 @@ impl PanelView {
         } else {
             (Icon::Eye, "Hide from the graph")
         };
+        // The closed eye is in the text colour at full strength; the open one stays muted.
+        let eye_colour = if hidden {
+            theme::text()
+        } else {
+            theme::muted()
+        };
         Some(
             div()
                 .id(("lp-eye", ix))
@@ -146,7 +155,7 @@ impl PanelView {
                     cx.stop_propagation();
                     this.eye_clicked(ix, cx)
                 }))
-                .child(icon(which, 14., 1.8, theme::muted()))
+                .child(icon(which, 14., 1.8, eye_colour))
                 .into_any_element(),
         )
     }
@@ -163,7 +172,6 @@ impl PanelView {
             .w_full()
             .h(px(ROW_H))
             .pr(px(ROW_END))
-            .when(dim, |row| row.opacity(0.55))
             // Only the rows that can carry an eye follow the pointer.
             .when(self.has_eye(ix), |row| {
                 row.on_hover(
@@ -217,9 +225,10 @@ impl PanelView {
                             .gap(px(2.))
                             .flex_none()
                             .child(chevron_small(row.open == Some(true)))
+                            .when(dim, |d| d.opacity(HIDDEN_OPACITY))
                             .child(icon(which, 14., 1.8, theme::muted())),
                     )
-                    .child(label(row))
+                    .child(label(row, dim))
                     .children(eye)
                     .into_any_element()
             }
@@ -262,19 +271,25 @@ impl PanelView {
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         this.row_clicked(ix, event, cx)
                     }))
-                    .child(icon(which, 13., 2., theme::muted()))
-                    .child(label(row));
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(dim, |d| d.opacity(HIDDEN_OPACITY))
+                            .child(icon(which, 13., 2., theme::muted())),
+                    )
+                    .child(label(row, dim));
                 if let Some(counts) = row.ahead_behind {
-                    line = line.child(tracking_mark(ix, counts));
+                    line = line.child(tracking_mark(ix, counts, dim));
                 }
                 if row.upstream_gone {
-                    line = line.child(gone_mark(ix));
+                    line = line.child(gone_mark(ix, dim));
                 }
                 if row.is_checked_out {
                     line = line.child(
                         div()
                             .debug_selector(move || format!("lp-tick-{ix}"))
                             .flex_none()
+                            .when(dim, |d| d.opacity(HIDDEN_OPACITY))
                             .child(icon(Icon::Tick, 14., 2.8, theme::accent())),
                     );
                 }
@@ -336,8 +351,9 @@ fn chevron_small(open: bool) -> impl IntoElement {
 }
 
 /// The name, cut with an ellipsis and never wrapped.
-fn label(row: &PanelRow) -> impl IntoElement {
+fn label(row: &PanelRow, dim: bool) -> impl IntoElement {
     div()
+        .when(dim, |d| d.opacity(HIDDEN_OPACITY))
         .flex_1()
         .min_w_0()
         .truncate()
@@ -354,7 +370,7 @@ fn plural(n: u32) -> &'static str {
 
 /// The ahead and behind numbers of a branch: an arrow up and a number, an arrow down and a
 /// number, each only when it is not zero.
-fn tracking_mark(ix: usize, counts: AheadBehind) -> impl IntoElement {
+fn tracking_mark(ix: usize, counts: AheadBehind, dim: bool) -> impl IntoElement {
     let AheadBehind { ahead, behind } = counts;
     let title = match (ahead, behind) {
         (a, 0) => format!("{a} {} ahead of its upstream", plural(a)),
@@ -376,6 +392,7 @@ fn tracking_mark(ix: usize, counts: AheadBehind) -> impl IntoElement {
         .items_center()
         .gap(px(6.))
         .flex_none()
+        .when(dim, |d| d.opacity(HIDDEN_OPACITY))
         .text_color(theme::muted())
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
@@ -389,11 +406,12 @@ fn tracking_mark(ix: usize, counts: AheadBehind) -> impl IntoElement {
 }
 
 /// The quiet mark of a branch whose upstream no longer exists.
-fn gone_mark(ix: usize) -> impl IntoElement {
+fn gone_mark(ix: usize, dim: bool) -> impl IntoElement {
     div()
         .id(("lp-gone", ix))
         .debug_selector(move || format!("lp-gone-{ix}"))
         .flex_none()
+        .when(dim, |d| d.opacity(HIDDEN_OPACITY))
         .text_size(px(11.))
         .text_color(theme::muted())
         .tooltip(text_tip("The upstream branch no longer exists".into()))
