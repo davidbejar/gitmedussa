@@ -32,7 +32,7 @@
 //! | `narrow-edge WIDTH [FROM]` | drags the right edge of the one-column graph (a diff is open) from where it stands (FROM points wide, 44 at rest) until the graph is WIDTH points wide: its labels column shows chips. It is the one command that takes time (about 0.75 s): it waits for the window to draw before its first pointer event and after each one |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
-//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph) |
+//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph), `selected_row` (the selected commit's row, -1 if none), `row_y` and `row_x` (where the window draws that row, in points; -1 if none) |
 
 use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selection, ViewKind};
 use gitmedussa_core::{ObjectId, RefKind};
@@ -735,8 +735,24 @@ pub fn apply(
                     };
                     (picked, graph.hidden_count(), graph.is_narrow())
                 });
+                // Where the window draws the selected commit's row (the middle of the row, and the
+                // point the rig clicks on it): -1 when no single commit row is selected.
+                let (selected_row, row_x, row_y) = main
+                    .graph()
+                    .and_then(|graph| {
+                        let graph = graph.read(cx);
+                        let Some(Selection::Commit(row)) = graph.selection() else {
+                            return None;
+                        };
+                        let wip = usize::from(graph.has_wip_row());
+                        let y = LIST_TOP + (row as usize + wip) as f32 * ROW_H
+                            - graph.scroll_top()
+                            + ROW_H / 2.0;
+                        Some((row as i64, graph_left(main, cx) + ROW_CLICK_X, y))
+                    })
+                    .map_or((-1, -1.0, -1.0), |found| found);
                 Ok(format!(
-                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={} picked={} hidden={} narrow={}",
+                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={} picked={} hidden={} narrow={} selected_row={} row_y={} row_x={}",
                     main.load_finished(),
                     main.commits_loaded(),
                     main.has_diff(),
@@ -753,6 +769,9 @@ pub fn apply(
                     picked,
                     hidden,
                     narrow,
+                    selected_row,
+                    row_y,
+                    row_x,
                 ))
             })
             .map_err(gone)?,

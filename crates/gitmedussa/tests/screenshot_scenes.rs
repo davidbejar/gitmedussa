@@ -692,6 +692,39 @@ fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// `state` says which commit row is selected and where the window draws it (the middle of the row,
+/// in window points), so that a picture's script can right-click the row without guessing.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_state_says_where_the_selected_row_is_drawn(cx: &mut TestAppContext) {
+    let folder = repository("selected-row");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let none = run(cx, window, "state").unwrap();
+    assert!(none.contains("selected_row=-1 row_y=-1 row_x=-1"), "{none}");
+    assert!(run(cx, window, "row 1").is_ok());
+    assert!(run(cx, window, "scroll-row 0").is_ok());
+    let state = run(cx, window, "state").unwrap();
+    let left = main.read_with(cx, |m, cx| f32::from(m.left_panel_width(cx)));
+    let drawn = cx.debug_bounds("graph-row-1").unwrap();
+    let want_y = f32::from(drawn.origin.y) + scenes::ROW_H / 2.0;
+    let want = format!(
+        "selected_row=1 row_y={want_y} row_x={}",
+        left + scenes::ROW_CLICK_X
+    );
+    assert!(state.contains(&want), "{state} does not say {want}");
+    assert!(run(cx, window, "wip").is_ok());
+    assert!(run(cx, window, "state")
+        .unwrap()
+        .contains("selected_row=-1 row_y=-1 row_x=-1"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The point the rig clicks for a row is on that row as the window draws it (the constants of
 /// `scenes.rs` against the drawn rows), with and without the uncommitted row above the commits.
 #[gpui::test]

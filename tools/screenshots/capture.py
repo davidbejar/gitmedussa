@@ -135,6 +135,107 @@ def find_labelled_commit(repo, limit=150):
     return best
 
 
+ROW_MENU_WINDOW = 18  # a commit within this many commits of the top is on the first screen once the list is scrolled to a row near it
+BRANCH_REFS = ("refs/heads", "refs/remotes")
+
+
+def branches_at(repo, sha):
+    """The local and remote-tracking branches that point at `sha` (what the row menu offers), as ref names."""
+    out = git(repo, "for-each-ref", "--points-at", sha, "--format=%(refname)", *BRANCH_REFS).split()
+    return [r for r in out if not r.endswith("/HEAD")]
+
+
+def find_branch_count_commit(repo, count, limit=ROW_MENU_WINDOW):
+    """The newest commit among the top `limit` of the history that carries exactly `count` branches
+    (local or remote-tracking, `HEAD` of a remote left out), or None."""
+    try:
+        recent = git(repo, "rev-list", "--all", "--date-order", "-n", str(limit)).split()
+        for sha in recent:
+            if len(branches_at(repo, sha)) == count:
+                return sha
+    except (subprocess.CalledProcessError, OSError):
+        pass
+    return None
+
+
+def find_unlabelled_commit(repo, limit=ROW_MENU_WINDOW):
+    """The newest ordinary commit (one parent) among the top `limit` of the history that no branch, tag,
+    `HEAD` or stash points at: the row menu there says "This commit has no branch"."""
+    try:
+        recent = git(repo, "rev-list", "--all", "--date-order", "--parents", "-n", str(limit)).split("\n")
+        head = git(repo, "rev-parse", "HEAD").strip()
+        for line in recent:
+            parts = line.split()
+            if len(parts) != 2 or parts[0] == head:
+                continue
+            if not git(repo, "for-each-ref", "--points-at", parts[0], "--format=%(refname)").strip():
+                return parts[0]
+    except (subprocess.CalledProcessError, OSError):
+        pass
+    return None
+
+
+# What the copy of the demo repository for the submenu picture gets: refs on one commit near the top, in
+# this order, until it carries five branches (local and remote-tracking: the submenu form of the row
+# menu starts at five). The last name is long on purpose: the menu cuts it in the middle.
+EXTRA_BRANCHES = (
+    "refs/heads/release/2.5",
+    "refs/remotes/origin/release/2.5",
+    "refs/heads/hotfix/gateway-timeout",
+    "refs/remotes/origin/hotfix/gateway-timeout",
+    "refs/heads/feature/battery-calibration-offsets-per-station",
+)
+FIVE_BRANCHES = 5
+
+
+def add_extra_branches(repo, sha, wanted=FIVE_BRANCHES, names=EXTRA_BRANCHES):
+    """Makes `sha` carry `wanted` branches by adding refs from `names` (skipping any that exist). Returns
+    the branches it carries, or raises ValueError when the names are not enough."""
+    have = branches_at(repo, sha)
+    for ref in names:
+        if len(have) >= wanted:
+            break
+        if ref in have or git(repo, "for-each-ref", ref).strip():
+            continue
+        git(repo, "update-ref", ref, sha)
+        have.append(ref)
+    if len(have) != wanted:
+        raise ValueError("%s carries %d branches, not %d" % (sha, len(have), wanted))
+    return have
+
+
+def find_few_branches_commit(repo, limit=ROW_MENU_WINDOW):
+    """The newest ordinary commit among the top `limit` with at most two branches and not `HEAD`'s: the
+    commit that gets the extra refs of the submenu picture."""
+    recent = git(repo, "rev-list", "--all", "--date-order", "--parents", "-n", str(limit)).split("\n")
+    head = git(repo, "rev-parse", "HEAD").strip()
+    for line in recent:
+        parts = line.split()
+        if len(parts) == 2 and parts[0] != head and 1 <= len(branches_at(repo, parts[0])) <= 2:
+            return parts[0]
+    return None
+
+
+VARIANTS = {"five-branches": "a copy of the demo repository where one commit near the top carries five branches"}
+
+
+def make_variant(repo, name, work):
+    """Copies the demo repository (same folder name, so the status bar reads the same) to a new folder
+    under `work` and changes the copy as `name` says. Returns (the copy's folder, the extra picks). The
+    demo repository itself and every other picture stay as they were."""
+    if name not in VARIANTS:
+        raise ValueError("unknown variant %r" % name)
+    parent = os.path.join(work, "variant-" + name)
+    folder = os.path.join(parent, os.path.basename(repo.rstrip("/")))
+    shutil.copytree(repo, folder, symlinks=True)
+    sha = find_few_branches_commit(folder)
+    if not sha:
+        raise ValueError("no commit near the top to give five branches")
+    add_extra_branches(folder, sha)
+    return folder, {"five": sha}
+
+
+
 def resolve_picks(repo):
     """The commit ids the shots refer to, found in the repository. Missing ones are left out."""
     picks = {}
@@ -160,6 +261,9 @@ def resolve_picks(repo):
         picks["multi"] = best
     picks["diffc"] = find_hunk_commit(repo) or picks["head"]
     picks["labelled"] = find_labelled_commit(repo) or picks.get("multi") or picks["head"]
+    for name, found in (("two", find_branch_count_commit(repo, 2)), ("nobranch", find_unlabelled_commit(repo))):
+        if found:
+            picks[name] = found
     stash_parent = git(repo, "rev-parse", "--verify", "-q", "stash@{0}^1").strip() if git(repo, "stash", "list").strip() else ""
     if stash_parent:
         picks["stash_parent"] = stash_parent
@@ -174,7 +278,7 @@ def resolve_picks(repo):
 class Shot(object):
     def __init__(self, name, kind, size, uses, setup=(), settings=None, tabs=0, settle=0.8,
                  steps=None, extra_redactions=(), note="", expect=None, post_expect=None,
-                 crop=None, guide_only=False, caption="", no_repo=False, callouts=(), gif=True):
+                 crop=None, guide_only=False, caption="", no_repo=False, callouts=(), gif=True, variant=None):
         self.name = name
         self.kind = kind  # "still" or "animation"
         self.size = size
@@ -196,6 +300,7 @@ class Shot(object):
         self.no_repo = no_repo  # the welcome screen: no repository, no tab, an empty recent list; no path to measure
         self.callouts = list(callouts)  # (number, x, y) in points, drawn after the redactions
         self.gif = gif  # an animation also gets a GIF (the README's fallback) unless this says no
+        self.variant = variant  # None, or the name of a copy of the demo repository with extra refs (VARIANTS)
 
 
 def scroll_steps(context):
@@ -259,10 +364,10 @@ NARROW_EDGE_WIDTH = 300
 SCROLL_CAPTION = ("A scripted scroll through the {count}-commit demo repository, captured one frame at a time and "
                   "played back at 15 frames per second. It shows the layout while scrolling, not the application's speed.")
 # A query that no repository name can match: none of "aurora-station", "aurora-dashboard" and
-# "aurora-gateway" has an m, so the finder's repository rows cannot match it; it finds the dark-mode
-# branches. The code does not
+# "aurora-gateway" has an m, so the finder's repository rows cannot match it; it finds the branch
+# feature/lora-mesh and the stash "WIP: mesh neighbour table" (the STASHES group). The code does not
 # rely on that: it saves the picture only if `state` reports no repository row (finder_repos=0).
-FINDER_QUERY = "mode"
+FINDER_QUERY = "mesh"
 # Where the blame gutter (author, age, commit, colour bar, line numbers) is in the file-history
 # window, in points: a measured guess from the earlier screenshots. Check the first picture;
 # `--crop blame-gutter=L,T,R,B` corrects it without editing the code.
@@ -306,10 +411,10 @@ def shots():
              setup=["scroll-row 0", "pick 3 9"], settle=1.5, expect={"picked": "2"},
              note="two commits picked with a Cmd-click: both rows washed, the details panel reads Comparing 2 commits with the two ends and the files"),
         Shot("hide-and-solo", "still", STANDARD_SIZE, "README: show only the branches you need; user guide: hide and solo",
-             setup=["scroll-row 0", "hide " + " ".join(HIDDEN_BRANCHES)], settle=1.5, expect={"hidden": "2"},
+             setup=["scroll -100000", "hide " + " ".join(HIDDEN_BRANCHES)], settle=1.5, expect={"hidden": "2"},
              note="two branches hidden: dimmed rows with the closed eye in the left panel, the Show all row under the filter box, the note in the status bar"),
         Shot("one-column-labels", "still", STANDARD_SIZE, "user guide: the graph (the one-column graph with its labels column)",
-             setup=["left off", "commit {diffc}", "file 0", "scroll-row 0", "narrow-edge %d" % NARROW_EDGE_WIDTH],
+             setup=["left off", "commit {diffc}", "file 0", "scroll -100000", "narrow-edge %d" % NARROW_EDGE_WIDTH],
              settings={"diff.mode": "split", "diff.word": "on"}, settle=1.8, expect={"diff": "true", "narrow": "true"},
              note="a diff open beside the one-column graph, its edge dragged out so that the labels column shows the chips; the history is scrolled to the top where the labels are"),
         Shot("search", "still", STANDARD_SIZE, "user guide: searching the graph",
@@ -331,6 +436,19 @@ def shots():
              setup=["commit {multi}", "wait 2", "mouse move {menu_x} {menu_y}", "mouse down {menu_x} {menu_y} right",
                     "mouse up {menu_x} {menu_y} right", "mouse move {item_x} {item_y}"], settle=1.0, expect={"menu": "true"},
              note="the pointer position of the file row is a guess (RIGHT_CLICK_OFFSET): look at the first picture and pass --menu-at X,Y"),
+        Shot("row-menu", "still", STANDARD_SIZE, "user guide: the right-click menu on a commit row with two branches (flat)",
+             setup=["commit {two}", "@scroll-to-selected", "wait 0.6", "@right-click-selected"], settle=1.0, expect={"menu": "true"},
+             note="a commit with two branches, right-clicked: Hide and Solo for each branch in one flat list, then Show all (greyed out while nothing is hidden)"),
+        Shot("row-menu-submenu", "still", STANDARD_SIZE, "user guide: the right-click menu on a commit row with five branches (submenus)",
+             setup=["commit {five}", "@scroll-to-selected", "wait 0.6", "@right-click-selected", "wait 0.5", "@hover-menu-line 1", "wait 0.6"],
+             settle=1.0, expect={"menu": "true"}, variant="five-branches",
+             note="a commit with five branches, in a copy of the demo repository: one line per branch, the second one's submenu (Hide, Solo) open"),
+        Shot("row-menu-no-branch", "still", STANDARD_SIZE, "user guide: the right-click menu on a commit with no branch",
+             setup=["commit {nobranch}", "@scroll-to-selected", "wait 0.6", "@right-click-selected"], settle=1.0, expect={"menu": "true"},
+             note="a commit that no branch points at: Hide and Solo greyed out, the line This commit has no branch"),
+        Shot("details-no-branch", "still", STANDARD_SIZE, "user guide: the details panel of a commit with no branch",
+             setup=["commit {nobranch}"], settings={"details.layout": "tree"}, settle=1.5, expect={"details": "true", "files": lambda v: int(v) >= 1},
+             note="the dimmed eye and viewfinder where the label chips would be; their tooltip is not captured (the pointer stays away)"),
         Shot("panels-collapsed", "still", STANDARD_SIZE, "user guide: the panels",
              setup=["commit {merge}", "left off", "right off"], settle=1.0),
         Shot("left-panel", "still", STANDARD_SIZE, "user guide: the left panel",
@@ -605,8 +723,67 @@ def take_picture(shot, rig, window_id, window_w, measured, raw_path, callouts=No
     return image
 
 
+# The row menu opens with its top left corner at the right-click. Its first line is about 22 points below
+# the click and 16 in, and the lines are 24 points apart (read off the first captures: correct them by
+# looking at `row-menu-submenu`). `@hover-menu-line K` rests the pointer on line K (0 is the first).
+MENU_FIRST_LINE = (40.0, 22.0)
+MENU_LINE_H = 26.0
+MENU_ROOM_BELOW = 220.0  # points under the clicked row that the menu needs inside the window
+
+
+def selected_row_point(state_text, window_h):
+    """Where to right-click the selected commit row, from the rig's `state` text: (x, y) in window points.
+    Raises ValueError when no commit row is selected or the row is not where a menu has room to open."""
+    seen = parse_kv(state_text)
+    row, x, y = int(seen.get("selected_row", "-1")), float(seen.get("row_x", "-1")), float(seen.get("row_y", "-1"))
+    if row < 0:
+        raise ValueError("no commit row is selected")
+    if y < 140.0 or y > window_h - MENU_ROOM_BELOW:
+        raise ValueError("the selected row is drawn at y=%s, where the menu would not fit (window height %s)" % (y, window_h))
+    return x, y
+
+
+def row_menu_commands(x, y):
+    """The pointer commands of a right-click on the row at (x, y): the move first, so that the window has
+    the pointer over the row, then the press and the release of the right button."""
+    return ["mouse move %s %s" % (x, y), "mouse down %s %s right" % (x, y), "mouse up %s %s right" % (x, y)]
+
+
+def menu_line_point(click, line):
+    """Where the pointer rests to open the submenu of line `line` of a row menu opened at `click`."""
+    return click[0] + MENU_FIRST_LINE[0], click[1] + MENU_FIRST_LINE[1] + MENU_LINE_H * line
+
+
+def run_setup_command(rig, command, picks, context):
+    """One line of a shot's setup: a `wait N`, a rig command (ERR is tried again for a while), or one of the
+    `@` steps that need the window's answer first (`@scroll-to-selected`, `@right-click-selected`,
+    `@hover-menu-line K`)."""
+    if command.startswith("wait "):
+        time.sleep(float(command.split()[1]))
+    elif command == "@scroll-to-selected":
+        # the selected row a few rows from the top of the list, so that the menu has room below it
+        row = int(parse_kv(rig.send("state")).get("selected_row", "-1"))
+        if row < 0:
+            raise RuntimeError("no commit row is selected")
+        send_retrying(rig, "scroll-row %d" % max(0, row - 3))
+    elif command == "@right-click-selected":
+        x, y = selected_row_point(rig.send("state"), context["window_h"])
+        context["click"] = (x, y)
+        for line in row_menu_commands(x, y):
+            send_retrying(rig, line)
+            time.sleep(0.3)
+    elif command.startswith("@hover-menu-line "):
+        x, y = menu_line_point(context["click"], int(command.split()[1]))
+        send_retrying(rig, "mouse move %s %s" % (x, y))
+    else:
+        send_retrying(rig, fill(command, picks, context))
+
+
 def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None, callouts=None):
     """The real thing for one picture. Captures only the window of the process started here."""
+    if shot.variant:
+        repo, extra = make_variant(repo, shot.variant, work)
+        picks = dict(resolve_picks(repo), **extra)
     plan = launch_plan(shot, binary, repo, companions, work)
     rig = Rig(plan)
     try:
@@ -623,6 +800,7 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         layout = parse_kv(rig.send("layout"))
         window_w = float(layout["window"].split("x")[0])
         context = {"left_w": float(layout.get("left", 260)), "right_w": float(layout.get("right", 340)),
+                   "window_h": float(layout["window"].split("x")[1]),
                    "filter_x": FILTER_POINT[0], "filter_y": FILTER_POINT[1]}
         if menu_at:
             context["menu_x"], context["menu_y"] = menu_at
@@ -634,10 +812,7 @@ def run_shot(shot, binary, repo, companions, picks, work, out_dir, menu_at=None,
         context["item_x"] = context["menu_x"] + MENU_ITEM_OFFSET[0]
         context["item_y"] = context["menu_y"] + MENU_ITEM_OFFSET[1]
         for command in shot.setup:
-            if command.startswith("wait "):
-                time.sleep(float(command.split()[1]))
-                continue
-            send_retrying(rig, fill(command, picks, context))
+            run_setup_command(rig, command, picks, context)
         if shot.expect:
             wait_for_state(rig, shot.expect)
         measured = {} if shot.no_repo else parse_kv(rig.send("measure"))
