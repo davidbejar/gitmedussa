@@ -429,6 +429,36 @@ fn a_frozen_graph_opens_no_row_menu(cx: &mut TestAppContext) {
     drop(tx);
 }
 
+/// A menu left open while a refresh changes the refs: a line about a branch that is gone, or that
+/// now points elsewhere, does nothing. Solo of a branch the graph no longer lists would hide
+/// every other branch.
+#[gpui::test]
+fn a_line_about_a_branch_a_refresh_took_away_does_nothing(cx: &mut TestAppContext) {
+    let mut o = open(cx);
+    right_click_row(o.cx, 4);
+    assert_eq!(words(&mut o).unwrap()[..2], ["Hide feature/a", "Solo feature/a"]);
+    // The refresh: the same commits, feature/a deleted.
+    let (tx, session) = Session::injected();
+    for mut event in events(12, false) {
+        if let LoadEvent::RefsKnown(refs) = &mut event {
+            refs.retain(|r| r.name != "feature/a");
+        }
+        tx.unbounded_send(event).unwrap();
+    }
+    o.rig.graph.update(o.cx, |g, cx| g.rebuild(session, cx));
+    o.cx.run_until_parked();
+    assert!(!o.rig.graph.read_with(o.cx, |g, _| g.is_frozen()));
+    assert!(words(&mut o).is_some(), "the menu is still open");
+    choose(o.cx, 1);
+    assert_eq!(words(&mut o), None);
+    assert_eq!(
+        o.rig.graph.read_with(o.cx, |g, _| g.hidden_count()),
+        0,
+        "nothing is hidden"
+    );
+    drop(tx);
+}
+
 #[gpui::test]
 fn the_right_click_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
     let mut o = open(cx);
