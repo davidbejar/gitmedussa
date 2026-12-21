@@ -7,7 +7,8 @@
 #   --attempt N        Which attempt at the gates this is: 1, 2 or 3 (default 1; at most three per
 #                      iteration). It is recorded in machine.json and in the summary.
 #   --quick            Testing the script itself: 2 start-ups, 1 idle run of 8 s and, with the dataset,
-#                      2 first-rows launches, 1 idle run on the dataset and a 20 s scroll. Not a result.
+#                      2 first-rows launches, 1 idle run on the dataset, a 20 s scroll and 2 scroll-frames
+#                      launches of 20 s. Not a result.
 #   --wait             Wait until the run conditions hold instead of refusing (for unattended use).
 #   --wait-limit MIN   With --wait: give up after MIN minutes (default 60). Exit code 11.
 #   --force            Run although a condition is not met. Recorded in the results; the run is then
@@ -43,10 +44,20 @@
 # the cached one) and checks it has a commit-graph file, records the machine, then runs one
 # discarded warm-up start-up, 10 warm start-up launches and 3 idle launches (memory sampled with
 # /usr/bin/footprint at 25 s); then, on the dataset, one discarded warm-up first-rows launch, 10
-# first-rows launches, 3 idle launches on the repository (sampled at 25 s) and one 300 s scroll
-# (memory sampled at 15 s and at 285 s after launch); and runs analyze.py on the results folder.
-# A whole pass should take about 12 minutes after the build (an estimate from the plan: a 300 s
-# scroll, 3 idle runs of 34 s twice, and the short launches; not yet timed in full).
+# first-rows launches, 3 idle launches on the repository (sampled at 25 s), one 300 s scroll
+# (memory sampled at 15 s and at 285 s after launch; it alone decides the memory growth gate) and five
+# `scroll-frames` launches of 90 s (no memory sample); and runs analyze.py on the results folder.
+# A whole pass should take about 20 minutes after the build (an estimate from the plan, not yet timed in
+# full: about 12 minutes for a 300 s scroll, 3 idle runs of 34 s twice and the short launches, and about 8
+# for the five 90 s launches with their pauses).
+#
+# The `scroll-frames` launches (fix round 0.6.1, ADR-0131) are the product's `scroll` scenario run five times
+# for 90 s, planned under their own name and under `recorded_plan` in machine.json, never under `plan`: they
+# give the frame timing, whose figures analyze.py reports as the median of the five launches with the lowest
+# and the highest beside it, and they are not gated and change no gate, verdict or exit code (a failed one is
+# only discarded, and the report says "median of n of 5"). The growth gate counts the launches planned as
+# `scroll` only, and a 90 s launch has no sample at 285 s. A --recorded-only run makes none of them. --quick
+# makes two of 20 s so that the plumbing can be tried; they are not a result.
 #
 # After the gate runs, with a dataset, three speed measurements are RECORDED and NEVER GATED (their
 # launches are planned under `recorded_plan` in machine.json, and nothing in them changes a gate, the
@@ -126,7 +137,7 @@ while [ $# -gt 0 ]; do
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,100p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,111p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -345,6 +356,7 @@ ensure_conditions() {
 if [ $QUICK -eq 1 ]; then
   IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1
   FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
+  SCROLL_FRAMES_RUNS=2; SCROLL_FRAMES_SECONDS=20
   AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
   SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12; RESTORED_RUNS=2
   HISTORY_RUNS=1; HISTORY_SECONDS=20; HISTORY_SAMPLE=16
@@ -352,6 +364,8 @@ if [ $QUICK -eq 1 ]; then
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
+  # Fix round 0.6.1 (ADR-0131): five more scroll launches of 90 s, for the frame timing (the median of the five).
+  SCROLL_FRAMES_RUNS=5; SCROLL_FRAMES_SECONDS=90
   AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
   SEARCH_RUNS=3; TABS_RUNS=3; TABS_SECONDS=35; TABS_SAMPLE=30; RESTORED_RUNS=10
   # The history launch: idle starts when the list, the text and the blame are all shown (estimated at 5 to 10 s after
@@ -385,6 +399,10 @@ plan_main() {
     echo "first-rows|first-rows|$DATASET_ARGS|$FIRST_ROWS_RUNS|8|"
     echo "idle-repo|idle|--seconds $IDLE_SECONDS $DATASET_ARGS|$IDLE_REPO_RUNS|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
     echo "scroll|scroll|--seconds $SCROLL_SECONDS $DATASET_ARGS|$SCROLL_RUNS|$((SCROLL_SECONDS + 10))|growth_start:$GROWTH_START,growth_end:$GROWTH_END"
+    # Fix round 0.6.1 (ADR-0131): the product's scroll scenario again, five launches of 90 s under their OWN name. The
+    # growth gate counts the launches planned as `scroll`, and a 90 s launch has no sample at 285 s, so these are never
+    # planned under that name. No memory samples. Recorded, not gated: planned under `recorded_plan` in machine.json.
+    echo "scroll-frames|scroll|--seconds $SCROLL_FRAMES_SECONDS $DATASET_ARGS|$SCROLL_FRAMES_RUNS|$((SCROLL_FRAMES_SECONDS + 10))|"
   fi
   if [ $HAVE_DIFF -eq 1 ]; then
     # Recorded, not gated: the product's diff scenario (5 timed repetitions after 1 discarded, and 5 memory
@@ -505,7 +523,7 @@ write_machine() {  # $1 = start | end
   GIT_COMMIT="$GIT_COMMIT" TREE_CLEAN="$TREE_CLEAN" BATT="$BATT" MEM_TOOL="$MEM_TOOL" \
   IDLE_SAMPLE="$IDLE_SAMPLE" STARTUPS="$STARTUPS" IDLES="$IDLES" IDLE_SECONDS="$IDLE_SECONDS" \
   RECORDED_ONLY="$RECORDED_ONLY" FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
-  SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
+  SCROLL_SECONDS="$SCROLL_SECONDS" SCROLL_FRAMES_RUNS="$SCROLL_FRAMES_RUNS" SCROLL_FRAMES_SECONDS="$SCROLL_FRAMES_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
   DS_LONG="$DS_LONG" DS_LONG_OLD="$DS_LONG_OLD" DS_LONG_LINES="$DS_LONG_LINES" DS_LONG_COMMITS="$DS_LONG_COMMITS" \
@@ -601,8 +619,11 @@ else:
             **({"history": int(os.environ["HISTORY_RUNS"])} if os.environ.get("DS_LONG") else {}),
             # Iteration 6: the hide, solo and show all launch, on any dataset.
             "hide-solo": int(os.environ["HIDE_RUNS"]),
+            # Fix round 0.6.1: the five 90 s scroll launches of the frame timing. A recorded-only run makes none.
+            **({"scroll-frames": int(os.environ["SCROLL_FRAMES_RUNS"])} if os.environ["RECORDED_ONLY"] != "1" else {}),
         } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
+        "scroll_frames_seconds": int(os.environ["SCROLL_FRAMES_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" and os.environ["RECORDED_ONLY"] != "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
         # The dataset that was prepared, by name, size and head: never its folder.
         "dataset": {

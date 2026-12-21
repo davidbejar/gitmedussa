@@ -354,5 +354,74 @@ class Script(unittest.TestCase):
         self.assertIn("exit $rc", after[2])
 
 
+
+class ScrollFramesLaunches(unittest.TestCase):
+    """Fix round 0.6.1 (ADR-0131): beside the one 300 s scroll launch that decides the growth gate, an official
+    run plans five scroll launches of 90 s under their own plan name, for the frame timing."""
+
+    def plan_lines(self):
+        body = text().split("plan_main() {")[1].split("\n}\n")[0]
+        return [l.strip() for l in body.splitlines() if l.strip().startswith("echo ")]
+
+    def line(self, name):
+        found = [l for l in self.plan_lines() if l.startswith('echo "%s|' % name)]
+        self.assertEqual(len(found), 1, name)
+        return found[0]
+
+    def test_the_frame_launches_have_their_own_plan_name_and_the_product_scroll_scenario(self):
+        line = self.line("scroll-frames")
+        self.assertTrue(line.startswith('echo "scroll-frames|scroll|'), line)
+        self.assertIn("--seconds $SCROLL_FRAMES_SECONDS", line)
+        self.assertIn("$DATASET_ARGS", line)
+        self.assertIn("$SCROLL_FRAMES_RUNS", line)
+
+    def test_the_frame_launches_take_no_memory_samples(self):
+        # The growth samples (15 s and 285 s) belong to the 300 s launch; a 90 s launch has no 285 s.
+        line = self.line("scroll-frames")
+        self.assertTrue(line.endswith('|"'), line)
+        self.assertNotIn("growth_", line)
+
+    def test_the_gate_scroll_line_is_untouched_and_comes_first(self):
+        lines = self.plan_lines()
+        gate = 'echo "scroll|scroll|--seconds $SCROLL_SECONDS $DATASET_ARGS|$SCROLL_RUNS|$((SCROLL_SECONDS + 10))|growth_start:$GROWTH_START,growth_end:$GROWTH_END"'
+        self.assertIn(gate, lines)
+        self.assertLess(lines.index(gate), lines.index(self.line("scroll-frames")))
+
+    def test_an_official_run_plans_five_launches_of_90_seconds_and_the_scroll_stays_one_of_300(self):
+        body = text()
+        self.assertIn("SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285", body)
+        self.assertIn("SCROLL_FRAMES_RUNS=5; SCROLL_FRAMES_SECONDS=90", body)
+
+    def test_a_quick_run_plans_two_short_frame_launches_to_try_the_plumbing(self):
+        self.assertIn("SCROLL_FRAMES_RUNS=2; SCROLL_FRAMES_SECONDS=20", text())
+
+    def test_the_frame_launches_run_only_with_a_dataset_and_never_in_a_recorded_only_run(self):
+        body = text().split("plan_main() {")[1].split("\n}\n")[0]
+        before = body.split('echo "scroll-frames|')[0]
+        self.assertIn("HAVE_DATASET -eq 1", before)
+        self.assertIn("RECORDED_ONLY -eq 0", before)
+        self.assertLess(body.index('echo "scroll-frames|'), body.index('echo "diff|'))
+
+    def test_the_frame_launches_are_planned_in_machine_json_apart_from_the_gate_plan(self):
+        body = text()
+        self.assertIn('"scroll-frames": int(os.environ["SCROLL_FRAMES_RUNS"])', body)
+        plan_block = body.split("plan.update({")[1].split("})")[0]
+        self.assertNotIn("scroll-frames", plan_block)
+        self.assertIn('"scroll_frames_seconds"', body)
+
+    def test_a_recorded_only_run_does_not_plan_the_frame_launches_it_does_not_run(self):
+        body = text()
+        self.assertRegex(body, r'"scroll-frames": int\(os\.environ\["SCROLL_FRAMES_RUNS"\]\)\} if os\.environ\["RECORDED_ONLY"\] != "1"')
+
+    def test_the_header_describes_the_frame_launches_and_the_median(self):
+        header = text().split("set -u")[0]
+        for needle in ("scroll-frames", "90 s", "median", "not gated"):
+            self.assertIn(needle, header)
+
+    def test_the_header_time_estimate_counts_the_frame_launches(self):
+        header = text().split("set -u")[0]
+        self.assertIn("A whole pass should take about 20 minutes after the build", header)
+
+
 if __name__ == "__main__":
     unittest.main()
