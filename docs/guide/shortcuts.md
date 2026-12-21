@@ -122,12 +122,14 @@ In the File view and in the Diff view (when it has the keyboard):
 
 ## In a right-click menu
 
-The same keys work in the menu of a file and in the menu of a branch.
+The same keys work in the menu of a file, the menu of a branch and the menu of a commit.
 
 | What it does | macOS and Windows |
 |---|---|
 | Move between the items | **Up**, **Down** |
 | Choose the item | **Enter** |
+| Open the small menu of a line that has one (the menu of a commit with five branches or more) | **Right**, **Enter** |
+| Close the small menu | **Left**, **Escape** |
 | Close the menu | **Escape** |
 
 A menu opens only with a right-click: no key opens it.
@@ -166,6 +168,7 @@ In the finder, **Escape** closes the finder at once, whatever is typed.
 | Cmd-click (macOS) or Ctrl-click (Windows) a row of the graph | Adds the commit to the selection, or takes it out; two or more are compared ([The commit graph](graph.md#select-several-commits-and-compare-them)) |
 | Shift-click a row of the graph | Selects every commit from the selected one to it |
 | Right-click a branch in the branches panel, or a branch label in the graph | Opens the menu with **Hide** (or **Show**), **Solo** and **Show all** ([Hide and solo branches](hide-and-solo.md)) |
+| Right-click a commit's row in the graph, or a tag label | Opens the menu with **Hide** (or **Show**) and **Solo** for each branch at that commit, and **Show all** ([Right-click a commit](hide-and-solo.md#right-click-a-commit)) |
 | Click the eye at the right of a branch row in the branches panel | Hides the branch in the graph, or shows it again |
 | Right-click a file in the details panel | Opens the menu with **File history**, **File blame** and **Copy file path** |
 | Double-click a divider | Puts it back to its default size; between two of the graph's columns, the column on its left ([Panels and layout](panels-and-layout.md)) |

@@ -32,7 +32,7 @@
 //! | `narrow-edge WIDTH [FROM]` | drags the right edge of the one-column graph (a diff is open) from where it stands (FROM points wide, 44 at rest) until the graph is WIDTH points wide: its labels column shows chips. It is the one command that takes time (about 0.75 s): it waits for the window to draw before its first pointer event and after each one |
 //! | `layout` | prints the window size, the scale and the panel widths |
 //! | `measure` | prints where the repository's folder name starts in the status bar |
-//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph) |
+//! | `state` | prints what is loaded and shown: `diff`, `files` (-1 until the list arrives), `menu`, `finder`, `finder_repos` (rows of the finder's repositories group, which show folder paths), `about`, `blame` (off, waiting, running, done), `picked` (how many commits are picked for a comparison), `hidden` (hidden branches), `narrow` (the graph is the one-column graph), `selected_row` (the selected commit's row, -1 if none), `row_y` and `row_x` (where the window draws that row, in points; -1 if none), `message_x` (a point in the message column, -1 in the one-column graph, which has none; where a right-click opens the row's own menu and not a label's), `menu_items`, `menu_submenu` and `menu_children` (the lines of the open menu, with `_` for spaces and `|` between lines, the line whose submenu is open, and that submenu's lines; `-` or -1 if none) |
 
 use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selection, ViewKind};
 use gitmedussa_core::{ObjectId, RefKind};
@@ -724,6 +724,30 @@ pub fn apply(
                             .sum()
                     })
                     .unwrap_or(0);
+                // What an open menu holds: its lines (spaces written as `_`, joined with `|`), the line whose
+                // submenu is open (-1 for none) and that submenu's lines. `-` when there is none.
+                let (menu_items, menu_submenu, menu_children) = main
+                    .file_menu()
+                    .map(|menu| {
+                        let menu = menu.read(cx);
+                        let state = menu.state();
+                        let lines = |items: &[gitmedussa::MenuItem]| -> String {
+                            if items.is_empty() {
+                                return "-".to_string();
+                            }
+                            items
+                                .iter()
+                                .map(|item| item.label.replace(' ', "_"))
+                                .collect::<Vec<_>>()
+                                .join("|")
+                        };
+                        (
+                            lines(state.items()),
+                            state.submenu().map_or(-1, |index| index as i64),
+                            lines(state.children()),
+                        )
+                    })
+                    .unwrap_or(("-".to_string(), -1, "-".to_string()));
                 let blame = main
                     .history_file_view()
                     .map_or("none".to_string(), |view| format!("{:?}", view.read(cx).blame_status()));
@@ -735,8 +759,38 @@ pub fn apply(
                     };
                     (picked, graph.hidden_count(), graph.is_narrow())
                 });
+                // Where the window draws the selected commit's row (the middle of the row, and the
+                // point the rig clicks on it): -1 when no single commit row is selected.
+                let (selected_row, row_x, row_y) = main
+                    .graph()
+                    .and_then(|graph| {
+                        let graph = graph.read(cx);
+                        let Some(Selection::Commit(row)) = graph.selection() else {
+                            return None;
+                        };
+                        let wip = usize::from(graph.has_wip_row());
+                        let y = LIST_TOP + (row as usize + wip) as f32 * ROW_H
+                            - graph.scroll_top()
+                            + ROW_H / 2.0;
+                        Some((row as i64, graph_left(main, cx) + ROW_CLICK_X, y))
+                    })
+                    .unwrap_or((-1, -1.0, -1.0));
+                // A point in the selected row's message column (off the label chips, the commit's
+                // circle and every tooltip): where a right-click opens the row's menu and not a label's.
+                let message_x = main
+                    .graph()
+                    .and_then(|graph| {
+                        let graph = graph.read(cx);
+                        // The one-column graph has no message column.
+                        if graph.is_narrow() {
+                            return None;
+                        }
+                        let budget = graph.column_budget();
+                        Some(graph_left(main, cx) + budget.labels + budget.graph + MESSAGE_CLICK_X)
+                    })
+                    .unwrap_or(-1.0);
                 Ok(format!(
-                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={} picked={} hidden={} narrow={}",
+                    "loaded={} commits={} diff={} history={} details={} files={} menu={} finder={} finder_repos={} about={} blame={} left_open={} tabs={} picked={} hidden={} narrow={} selected_row={} row_y={} row_x={} message_x={} menu_items={} menu_submenu={} menu_children={}",
                     main.load_finished(),
                     main.commits_loaded(),
                     main.has_diff(),
@@ -753,6 +807,13 @@ pub fn apply(
                     picked,
                     hidden,
                     narrow,
+                    selected_row,
+                    row_y,
+                    row_x,
+                    message_x,
+                    menu_items,
+                    menu_submenu,
+                    menu_children,
                 ))
             })
             .map_err(gone)?,
@@ -770,6 +831,9 @@ pub const LIST_TOP: f32 = 130.0;
 pub const STRIP_W: f32 = 28.0;
 /// How far inside a row's left edge the rig clicks: on the row, away from the chips and the avatar.
 pub const ROW_CLICK_X: f32 = 120.0;
+/// How far into the message column the rig right-clicks a row: on the message's text, away from the
+/// label chips, the commit's circle and the other columns.
+pub const MESSAGE_CLICK_X: f32 = 24.0;
 /// The height of a row of the graph (`graph::geometry::ROW_H`, which the library does not export).
 pub const ROW_H: f32 = 34.0;
 /// The edge of the one-column graph is 6 points wide and inside its right end: press 3 points in.

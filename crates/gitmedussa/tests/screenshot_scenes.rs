@@ -549,7 +549,12 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
     });
     let width = |cx: &mut VisualTestContext| cx.debug_bounds("graph-narrow").unwrap().size.width;
     assert_eq!(f32::from(width(cx)), 44.0);
-    assert!(run(cx, window, "state").unwrap().contains("narrow=true"));
+    let narrow_state = run(cx, window, "state").unwrap();
+    assert!(narrow_state.contains("narrow=true"));
+    assert!(
+        narrow_state.contains("message_x=-1"),
+        "the one-column graph has no message column: {narrow_state}"
+    );
     assert!(run_paced(cx, window, "narrow-edge 190").is_ok());
     assert_eq!(f32::from(width(cx)), 190.0);
     assert!(run_paced(cx, window, "narrow-edge 120 190").is_ok());
@@ -689,6 +694,90 @@ fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
         assert!(run(cx, window, line).is_ok(), "{line}");
     }
     assert!(run(cx, window, "mouse down 300 300 hyper").is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// `state` says which commit row is selected and where the window draws it (the middle of the row,
+/// in window points), so that a picture's script can right-click the row without guessing.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_state_says_where_the_selected_row_is_drawn(cx: &mut TestAppContext) {
+    let folder = repository("selected-row");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let none = run(cx, window, "state").unwrap();
+    assert!(none.contains("selected_row=-1 row_y=-1 row_x=-1"), "{none}");
+    assert!(run(cx, window, "row 1").is_ok());
+    assert!(run(cx, window, "scroll-row 0").is_ok());
+    let state = run(cx, window, "state").unwrap();
+    let left = main.read_with(cx, |m, cx| f32::from(m.left_panel_width(cx)));
+    let drawn = cx.debug_bounds("graph-row-1").unwrap();
+    let want_y = f32::from(drawn.origin.y) + scenes::ROW_H / 2.0;
+    let want = format!(
+        "selected_row=1 row_y={want_y} row_x={}",
+        left + scenes::ROW_CLICK_X
+    );
+    assert!(state.contains(&want), "{state} does not say {want}");
+    assert!(run(cx, window, "wip").is_ok());
+    assert!(run(cx, window, "state")
+        .unwrap()
+        .contains("selected_row=-1 row_y=-1 row_x=-1"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// `state` says what an open menu holds, so that a picture's script can tell the menu of a commit
+/// row (a line for each branch) from the menu of a label, and see that a submenu is open.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_state_says_what_the_open_menu_holds(cx: &mut TestAppContext) {
+    let folder = repository("menu-state");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let closed = run(cx, window, "state").unwrap();
+    assert!(
+        closed.contains("menu_items=- menu_submenu=-1 menu_children=-"),
+        "{closed}"
+    );
+    assert!(run(cx, window, "row 1").is_ok());
+    assert!(run(cx, window, "scroll-row 0").is_ok());
+    let state = run(cx, window, "state").unwrap();
+    let value = |state: &str, key: &str| -> String {
+        state
+            .split(' ')
+            .find_map(|part| part.strip_prefix(&format!("{key}=")))
+            .unwrap_or_else(|| panic!("{state} has no {key}"))
+            .to_string()
+    };
+    // The point in the message column is off the label chips, so the menu is the row's own.
+    let (x, y) = (value(&state, "message_x"), value(&state, "row_y"));
+    let message_x: f32 = x.parse().unwrap();
+    assert!(
+        message_x > value(&state, "row_x").parse::<f32>().unwrap(),
+        "{state}"
+    );
+    for line in [
+        format!("mouse move {x} {y}"),
+        format!("mouse down {x} {y} right"),
+        format!("mouse up {x} {y} right"),
+    ] {
+        assert!(run(cx, window, &line).is_ok(), "{line}");
+    }
+    let open = run(cx, window, "state").unwrap();
+    assert!(open.contains("menu=true"), "{open}");
+    let items = value(&open, "menu_items");
+    assert!(items.ends_with("|Show_all"), "{items}");
+    assert!(items.split('|').count() >= 2, "{items}");
+    assert_eq!(value(&open, "menu_submenu"), "-1", "{open}");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
