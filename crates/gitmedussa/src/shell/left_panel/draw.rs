@@ -7,7 +7,7 @@
 
 use super::icons::{icon, Icon};
 use super::view::PanelView;
-use crate::graph::scrollbar_view::scrollbar_named;
+use crate::graph::scrollbar_view::{self, scrollbar_named};
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::section_count_chip;
 use crate::theme;
@@ -21,6 +21,9 @@ use std::ops::Range;
 
 /// The height of every row.
 pub const ROW_H: f32 = 28.;
+/// The space kept free at the right end of every row: the scrollbar's track (its width and its
+/// inset from the edge) lies over the rows, and the counts and the eye must end before it.
+const ROW_END: f32 = scrollbar_view::TRACK_W + scrollbar_view::TRACK_INSET + 4.;
 /// How far each level of depth moves a row to the right.
 const INDENT: f32 = 16.;
 
@@ -159,7 +162,7 @@ impl PanelView {
             .gap(px(7.))
             .w_full()
             .h(px(ROW_H))
-            .pr(px(10.))
+            .pr(px(ROW_END))
             .when(dim, |row| row.opacity(0.55))
             // Only the rows that can carry an eye follow the pointer.
             .when(self.has_eye(ix), |row| {
