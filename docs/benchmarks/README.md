@@ -472,14 +472,16 @@ keeps its **one 300 s scroll launch**, which still decides the memory growth gat
 before, and adds **five scroll launches of 90 s**. They are the product's `scroll` scenario run with `--seconds 90`, planned
 right after the 300 s launch under their own plan name, `scroll-frames` (result files `runs/scroll-frames-01.json` to `-05`), with
 no memory sample, and under `recorded_plan` in `machine.json` (not `plan`), together with `scroll_frames_seconds`. A
-`--recorded-only` run makes none of them; `--quick` makes two of 20 s so that the plumbing can be tried. Reason: one scroll
+`--recorded-only` run makes none of them; `--quick` makes two of 20 s so that the plumbing can be tried (its text names 20 seconds and says it is not a result; a quick run is never
+in the results page). Reason: one scroll
 launch varies from run to run by more than the effects being measured (see "Frame timing" in
 [the outcome of iteration 6](../project/iterations/iteration-6.md#frame-timing)).
 
 **Why a name of their own.** The growth gate counts every valid launch planned as `scroll` and reads the samples at 15 s and 285 s
 from each; a 90 s launch has no sample at 285 s. The `scroll-frames` launches are kept out of every gate, group figure, problem,
 discarded list and the exit code, like the other recorded launches, and the tests of the analysis check that the gates, the verdict,
-the 300 s launch's own figures and every recorded result of an earlier iteration are the same with and without them.
+the problems, the exit code and the 300 s launch's own figures are the same with and without them (also when a 300 s launch is missing
+beside five good 90 s ones, or only the 90 s launches exist), and that the committed results of 0.4 and 0.6 still re-render byte for byte.
 
 **What is reported.** For each launch the frame figures are worked out as for the 300 s launch (median, p95, p99, longest, and the
 share of frames over 8.33 ms and over 16.67 ms; nearest rank) and the first rows since launch is read. Then, per figure, the
@@ -498,8 +500,11 @@ one 300 s launch, so the five 90 s launches of 0.6.1 can only be read against th
 size was not the pinned one, or the window was not active at the end), whose window stopped drawing for a second or more, whose
 result is of another dataset or scenario, or that has no usable frame list, is left out and listed with its reason. The report then
 says "median of n of 5" (for example "median of 3 of 5"), marks the figure **incomplete**, and with no valid launch says
-**NOT MEASURED**. None of this changes a gate, the verdict, whether the run is official, or the exit code. The run is not
-retried because of it.
+**NOT MEASURED**. None of this changes a gate, the verdict, whether the run is official, or the exit code. Nothing is
+retried because of it beyond what every launch gets: the script tries a slot again (up to three tries) only when the launch has no
+result, the result is not ok, the conditions broke around it or the product failed; a launch that ran and was left out afterwards
+by the analysis (a window problem, a stall) is not run again, so a run can end with "median of 4 of 5" and stay official.
+The 300 s launch is different on purpose: its window problem or stall makes the run unofficial, because it decides a gate.
 
 **Length.** The five launches add about 8 minutes to a run (5 x 90 s of scrolling, with the start-up, the stop and the 3 s pause
 of each). The whole pass of iteration 6 took about 21 minutes from start to end, the build and the recorded launches included
