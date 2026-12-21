@@ -37,7 +37,7 @@ The fix round of iteration 6 is **version 0.6.1**. Its scope:
 
 ## Consequences
 
-The version is set in the workspace `Cargo.toml` only when the round starts. A release is made only on the maintainer's word for 0.6.1 ([ADR-0107](0107-release-by-pushing-a-version-tag.md)). Until then the two faults of item 3 stay listed as known issues in [Limits and known issues](../../guide/limits.md), now marked "to be fixed in 0.6.1".
+The workspace version in `Cargo.toml` is still 0.6.0. A release is made only on the maintainer's word for 0.6.1 ([ADR-0107](0107-release-by-pushing-a-version-tag.md)). Until then the two faults of item 3 stay listed as known issues in [Limits and known issues](../../guide/limits.md), now marked "to be fixed in 0.6.1".
 
 ## As built
 

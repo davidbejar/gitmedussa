@@ -26,7 +26,7 @@ The number of launches and their length are the main agent's proposal, not the m
 
 ## Consequences
 
-A run takes longer, and the scroll figures vary less from run to run. The three gates of [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md) are not changed by this record. The earlier official runs, made with one launch, are not re-measured.
+A run takes longer, and the median of several launches is expected to vary less from run to run than one launch does. The three gates of [ADR-0029](0029-gate-each-iteration-on-three-speed-figures.md) are not changed by this record. The earlier official runs, made with one launch, are not re-measured.
 
 ## As built
 

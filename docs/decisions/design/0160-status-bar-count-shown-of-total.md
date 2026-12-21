@@ -16,7 +16,13 @@ In 0.6.0 the status bar's commit count includes the hidden commits ([Iteration 6
 
 ## Options considered
 
-The question dialog offered ways to show the count; the record holds only the one chosen, "Shown of total".
+The question dialog of 2026-12-21 offered three ways to show the count:
+
+- Shown of total, for example "1,240 of 100,000 commits".
+- Visible commits only, "1,240 commits".
+- Total plus hidden, "100,000 commits, 98,760 hidden".
+
+The maintainer chose the first.
 
 ## Decision
 
@@ -24,7 +30,7 @@ While branches are hidden, the count reads "shown of total", for example "1,240 
 
 ## Consequences
 
-The count says how much of the history is on screen. The graph's own figures do not change.
+The count says how much of the whole history is shown.
 
 ## As built
 

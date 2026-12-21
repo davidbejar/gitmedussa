@@ -151,7 +151,7 @@ What the later measurements say, with their limits:
 - The comparison's five launches of build `76d06be3` (0.6.0's product code plus the file-list page keys, without the cache) gave a median p95 of 9.4 ms and a median p99 of 11.9 ms, with 0.2 % over 16.67 ms. Those were 90-second launches (the official runs scroll for 300 seconds), under some load (load average 2.5 to 4.6 from other programs), so they are not exactly comparable with the official launches. Still, the five launches of one build spread widely, and their median is below run (i)'s 10.6 and 14.6 ms: **part of the reported drop was probably run-to-run variation.** It is not shown how much.
 - **A gap to 0.5.1's single launch probably remains.** One likely reason: the 1280 point window now opens in the wide layout, which was measured headless at +0.16 ms per frame. That is not proven on the real window.
 - 0.5.1 was **not re-measured with several launches**, so the size of the remaining gap is not known.
-- **Open point:** the benchmark's scroll figures come from one launch and vary by more than a few percent between runs. Suggestion for the maintainer, not decided: several scroll launches per run, with the median reported.
+- **Open point:** the benchmark's scroll figures come from one launch and vary by more than a few percent between runs. Suggestion for the maintainer, not decided when written: several scroll launches per run, with the median reported. The maintainer agreed on 2026-12-21; see "Decided on 2026-12-21: fix round 0.6.1" below.
 - The first-rows median of the ten gated launches moved by +5.4 % only in run (i).
 - Candidates for a real cause, from before the comparison and still not tested: the per-row check of the multi-selection, the tooltip's and edge-drag's mouse listeners in the graph's measuring canvas, the right-click handlers on label chips, the `ShownRows` adapter, the dimming of hidden rows.
 
@@ -197,7 +197,7 @@ The maintainer answered none of these in the report, except that solo "just hide
 
 *Seen on the real window*
 
-The pictures of 2026-12-16 were the first time the 0.6.0 interface was seen on a real screen. These are for the maintainer to decide. **None is fixed.**
+The pictures of 2026-12-16 were the first time the 0.6.0 interface was seen on a real screen. These are for the maintainer to decide. **None is fixed.** On 2026-12-21 he decided to fix (a) to (e) in 0.6.1; see "Decided on 2026-12-21: fix round 0.6.1" below.
 
 - (a) A column divider line cuts through "1 unstaged" on the Uncommitted-changes row in the wide layout (`uncommitted.png`, `stash-row.png`, `search.png`, `compare.png`). It is probably new in 0.6.0: the lines are now always visible and the default window opens in the wide layout.
 - (b) The closed-eye icon on hidden rows of the branches panel is very faint (`hide-and-solo.png`). New in 0.6.0.

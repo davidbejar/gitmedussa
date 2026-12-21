@@ -16,7 +16,12 @@ A long name in the Branch/tag column is cut at the end today, for example "origi
 
 ## Options considered
 
-The question dialog of 2026-12-21 offered ways to shorten a long name; the record holds only the one chosen.
+The question dialog of 2026-12-21 offered two ways to shorten a long name:
+
+- Cut in the middle, so that the start and the ending both stay readable.
+- Cut at the start, keeping the ending: "…selection-hide-solo".
+
+The maintainer chose the first.
 
 ## Decision
 
@@ -24,7 +29,7 @@ A long name is cut in the middle, so that the start and the ending both stay rea
 
 ## Consequences
 
-Two names with the same start can still be told apart. The full name stays available where it is shown whole today.
+The start of a name, such as "origin/", and its ending stay readable.
 
 ## As built
 

@@ -16,20 +16,26 @@ Hide and Solo of a branch ([DES-0138](0138-hide-and-solo-branches-in-milestone-1
 
 ## Options considered
 
-For a row with several branches the question dialog of 2026-12-21 offered shapes that differ in how many lines the menu holds. The maintainer answered in his own free text: flat for up to four branches, submenus from five. The record does not hold the other options.
+For a row with several branches the question dialog of 2026-12-21 offered three shapes:
+
+- A flat list: one "Hide" line and one "Solo" line per branch.
+- A submenu per branch, with Hide and Solo inside it.
+- A flat list with submenus past three branches.
+
+The maintainer typed his own answer: like the third, but with four branches still flat, and submenus for five or more.
 
 ## Decision
 
 A right-click on a commit row (a graph node) opens a menu with Hide and Solo for the branches at that commit.
 
-- **One branch or up to four:** a flat list, with one "Hide <branch>" line and one "Solo <branch>" line for each branch.
+- **One branch or up to four:** a flat list, with one `Hide <branch>` line and one `Solo <branch>` line for each branch.
 - **Five branches or more:** one line for each branch, which opens a submenu with Hide and Solo.
 - Then "Show all".
 - **A row with no branch** (decided 2026-12-16, the question dialog's "Disabled items + note"): the menu still opens, with the same shape. Hide and Solo are greyed out, a line says "This commit has no branch", and "Show all" is active only when something is hidden.
 
 ## Consequences
 
-The same actions can be reached from the row, the label chip and the branches panel. The menu holds at most one line per branch for the four-branch limit, and the submenu keeps it short for a commit that many branches point at.
+The same actions can be reached from the row, the label chip and the branches panel. With up to four branches the menu holds at most eight lines of Hide and Solo, and from five branches on it holds one line per branch.
 
 ## As built
 
