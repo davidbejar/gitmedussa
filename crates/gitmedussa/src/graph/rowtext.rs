@@ -50,8 +50,19 @@ impl LabelText {
     /// number of characters the chip has room for and then handed out again, so a frame drawn
     /// again at the same width builds nothing.
     pub fn shown(&self, chip_width: f32) -> SharedString {
-        let _ = chip_width;
-        self.name.clone()
+        let budget = chars_fitting(chip_width);
+        if self.chars <= budget {
+            return self.name.clone();
+        }
+        let mut memo = self.cut.0.borrow_mut();
+        match &*memo {
+            Some((made_for, text)) if *made_for == budget => text.clone(),
+            _ => {
+                let text = SharedString::from(cut_in_the_middle(&self.name, budget).into_owned());
+                *memo = Some((budget, text.clone()));
+                text
+            }
+        }
     }
 }
 
@@ -333,18 +344,23 @@ mod tests {
 
     #[test]
     fn a_cut_is_built_once_for_a_budget_and_handed_out_again() {
-        let label = long_label();
-        let width = 17. * 6.4 + 18.;
+        // A cut longer than 23 bytes lives on the heap (a shorter one is stored inline), so the
+        // same address proves that the second draw built nothing.
+        let name = "origin/feature/a-really-long-selection-hide-solo-name";
+        let text = RowText::build(&commit(&[], "x"), &[branch(name, false)], NOW);
+        let label = &text.labels[0];
+        let width = 30. * 6.4 + 18.;
         let first = label.shown(width);
+        assert_eq!(first.chars().count(), 30);
         let again = label.shown(width);
         assert!(std::ptr::eq(first.as_ptr(), again.as_ptr()), "same text");
         // A width a few points off that leaves the same room is the same cut.
         let near = label.shown(width + 2.);
         assert!(std::ptr::eq(first.as_ptr(), near.as_ptr()));
         // A width with another room is another cut, and the memo follows it.
-        let wider = label.shown(21. * 6.4 + 18.);
-        assert_ne!(&*wider, &*first);
-        assert_eq!(&*label.shown(width), "origin/…hide-solo");
+        let wider = label.shown(32. * 6.4 + 18.);
+        assert_eq!(wider.chars().count(), 32);
+        assert_eq!(&*label.shown(width), &*first);
     }
 
     #[test]
