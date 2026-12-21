@@ -237,7 +237,7 @@ now the defaults in `capture.py`; none needs an option.
 | Value | Setting |
 |---|---|
 | Hero window | 1300 x 880 points (a centred 1440 wide window covered the pointer's resting place; the rig never moves the pointer, so a window that clears it was used). `--hero-size W,H` changes it. |
-| `context-menu` | right click at window point (60, 577) from the right panel's left edge (`RIGHT_CLICK_OFFSET`), the first file row; the pointer then waits 300 points higher (`MENU_ITEM_OFFSET`) so that no file row shows its hover text over the menu. `--menu-at X,Y` overrides. |
+| `context-menu` | right click at window point (60, 611) from the right panel's left edge (`RIGHT_CLICK_OFFSET`), the first file row; the pointer then waits 300 points higher (`MENU_ITEM_OFFSET`) so that no file row shows its hover text over the menu. `--menu-at X,Y` overrides. |
 | `blame-gutter` crop | (514, 250, 1000, 677) points of the window image (`BLAME_GUTTER_CROP`) |
 | `tab-bar` crop | (0, 0, 560, 76) points (`TAB_BAR_CROP`) |
 | `overview-callouts` | (1, 600, 55), (2, 905, 103), (3, 150, 250), (4, 700, 395), (5, 1285, 340), (6, 962, 899) |

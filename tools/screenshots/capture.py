@@ -38,7 +38,7 @@ LONG_FILE = "firmware/src/sampling.c"
 # Where the right-click goes, in points: from the left edge of the right panel and from the top of
 # the window content. A guess to be corrected by looking at the first picture (`--menu-at X,Y`
 # gives the point in window points instead).
-RIGHT_CLICK_OFFSET = (60.0, 577.0)
+RIGHT_CLICK_OFFSET = (60.0, 611.0)
 MENU_ITEM_OFFSET = (0.0, -300.0)  # from the click point to a quiet spot (the commit message) where the pointer waits, off every file row
 # 1300 x 880 and not 1440 x 900: on the maintainer's Mac (1512 x 982 points) a centred 1440 wide window
 # covers the pointer's resting place, and the rig never moves the pointer. 1300 keeps the left edge clear.
