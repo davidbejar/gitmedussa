@@ -148,7 +148,8 @@ tells a frame that shows a result from a frame that is merely queued.
   the file cache holds the product and the repository. One unofficial hand run saw the first launch
   on the data set after a build at 0.92 s against 0.21 to 0.23 s for later ones. Cold starts are
   not measured.
-- **Repetitions.** Ten launches for first rows, three for each idle reading, one 300 s scroll. Inside
+- **Repetitions.** Ten launches for first rows, three for each idle reading, one 300 s scroll (which decides the growth gate) and, from 0.6.1,
+  five 90 s scroll launches whose frame figures are reported as a median. Inside
   the diff, search and change-to-view launches, five timed repetitions after one discarded. The
   summaries give median, minimum and maximum (the median of an even number is the mean of the two
   middle values). Frame percentiles use the nearest-rank rule, so every p95 or p99 is a real frame.

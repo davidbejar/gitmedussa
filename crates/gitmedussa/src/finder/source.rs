@@ -79,14 +79,16 @@ impl Group {
         Group { number, title }
     }
 
-    /// Branches (and tags and stashes), first in the mockup.
+    /// Branches, remotes' branches, tags and the detached HEAD, first in the mockup.
     pub const BRANCHES: Group = Group::new(0, "BRANCHES");
-    /// Commands, second in the mockup.
-    pub const COMMANDS: Group = Group::new(1, "COMMANDS");
-    /// Files, third in the mockup.
-    pub const FILES: Group = Group::new(2, "FILES");
+    /// Stashes, right after the branches (0.6.1; the mockup had them under `BRANCHES`).
+    pub const STASHES: Group = Group::new(1, "STASHES");
+    /// Commands, after the stashes.
+    pub const COMMANDS: Group = Group::new(2, "COMMANDS");
+    /// Files, after the commands.
+    pub const FILES: Group = Group::new(3, "FILES");
     /// Repositories (open tabs and recent ones), last in the mockup.
-    pub const REPOSITORIES: Group = Group::new(3, "REPOSITORIES");
+    pub const REPOSITORIES: Group = Group::new(4, "REPOSITORIES");
 }
 
 /// An icon in the little box at the start of a row, and its colour.

@@ -881,7 +881,7 @@ impl FinderSource for Real {
 
 `FinderMode::Everything` or `Commands` tells the source what to list (the source decides; the finder
 only changes its placeholder and the key hint). Groups are `Group::new(number, "TITLE")`; the
-mockup's four are `Group::BRANCHES`, `COMMANDS`, `FILES`, `REPOSITORIES` (0 to 3), and a lower
+finder's five are `Group::BRANCHES`, `STASHES`, `COMMANDS`, `FILES`, `REPOSITORIES` (0 to 4; the mockup had no `STASHES`, 0.6.1 added it), and a lower
 number is listed first. An entry's `current` flag (`.current()`) means "this is the checked-out
 branch or the open tab": the finder does not select it first. A disabled entry shows dimmed, cannot
 be run by Enter or a click, and ranks below the usable ones of its group (`Candidate::tier`). The

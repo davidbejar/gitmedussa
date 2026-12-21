@@ -183,7 +183,9 @@ The status bar shows, from left to right:
 - the repository's folder;
 - the branch, or **HEAD detached at** and a short hash;
 - the commits loaded: **Loading commits…**, then a count such as **900 commits loaded…** while the
-  history comes in, and the same count without the dots once all of it has arrived;
+  history comes in, and the same count without the dots once all of it has arrived. While
+  branches are hidden it reads **X of N commits loaded**: how many commits the graph shows, of all
+  that are loaded;
 - a note when there is something to say, such as
   **Automatic refresh is off for this repository. Use Refresh.**;
 - while branches are hidden in the graph, a closed eye and how many, such as

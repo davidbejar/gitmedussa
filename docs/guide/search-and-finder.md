@@ -66,7 +66,7 @@ is something to say.
 ## Jump with the finder
 
 <figure markdown="span">
-  ![The finder box over the window with the query "mode", listing under BRANCHES a local branch, a remote branch and two stashes](../assets/screens/finder.png)
+  ![The finder box over the window with the query "mode", listing a local branch, a remote branch and two stashes](../assets/screens/finder.png)
   <figcaption>The finder: type a few letters to reach a branch or a stash; the same box also finds files, repositories and commands.</figcaption>
 </figure>
 
@@ -85,12 +85,13 @@ type.
 While the finder is open, the window's other shortcuts (such as **Cmd+O** or **Ctrl+B**) do
 nothing, except **Cmd+Q**, which still quits on macOS.
 
-The results come in four groups. Each group shows at most 100 entries; its title still counts
+The results come in five groups. Each group shows at most 100 entries; its title still counts
 every match.
 
 | Group | What it lists | What **Enter** does |
 |---|---|---|
-| **BRANCHES** | Local branches (**Local branch**, or **Checked-out branch**), remote branches (**Remote branch**), tags (**Tag**), stashes (**Stash**) and a detached `HEAD` (**Detached HEAD**) | Scrolls the graph to its commit and selects it. For a commit that only hidden branches reach, it asks first ([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)) |
+| **BRANCHES** | Local branches (**Local branch**, or **Checked-out branch**), remote branches (**Remote branch**), tags (**Tag**) and a detached `HEAD` (**Detached HEAD**) | Scrolls the graph to its commit and selects it. For a commit that only hidden branches reach, it asks first ([Hide and solo branches](hide-and-solo.md#when-you-jump-to-a-hidden-commit)) |
+| **STASHES** | The stashes (**Stash**), right after BRANCHES | Scrolls the graph to the stash's commit and selects it |
 | **COMMANDS** | Everything the window can do, listed below | Runs the command |
 | **FILES** | The changed files of what is selected now: a commit, a stash, or the staged, unstaged and untracked files of the uncommitted changes. At most 5,000. The second line says the change (**Modified**) or the list (**Staged**) | Opens that file's diff |
 | **REPOSITORIES** | The open tabs (**Open tab · path**) and the recent repositories (**Recent · path**), with your home folder written as `~` | Switches to the tab, or opens the recent repository in a new tab |
