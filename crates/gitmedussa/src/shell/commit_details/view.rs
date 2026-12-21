@@ -15,6 +15,7 @@ use super::FileLayout;
 use super::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::copy_button::copy_button;
+use crate::shell::dimmed;
 use crate::shell::file_list;
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
@@ -855,26 +856,32 @@ fn message_card(shown: &Shown, derived: &Derived) -> impl IntoElement {
 /// What the dimmed icons of a commit with no branch say.
 pub(super) const NO_BRANCH_TIP: &str = "This commit has no branch";
 
-/// The eye and the viewfinder of a commit that no branch reaches: dimmed, with a tooltip, and no
-/// click handler, so they do nothing. The look (the dimming) is painting that no test sees.
+/// The eye and the viewfinder of a commit that no branch reaches: the disabled Hide and Solo
+/// controls. They have the size of a chip's icons and the space a chip puts between them (4
+/// points), in a row of the chip's height, so they sit where a chip's icons would. They are
+/// dimmed as every disabled control of the product is ([`dimmed`], `theme::DISABLED_OPACITY`),
+/// and have a tooltip, no click handler, no hover and no pointer, so they do nothing. The size,
+/// the spacing and the place are tested; the dimming is painting that no test sees.
 fn no_branch_icons() -> AnyElement {
     let one = |id: &'static str, which: Icon| {
-        div()
-            .id(id)
-            .debug_selector(move || id.into())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(18.))
-            .opacity(0.4)
-            .tooltip(text_tip(NO_BRANCH_TIP.into()))
-            .child(icon(which, 13., 1.8, theme::muted()))
+        dimmed(
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(18.)),
+        )
+        .tooltip(text_tip(NO_BRANCH_TIP.into()))
+        .child(icon(which, 13., 1.8, theme::muted()))
     };
     div()
         .flex()
         .flex_none()
         .items_center()
+        .gap(px(4.))
         .h(px(24.))
         .child(one("details-no-branch-hide", Icon::Eye))
         .child(one("details-no-branch-solo", Icon::Solo))
