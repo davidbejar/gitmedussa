@@ -28,8 +28,8 @@ use crate::theme;
 use gitmedussa_core::{CoAuthors, CommitRows, ObjectId, PeekAnswer};
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, AnyElement, App, Context, DispatchPhase,
-    EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseExitEvent, MouseMoveEvent, Pixels, Point,
-    SharedString, Task, WeakEntity, Window,
+    EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, Pixels, Point, SharedString, Task, WeakEntity, Window,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -124,9 +124,11 @@ impl GraphView {
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
-    /// The one pair of listeners of the tooltip, registered in the paint of the canvas: every
-    /// move of the pointer, and its leaving the window. A move that is not over the area ends the
-    /// tooltip; one over it is worked out from geometry ([`GraphView::hover_move`]).
+    /// The listeners of the view's area, registered in the paint of the canvas: the tooltip's
+    /// pair (every move of the pointer, and its leaving the window), and the right-click that
+    /// asks for a row's menu ([`GraphView::row_menu_at`]). A move that is not over the area ends
+    /// the tooltip; one over it is worked out from geometry ([`GraphView::hover_move`]). Three
+    /// listeners for the whole list, none per row.
     pub(super) fn hover_listen(
         hitbox: Hitbox,
         view: WeakEntity<GraphView>,
@@ -148,6 +150,22 @@ impl GraphView {
             }
         }
         let exited = view.clone();
+        // A right-click on a row asks for the row's menu. In the bubble phase, after the
+        // elements over the view: a branch label's own menu stops the press before it gets here.
+        let (pressed, pressed_over) = (view.clone(), hitbox.clone());
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble
+                || event.button != MouseButton::Right
+                || !pressed_over.is_hovered(window)
+            {
+                return;
+            }
+            // The keyboard stays where it is: the menu takes it and gives it back.
+            window.prevent_default();
+            pressed
+                .update(cx, |this, cx| this.row_menu_at(event.position, cx))
+                .ok();
+        });
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;

@@ -225,7 +225,7 @@ fn tags_and_sections_get_no_branch_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_none(
+fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_the_row_s(
     cx: &mut TestAppContext,
 ) {
     let (rig, cx) = open(cx);
@@ -238,9 +238,18 @@ fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_n
     choose(cx, 0);
     let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
     assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
-    // The tag moved up a row when feature/a went.
+    // The tag moved up a row when feature/a went. A tag has no menu of its own: the right-click
+    // is on the row, whose commit has no branch (DES-0157).
     right_click_on(cx, "graph-row-8-label-0".into());
-    assert_eq!(menu_words(&rig, cx), None);
+    assert_eq!(
+        menu_words(&rig, cx),
+        Some(vec![
+            "Hide".into(),
+            "Solo".into(),
+            "This commit has no branch".into(),
+            "Show all".into()
+        ])
+    );
 }
 
 #[gpui::test]

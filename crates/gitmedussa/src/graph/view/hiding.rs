@@ -26,8 +26,9 @@
 //!   refs say which rows are shown.
 
 use super::picked::RowSet;
-use super::{GraphView, RefreshEvent, Selection, SelectionChanged};
+use super::{row_text, unix_now, GraphView, RefreshEvent, Selection, SelectionChanged};
 use crate::graph::geometry::{Item, ROW_H};
+use crate::graph::hover_zone::row_at;
 use gitmedussa_core::{CommitRows, GitRef, HiddenRefs, ObjectId, RowIndex, ShownRows};
 use gpui::{Context, EventEmitter};
 
@@ -128,6 +129,56 @@ impl GraphView {
             return;
         };
         cx.emit(crate::shell::branch_visibility::BranchMenuRequested { position, branch });
+    }
+
+    /// A right-click at `position` (in the window) over the view: on a commit row, asks for the
+    /// menu of Hide and Solo for the branches at that commit (DES-0157), hidden ones included.
+    /// Nothing on the uncommitted-changes row, on a stash row, outside the rows, and while the
+    /// rows are frozen by a rebuild (their refs may not be known yet). The row is found from
+    /// geometry, and the branches are looked up only now.
+    pub(super) fn row_menu_at(
+        &mut self,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.frozen.is_some() {
+            return;
+        }
+        let area = self.scroll.0.borrow().base_handle.bounds();
+        let local = position - area.origin;
+        let (x, y) = (f32::from(local.x), f32::from(local.y));
+        if x < 0. || x >= f32::from(area.size.width) || y >= f32::from(area.size.height) {
+            return;
+        }
+        let Some((index, _)) = row_at(y, self.scroll_top()) else {
+            return;
+        };
+        if index >= self.list_len() {
+            return;
+        }
+        let Item::Commit(row) = self.list_map().item(index) else {
+            return;
+        };
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let (store, _) = session.parts();
+        let Some(id) = store.commit(row).map(|commit| commit.id) else {
+            return;
+        };
+        let is_stash = row_text(&None, &mut self.texts, &store, row, unix_now())
+            .is_some_and(|text| text.is_stash);
+        if is_stash {
+            return;
+        }
+        let branches = self
+            .refs()
+            .iter()
+            .filter(|r| r.target == id && HiddenRefs::can_hide(r))
+            .map(|r| (r.clone(), self.is_hidden(r)))
+            .collect();
+        self.hover_clear(true, cx);
+        cx.emit(crate::shell::branch_visibility::RowMenuRequested { position, branches });
     }
 
     /// Shows the branch `branch` again. True when it was hidden.

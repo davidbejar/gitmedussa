@@ -402,3 +402,22 @@ fn a_frozen_graph_opens_no_row_menu(cx: &mut TestAppContext) {
     assert_eq!(o.asked.get(), 0);
     drop(tx);
 }
+
+#[gpui::test]
+fn the_right_click_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
+    let mut o = open(cx);
+    click(o.cx, "graph-row-3");
+    let files = o.rig.panel.read_with(o.cx, |p, _| p.files_focus().clone());
+    o.cx.update(|window, app| window.focus(&files, app));
+    o.cx.run_until_parked();
+    right_click_row(o.cx, 0);
+    assert!(words(&mut o).is_some());
+    o.cx.simulate_keystrokes("escape");
+    assert_eq!(words(&mut o), None);
+    o.cx.update(|window, _| {
+        assert!(
+            files.is_focused(window),
+            "the keyboard goes back to the file list, not to the graph"
+        )
+    });
+}
