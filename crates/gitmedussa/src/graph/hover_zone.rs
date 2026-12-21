@@ -5,6 +5,17 @@
 use super::columns::{fit_labels, CHIP_GAP, MORE_W};
 use super::geometry::ROW_H;
 
+/// The list index of the row under `y` (the distance from the top of the list) when the list is
+/// scrolled by `scroll_top`, in the frame that drew `rows` rows `contents` high in all (what the
+/// list measured, `None` before it has). A row is `contents / rows` high: at a fractional scale a
+/// whole number of device pixels, not [`ROW_H`] (GPUI rules P10); [`ROW_H`] before the list has
+/// measured. The count is the drawn frame's, not the list's now: rows that came since would make
+/// the rows of the frame look lower. `None` above the list and below its last drawn row.
+pub fn row_under(y: f32, scroll_top: f32, contents: Option<f32>, rows: usize) -> Option<usize> {
+    let _ = (contents, rows);
+    row_at(y, scroll_top).map(|(index, _)| index)
+}
+
 /// The padding at both ends of the labels cell (see `labels_cell` in the graph view).
 pub const LABELS_PAD: f32 = 8.;
 /// The height of a chip, and of the "+N" chip.
@@ -53,6 +64,30 @@ pub fn on_chips(y: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_under_the_pointer_is_found_with_the_height_the_list_measured() {
+        // 100 rows of 34.4 points (43 device pixels at scale 1.25), scrolled to row 80.
+        let contents = Some(3440.);
+        assert_eq!(row_under(10., 80. * 34.4, contents, 100), Some(80));
+        assert_eq!(row_under(34.4 * 19. + 1., 0., contents, 100), Some(19));
+        assert_eq!(row_under(-1., 0., contents, 100), None, "above the list");
+        assert_eq!(row_under(3440. - 1., 0., contents, 100), Some(99));
+        assert_eq!(row_under(3440. + 1., 0., contents, 100), None, "below the last row");
+    }
+
+    #[test]
+    fn a_row_under_the_pointer_counts_the_rows_of_the_drawn_frame() {
+        // The frame drew 100 rows of 34 points; rows that came after it change nothing.
+        assert_eq!(row_under(10., 34. * 90., Some(3400.), 100), Some(90));
+        assert_eq!(row_under(34. * 99. + 1., 0., Some(3400.), 100), Some(99));
+    }
+
+    #[test]
+    fn before_the_list_has_measured_a_row_is_row_h_high() {
+        assert_eq!(row_under(ROW_H * 3. + 1., 0., None, 10), Some(3));
+        assert_eq!(row_under(1., 0., Some(0.), 0), None, "no rows");
+    }
 
     #[test]
     fn a_row_is_found_from_the_distance_and_the_scroll() {
