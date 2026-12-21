@@ -1603,9 +1603,7 @@ impl GraphView {
                 held,
                 Rc::clone(&self.hovered_edge),
                 Rc::clone(&self.pressed_edge),
-                self.list_map()
-                    .has_wip
-                    .then(|| self.scroll.0.borrow().base_handle.clone()),
+                self.list_map().has_wip.then(|| (self.scroll.clone(), len)),
                 cx.weak_entity(),
             ))
             .children(self.hover_tip())
@@ -2219,7 +2217,7 @@ fn label_chip(
 /// The look of a label chip, without a place or a handler: the graph's own, which the tooltip of
 /// the "+N" chip draws again.
 fn chip(label: &LabelText, name: SharedString, width: f32, lane_color: Hsla) -> gpui::Div {
-    let filled = label.checked_out || label.kind == RefKind::Head;
+    let filled = label.is_filled();
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
         (lane_color, lane_color, theme::on_lane().into())

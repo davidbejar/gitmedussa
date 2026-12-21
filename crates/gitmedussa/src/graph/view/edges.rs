@@ -35,7 +35,7 @@ use crate::shell::divider::{
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
     Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    ScrollHandle, WeakEntity, Window,
+    UniformListScrollHandle, WeakEntity, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -92,15 +92,15 @@ type Hitboxes = [Option<(Divider, Hitbox)>; ALL_DIVIDERS.len()];
 
 /// The canvas laid over the view, after the list and the strips, for all the edges: see the
 /// module's documentation. `held` is the edge being dragged; `release` is the view, which a
-/// release or a double-click is told to. `wip` is the list's scroll handle while the list has the
-/// uncommitted-changes row, `None` without it: the lines of the edges that would cut across its
+/// release or a double-click is told to. `wip` is the list's scroll handle and the number of its
+/// rows while the list has the uncommitted-changes row, `None` without it: the lines of the edges that would cut across its
 /// summary leave the row out (see [`crosses_summary`]).
 pub(super) fn edges_layer(
     plan: Budget,
     held: Option<Divider>,
     hovered: Rc<Cell<Option<Divider>>>,
     pressed: Rc<Cell<Option<Divider>>>,
-    wip: Option<ScrollHandle>,
+    wip: Option<(UniformListScrollHandle, usize)>,
     release: WeakEntity<GraphView>,
 ) -> impl IntoElement {
     canvas(
@@ -124,12 +124,20 @@ pub(super) fn edges_layer(
             hovered.set(under);
             // Where the uncommitted row is in this frame: the list has prepainted before this
             // canvas (GPUI rules L9), so its bounds and offset are this frame's.
-            let row = wip.as_ref().and_then(|list| {
+            let row = wip.as_ref().and_then(|(list, rows)| {
+                let list = list.0.borrow();
+                // The row is as high as the list measured it: a device-pixel whole number at a
+                // fractional scale, which is not `ROW_H` (GPUI rules P10).
+                let row_h = list
+                    .last_item_size
+                    .filter(|_| *rows > 0)
+                    .map_or(ROW_H, |size| f32::from(size.contents.height) / *rows as f32);
+                let list = &list.base_handle;
                 wip_span(
                     f32::from(list.bounds().top()),
                     f32::from(list.offset().y),
                     f32::from(list.max_offset().y),
-                    ROW_H,
+                    row_h,
                 )
             });
             let (view_top, view_bottom) = (f32::from(view.top()), f32::from(view.bottom()));

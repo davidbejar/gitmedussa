@@ -461,6 +461,13 @@ pub const MORE_W: f32 = 30.;
 
 /// The average width of a character of a chip's text (11.5 px type), estimated.
 pub(super) const CHAR_W: f32 = 6.4;
+/// The average width of a character of a bold chip's text (the checked-out branch's, and
+/// `HEAD`'s), estimated. Measured on the Mac's system font at 11.5 points, bold text is up to 8 %
+/// wider than the estimate [`CHAR_W`] makes for the medium weight, and a name cut for that
+/// estimate then lost its end to the chip's own ellipsis in one case of four; with this width
+/// none did.
+pub(super) const CHAR_W_BOLD: f32 = 7.2;
+
 /// A chip's padding and border.
 pub(super) const CHIP_CHROME: f32 = 18.;
 /// A drawn label is never narrower than this: something of it stays visible.
@@ -468,8 +475,11 @@ const CHIP_MIN: f32 = 20.;
 
 /// The width a chip for `name` takes: a text width estimated from the number of characters (no
 /// text is shaped for this) plus its padding, at most [`CHIP_MAX`].
-pub fn label_width(name: &str) -> f32 {
-    (name.chars().count() as f32 * CHAR_W + CHIP_CHROME).min(CHIP_MAX)
+///
+/// A chip drawn in bold (`bold`: the checked-out branch's and `HEAD`'s) has wider letters.
+pub fn label_width(name: &str, bold: bool) -> f32 {
+    let char_w = if bold { CHAR_W_BOLD } else { CHAR_W };
+    (name.chars().count() as f32 * char_w + CHIP_CHROME).min(CHIP_MAX)
 }
 
 /// Which of a row's labels are drawn.
@@ -539,15 +549,15 @@ mod tests {
 
     #[test]
     fn a_chip_is_wider_for_a_longer_name_and_never_wider_than_the_cap() {
-        assert!(label_width("main") < label_width("feature/offline-sync"));
-        assert!(label_width("main") > 20.);
-        assert_eq!(label_width(&"x".repeat(500)), CHIP_MAX);
-        assert!(label_width("") > 0.);
+        assert!(label_width("main", false) < label_width("feature/offline-sync", false));
+        assert!(label_width("main", false) > 20.);
+        assert_eq!(label_width(&"x".repeat(500), false), CHIP_MAX);
+        assert!(label_width("", false) > 0.);
     }
 
     #[test]
     fn a_chip_width_counts_characters_not_bytes() {
-        assert_eq!(label_width("ééééé"), label_width("eeeee"));
+        assert_eq!(label_width("ééééé", false), label_width("eeeee", false));
     }
 
     #[test]
