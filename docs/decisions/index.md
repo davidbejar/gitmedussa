@@ -244,6 +244,8 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0127](adr/0127-number-the-second-further-feature-iteration-0-7-0.md) | The second further feature iteration of milestone 1 is version 0.7.0 | 2026-12-15 | Accepted | Release |
 | [ADR-0128](adr/0128-hide-and-solo-with-an-index-of-visible-rows.md) | Hide and solo with an index of visible rows over the one table | 2026-12-15 | Accepted | Architecture |
 | [ADR-0129](adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md) | One tracked tooltip drawn by the graph, and a separate small reader for co-authors | 2026-12-15 | Accepted | Architecture |
+| [ADR-0130](adr/0130-fix-round-0-6-1-and-its-scope.md) | Iteration 6's fix round is version 0.6.1, and its scope is decided | 2026-12-21 | Accepted | Release |
+| [ADR-0131](adr/0131-benchmark-with-several-scroll-launches-and-the-median.md) | A benchmark run makes several scroll launches and reports the median | 2026-12-21 | Accepted | Performance |
 
 ## Records that do not hold as decided
 
@@ -364,6 +366,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0112](adr/0112-record-file-history-and-blame-figures-without-gating.md): Record file history and blame figures without gating them (Accepted)
 - [ADR-0123](adr/0123-keep-or-free-the-icon-cache.md): Open question: keep the icon cache at 256 shapes, free it after idle, or raise the bound (Open)
 - [ADR-0124](adr/0124-stacked-letters-of-the-collapsed-strips.md): Open question: draw the collapsed strips' letters with fewer elements (Open)
+- [ADR-0131](adr/0131-benchmark-with-several-scroll-launches-and-the-median.md): A benchmark run makes several scroll launches and reports the median (Accepted)
 
 ### Testing
 
@@ -384,6 +387,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0107](adr/0107-release-by-pushing-a-version-tag.md): Release by pushing a version tag; a workflow publishes a pre-release (Accepted)
 - [ADR-0126](adr/0126-number-the-first-further-feature-iteration-0-6-0.md): The first further feature iteration of milestone 1 is version 0.6.0; 1.0.0 comes after the reviews (Accepted)
 - [ADR-0127](adr/0127-number-the-second-further-feature-iteration-0-7-0.md): The second further feature iteration of milestone 1 is version 0.7.0 (Accepted)
+- [ADR-0130](adr/0130-fix-round-0-6-1-and-its-scope.md): Iteration 6's fix round is version 0.6.1, and its scope is decided (Accepted)
 
 ### Security
 
