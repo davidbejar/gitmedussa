@@ -3,11 +3,12 @@
 //! [`BranchCommand`], and a right-click asks for the menu with [`BranchMenuRequested`]. The window
 //! applies a command to the graph of the page ([`crate::graph::GraphView::hide`] and the rest).
 
+use crate::graph::cut::cut_in_the_middle;
 use crate::graph::GraphView;
 use crate::overlay::menu::MenuItem;
 use crate::overlay::menu_view::MenuEvent;
 use crate::shell::left_panel::icons::Icon;
-use gitmedussa_core::GitRef;
+use gitmedussa_core::{GitRef, RefKind};
 use gpui::{App, Entity, Pixels, Point};
 
 /// A change of which branches the graph shows.
@@ -67,16 +68,97 @@ pub struct RowMenuCommands {
 impl RowMenuCommands {
     /// What `event` of the row menu does.
     pub fn command(&self, event: MenuEvent) -> Option<BranchCommand> {
-        let _ = event;
-        None
+        match event {
+            MenuEvent::Chosen(index) => self.top.get(index)?.clone(),
+            MenuEvent::ChosenInSubmenu { item, child } => self.sub.get(item)?.get(child).cloned(),
+            MenuEvent::Closed => None,
+        }
+    }
+
+    /// Adds a top-level line that does `command`, and no submenu.
+    fn line(&mut self, command: Option<BranchCommand>) {
+        self.top.push(command);
+        self.sub.push(Vec::new());
     }
 }
 
 /// The right-click menu of a commit row with `branches` (each with whether it is hidden), and
 /// what each of its lines does. "Show all" works only while something (`any_hidden`) is hidden.
+///
+/// - No branch: "Hide" and "Solo" greyed out and the note "This commit has no branch".
+/// - Up to [`ROW_MENU_FLAT_MAX`] branches: "Hide <branch>" and "Solo <branch>" for each branch,
+///   a separator between branches ("Show <branch>" for a hidden one, as the label's own menu).
+/// - More: one line per branch, with a submenu of "Hide" (or "Show") and "Solo".
+///
+/// Then "Show all", set apart.
 pub fn row_menu(branches: &[(GitRef, bool)], any_hidden: bool) -> (Vec<MenuItem>, RowMenuCommands) {
-    let _ = (branches, any_hidden);
-    (Vec::new(), RowMenuCommands::default())
+    let mut items = Vec::with_capacity(2 * branches.len().min(ROW_MENU_FLAT_MAX) + 3);
+    let mut commands = RowMenuCommands::default();
+    if branches.is_empty() {
+        items.push(MenuItem::new("Hide").icon(Icon::EyeClosed).enabled(false));
+        items.push(MenuItem::new("Solo").icon(Icon::Solo).enabled(false));
+        items.push(MenuItem::note("This commit has no branch"));
+        (0..3).for_each(|_| commands.line(None));
+    } else if branches.len() <= ROW_MENU_FLAT_MAX {
+        for (n, (branch, hidden)) in branches.iter().enumerate() {
+            let name = shown_name(branch);
+            let (word, icon) = hide_or_show(*hidden);
+            let hide = MenuItem::new(format!("{word} {name}")).icon(icon);
+            items.push(if n > 0 { hide.separated() } else { hide });
+            items.push(MenuItem::new(format!("Solo {name}")).icon(Icon::Solo));
+            commands.line(Some(hide_or_show_command(branch, *hidden)));
+            commands.line(Some(BranchCommand::Solo(branch.clone())));
+        }
+    } else {
+        for (branch, hidden) in branches {
+            let (word, icon) = hide_or_show(*hidden);
+            let kind = if branch.kind == RefKind::RemoteBranch {
+                Icon::Cloud
+            } else {
+                Icon::Branch
+            };
+            items.push(MenuItem::new(shown_name(branch)).icon(kind).submenu(vec![
+                MenuItem::new(word).icon(icon),
+                MenuItem::new("Solo").icon(Icon::Solo),
+            ]));
+            commands.top.push(None);
+            commands.sub.push(vec![
+                hide_or_show_command(branch, *hidden),
+                BranchCommand::Solo(branch.clone()),
+            ]);
+        }
+    }
+    items.push(
+        MenuItem::new("Show all")
+            .icon(Icon::Eye)
+            .separated()
+            .enabled(any_hidden),
+    );
+    commands.line(Some(BranchCommand::ShowAll));
+    (items, commands)
+}
+
+/// The word and the icon of the line that hides a branch, or shows it again when it is `hidden`.
+fn hide_or_show(hidden: bool) -> (&'static str, Icon) {
+    if hidden {
+        ("Show", Icon::Eye)
+    } else {
+        ("Hide", Icon::EyeClosed)
+    }
+}
+
+/// What the line of [`hide_or_show`] does to `branch`.
+fn hide_or_show_command(branch: &GitRef, hidden: bool) -> BranchCommand {
+    if hidden {
+        BranchCommand::Show(branch.clone())
+    } else {
+        BranchCommand::Hide(branch.clone())
+    }
+}
+
+/// `branch`'s name as the row menu shows it: cut in the middle past [`ROW_MENU_NAME_CHARS`].
+fn shown_name(branch: &GitRef) -> String {
+    cut_in_the_middle(&branch.name, ROW_MENU_NAME_CHARS).into_owned()
 }
 
 /// Applies `command` to `graph`.
@@ -106,13 +188,9 @@ pub fn hidden_text(count: usize) -> Option<String> {
 /// The items of the right-click menu on a branch: "Hide" ("Show" when `hidden`), "Solo" and
 /// "Show all", each with its icon. "Show all" works only while something (`any_hidden`) is.
 pub fn menu_items(hidden: bool, any_hidden: bool) -> Vec<MenuItem> {
-    let (hide_or_show, icon) = if hidden {
-        ("Show", Icon::Eye)
-    } else {
-        ("Hide", Icon::EyeClosed)
-    };
+    let (word, icon) = hide_or_show(hidden);
     vec![
-        MenuItem::new(hide_or_show).icon(icon),
+        MenuItem::new(word).icon(icon),
         MenuItem::new("Solo").icon(Icon::Solo),
         MenuItem::new("Show all")
             .icon(Icon::Eye)
@@ -124,8 +202,7 @@ pub fn menu_items(hidden: bool, any_hidden: bool) -> Vec<MenuItem> {
 /// What choosing item `index` of [`menu_items`] does to `branch`.
 pub fn menu_command(index: usize, branch: &GitRef, hidden: bool) -> Option<BranchCommand> {
     match index {
-        0 if hidden => Some(BranchCommand::Show(branch.clone())),
-        0 => Some(BranchCommand::Hide(branch.clone())),
+        0 => Some(hide_or_show_command(branch, hidden)),
         1 => Some(BranchCommand::Solo(branch.clone())),
         2 => Some(BranchCommand::ShowAll),
         _ => None,
@@ -135,7 +212,7 @@ pub fn menu_command(index: usize, branch: &GitRef, hidden: bool) -> Option<Branc
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::{ObjectId, RefKind};
+    use gitmedussa_core::ObjectId;
 
     fn branch() -> GitRef {
         GitRef {
@@ -225,7 +302,9 @@ mod tests {
             icons,
             [Some(Icon::EyeClosed), Some(Icon::Solo), Some(Icon::Eye)]
         );
-        assert!(items.iter().all(|i| i.enabled && !i.has_submenu() && !i.note));
+        assert!(items
+            .iter()
+            .all(|i| i.enabled && !i.has_submenu() && !i.note));
         assert!(!items[0].separated && !items[1].separated && items[2].separated);
         assert_eq!(
             commands.command(MenuEvent::Chosen(0)),
@@ -272,7 +351,11 @@ mod tests {
             [false, false, true, false, true, false, true, false, true],
             "a line between the branches, and before Show all"
         );
-        assert_eq!(items[2].icon, Some(Icon::Eye), "a hidden branch offers Show");
+        assert_eq!(
+            items[2].icon,
+            Some(Icon::Eye),
+            "a hidden branch offers Show"
+        );
         assert!(!items[8].enabled, "nothing is hidden: Show all is off");
         assert!(items[..8].iter().all(|i| i.enabled));
         assert_eq!(
@@ -368,7 +451,9 @@ mod tests {
         assert!(hide.ends_with("its-end"), "{hide}");
         assert!(hide.contains('…'));
         assert_eq!(hide.chars().count(), "Hide ".len() + ROW_MENU_NAME_CHARS);
-        let many: Vec<_> = (0..5).map(|n| (local(&format!("{long}-{n}")), false)).collect();
+        let many: Vec<_> = (0..5)
+            .map(|n| (local(&format!("{long}-{n}")), false))
+            .collect();
         let (items, _) = row_menu(&many, false);
         assert_eq!(items[0].label.chars().count(), ROW_MENU_NAME_CHARS);
         assert!(items[0].label.ends_with("end-0"));
