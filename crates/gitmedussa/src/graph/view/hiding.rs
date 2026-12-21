@@ -28,7 +28,6 @@
 use super::picked::RowSet;
 use super::{row_text, unix_now, GraphView, RefreshEvent, Selection, SelectionChanged};
 use crate::graph::geometry::{Item, ROW_H};
-use crate::graph::hover_zone::row_at;
 use gitmedussa_core::{CommitRows, GitRef, HiddenRefs, ObjectId, RowIndex, ShownRows};
 use gpui::{Context, EventEmitter};
 
@@ -144,16 +143,27 @@ impl GraphView {
         if self.frozen.is_some() {
             return;
         }
-        let area = self.scroll.0.borrow().base_handle.bounds();
+        let len = self.list_len();
+        let (area, row_h) = {
+            let list = self.scroll.0.borrow();
+            // The row is as high as the list measured it: at a fractional scale a whole number
+            // of device pixels, not `ROW_H` (GPUI rules P10), which far down the list would
+            // be rows away from the one under the pointer.
+            let row_h = list
+                .last_item_size
+                .filter(|_| len > 0)
+                .map_or(ROW_H, |size| f32::from(size.contents.height) / len as f32);
+            (list.base_handle.bounds(), row_h)
+        };
         let local = position - area.origin;
         let (x, y) = (f32::from(local.x), f32::from(local.y));
-        if x < 0. || x >= f32::from(area.size.width) || y >= f32::from(area.size.height) {
+        let inside = (0.0..f32::from(area.size.width)).contains(&x)
+            && (0.0..f32::from(area.size.height)).contains(&y);
+        if !inside {
             return;
         }
-        let Some((index, _)) = row_at(y, self.scroll_top()) else {
-            return;
-        };
-        if index >= self.list_len() {
+        let index = ((y + self.scroll_top()) / row_h) as usize;
+        if index >= len {
             return;
         }
         let Item::Commit(row) = self.list_map().item(index) else {
