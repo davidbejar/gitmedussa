@@ -170,8 +170,9 @@ To use it:
   each repository.
 - **Type in Filter** to keep only the names that contain your text (ignoring case).
 - **Hide a branch** in the graph with the eye that appears at the right of its row under the
-  pointer, or right-click it for **Hide**, **Solo** and **Show all**. A hidden branch's row is
-  dimmed, and a thin row under **Filter** counts the hidden branches and offers **Show all**. See
+  pointer, or right-click it for **Hide**, **Solo** and **Show all**. (You can also right-click a
+  commit's row in the graph.) A hidden branch's row is dimmed, and a thin row under **Filter**
+  counts the hidden branches and offers **Show all**. See
   [Hide and solo branches](hide-and-solo.md).
 - **Hide the whole panel** with the side-bar button at the right of the **Filter** row, or with
   **Cmd+B** (macOS) or **Ctrl+B** (Windows). See [Panels and layout](panels-and-layout.md).

@@ -52,9 +52,10 @@ same file in that commit, when that commit changed it; otherwise the diff closes
 **Uncommitted changes** row, a stash or nothing closes the diff, and so does selecting anything
 while a stash's file is shown.
 
-A right-click on a branch label opens a small menu with **Hide**, **Solo** and **Show all** (see
-[Hide and solo branches](hide-and-solo.md)). There is no right-click menu on commits, and nothing
-can be dragged in the graph: those actions are planned for a later version.
+A right-click on a commit's row opens a menu with **Hide** and **Solo** for the branches at that
+commit, and **Show all**. A right-click on a branch label opens that branch's own menu. See [Hide
+and solo branches](hide-and-solo.md#right-click-a-commit). The other actions a commit's menu could
+hold, and dragging in the graph, are planned for a later version.
 
 ## Select several commits and compare them
 
@@ -139,6 +140,10 @@ commit:
 
 Rest the pointer on a **+N** chip to see every label of the commit in a tooltip, one chip each,
 with the same tooltip delay of half a second.
+
+A name that does not fit in its chip is cut in the middle, so that its start and its ending both
+stay readable, for example `origin/…hide-solo`. The one-column graph's labels column cuts names the
+same way.
 
 The label of a hidden branch is not drawn ([Hide and solo branches](hide-and-solo.md)).
 

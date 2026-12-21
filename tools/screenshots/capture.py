@@ -135,7 +135,7 @@ def find_labelled_commit(repo, limit=150):
     return best
 
 
-ROW_MENU_WINDOW = 18  # a commit within this many commits of the top is on the first screen once the list is scrolled to a row near it
+ROW_MENU_WINDOW = 40  # the commits looked at from the top of the history (the demo repository has its two-branch commit at 20)
 BRANCH_REFS = ("refs/heads", "refs/remotes")
 
 
@@ -149,7 +149,7 @@ def find_branch_count_commit(repo, count, limit=ROW_MENU_WINDOW):
     """The newest commit among the top `limit` of the history that carries exactly `count` branches
     (local or remote-tracking, `HEAD` of a remote left out), or None."""
     try:
-        recent = git(repo, "rev-list", "--all", "--date-order", "-n", str(limit)).split()
+        recent = git(repo, "rev-list", "--branches", "--tags", "--remotes", "--date-order", "-n", str(limit)).split()
         for sha in recent:
             if len(branches_at(repo, sha)) == count:
                 return sha
@@ -162,7 +162,7 @@ def find_unlabelled_commit(repo, limit=ROW_MENU_WINDOW):
     """The newest ordinary commit (one parent) among the top `limit` of the history that no branch, tag,
     `HEAD` or stash points at: the row menu there says "This commit has no branch"."""
     try:
-        recent = git(repo, "rev-list", "--all", "--date-order", "--parents", "-n", str(limit)).split("\n")
+        recent = git(repo, "rev-list", "--branches", "--tags", "--remotes", "--date-order", "--parents", "-n", str(limit)).split("\n")
         head = git(repo, "rev-parse", "HEAD").strip()
         for line in recent:
             parts = line.split()
@@ -177,13 +177,13 @@ def find_unlabelled_commit(repo, limit=ROW_MENU_WINDOW):
 
 # What the copy of the demo repository for the submenu picture gets: refs on one commit near the top, in
 # this order, until it carries five branches (local and remote-tracking: the submenu form of the row
-# menu starts at five). The last name is long on purpose: the menu cuts it in the middle.
+# menu starts at five). The second name is long on purpose: the menu cuts it in the middle (past 40 characters).
 EXTRA_BRANCHES = (
     "refs/heads/release/2.5",
+    "refs/remotes/origin/feature/battery-calibration-offsets-per-station",
     "refs/remotes/origin/release/2.5",
     "refs/heads/hotfix/gateway-timeout",
     "refs/remotes/origin/hotfix/gateway-timeout",
-    "refs/heads/feature/battery-calibration-offsets-per-station",
 )
 FIVE_BRANCHES = 5
 
@@ -204,10 +204,10 @@ def add_extra_branches(repo, sha, wanted=FIVE_BRANCHES, names=EXTRA_BRANCHES):
     return have
 
 
-def find_few_branches_commit(repo, limit=ROW_MENU_WINDOW):
+def find_few_branches_commit(repo, limit=12):
     """The newest ordinary commit among the top `limit` with at most two branches and not `HEAD`'s: the
     commit that gets the extra refs of the submenu picture."""
-    recent = git(repo, "rev-list", "--all", "--date-order", "--parents", "-n", str(limit)).split("\n")
+    recent = git(repo, "rev-list", "--branches", "--tags", "--remotes", "--date-order", "--parents", "-n", str(limit)).split("\n")
     head = git(repo, "rev-parse", "HEAD").strip()
     for line in recent:
         parts = line.split()
