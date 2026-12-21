@@ -15,7 +15,9 @@ pub fn row_under(y: f32, scroll_top: f32, contents: Option<f32>, rows: usize) ->
     if y.is_nan() || y < 0. || rows == 0 {
         return None;
     }
-    let row_h = contents.filter(|&h| h > 0.).map_or(ROW_H, |h| h / rows as f32);
+    let row_h = contents
+        .filter(|&h| h > 0.)
+        .map_or(ROW_H, |h| h / rows as f32);
     let index = ((y + scroll_top.max(0.)) / row_h) as usize;
     (index < rows).then_some(index)
 }
@@ -77,7 +79,11 @@ mod tests {
         assert_eq!(row_under(34.4 * 19. + 1., 0., contents, 100), Some(19));
         assert_eq!(row_under(-1., 0., contents, 100), None, "above the list");
         assert_eq!(row_under(3440. - 1., 0., contents, 100), Some(99));
-        assert_eq!(row_under(3440. + 1., 0., contents, 100), None, "below the last row");
+        assert_eq!(
+            row_under(3440. + 1., 0., contents, 100),
+            None,
+            "below the last row"
+        );
     }
 
     #[test]

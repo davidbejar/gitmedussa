@@ -429,14 +429,17 @@ fn a_frozen_graph_opens_no_row_menu(cx: &mut TestAppContext) {
     drop(tx);
 }
 
-/// A menu left open while a refresh changes the refs: a line about a branch that is gone, or that
-/// now points elsewhere, does nothing. Solo of a branch the graph no longer lists would hide
-/// every other branch.
+/// A menu left open while a refresh changes the refs: Hide or Solo of a branch the graph no longer
+/// lists (by kind and name, as hiding counts branches) does nothing. Solo of it would hide every
+/// other branch.
 #[gpui::test]
 fn a_line_about_a_branch_a_refresh_took_away_does_nothing(cx: &mut TestAppContext) {
     let mut o = open(cx);
     right_click_row(o.cx, 4);
-    assert_eq!(words(&mut o).unwrap()[..2], ["Hide feature/a", "Solo feature/a"]);
+    assert_eq!(
+        words(&mut o).unwrap()[..2],
+        ["Hide feature/a", "Solo feature/a"]
+    );
     // The refresh: the same commits, feature/a deleted.
     let (tx, session) = Session::injected();
     for mut event in events(12, false) {
