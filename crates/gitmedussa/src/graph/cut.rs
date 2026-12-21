@@ -11,11 +11,20 @@ use std::borrow::Cow;
 /// The ellipsis that stands for the cut-out middle.
 pub const ELLIPSIS: char = '…';
 
+/// The least ending, in characters, that is left when the start is cut at the first "/": with
+/// less, the name is split evenly instead.
+const SLASH_ENDING_MIN: usize = 6;
+
 /// How many characters of a name fit in a chip `chip_width` wide, the ellipsis included. At least
 /// one, so that a chip that is too narrow for any text still shows the ellipsis.
 pub fn chars_fitting(chip_width: f32) -> usize {
-    let _ = (chip_width, CHAR_W, CHIP_CHROME);
-    usize::MAX
+    // The small addition keeps `label_width`'s own result from rounding down a character.
+    let room = ((chip_width - CHIP_CHROME) / CHAR_W + 1e-3).floor();
+    if room >= 1. {
+        room as usize
+    } else {
+        1
+    }
 }
 
 /// `name` as it reads in at most `budget` characters (the ellipsis counted; a budget under one is
@@ -24,8 +33,31 @@ pub fn chars_fitting(chip_width: f32) -> usize {
 /// the name has a "/" and the room allows, the start is everything up to and including the first
 /// "/", so that `origin/` stays readable.
 pub fn cut_in_the_middle(name: &str, budget: usize) -> Cow<'_, str> {
-    let _ = budget;
-    Cow::Borrowed(name)
+    let budget = budget.max(1);
+    let total = name.chars().count();
+    if total <= budget {
+        return Cow::Borrowed(name);
+    }
+    // One place is the ellipsis; the rest is shared between the start and the ending.
+    let keep = budget - 1;
+    let mut head = keep / 2;
+    // The start up to the first "/" (that is, "origin/"), if it leaves a readable ending.
+    if let Some(slash) = name.chars().position(|c| c == '/') {
+        if slash < keep && keep - (slash + 1) >= SLASH_ENDING_MIN {
+            head = slash + 1;
+        }
+    }
+    let tail = keep - head;
+    let head_end = name.char_indices().nth(head).map_or(name.len(), |(i, _)| i);
+    let tail_start = name
+        .char_indices()
+        .nth(total - tail)
+        .map_or(name.len(), |(i, _)| i);
+    let mut cut = String::with_capacity(head_end + ELLIPSIS.len_utf8() + name.len() - tail_start);
+    cut.push_str(&name[..head_end]);
+    cut.push(ELLIPSIS);
+    cut.push_str(&name[tail_start..]);
+    Cow::Owned(cut)
 }
 
 #[cfg(test)]
