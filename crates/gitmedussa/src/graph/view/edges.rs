@@ -25,6 +25,7 @@
 
 use super::{ColumnsSettled, GraphView};
 use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode};
+use crate::graph::geometry::ROW_H;
 // The look and the width of a strip are the shared divider's (`shell/divider/handle.rs`): one source
 // for the line under the pointer, its two colours and the strip it sits in.
 use crate::shell::divider::{
@@ -34,7 +35,7 @@ use crate::shell::divider::{
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
     Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    WeakEntity, Window,
+    ScrollHandle, WeakEntity, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -91,12 +92,15 @@ type Hitboxes = [Option<(Divider, Hitbox)>; ALL_DIVIDERS.len()];
 
 /// The canvas laid over the view, after the list and the strips, for all the edges: see the
 /// module's documentation. `held` is the edge being dragged; `release` is the view, which a
-/// release or a double-click is told to.
+/// release or a double-click is told to. `wip` is the list's scroll handle while the list has the
+/// uncommitted-changes row, `None` without it: the lines of the edges that would cut across its
+/// summary leave the row out (see [`crosses_summary`]).
 pub(super) fn edges_layer(
     plan: Budget,
     held: Option<Divider>,
     hovered: Rc<Cell<Option<Divider>>>,
     pressed: Rc<Cell<Option<Divider>>>,
+    wip: Option<ScrollHandle>,
     release: WeakEntity<GraphView>,
 ) -> impl IntoElement {
     canvas(
@@ -118,7 +122,19 @@ pub(super) fn edges_layer(
         move |view, found, window, _| {
             let under = under_pointer(&found, window);
             hovered.set(under);
+            // Where the uncommitted row is in this frame: the list has prepainted before this
+            // canvas (GPUI rules L9), so its bounds and offset are this frame's.
+            let row = wip.as_ref().and_then(|list| {
+                wip_span(
+                    f32::from(list.bounds().top()),
+                    f32::from(list.offset().y),
+                    f32::from(list.max_offset().y),
+                    ROW_H,
+                )
+            });
+            let (view_top, view_bottom) = (f32::from(view.top()), f32::from(view.bottom()));
             for (divider, hitbox) in found.iter().flatten() {
+                let gap = row.filter(|_| crosses_summary(*divider));
                 let colour = if held == Some(*divider) {
                     held_line()
                 } else if under == Some(*divider) {
@@ -127,24 +143,20 @@ pub(super) fn edges_layer(
                     // At rest: the resting mark, one pixel wide in the border colour on the pixel
                     // left of the edge (the strip is centred on the edge), over the full height
                     // of the view. It takes no layout width, and one quad serves all the rows.
-                    let mark = Bounds::new(
-                        point(
-                            hitbox.bounds.left() + px(HANDLE_W / 2. - REST_W),
-                            view.top(),
-                        ),
-                        size(px(REST_W), view.size.height),
-                    );
-                    window.paint_quad(fill(mark, rest_line()));
+                    let left = hitbox.bounds.left() + px(HANDLE_W / 2. - REST_W);
+                    for (top, bottom) in pieces(view_top, view_bottom, gap).into_iter().flatten() {
+                        let mark =
+                            Bounds::new(point(left, px(top)), size(px(REST_W), px(bottom - top)));
+                        window.paint_quad(fill(mark, rest_line()));
+                    }
                     continue;
                 };
-                let line = Bounds::new(
-                    point(
-                        hitbox.bounds.left() + px((HANDLE_W - LINE_W) / 2.),
-                        view.top(),
-                    ),
-                    size(px(LINE_W), view.size.height),
-                );
-                window.paint_quad(fill(line, colour));
+                let left = hitbox.bounds.left() + px((HANDLE_W - LINE_W) / 2.);
+                for (top, bottom) in pieces(view_top, view_bottom, gap).into_iter().flatten() {
+                    let line =
+                        Bounds::new(point(left, px(top)), size(px(LINE_W), px(bottom - top)));
+                    window.paint_quad(fill(line, colour));
+                }
             }
             // One listener for the view. It sees every release in the capture phase, before any
             // element does, and does nothing unless a change is pending.
@@ -328,14 +340,23 @@ mod tests {
 
     #[test]
     fn a_gap_at_either_end_leaves_one_piece() {
-        assert_eq!(pieces(30., 100., Some((30., 64.))), [Some((64., 100.)), None]);
+        assert_eq!(
+            pieces(30., 100., Some((30., 64.))),
+            [Some((64., 100.)), None]
+        );
         assert_eq!(pieces(0., 64., Some((30., 64.))), [Some((0., 30.)), None]);
     }
 
     #[test]
     fn a_gap_outside_the_line_or_covering_it_changes_nothing_or_removes_it() {
-        assert_eq!(pieces(0., 100., Some((120., 154.))), [Some((0., 100.)), None]);
-        assert_eq!(pieces(40., 100., Some((0., 34.))), [Some((40., 100.)), None]);
+        assert_eq!(
+            pieces(0., 100., Some((120., 154.))),
+            [Some((0., 100.)), None]
+        );
+        assert_eq!(
+            pieces(40., 100., Some((0., 34.))),
+            [Some((40., 100.)), None]
+        );
         assert_eq!(pieces(0., 100., Some((-10., 110.))), [None, None]);
     }
 

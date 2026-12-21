@@ -487,7 +487,10 @@ mod tests {
     fn a_wider_tail_moves_the_snake_further_never_less() {
         for scale in SCALES {
             let s = build_tiny(scale, Side::Right);
-            let moves: Vec<f32> = TAIL_WIDTHS.iter().map(|w| clearance(&s, *w, scale)).collect();
+            let moves: Vec<f32> = TAIL_WIDTHS
+                .iter()
+                .map(|w| clearance(&s, *w, scale))
+                .collect();
             assert!(moves.windows(2).all(|w| w[0] >= w[1]), "{moves:?}");
         }
     }

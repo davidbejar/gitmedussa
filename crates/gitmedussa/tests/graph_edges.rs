@@ -423,8 +423,14 @@ fn no_line_runs_through_the_uncommitted_row_right_of_the_graph(cx: &mut TestAppC
     for strip in RIGHT_STRIPS {
         let pieces = pieces_of(cx, strip, rest_colour());
         assert_eq!(pieces.len(), 2, "{strip}: {pieces:?}");
-        assert!((pieces[0].1 - top).abs() < 0.6, "{strip}: ends at the row: {pieces:?}");
-        assert!((pieces[1].0 - bottom).abs() < 0.6, "{strip}: starts below it: {pieces:?}");
+        assert!(
+            (pieces[0].1 - top).abs() < 0.6,
+            "{strip}: ends at the row: {pieces:?}"
+        );
+        assert!(
+            (pieces[1].0 - bottom).abs() < 0.6,
+            "{strip}: starts below it: {pieces:?}"
+        );
     }
 }
 
@@ -438,7 +444,10 @@ fn the_two_edges_that_bound_the_uncommitted_rows_cell_keep_their_whole_line(
     for strip in LEFT_STRIPS {
         let pieces = pieces_of(cx, strip, rest_colour());
         assert_eq!(pieces.len(), 1, "{strip}: {pieces:?}");
-        assert!((pieces[0].1 - pieces[0].0 - height).abs() < 0.6, "{strip}: {pieces:?}");
+        assert!(
+            (pieces[0].1 - pieces[0].0 - height).abs() < 0.6,
+            "{strip}: {pieces:?}"
+        );
     }
 }
 
@@ -447,10 +456,14 @@ fn the_compact_layouts_edge_leaves_the_uncommitted_row_too(cx: &mut TestAppConte
     let (view, cx) = open_graph(cx, COMPACT);
     show_the_uncommitted_row(&view, cx);
     let wip = bounds(cx, "wip-row");
+    // The compact layout has no header: the row is at the very top, so one piece is left, from
+    // the row's bottom down.
     let pieces = pieces_of(cx, "graph-divider-message-meta", rest_colour());
-    assert_eq!(pieces.len(), 2, "{pieces:?}");
-    assert!((pieces[0].1 - f32::from(wip.top())).abs() < 0.6, "{pieces:?}");
-    assert!((pieces[1].0 - f32::from(wip.bottom())).abs() < 0.6, "{pieces:?}");
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    assert!(
+        (pieces[0].0 - f32::from(wip.bottom())).abs() < 0.6,
+        "{pieces:?}"
+    );
 }
 
 #[gpui::test]
@@ -468,13 +481,19 @@ fn the_gap_follows_the_row_as_the_list_scrolls_and_is_gone_with_it(cx: &mut Test
     let pieces = pieces_of(cx, strip, rest_colour());
     assert_eq!(pieces.len(), 2, "{pieces:?}");
     assert!((pieces[0].1 - list_top).abs() < 0.6, "{pieces:?}");
-    assert!((pieces[1].0 - f32::from(wip.bottom())).abs() < 0.6, "{pieces:?}");
+    assert!(
+        (pieces[1].0 - f32::from(wip.bottom())).abs() < 0.6,
+        "{pieces:?}"
+    );
     // Scrolled out of the list: the line is whole again.
     graph.update(cx, |g, cx| g.scroll_by(200., cx));
     cx.run_until_parked();
     let pieces = pieces_of(cx, strip, rest_colour());
     assert_eq!(pieces.len(), 1, "{pieces:?}");
-    assert!((pieces[0].1 - pieces[0].0 - height).abs() < 0.6, "{pieces:?}");
+    assert!(
+        (pieces[0].1 - pieces[0].0 - height).abs() < 0.6,
+        "{pieces:?}"
+    );
 }
 
 #[gpui::test]
@@ -490,13 +509,19 @@ fn the_line_under_the_pointer_and_the_held_line_leave_the_row_too(cx: &mut TestA
     let hover = pieces_of(cx, "graph-divider-author-date", hover_colour());
     assert_eq!(hover.len(), 2, "{hover:?}");
     assert!((hover[0].1 - f32::from(wip.top())).abs() < 0.6, "{hover:?}");
-    assert!((hover[1].0 - f32::from(wip.bottom())).abs() < 0.6, "{hover:?}");
+    assert!(
+        (hover[1].0 - f32::from(wip.bottom())).abs() < 0.6,
+        "{hover:?}"
+    );
     // The edge that bounds the cell is whole.
     let at = on_strip(cx, "graph-column-resize");
     let at = point(at.x, wip.bottom() + px(200.));
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.run_until_parked();
-    assert_eq!(pieces_of(cx, "graph-column-resize", hover_colour()).len(), 1);
+    assert_eq!(
+        pieces_of(cx, "graph-column-resize", hover_colour()).len(),
+        1
+    );
 }
 
 #[gpui::test]
