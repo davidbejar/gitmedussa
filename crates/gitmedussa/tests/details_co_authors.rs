@@ -47,7 +47,9 @@ fn the_co_authors_label_stays_on_one_line_like_its_neighbours(cx: &mut gpui::Tes
     let (_rig, peek, cx) = open_peek(cx);
     click(cx, "graph-row-3");
     peek.answer_last(cx, &["Claude Opus 5.5"]);
-    let author = cx.debug_bounds("details-grid-label-Author").expect("Author");
+    let author = cx
+        .debug_bounds("details-grid-label-Author")
+        .expect("Author");
     let label = cx
         .debug_bounds("details-grid-label-Co-authors")
         .expect("the label");
@@ -56,6 +58,12 @@ fn the_co_authors_label_stays_on_one_line_like_its_neighbours(cx: &mut gpui::Tes
     assert!(label.right() <= value.left(), "{label:?} before {value:?}");
     let date = cx.debug_bounds("details-grid-label-Date").expect("Date");
     assert_eq!(label.right(), date.right(), "labels stay aligned");
+    let author_value = cx.debug_bounds("details-author").expect("the author");
+    assert_eq!(
+        value.left(),
+        author_value.left(),
+        "values start in one column"
+    );
 }
 
 #[gpui::test]

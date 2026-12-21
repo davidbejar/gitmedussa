@@ -881,10 +881,11 @@ fn no_branch_icons() -> AnyElement {
         .into_any_element()
 }
 
-/// The least width of the grid's label column. "Co-authors" is the longest label and needs more
-/// than the 64 pixels the column had, so it broke after "Co-"; the column keeps this width and
+/// The least width of the grid's label column. "Co-authors" is the longest label: it measures 72
+/// pixels on the Mac, more than the 64 the column had, so it broke after "Co-". The column keeps
+/// a margin over that (other fonts differ), so every value starts at the same x; it
 /// never wraps, and a label wider still pushes its own value, not the others.
-const LABEL_MIN_W: f32 = 72.;
+const LABEL_MIN_W: f32 = 76.;
 
 /// One labelled row of the grid: the label right-aligned in at least `LABEL_MIN_W` pixels, on one
 /// line, then the value.

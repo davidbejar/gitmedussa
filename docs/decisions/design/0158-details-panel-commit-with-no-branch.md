@@ -32,6 +32,7 @@ Built in fix round 0.6.1 (package P2), in `crates/gitmedussa/src/shell/commit_de
 
 - The labels row under the message is now always drawn for a selected commit. When no label on the commit is a local or remote branch, the row ends with a dimmed eye and a dimmed viewfinder (opacity 0.4, the size of a chip's icons) whose tooltip is "This commit has no branch". They have no click handler and do nothing.
 - "No branch" means no local or remote branch label. A commit with only a tag, or only HEAD, counts: the tag chip is drawn as before and the two dimmed icons follow it.
+- The grid's label column is at least 76 points wide and its labels never wrap, so "Co-authors" stays on one line and every value starts at the same place.
 - Stash rows have their own panel, which has no labels row, and a comparison of several commits shows no labels row today; both are unchanged. Nothing is shown with no commit selected.
 - The dimming and the icons' look are painting the test platform cannot observe; the tests check that the icons exist, where they are, the tooltip text and that a click changes nothing.
 

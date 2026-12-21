@@ -501,10 +501,12 @@ fn a_commit_with_no_branch_shows_a_dimmed_eye_and_viewfinder_with_a_tooltip(
     assert!(hide.right() <= solo.left());
     // Hovering shows the tooltip.
     cx.simulate_mouse_move(hide.center(), None, Modifiers::none());
-    cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     assert!(
-        cx.debug_bounds("text-tip: This commit has no branch").is_some(),
+        cx.debug_bounds("text-tip: This commit has no branch")
+            .is_some(),
         "the tooltip"
     );
     // Clicking does nothing.

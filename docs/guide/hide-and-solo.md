@@ -23,6 +23,9 @@ Any of these hides a local or remote branch:
   under the message. Each branch chip has two small icons: the eye hides the branch, the
   viewfinder solos it. Their tooltips say **Hide from the graph** and **Show only this branch**; on a
   hidden branch the eye's tooltip says **Show in the graph**.
+  When the selected commit has no branch (no label at all, or only tags), a dimmed eye and a dimmed
+  viewfinder stand after the chips; their tooltip says **This commit has no branch**, and clicking
+  them does nothing.
 
 ## Solo a branch
 
