@@ -717,6 +717,8 @@ fn the_first_line_of_the_submenu_has_the_same_top_as_its_parent_line(cx: &mut Te
         (2.0, point(px(100.37), px(100.61))),
         (1.5, point(px(133.25), px(97.4))),
         (1.25, point(px(90.1), px(120.9))),
+        (1.75, point(px(140.3), px(110.2))),
+        (2.25, point(px(120.7), px(90.4))),
         (1.0, point(px(210.5), px(80.5))),
     ] {
         let (_host, cx) = open_with(cx, branch_lines(), at);
