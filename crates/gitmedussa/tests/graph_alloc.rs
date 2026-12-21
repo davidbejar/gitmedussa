@@ -1,4 +1,5 @@
-//! What one redraw of the graph costs in allocations, in the wide and in the compact layout.
+//! What one redraw of the graph costs in allocations, in the wide, the compact and the one-column
+//! layout.
 //!
 //! GPUI allocates while it builds and draws a frame (the element tree), so a frame cannot be
 //! asserted to be free. What is fixed here is a bound on the whole redraw of a full window, so
@@ -11,11 +12,15 @@ mod common;
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, size, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext,
+    VisualTestContext,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 thread_local! {
     static COUNT: Cell<u64> = const { Cell::new(0) };
@@ -92,12 +97,6 @@ fn open_graph_with_labels(
     window_size: (f32, f32),
     name: impl Fn(u32) -> String,
 ) -> (Entity<MainView>, &mut VisualTestContext) {
-    let (tx, session) = Session::injected();
-    let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
-        .unwrap();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 500, 500)))
-        .unwrap();
     let refs = (0..40)
         .map(|n| GitRef {
             kind: RefKind::LocalBranch,
@@ -106,6 +105,21 @@ fn open_graph_with_labels(
             is_checked_out: false,
         })
         .collect();
+    open_graph_with_refs(cx, window_size, refs)
+}
+
+/// `open_graph` with `refs`.
+fn open_graph_with_refs(
+    cx: &mut TestAppContext,
+    window_size: (f32, f32),
+    refs: Vec<GitRef>,
+) -> (Entity<MainView>, &mut VisualTestContext) {
+    let (tx, session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 500, 500)))
+        .unwrap();
     tx.unbounded_send(LoadEvent::RefsKnown(refs)).unwrap();
     std::mem::forget(tx);
     let window = common::open_now(cx, |cx| {
@@ -294,6 +308,40 @@ const WIDE_BOUND: u64 = 2459 + 5;
 const COMPACT_BOUND: u64 = 1784 + 5;
 const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
 const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
+
+/// One redraw of the one-column graph (what the graph is while a diff is open beside it), drawn
+/// in the wide window, after a few that warm the caches.
+fn one_redraw_of_one_column(cx: &mut TestAppContext) -> u64 {
+    let (view, cx) = open_graph(cx, WIDE);
+    let graph: Entity<GraphView> = view.read_with(cx, |m, _| m.graph().unwrap());
+    graph.update(cx, |g, cx| g.set_narrow(true, cx));
+    cx.run_until_parked();
+    let redraw = |cx: &mut VisualTestContext| {
+        graph.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    allocations(|| redraw(cx))
+}
+
+#[gpui::test]
+fn one_redraw_of_the_one_column_graph_stays_within_its_bound(cx: &mut TestAppContext) {
+    let n = one_redraw_of_one_column(cx);
+    eprintln!("ALLOC one-column: {n}");
+    assert!(
+        n <= ONE_COLUMN_BOUND,
+        "one-column: {n} allocations, bound {ONE_COLUMN_BOUND}"
+    );
+}
+
+/// The bound on one redraw of the one-column graph, as the others: measured, plus 5. 1495 on the
+/// iteration branch of fix round 0.6.1 before the row menu (`42389c9d`); 1496 with it, the one
+/// boxed listener that hears the right-click (fix round 0.6.1, package P1). The full graph pays
+/// for that listener with the edges' hitboxes copied instead of shared (`b4e2ec3f`); this
+/// layout has no edges to take it from.
+const ONE_COLUMN_BOUND: u64 = 1496 + 5;
 /// A redraw with the uncommitted row half scrolled out, measured at the base of fix round 0.6.1
 /// (before the lines left that row out) plus 5: the gap must cost no allocation.
 const WIDE_UNCOMMITTED_BOUND: u64 = 2582 + 5;
@@ -383,5 +431,66 @@ fn moves_over_rows_away_from_every_edge_do_not_redraw_from_the_edges(cx: &mut Te
     assert!(
         n <= NO_REDRAW * 20,
         "20 moves over a row cost {n} allocations: the graph was redrawn"
+    );
+}
+
+// ---- an open menu with a submenu does not redraw while the pointer rests -------------------------
+
+/// The row menu of a commit with five branches is open with a submenu shown, and the pointer
+/// rests on the submenu's item: once the wait to open it is over, nothing draws again, neither
+/// as time passes nor on small moves over the same item.
+#[gpui::test]
+fn an_open_submenu_under_a_resting_pointer_does_not_redraw(cx: &mut TestAppContext) {
+    let refs = (0..5)
+        .map(|n| GitRef {
+            kind: RefKind::LocalBranch,
+            name: format!("b{n}"),
+            target: oid(0),
+            is_checked_out: false,
+        })
+        .collect();
+    let (view, cx) = open_graph_with_refs(cx, WIDE, refs);
+    let row = cx.debug_bounds("graph-row-0").expect("a row");
+    let at = point(row.right() - px(60.), row.center().y);
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |m, _| m.file_menu().is_some()),
+        "the menu is open"
+    );
+    let item = cx
+        .debug_bounds("context-menu-item-0")
+        .expect("an item")
+        .center();
+    moves(cx, &[item]);
+    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("context-menu-submenu").is_some(),
+        "the submenu is shown"
+    );
+    moves(cx, &[item + point(px(1.), px(0.))]);
+    let waited = allocations(|| {
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+    });
+    let resting: Vec<_> = (0..20)
+        .map(|i| {
+            point(
+                item.x + px((i % 3) as f32 - 1.),
+                item.y + px((i % 5) as f32 - 2.),
+            )
+        })
+        .collect();
+    let moved = moves(cx, &resting);
+    eprintln!("ALLOC open submenu, 2 s resting: {waited}, 20 moves on its item: {moved}");
+    assert!(
+        waited <= NO_REDRAW,
+        "time passing redrew: {waited} allocations"
+    );
+    assert!(
+        moved <= NO_REDRAW * 20,
+        "20 moves resting on the item cost {moved} allocations: something redrew"
     );
 }

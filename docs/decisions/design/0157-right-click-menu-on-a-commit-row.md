@@ -8,7 +8,7 @@
 | Area | Graph |
 | Applies from | Fix round 0.6.1 |
 
-This record decides the right-click menu of a commit row: what it offers on a row with one branch, with several branches and with none. It is decided and not yet built.
+This record decides the right-click menu of a commit row: what it offers on a row with one branch, with several branches and with none. It is decided and built in fix round 0.6.1 (see As built).
 
 ## Context
 
@@ -39,7 +39,16 @@ The same actions can be reached from the row, the label chip and the branches pa
 
 ## As built
 
-Not built. Fix round 0.6.1 has not started.
+Built in fix round 0.6.1 (package P1, branch `it61/p1-row-menu`). The menu's items and what each does are `row_menu` in `crates/gitmedussa/src/shell/branch_visibility.rs`; the right-click is `GraphView::row_menu_at` in `graph/view/hiding.rs`, with its listener in `graph/view/hover.rs`; the window opens the menu in `main_window/file_menu_slot.rs` (`open_row_menu`), through the same slot as the label's menu.
+
+- **The shapes.** With one to four branches the menu lists "Hide <branch>" and "Solo <branch>" for each branch, with a line between branches. With five or more it lists one line per branch, which opens a submenu of "Hide" and "Solo". With none, "Hide" and "Solo" are greyed out and a muted line says "This commit has no branch". "Show all" comes last, set apart, and works only while a branch is hidden. Hide, Solo and Show all carry the eye, the viewfinder and the open eye, as the label's menu does. The branch lines of the submenu shape carry the branch icon (a cloud for a remote-tracking branch), as the branches panel does: the builder's choice, so that their text lines up with "Show all".
+- **Which branches.** The local and remote-tracking branches that point at the commit, in the order of the refs: the set the details panel gives hide and solo icons to. A hidden branch whose commit is still shown (another branch reaches it) is listed, and offers "Show <branch>" in place of "Hide <branch>", as the label's menu does for a hidden branch. Tags, `HEAD` and stashes are not listed.
+- **The same actions.** Each line sends the `BranchCommand` that the label's menu and the branches panel send, applied by the same `branch_visibility::apply`; what each line does is decided when the menu opens. If a refresh takes a branch away while the menu is open, its Hide and Solo lines do nothing (Solo of a branch the graph no longer lists would hide every other branch); the label's menu does the same.
+- **The submenu** is the overlay menu's own (see the overlay menu module): it opens when the pointer rests on its line for 200 ms, at once on a click, or with Right or Enter; Left or Escape closes it.
+- **Where it opens.** On every commit row of the full graph (wide and compact) and of the one-column graph. A right-click on a branch label still opens the label's own menu, which stops the press. A tag label has no menu of its own, so a right-click on it opens the row's menu. The "Uncommitted changes" row and a stash row have none. While a rebuild keeps the rows frozen, a right-click opens nothing: the new load's refs may not be known yet. The row is found from the frame the press was on: its row count and the row height the list measured, which at a fractional scale (1.25, 1.75) is a whole number of device pixels and not 34 points.
+- **Selection and keyboard.** The right-click does not change the selection, as the label's menu does not. The keyboard stays where it was and comes back there when the menu closes. A right press that opens no menu (the uncommitted row, below the last row) gives the graph the keyboard, as any press on it did before.
+- **Long names.** A branch name longer than 40 characters is cut in the middle by the rule of [DES-0159](0159-cut-long-labels-in-the-middle.md), so that no line wraps and the menu's width stays bounded. The 40 characters are the builder's choice; the menu's own width was not measured on a screen.
+- **Cost.** One listener for the whole view, beside the tooltip's, finds the row from the pointer and the list's geometry; nothing is added per row. The branches of the commit are looked up only on the right-click. To keep the bounds of `tests/graph_alloc.rs` unchanged, the edges' canvas no longer shares its hitboxes through an `Rc`, which saves the one allocation per frame the new listener costs; a redraw stays at 2,464 allocations wide and 1,789 compact (2,235 and 1,560 with the left panel collapsed). The one-column graph has no edges to take that saving from: its redraw costs one allocation more, 1,496 against 1,495, and `tests/graph_alloc.rs` now holds it to 1,496 + 5. An open menu with a submenu draws nothing more while the pointer rests (tested).
 
 ## Related
 

@@ -225,7 +225,7 @@ fn tags_and_sections_get_no_branch_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_none(
+fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_the_row_s(
     cx: &mut TestAppContext,
 ) {
     let (rig, cx) = open(cx);
@@ -238,9 +238,63 @@ fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_n
     choose(cx, 0);
     let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
     assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
-    // The tag moved up a row when feature/a went.
+    // The tag moved up a row when feature/a went. A tag has no menu of its own: the right-click
+    // is on the row, whose commit has no branch (DES-0157).
     right_click_on(cx, "graph-row-8-label-0".into());
+    assert_eq!(
+        menu_words(&rig, cx),
+        Some(vec![
+            "Hide".into(),
+            "Solo".into(),
+            "This commit has no branch".into(),
+            "Show all".into()
+        ])
+    );
+}
+
+/// The label's menu left open while a refresh deletes its branch: Solo of the branch that is
+/// gone does nothing (it would hide every other branch).
+#[gpui::test]
+fn solo_from_a_label_menu_whose_branch_a_refresh_deleted_does_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    right_click_on(cx, "graph-row-5-label-0".into());
+    assert_eq!(menu_words(&rig, cx).unwrap()[1], "Solo");
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut events = history_from(
+        &[
+            &[1],
+            &[2],
+            &[3],
+            &[4],
+            &[6],
+            &[6],
+            &[7],
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[],
+        ],
+        false,
+    );
+    events.push(LoadEvent::RefsKnown(vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::RemoteBranch, "origin/main", 2, false),
+        git_ref(RefKind::Tag, "v1.0", 9, false),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 12,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    rig.graph.update(cx, |g, cx| g.rebuild(session, cx));
+    cx.run_until_parked();
+    assert!(menu_words(&rig, cx).is_some(), "the menu is still open");
+    choose(cx, 1);
     assert_eq!(menu_words(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
 }
 
 #[gpui::test]

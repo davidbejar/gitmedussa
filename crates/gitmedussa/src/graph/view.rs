@@ -1576,7 +1576,7 @@ impl GraphView {
                         GraphView::hover_hitbox(bounds, window)
                     },
                     move |_, hitbox, window, cx| {
-                        GraphView::hover_listen(hitbox, hover_view, window, cx)
+                        GraphView::hover_listen(hitbox, hover_view, len, window, cx)
                     },
                 )
                 .absolute()

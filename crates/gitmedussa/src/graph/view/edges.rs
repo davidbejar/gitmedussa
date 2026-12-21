@@ -168,8 +168,9 @@ pub(super) fn edges_layer(
             }
             // One listener for the view. It sees every release in the capture phase, before any
             // element does, and does nothing unless a change is pending.
-            let found = Rc::new(found);
-            let moves = Rc::clone(&found);
+            // Each listener takes its own copy of the hitboxes: a copy costs no allocation, a
+            // shared `Rc` would cost one in every frame.
+            let moves = found.clone();
             let view_id = window.current_view();
             // Nothing redraws when the pointer comes onto an edge or leaves it: ask for a frame
             // when it does, as an element with a hover style does.
@@ -182,7 +183,7 @@ pub(super) fn edges_layer(
             // Which strip a press was on, for the release to compare with: a double-click resets
             // only when its press and its release are on the same strip.
             let presses = Rc::clone(&pressed);
-            let at_press = Rc::clone(&found);
+            let at_press = found.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                     presses.set(under_pointer(&at_press, window));
