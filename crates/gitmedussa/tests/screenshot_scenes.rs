@@ -158,6 +158,44 @@ fn run(
     reply
 }
 
+/// Runs a command as the example does, through `apply_paced`, and gives the test the clock: each
+/// step lets the work run, then moves the test clock on by `step`. `watch` is called after every
+/// step with the window; the reply comes when the command has finished.
+fn run_paced_with(
+    cx: &mut VisualTestContext,
+    window: WindowHandle<MainView>,
+    line: &str,
+    step: Duration,
+    mut watch: impl FnMut(&mut VisualTestContext),
+) -> Result<String, String> {
+    let command = parse(line)?;
+    let app = APP.with(|slot| slot.borrow().clone().expect("the window is open"));
+    let reply = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = reply.clone();
+    app.spawn(move |cx| async move {
+        let result = scenes::apply_paced(&command, window, &cx).await;
+        *slot.borrow_mut() = Some(result);
+    })
+    .detach();
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if let Some(result) = reply.borrow_mut().take() {
+            return result;
+        }
+        watch(cx);
+        app.executor().advance_clock(step);
+    }
+    panic!("`{line}` did not finish");
+}
+
+fn run_paced(
+    cx: &mut VisualTestContext,
+    window: WindowHandle<MainView>,
+    line: &str,
+) -> Result<String, String> {
+    run_paced_with(cx, window, line, scenes::EDGE_PAUSE, |_| {})
+}
+
 #[gpui::test]
 fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppContext) {
     let folder = repository("row");
@@ -451,7 +489,7 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
     let folder = repository("edge");
     let (window, main, cx) = open(cx, &folder);
     assert!(
-        run(cx, window, "narrow-edge 190").is_err(),
+        run_paced(cx, window, "narrow-edge 190").is_err(),
         "no diff is open, so the graph is not the one-column graph"
     );
     assert!(run(cx, window, "row 1").is_ok());
@@ -462,19 +500,114 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
     let width = |cx: &mut VisualTestContext| cx.debug_bounds("graph-narrow").unwrap().size.width;
     assert_eq!(f32::from(width(cx)), 44.0);
     assert!(run(cx, window, "state").unwrap().contains("narrow=true"));
-    assert!(run(cx, window, "narrow-edge 190").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 190").is_ok());
     assert_eq!(f32::from(width(cx)), 190.0);
-    assert!(run(cx, window, "narrow-edge 120 190").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 120 190").is_ok());
     assert_eq!(f32::from(width(cx)), 120.0);
-    assert!(run(cx, window, "narrow-edge x").is_err());
+    assert!(run_paced(cx, window, "narrow-edge x").is_err());
     // With the left panel collapsed to its strip the graph starts at the strip's edge, and the
     // edge is found there.
-    assert!(run(cx, window, "narrow-edge 44 120").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 44 120").is_ok());
     assert!(run(cx, window, "left off").is_ok());
     let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().origin.x);
     assert_eq!(left, scenes::STRIP_W);
-    assert!(run(cx, window, "narrow-edge 160").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 160").is_ok());
     assert_eq!(f32::from(width(cx)), 160.0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Why the drag is paced, and what the test platform can and cannot say about it. A real window
+/// draws a changed layout at its next frame; the test platform draws a changed window at the end
+/// of every update, so there every command is followed by a draw and the old failure (the press
+/// landing on a row of the old frame) cannot be reproduced across commands. It can be reproduced
+/// inside one update: the one-turn drag, run in the same update as `left off`, missed the edge
+/// (width 44, not 160; seen on 2026-12-21 before the fix). The drag therefore may not run in one
+/// turn: the plain `apply` refuses it, and `apply_paced` is the way in.
+#[gpui::test]
+fn the_edge_drag_does_not_run_in_one_turn(cx: &mut TestAppContext) {
+    let folder = repository("oneturn");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "row 1").is_ok());
+    poll(cx, "the diff", |cx| {
+        let _ = run(cx, window, "file 0");
+        main.read_with(cx, |m, _| m.has_diff())
+    });
+    assert!(run(cx, window, "narrow-edge 160").is_err());
+    let width = cx.debug_bounds("graph-narrow").unwrap().size.width;
+    assert_eq!(f32::from(width), 44.0, "nothing was dragged");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The five events of the drag are spread over time: none before the settle pause, then one
+/// after each pause, and the command answers only after the last has been followed by a pause.
+#[gpui::test]
+fn the_edge_drag_sends_one_pointer_event_per_pause(cx: &mut TestAppContext) {
+    let folder = repository("paced");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "row 1").is_ok());
+    poll(cx, "the diff", |cx| {
+        let _ = run(cx, window, "file 0");
+        main.read_with(cx, |m, _| m.has_diff())
+    });
+    assert!(run(cx, window, "left off").is_ok());
+    let app = APP.with(|slot| slot.borrow().clone().unwrap());
+    let command = parse("narrow-edge 160").unwrap();
+    let reply = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = reply.clone();
+    app.spawn(move |cx| async move {
+        let result = scenes::apply_paced(&command, window, &cx).await;
+        *slot.borrow_mut() = Some(result);
+    })
+    .detach();
+    let pointer_x = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |_, window, _| f32::from(window.mouse_position().x))
+            .unwrap()
+    };
+    let mut seen = Vec::new();
+    let mut waits = Vec::new();
+    for pause in [
+        Duration::ZERO,
+        scenes::EDGE_SETTLE,
+        scenes::EDGE_PAUSE,
+        scenes::EDGE_PAUSE,
+        scenes::EDGE_PAUSE,
+        scenes::EDGE_PAUSE,
+    ] {
+        app.executor().advance_clock(pause);
+        cx.run_until_parked();
+        seen.push(pointer_x(cx));
+        waits.push(reply.borrow().is_some());
+    }
+    // The edge is at 28 + 44 - 4 = 68; the pointer goes to 68, 68, 128 (the middle), 188, 188.
+    assert_eq!(seen, [0.0, 68.0, 68.0, 128.0, 188.0, 188.0]);
+    assert_eq!(waits, [false; 6], "it answers only after a last pause");
+    app.executor().advance_clock(scenes::EDGE_PAUSE);
+    cx.run_until_parked();
+    assert!(reply.borrow().as_ref().expect("finished").is_ok());
+    let width = cx.debug_bounds("graph-narrow").unwrap().size.width;
+    assert_eq!(f32::from(width), 160.0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Only `narrow-edge` pauses: every other command answers in the same turn, without the clock.
+#[gpui::test]
+fn the_other_commands_do_not_wait(cx: &mut TestAppContext) {
+    let folder = repository("unpaced");
+    let (window, _main, cx) = open(cx, &folder);
+    let app = APP.with(|slot| slot.borrow().clone().unwrap());
+    for line in ["state", "layout", "row 1", "left off", "left on"] {
+        let command = parse(line).unwrap();
+        let reply = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot = reply.clone();
+        app.spawn(move |cx| async move {
+            let result = scenes::apply_paced(&command, window, &cx).await;
+            *slot.borrow_mut() = Some(result);
+        })
+        .detach();
+        cx.run_until_parked();
+        assert!(reply.borrow().is_some(), "`{line}` waited for the clock");
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 

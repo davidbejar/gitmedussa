@@ -38,7 +38,7 @@ use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selecti
 use gitmedussa_core::{ObjectId, RefKind};
 use gpui::AppContext as _;
 use gpui::{
-    point, px, App, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    point, px, App, AsyncApp, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PlatformInput, TextRun, WindowHandle,
 };
 
@@ -319,6 +319,19 @@ fn with_window<R>(
 ) -> Result<R, String> {
     cx.update_window(window.into(), |_, window, cx| f(window, cx))
         .map_err(|_| "the window is closed".to_string())
+}
+
+/// How long `narrow-edge` waits before its first pointer event, and between its events.
+pub const EDGE_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
+pub const EDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Runs one command as the example does. STUB (red phase): same as `apply`.
+pub async fn apply_paced(
+    command: &Command,
+    window: WindowHandle<MainView>,
+    cx: &AsyncApp,
+) -> Result<String, String> {
+    cx.update(|cx| apply(command, window, cx))
 }
 
 /// Runs one command in the window. `Ok` is the text after `OK`, `Err` the text after `ERR`.
