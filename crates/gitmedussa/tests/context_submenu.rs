@@ -604,3 +604,90 @@ fn a_submenu_draws_its_notes_and_separators_and_its_items_open_nothing_further(
         "its children are ignored: it is chosen"
     );
 }
+
+/// The menu closed while the pointer's wait runs (Escape, a press outside, the window losing the
+/// keyboard): the wait ends with it and opens nothing; the owner has dropped the menu.
+#[gpui::test]
+fn the_menu_closed_during_the_wait_opens_nothing_when_the_time_is_up(cx: &mut TestAppContext) {
+    let how: [fn(&mut VisualTestContext); 3] = [
+        |cx| cx.simulate_keystrokes("escape"),
+        |cx| cx.simulate_click(point(px(700.), px(500.)), Modifiers::none()),
+        |cx| cx.deactivate_window(),
+    ];
+    for (n, close_it) in how.into_iter().enumerate() {
+        let (host, cx) = open(cx, point(px(100.), px(100.)));
+        let menu = host.read_with(cx, |h, _| h.menu.clone().unwrap().downgrade());
+        hover_item(cx, 1);
+        close_it(cx);
+        assert_eq!(events(&host, cx), [MenuEvent::Closed], "way {n}");
+        rest(cx);
+        assert!(!is_open(&host, cx), "way {n}");
+        assert!(
+            menu.upgrade().is_none(),
+            "way {n}: the menu and its wait are gone"
+        );
+        assert!(submenu(cx).is_none(), "way {n}");
+        assert_eq!(events(&host, cx), [MenuEvent::Closed], "way {n}");
+    }
+}
+
+/// A parent whose children are all disabled opens its submenu, and nothing in it can be chosen.
+#[gpui::test]
+fn a_submenu_with_every_line_disabled_opens_and_chooses_nothing(cx: &mut TestAppContext) {
+    let list = vec![
+        MenuItem::new("Plain"),
+        MenuItem::new("Off").submenu(vec![
+            MenuItem::new("a").enabled(false),
+            MenuItem::note("a note"),
+        ]),
+    ];
+    let (host, cx) = open_with(cx, list, point(px(100.), px(100.)));
+    cx.simulate_keystrokes("down down right");
+    assert_eq!(shown(&host, cx), Some(1));
+    assert_eq!(child_highlighted(&host, cx), None, "no line to land on");
+    cx.simulate_keystrokes("down up enter");
+    assert!(events(&host, cx).is_empty());
+    click_child(cx, 0);
+    let note = bounds(cx, "context-menu-subnote-1").expect("the note is drawn");
+    cx.simulate_click(note.center(), Modifiers::none());
+    assert!(events(&host, cx).is_empty());
+    assert!(is_open(&host, cx));
+    cx.simulate_keystrokes("left");
+    assert_eq!(shown(&host, cx), None);
+    assert_eq!(highlighted(&host, cx), Some(1));
+}
+
+/// A click on the parent while its submenu is shown keeps it shown and chooses nothing.
+#[gpui::test]
+fn a_second_click_on_the_parent_keeps_its_submenu(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, point(px(100.), px(100.)));
+    click_item(cx, 1);
+    click_item(cx, 1);
+    assert_eq!(shown(&host, cx), Some(1));
+    assert!(events(&host, cx).is_empty());
+    rest(cx);
+    assert_eq!(shown(&host, cx), Some(1));
+}
+
+/// In a window narrower than the menu and its submenu side by side, the submenu is kept inside
+/// the window over part of the menu, and its lines can still be chosen.
+#[gpui::test]
+fn in_a_window_narrower_than_two_menus_the_submenu_stays_inside_and_works(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, point(px(100.), px(100.)));
+    cx.simulate_resize(size(px(380.), px(600.)));
+    cx.run_until_parked();
+    click_item(cx, 3);
+    let sub = submenu(cx).expect("the submenu is drawn");
+    assert!(sub.left() >= px(0.) && sub.right() <= px(380.), "{sub:?}");
+    let panel = bounds(cx, "context-menu").unwrap();
+    assert!(
+        sub.intersects(&panel),
+        "it overlaps the menu: {sub:?} {panel:?}"
+    );
+    click_child(cx, 1);
+    assert_eq!(
+        events(&host, cx),
+        [MenuEvent::ChosenInSubmenu { item: 3, child: 1 }]
+    );
+    assert_eq!(host.read_with(cx, |h, _| h.left_clicks.get()), 0);
+}
