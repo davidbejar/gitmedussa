@@ -257,8 +257,14 @@ pub const TAIL_GAP: f32 = 1.;
 /// How far from the axis, towards the side the head leans to, the nearest point of the head's
 /// outline is: negative when the head crosses the axis.
 pub fn head_near(shape: &TinyShape) -> f32 {
-    let _ = shape;
-    0.
+    let sign = if shape.side == Side::Right { 1. } else { -1. };
+    let inner = shape
+        .head
+        .fill
+        .iter()
+        .map(|&(x, _)| sign * x)
+        .fold(f32::MAX, f32::min);
+    inner - shape.head.stroke_w / 2.
 }
 
 /// How far the whole snake (body and head) moves away from the axis, so that the head's outline
@@ -266,8 +272,13 @@ pub fn head_near(shape: &TinyShape) -> f32 {
 /// clears it already. A whole number of device pixels at `scale`, so that the box stays on the
 /// pixel grid.
 pub fn clearance(shape: &TinyShape, tail_w: f32, scale: f32) -> f32 {
-    let _ = (shape, tail_w, scale);
-    0.
+    let needed = tail_w / 2. + TAIL_GAP - head_near(shape);
+    if needed <= 0. {
+        0.
+    } else {
+        // The small subtraction keeps a need that is a whole pixel from taking one more.
+        (needed * scale - 1e-3).ceil() / scale
+    }
 }
 
 thread_local! {
