@@ -143,8 +143,9 @@ pub struct ContextMenu {
     triggers: Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>,
     /// Where the shown submenu was drawn in the last frame: a press there is not outside.
     submenu_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// The change of submenu that waits for the pointer to rest.
-    pending: Option<Task<()>>,
+    /// The change of submenu that waits for the pointer to rest: the item whose submenu it will
+    /// show (`None`: it will close the shown one) and the timer.
+    pending: Option<(Option<usize>, Task<()>)>,
     _activation: Subscription,
 }
 
@@ -239,7 +240,7 @@ impl ContextMenu {
             self.pending = None;
             return;
         }
-        self.pending = Some(cx.spawn(async move |this, cx| {
+        let wait = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(ContextMenu::SUBMENU_DELAY)
                 .await;
@@ -249,7 +250,23 @@ impl ContextMenu {
                 }
             })
             .ok();
-        }));
+        });
+        self.pending = Some((wanted, wait));
+    }
+
+    /// The pointer left top-level item `index`: a wait to open its submenu ends. A wait to
+    /// close the shown submenu goes on, since the pointer may be crossing to it.
+    fn leave_item(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(wanted, _)| *wanted == Some(index))
+        {
+            self.pending = None;
+        }
+        if self.state.unhighlight(index) {
+            cx.notify();
+        }
     }
 
     /// One line of `level`: an item (its label, the highlight, and when enabled the pointer and
@@ -401,8 +418,8 @@ impl ContextMenu {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
                     this.hover_item(index, cx);
-                } else if this.state.unhighlight(index) {
-                    cx.notify();
+                } else {
+                    this.leave_item(index, cx);
                 }
             }))
             .on_click(cx.listener(move |this, _, _, cx| {
