@@ -1,6 +1,6 @@
 # A tour of the window
 
-This page shows what gitMedussa 0.6.0 is, how to open a repository, and what each part of the
+This page shows what gitMedussa 0.6.1 is, how to open a repository, and what each part of the
 window is for. Read it first if you have just installed gitMedussa.
 
 ## What gitMedussa is, and what it is not
@@ -9,7 +9,7 @@ gitMedussa is a read-only Git history viewer for Apple Silicon Macs and Windows 
 repository's commit graph, the details and diffs of each commit, your uncommitted changes, and the
 history and blame of a file, with several repositories open in tabs. It is built to stay fast on repositories of about 100,000 commits (see [The commit graph](graph.md#on-a-very-large-history)). Linux is not supported.
 
-**It cannot change a repository.** Version 0.6.0 cannot commit, stage, check out, fetch, pull or
+**It cannot change a repository.** Version 0.6.1 cannot commit, stage, check out, fetch, pull or
 push. This is its main limit today. The greyed-out buttons and commands you see mark the actions
 planned for later.
 
@@ -131,7 +131,7 @@ From left to right:
 - **The repository and branch.** The name of the repository's folder over the name of the branch
   you are on. It is greyed out: switching branches is not built yet.
 - **Seven greyed-out buttons.** **Undo**, **Redo**, **Pull**, **Push**, **Branch**, **Stash** and
-  **Pop** show where those actions will be; none of them works in 0.6.0.
+  **Pop** show where those actions will be; none of them works in 0.6.1.
 - **Refresh.** Reads the repository again now. You rarely need it, because gitMedussa follows
   changes by itself (see [It keeps itself up to date](#it-keeps-itself-up-to-date)).
 - **Search commits.** Marks the commits that match what you type. See
@@ -170,8 +170,9 @@ To use it:
   each repository.
 - **Type in Filter** to keep only the names that contain your text (ignoring case).
 - **Hide a branch** in the graph with the eye that appears at the right of its row under the
-  pointer, or right-click it for **Hide**, **Solo** and **Show all**. A hidden branch's row is
-  dimmed, and a thin row under **Filter** counts the hidden branches and offers **Show all**. See
+  pointer, or right-click it for **Hide**, **Solo** and **Show all**. (You can also right-click a
+  commit's row in the graph.) A hidden branch's row is dimmed, and a thin row under **Filter**
+  counts the hidden branches and offers **Show all**. See
   [Hide and solo branches](hide-and-solo.md).
 - **Hide the whole panel** with the side-bar button at the right of the **Filter** row, or with
   **Cmd+B** (macOS) or **Ctrl+B** (Windows). See [Panels and layout](panels-and-layout.md).
@@ -183,7 +184,9 @@ The status bar shows, from left to right:
 - the repository's folder;
 - the branch, or **HEAD detached at** and a short hash;
 - the commits loaded: **Loading commits…**, then a count such as **900 commits loaded…** while the
-  history comes in, and the same count without the dots once all of it has arrived;
+  history comes in, and the same count without the dots once all of it has arrived. While
+  branches are hidden it reads **X of N commits loaded**: how many commits the graph shows, of all
+  that are loaded;
 - a note when there is something to say, such as
   **Automatic refresh is off for this repository. Use Refresh.**;
 - while branches are hidden in the graph, a closed eye and how many, such as
@@ -199,7 +202,7 @@ changed it, or **File blame** to see who last changed each line. See
 
 ## See the version
 
-The About card shows the logo, the name, the version and the build, as **Version 0.6.0** followed
+The About card shows the logo, the name, the version and the build, as **Version 0.6.1** followed
 by a short commit hash in brackets, and a link to the project on GitHub. Open it with
 **gitMedussa > About gitMedussa** on macOS, or with the finder command **About gitMedussa** on both
 systems. **Escape** or a click outside the card closes it.

@@ -225,7 +225,7 @@ fn tags_and_sections_get_no_branch_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_none(
+fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_the_row_s(
     cx: &mut TestAppContext,
 ) {
     let (rig, cx) = open(cx);
@@ -238,9 +238,63 @@ fn a_right_click_on_a_branch_label_in_the_graph_opens_the_menu_and_a_tag_label_n
     choose(cx, 0);
     let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
     assert!(rig.graph.read_with(cx, |g, _| g.is_hidden(&feature)));
-    // The tag moved up a row when feature/a went.
+    // The tag moved up a row when feature/a went. A tag has no menu of its own: the right-click
+    // is on the row, whose commit has no branch (DES-0157).
     right_click_on(cx, "graph-row-8-label-0".into());
+    assert_eq!(
+        menu_words(&rig, cx),
+        Some(vec![
+            "Hide".into(),
+            "Solo".into(),
+            "This commit has no branch".into(),
+            "Show all".into()
+        ])
+    );
+}
+
+/// The label's menu left open while a refresh deletes its branch: Solo of the branch that is
+/// gone does nothing (it would hide every other branch).
+#[gpui::test]
+fn solo_from_a_label_menu_whose_branch_a_refresh_deleted_does_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    right_click_on(cx, "graph-row-5-label-0".into());
+    assert_eq!(menu_words(&rig, cx).unwrap()[1], "Solo");
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut events = history_from(
+        &[
+            &[1],
+            &[2],
+            &[3],
+            &[4],
+            &[6],
+            &[6],
+            &[7],
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[],
+        ],
+        false,
+    );
+    events.push(LoadEvent::RefsKnown(vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::RemoteBranch, "origin/main", 2, false),
+        git_ref(RefKind::Tag, "v1.0", 9, false),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 12,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    rig.graph.update(cx, |g, cx| g.rebuild(session, cx));
+    cx.run_until_parked();
+    assert!(menu_words(&rig, cx).is_some(), "the menu is still open");
+    choose(cx, 1);
     assert_eq!(menu_words(&rig, cx), None);
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
 }
 
 #[gpui::test]
@@ -483,9 +537,153 @@ fn a_tag_chip_has_no_icons_and_a_commit_without_labels_has_no_row(cx: &mut TestA
     assert!(cx.debug_bounds("details-label-0").is_some());
     assert!(cx.debug_bounds("details-label-hide-0").is_none());
     assert!(cx.debug_bounds("details-label-solo-0").is_none());
+}
+
+#[gpui::test]
+fn a_commit_with_no_branch_shows_a_dimmed_eye_and_viewfinder_with_a_tooltip(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
     select(&rig, cx, 3);
     assert!(labels(&rig, cx).is_empty());
+    assert!(cx.debug_bounds("details-label-0").is_none(), "no chip");
+    let row = bounds(cx, "details-labels".into());
+    let message = bounds(cx, "details-message".into());
+    assert!(row.top() >= message.bottom(), "where the chips would be");
+    let hide = bounds(cx, "details-no-branch-hide".into());
+    let solo = bounds(cx, "details-no-branch-solo".into());
+    assert!(hide.right() <= solo.left());
+    // Hovering shows the tooltip.
+    cx.simulate_mouse_move(hide.center(), None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("text-tip: This commit has no branch")
+            .is_some(),
+        "the tooltip"
+    );
+    // Clicking does nothing.
+    cx.simulate_click(hide.center(), Modifiers::none());
+    cx.simulate_click(solo.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+}
+
+/// The size of the eye and of the viewfinder, the top of each relative to the labels row, and
+/// the distance from the eye's left edge to the viewfinder's.
+fn icon_geometry(
+    cx: &mut VisualTestContext,
+    hide: String,
+    solo: String,
+) -> (
+    gpui::Size<gpui::Pixels>,
+    gpui::Size<gpui::Pixels>,
+    f32,
+    f32,
+    f32,
+) {
+    let row = bounds(cx, "details-labels".into());
+    let (hide, solo) = (bounds(cx, hide), bounds(cx, solo));
+    (
+        hide.size,
+        solo.size,
+        f32::from(hide.top() - row.top()),
+        f32::from(solo.top() - row.top()),
+        f32::from(solo.left() - hide.left()),
+    )
+}
+
+#[gpui::test]
+fn the_no_branch_icons_are_the_size_height_and_spacing_of_a_chips_icons(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 2);
+    let chip = icon_geometry(
+        cx,
+        "details-label-hide-0".into(),
+        "details-label-solo-0".into(),
+    );
+    let chip_row = bounds(cx, "details-labels".into()).size.height;
+    select(&rig, cx, 3);
+    let none = icon_geometry(
+        cx,
+        "details-no-branch-hide".into(),
+        "details-no-branch-solo".into(),
+    );
+    let none_row = bounds(cx, "details-labels".into()).size.height;
+    assert_eq!(none.0, chip.0, "the eye's size");
+    assert_eq!(none.1, chip.1, "the viewfinder's size");
+    assert_eq!(none.2, chip.2, "the eye's top in the row");
+    assert_eq!(none.3, chip.3, "the viewfinder's top in the row");
+    assert_eq!(none.4, chip.4, "the space between the two");
+    assert_eq!(none_row, chip_row, "the row keeps its height");
+}
+
+#[gpui::test]
+fn a_commit_with_only_a_tag_has_no_branch_either(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select(&rig, cx, 9);
+    assert!(cx.debug_bounds("details-label-0").is_some(), "the tag chip");
+    assert!(cx.debug_bounds("details-label-hide-0").is_none());
+    assert!(cx.debug_bounds("details-no-branch-hide").is_some());
+    assert!(cx.debug_bounds("details-no-branch-solo").is_some());
+    select(&rig, cx, 2);
+    assert!(cx.debug_bounds("details-no-branch-hide").is_none());
+    assert!(cx.debug_bounds("details-no-branch-text").is_none());
+}
+
+#[gpui::test]
+fn the_row_of_a_commit_with_no_branch_starts_with_the_words_no_branch(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    for k in [3, 9] {
+        select(&rig, cx, k);
+        let text = bounds(cx, "details-no-branch-text".into());
+        let hide = bounds(cx, "details-no-branch-hide".into());
+        let solo = bounds(cx, "details-no-branch-solo".into());
+        assert!(text.right() <= hide.left(), "left of the icons");
+        assert!(
+            (f32::from(hide.left() - text.right()) - 4.).abs() <= 0.5,
+            "4 points between the words and the eye, as in a chip"
+        );
+        assert!(hide.right() <= solo.left());
+        assert!(
+            f32::from((text.center().y - hide.center().y).abs()) <= 1.,
+            "on their line"
+        );
+        assert_eq!(
+            bounds(cx, "details-labels".into()).size.height,
+            gpui::px(24.)
+        );
+        if k == 9 {
+            let chip = bounds(cx, "details-label-0".into());
+            assert!(chip.right() <= text.left(), "after the tag chips");
+        }
+        // Clicking the words does nothing.
+        cx.simulate_click(text.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
+        // Hovering the words shows the same tooltip.
+        cx.simulate_mouse_move(text.center(), None, Modifiers::none());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        assert!(cx
+            .debug_bounds("text-tip: This commit has no branch")
+            .is_some());
+    }
+    select(&rig, cx, 2);
+    assert!(
+        cx.debug_bounds("details-no-branch-text").is_none(),
+        "a branch"
+    );
+}
+
+#[gpui::test]
+fn no_commit_selected_shows_no_labels_row(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx);
     assert!(cx.debug_bounds("details-labels").is_none());
+    assert!(cx.debug_bounds("details-no-branch-hide").is_none());
+    assert!(cx.debug_bounds("details-no-branch-text").is_none());
 }
 
 #[gpui::test]
@@ -600,4 +798,89 @@ fn a_refresh_that_changes_the_refs_of_the_selected_commit_updates_its_chips(
         ],
         "the chips follow the refresh"
     );
+}
+
+#[gpui::test]
+fn the_status_count_reads_shown_of_loaded_while_branches_are_hidden(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let text = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.main.read_with(cx, |m, _| m.status_text().to_string())
+    };
+    assert_eq!(text(&rig, cx), "12 commits loaded");
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+    let (shown, all) = rig
+        .graph
+        .read_with(cx, |g, _| (g.row_count(), g.commit_count()));
+    assert!(shown < all);
+    assert_eq!(text(&rig, cx), format!("{shown} of {all} commits loaded"));
+    let main_branch = git_ref(RefKind::LocalBranch, "main", 0, true);
+    rig.graph.update(cx, |g, cx| g.solo(&main_branch, cx));
+    cx.run_until_parked();
+    let shown = rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(text(&rig, cx), format!("{shown} of 12 commits loaded"));
+    rig.graph.update(cx, |g, cx| g.show_all(cx));
+    cx.run_until_parked();
+    assert_eq!(text(&rig, cx), "12 commits loaded");
+}
+
+/// Regression test (the behaviour held when it was written): a refresh that adds a commit while a
+/// branch is hidden moves both numbers of the text.
+#[gpui::test]
+fn a_refresh_that_adds_a_commit_while_a_branch_is_hidden_updates_both_numbers(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
+    rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
+    cx.run_until_parked();
+    let text = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.main.read_with(cx, |m, _| m.status_text().to_string())
+    };
+    let before = text(&rig, cx);
+    let shown = rig.graph.read_with(cx, |g, _| g.row_count());
+    assert_eq!(before, format!("{shown} of 12 commits loaded"));
+    // One more commit on top of main (a new commit 0; the old ones move down a row).
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut events = history_from(
+        &[
+            &[1],
+            &[2],
+            &[3],
+            &[4],
+            &[5],
+            &[7],
+            &[7],
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[12],
+            &[],
+        ],
+        false,
+    );
+    events.push(LoadEvent::RefsKnown(vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "feature/a", 6, false),
+        git_ref(RefKind::RemoteBranch, "origin/main", 3, false),
+        git_ref(RefKind::Tag, "v1.0", 10, false),
+    ]));
+    events.push(LoadEvent::Finished {
+        total: 13,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    assert!(rig.graph.update(cx, |g, cx| g.check(session, cx)));
+    cx.run_until_parked();
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 1);
+    let (shown, all) = rig
+        .graph
+        .read_with(cx, |g, _| (g.row_count(), g.commit_count()));
+    assert_eq!(all, 13);
+    assert_eq!(shown, 13 - 1, "feature/a's tip stays hidden");
+    assert_eq!(text(&rig, cx), format!("{shown} of 13 commits loaded"));
 }

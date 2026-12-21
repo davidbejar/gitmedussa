@@ -356,6 +356,41 @@ def frames_table(runs):
     return table(["Run", "Date", "Frames", "Median (ms)", "p95 (ms)", "p99 (ms)", "Longest (ms)", "Over 16.67 ms"], rows)
 
 
+def frames_median_table(runs):
+    """The frame timing of the five 90-second scroll launches (fix round 0.6.1, ADR-0131): per figure the median of the
+    launches and the lowest and highest. Only the runs that have it get a row; the empty string when none does, so the
+    page of a set of results from before it is exactly what it was."""
+    rows = []
+    for r in gated(runs):
+        sec = get(r["summary"], "scroll_frames")
+        figures = sec.get("figures") if isinstance(sec, dict) and sec.get("status") == "RECORDED" else None
+        if not figures:
+            continue
+        launches = "%s of %s" % (sec.get("valid"), sec.get("planned") if sec.get("planned") is not None else "?")
+        if sec.get("complete") is False:
+            launches += " (incomplete)"
+        rows.append([run_cell(r), date_of(r), launches] + [spread(figures.get(k)) for k in
+                    ("median", "p95", "p99", "max", "over_8_33_pct", "over_16_67_pct")])
+    if not rows:
+        return ""
+    return table(["Run", "Date", "Launches that count", "Median (ms)", "p95 (ms)", "p99 (ms)", "Longest (ms)",
+                  "Over 8.33 ms (%)", "Over 16.67 ms (%)"], rows)
+
+
+def frames_median_blocks(runs):
+    """The paragraph and the table of the median of the 90-second launches, or nothing when no run has them."""
+    text = frames_median_table(runs)
+    if not text:
+        return []
+    return ["From 0.6.1 a run also makes five scroll launches of 90 s, for the frame timing, because one launch varies by more "
+            "than the effects being measured. Each figure below is taken per launch and shown as the median of the launches "
+            "with the lowest and the highest in brackets. The table above stays the one 300 s launch, so that older and "
+            "newer runs can be compared like for like. A run's first median of the launches has no like-for-like figure "
+            "before it: the 0.6.0 figures come from one launch. Runs that did not make the launches have no row here. "
+            "\"Over 8.33 ms\" is a share of frames, and a perfect 120 Hz interval prints as 8.333 and counts as over the mark.",
+            text]
+
+
 def diff_table(runs):
     rows = []
     for r in of_kind(runs, "gated"):
@@ -747,7 +782,8 @@ def render_page(runs):
             "is a real frame. The display is 120 Hz, so one frame is 8.33 ms and 16.67 ms is two. A share of frames \"over "
             "8.33 ms\" is not shown here: a perfect 120 Hz interval prints as 8.333 and counts as over the mark.",
             frames_table(runs), c["frames"],
-            "Lines in the chart, in order: median, p95, p99. %s %s" % (ONE_RUN, axis_note(c["frames"])))
+            "Lines in the chart, in order: median, p95, p99. %s %s" % (ONE_RUN, axis_note(c["frames"])),
+            *frames_median_blocks(runs))
     section("Diff", "Recorded and never gated. Data set `synthetic-100k-diff`; five repetitions after one discarded. Medians. "
             "Runs from before the diff existed show a dash.",
             diff_table(runs),

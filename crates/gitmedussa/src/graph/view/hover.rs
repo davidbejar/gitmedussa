@@ -28,8 +28,8 @@ use crate::theme;
 use gitmedussa_core::{CoAuthors, CommitRows, ObjectId, PeekAnswer};
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, AnyElement, App, Context, DispatchPhase,
-    EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseExitEvent, MouseMoveEvent, Pixels, Point,
-    SharedString, Task, WeakEntity, Window,
+    EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, Pixels, Point, SharedString, Task, WeakEntity, Window,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -124,12 +124,16 @@ impl GraphView {
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
-    /// The one pair of listeners of the tooltip, registered in the paint of the canvas: every
-    /// move of the pointer, and its leaving the window. A move that is not over the area ends the
-    /// tooltip; one over it is worked out from geometry ([`GraphView::hover_move`]).
+    /// The listeners of the view's area, registered in the paint of the canvas: the tooltip's
+    /// pair (every move of the pointer, and its leaving the window), and the right-click that
+    /// asks for a row's menu ([`GraphView::row_menu_at`]). A move that is not over the area ends
+    /// the tooltip; one over it is worked out from geometry ([`GraphView::hover_move`]). Three
+    /// listeners for the whole list, none per row. `rows` is how many rows this frame's list
+    /// holds: a press is on this frame, whatever rows came since.
     pub(super) fn hover_listen(
         hitbox: Hitbox,
         view: WeakEntity<GraphView>,
+        rows: usize,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -148,6 +152,25 @@ impl GraphView {
             }
         }
         let exited = view.clone();
+        // A right-click on a row asks for the row's menu. In the bubble phase, after the
+        // elements over the view: a branch label's own menu stops the press before it gets here.
+        let (pressed, pressed_over) = (view.clone(), hitbox.clone());
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble
+                || event.button != MouseButton::Right
+                || !pressed_over.is_hovered(window)
+            {
+                return;
+            }
+            let asked = pressed
+                .update(cx, |this, cx| this.row_menu_at(event.position, rows, cx))
+                .unwrap_or(false);
+            // The keyboard stays where it is: the menu takes it and gives it back. A press that
+            // opens no menu focuses the graph, as any press does.
+            if asked {
+                window.prevent_default();
+            }
+        });
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
@@ -499,7 +522,7 @@ impl GraphView {
                     .gap(px(4.))
                     .py(px(1.))
                     .children(target.text.labels.iter().enumerate().map(|(i, label)| {
-                        chip(label, label.width, lane)
+                        chip(label, label.name.clone(), label.width, lane)
                             .debug_selector(move || format!("graph-tip-label-{i}"))
                     }))
                     .into_any_element(),

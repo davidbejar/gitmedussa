@@ -7,8 +7,8 @@ changes the repository.
 ## Hide a branch
 
 <figure markdown="span">
-  ![The branches panel with two branches hidden, shown dimmed with a closed eye, the 2 branches hidden line with its Show all link under the filter box, and the same note in the status bar](../assets/screens/hide-and-solo.png)
-  <figcaption>Two branches hidden: dimmed rows, the Show all link under the filter box, and a note in the status bar.</figcaption>
+  ![The window with two branches hidden: in the branches panel their rows are dimmed and end in a closed eye, the line 2 branches hidden with its Show all link stands under the filter box, and the status bar reads 579 of 588 commits loaded and 2 branches hidden](../assets/screens/hide-and-solo.png)
+  <figcaption>Two branches hidden: dimmed rows with a closed eye, the Show all link under the filter box, and in the status bar the commits shown of the commits loaded (579 of 588) and the count of hidden branches.</figcaption>
 </figure>
 
 Any of these hides a local or remote branch:
@@ -16,13 +16,24 @@ Any of these hides a local or remote branch:
 - **The eye in the branches panel.** Move the pointer over a branch row: an eye appears at its
   right end. Click it. The eye on a remote's own row (such as `origin`) hides every branch of that
   remote at once.
-- **The right-click menu.** Right-click a branch row in the branches panel, or a branch label in
-  the graph (the full graph, or the labels column of the one-column graph beside a diff), and
-  choose **Hide**.
+- **The right-click menu of a branch.** Right-click a branch row in the branches panel, or a branch
+  label in the graph (the full graph, or the labels column of the one-column graph beside a diff),
+  and choose **Hide**.
+- **The right-click menu of a commit.** Right-click a commit's row in the graph and choose **Hide**
+  for one of the branches at that commit. [Right-click a commit](#right-click-a-commit) says how it
+  looks.
 - **The details panel.** When the selected commit has branch labels, the panel lists them as chips
   under the message. Each branch chip has two small icons: the eye hides the branch, the
   viewfinder solos it. Their tooltips say **Hide from the graph** and **Show only this branch**; on a
   hidden branch the eye's tooltip says **Show in the graph**.
+  When the selected commit has no branch (no label at all, or only tags), the row reads **No branch**,
+  followed by a dimmed eye and a dimmed viewfinder, after the chips if there are any. The tooltip says
+  **This commit has no branch**, and clicking the words or the icons does nothing.
+
+<figure markdown="span">
+  ![The details panel of a commit that no branch points at: under the message, the words No branch and then a dimmed eye and a dimmed viewfinder](../assets/screens/details-no-branch.png)
+  <figcaption>A commit with no branch: the row says No branch, the eye and the viewfinder are dimmed, and clicking them does nothing.</figcaption>
+</figure>
 
 ## Solo a branch
 
@@ -31,6 +42,55 @@ right-click menu of a branch, or click the viewfinder on its chip in the details
 
 Solo is a shortcut for hiding the others; it keeps no state of its own. A branch made after you
 soloed, by a fetch or in your terminal, is shown.
+
+## Right-click a commit
+
+You do not have to find the branch's own row or chip first. Right-click a commit's row in the graph
+(the full graph, or the one-column graph beside a diff) and a menu opens with **Hide** and **Solo**
+for the branches that point at that commit. Local branches and remote branches are both listed;
+tags, `HEAD` and stashes are not. The right-click does not change what is selected.
+
+<figure markdown="span">
+  ![The menu of a commit with two branches, opened over its row in the graph: Hide and Solo for fix/stale-badge-timezone, a line, Hide and Solo for origin/fix/stale-badge-timezone, a line, and Show all greyed out](../assets/screens/row-menu.png)
+  <figcaption>A commit with two branches: Hide and Solo for each, then Show all.</figcaption>
+</figure>
+
+The menu has one of three shapes:
+
+- **One to four branches.** A flat list: **Hide** and **Solo** for each branch, with the branch's
+  name in the line, such as **Hide origin/release/2.5**. A line separates one branch from the next. If
+  a branch is already hidden, its first line says **Show** instead of **Hide**.
+- **Five branches or more.** One line for each branch. A line opens a small menu beside it with
+  **Hide** and **Solo** for that branch.
+- **No branch.** The menu still opens, so that you can see why there is nothing to hide. **Hide** and
+  **Solo** are greyed out and a line says **This commit has no branch**.
+
+<figure markdown="span">
+  ![The menu of a commit with five branches: one line for each branch, each with an arrow at its right end, a long remote name cut in the middle, and beside the second line, release/2.5, a small menu with Hide and Solo](../assets/screens/row-menu-submenu.png)
+  <figcaption>A commit with five branches: one line for each, and its small menu beside it.</figcaption>
+</figure>
+
+<figure markdown="span">
+  ![The menu of a commit with no branch: Hide and Solo greyed out, the line This commit has no branch, a line, and Show all greyed out](../assets/screens/row-menu-no-branch.png)
+  <figcaption>A commit with no branch: nothing to hide, and the menu says so.</figcaption>
+</figure>
+
+In every shape the last line is **Show all**, set apart from the rest. It works only while a branch
+is hidden, and is greyed out otherwise. A branch name longer than 40 characters is cut in the middle
+in the menu, so that the menu stays narrow.
+
+To open the small menu of a line, rest the pointer on the line for a moment, click it, or press
+**Right** or **Enter**. **Left** or **Escape** closes the small menu; **Escape** pressed again closes
+the whole menu. The other keys are the same as in every menu ([Keyboard
+shortcuts](shortcuts.md#in-a-right-click-menu)).
+
+Some rows have no menu of this kind:
+
+- A right-click on a branch label opens that branch's own menu, as before. A right-click on a tag
+  label opens the commit's menu.
+- The **Uncommitted changes** row and the stash rows have no menu.
+- While the graph is being read again, a right-click opens nothing, because the branches are not
+  known yet.
 
 ## What stays in the graph
 
@@ -58,7 +118,10 @@ While at least one branch is hidden:
   row shows it when all of its branches are hidden.
 - A thin row under the **Filter** box says how many are hidden, such as **3 branches hidden**
   (or **1 branch hidden**), followed by **Show all**.
-- The status bar shows a closed eye and the same count.
+- The status bar shows a closed eye and the same count, and its commit count reads
+  **X of N commits loaded**: the commits the graph shows, of all that are loaded. With nothing
+  hidden it reads **N commits loaded**, as always. Hiding a branch whose commits another branch
+  still shows leaves the two numbers equal.
 - In the details panel, the chip of a hidden branch is dimmed and its eye is closed.
 
 ## Show the branches again

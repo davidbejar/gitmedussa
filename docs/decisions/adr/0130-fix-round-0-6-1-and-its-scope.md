@@ -8,7 +8,7 @@
 | Area | Release |
 | Applies from | Fix round 0.6.1 |
 
-This record gives the fix round of iteration 6 its version and lists what is in it. The decisions are the maintainer's; nothing of the round is built and no go to start it has been given.
+This record gives the fix round of iteration 6 its version and lists what is in it. The decisions are the maintainer's. The round was decided on 2026-12-21 and built after his go; see "As built".
 
 ## Context
 
@@ -37,11 +37,15 @@ The fix round of iteration 6 is **version 0.6.1**. Its scope:
 
 ## Consequences
 
-The workspace version in `Cargo.toml` is still 0.6.0. A release is made only on the maintainer's word for 0.6.1 ([ADR-0107](0107-release-by-pushing-a-version-tag.md)). Until then the two faults of item 3 stay listed as known issues in [Limits and known issues](../../guide/limits.md), now marked "to be fixed in 0.6.1".
+Until the round was built, the workspace version in `Cargo.toml` was still 0.6.0 (it is 0.6.1 now). A release is made only on the maintainer's word for 0.6.1 ([ADR-0107](0107-release-by-pushing-a-version-tag.md)). Until then the two faults of item 3 stay listed as known issues in [Limits and known issues](../../guide/limits.md), marked "to be fixed in 0.6.1" (they were removed when the round was built).
 
 ## As built
 
-Not started. The round has no go from the maintainer, no branch and no code. The product is at version 0.6.0. This record and the design records it links hold decisions only.
+The round was built on 2026-12-21 on the branch `iteration/6.1-fixes` and waits for the maintainer's merge; nothing is released. The workspace version is 0.6.1. Items 1 to 8 are built (packages P1 to P5; [DES-0157](../design/0157-right-click-menu-on-a-commit-row.md) to [DES-0160](../design/0160-status-bar-count-shown-of-total.md) have their "As built" notes), item 9 by package P6 ([ADR-0131](0131-benchmark-with-several-scroll-launches-and-the-median.md)), item 10 below, and the official benchmark of the round passed all three gates. Item 11 was not investigated, as decided. Item 12 was not touched. What each package was, who built and reviewed it, the benchmark and the open questions are in the outcome of [Fix round 0.6.1](../../project/iterations/fix-round-0-6-1.md).
+
+The "Consequences" above describe the state before the round; the two faults of item 3 are fixed and removed from the known issues in [Limits and known issues](../../guide/limits.md).
+
+**Item 10, the rig and the release-build test (package P7a, built and reviewed 2026-12-21).** The decision above gave the cause of the `narrow-edge` failure as "its events are sent at once" and left the release failure open; both statements were wrong or unknown, and the record is not rewritten. What was found: a real window hit-tests a pointer event against the last frame it drew, and draws only at the display's next tick, while the test platform draws at the end of every update. The commands before `narrow-edge` (`left off`, `file 0`, `scroll-row 0`) had changed the window without a frame, so the press landed on the old frame and clicked a row. The fix is in the example only: `narrow-edge` waits 250 ms before its first event and 100 ms after each, on the executor's clock, and every other command still runs in one turn. The release failure is explained: GPUI records `debug_selector` only in debug builds (`any(test, all(debug_assertions, feature = "test-support"))`), so `debug_bounds` is `None` in a release build and the scenes test timed out waiting for the rows. The window tests of `screenshot_scenes` are ignored in release builds, with that reason; they are run in the debug profile, as CI does.
 
 ## Related
 

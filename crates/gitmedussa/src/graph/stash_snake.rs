@@ -251,6 +251,36 @@ pub fn tiny_box(axis_x: f32, shape: &TinyShape, scale: f32) -> TinyBox {
     }
 }
 
+/// The air left between the head's outline and the edge of a tail band it is moved clear of.
+pub const TAIL_GAP: f32 = 1.;
+
+/// How far from the axis, towards the side the head leans to, the nearest point of the head's
+/// outline is: negative when the head crosses the axis.
+pub fn head_near(shape: &TinyShape) -> f32 {
+    let sign = if shape.side == Side::Right { 1. } else { -1. };
+    let inner = shape
+        .head
+        .fill
+        .iter()
+        .map(|&(x, _)| sign * x)
+        .fold(f32::MAX, f32::min);
+    inner - shape.head.stroke_w / 2.
+}
+
+/// How far the whole snake (body and head) moves away from the axis, so that the head's outline
+/// clears a band of the tail, `tail_w` wide and centred on the axis, by [`TAIL_GAP`]. Zero when it
+/// clears it already. A whole number of device pixels at `scale`, so that the box stays on the
+/// pixel grid.
+pub fn clearance(shape: &TinyShape, tail_w: f32, scale: f32) -> f32 {
+    let needed = tail_w / 2. + TAIL_GAP - head_near(shape);
+    if needed <= 0. {
+        0.
+    } else {
+        // The small subtraction keeps a need that is a whole pixel from taking one more.
+        (needed * scale - 1e-3).ceil() / scale
+    }
+}
+
 thread_local! {
     static SHAPES: RefCell<Option<(u32, [Rc<TinyShape>; 2])>> = const { RefCell::new(None) };
 }
@@ -403,6 +433,79 @@ mod tests {
         );
         // Edges of the stash's own lane are ignored.
         assert_eq!(turn(1, &[edge(1, 1), edge(3, 3)], 0), Side::Left);
+    }
+
+    // ---- clearing the tail of the uncommitted row
+
+    /// The widest and the narrowest the tail is (`tail::TAIL_W` and `tail::END_W`).
+    const TAIL_WIDTHS: [f32; 4] = [7.2, 5., 3., 2.2];
+
+    #[test]
+    fn a_head_beside_the_axis_reaches_in_over_a_wide_tail_band() {
+        for scale in SCALES {
+            for side in SIDES {
+                let s = build_tiny(scale, side);
+                let near = head_near(&s);
+                assert!(near > 0. && near < 7.2 / 2., "{scale} {side:?}: {near}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_snake_is_moved_so_that_its_head_clears_every_width_of_the_tail() {
+        for scale in SCALES {
+            for side in SIDES {
+                let s = build_tiny(scale, side);
+                for tail_w in TAIL_WIDTHS {
+                    let moved = clearance(&s, tail_w, scale);
+                    let gap = head_near(&s) + moved - tail_w / 2.;
+                    assert!(
+                        gap >= TAIL_GAP - 1e-3,
+                        "{scale} {side:?} tail {tail_w}: gap {gap}"
+                    );
+                    // Not further than it must be, to a device pixel.
+                    assert!(
+                        gap < TAIL_GAP + 1. / scale + 1e-3,
+                        "{scale} {side:?} tail {tail_w}: gap {gap}"
+                    );
+                    assert!(whole(moved, scale), "{scale} {tail_w}: {moved}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_head_that_already_clears_the_tail_is_not_moved() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            assert_eq!(clearance(&s, 0., scale), 0.);
+            assert_eq!(clearance(&s, 2. * (head_near(&s) - TAIL_GAP), scale), 0.);
+        }
+    }
+
+    #[test]
+    fn a_wider_tail_moves_the_snake_further_never_less() {
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            let moves: Vec<f32> = TAIL_WIDTHS
+                .iter()
+                .map(|w| clearance(&s, *w, scale))
+                .collect();
+            assert!(moves.windows(2).all(|w| w[0] >= w[1]), "{moves:?}");
+        }
+    }
+
+    #[test]
+    fn even_moved_clear_of_the_widest_tail_the_snake_stays_inside_the_strip() {
+        // From the axis the 44-point strip has 22 points to its right edge: the strip's own
+        // 21-point line position plus the half of the line.
+        for scale in SCALES {
+            let s = build_tiny(scale, Side::Right);
+            let moved = clearance(&s, 7.2, scale);
+            let place = tiny_box(0., &s, scale);
+            let right = place.rect.x + place.rect.w + moved;
+            assert!(right <= 22., "{scale}: reaches {right}");
+        }
     }
 
     // ---- the shape

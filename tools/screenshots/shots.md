@@ -1,6 +1,6 @@
 # The documentation's pictures: the shot list and how they are made
 
-Twenty-two stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa 0.6.0 window on the invented demo repository
+Twenty-six stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa 0.6.1 window on the invented demo repository
 `aurora-station` ([tools/demo-repo](../demo-repo/README.md)). Mac pictures only. Every picture has
 the start of the status-bar path covered by a black box. The final files go to
 `docs/assets/screens/<name>.png` (stills) and `docs/assets/screens/<name>.webp` and `.gif`
@@ -11,7 +11,7 @@ the start of the status-bar path covered by a black box. The final files go to
 1. **The window.** `crates/gitmedussa/examples/screenshot-scenes` opens the real main window: the
    library `gitmedussa` of 0.6.0 with the same loader, workers and watcher as the application, started
    the way `gitmedussa::run` starts them. It also reads one command per line from its standard input
-   (`row 3`, `commit <id>`, `file 0`, `finder`, `type mode`, `left off`, `scroll 300`, `pick 3 9`, `hide feature/a feature/b`, `narrow-edge 300` ...; the full
+   (`row 3`, `commit <id>`, `file 0`, `finder`, `type mesh`, `left off`, `scroll 300`, `pick 3 9`, `hide feature/a feature/b`, `narrow-edge 300` ...; the full
    list is the table at the top of `examples/screenshot-scenes/scenes.rs`) and does what a person
    would do, through the application's public API and GPUI's own in-window events. It never moves the
    real pointer and needs no Accessibility permission. It refuses to start unless
@@ -45,7 +45,7 @@ the start of the status-bar path covered by a black box. The final files go to
    box: the tool refuses), the crop. A crop is taken from the redacted picture.
 
 **The finder rule (in code).** The finder lists open tabs and recent folders with their full path
-(`Open tab · path`). The shot types the query `mode`, which no repository name can match (none of
+(`Open tab · path`). The shot types the query `mesh`, which no repository name can match (none of
 `aurora-station`, `aurora-dashboard`, `aurora-gateway` has an `m`; a test checks it is not even a fuzzy
 subsequence), and it adds a hard rule: the example's `state` command now reports `finder_repos`, the number of
 rows in the finder's REPOSITORIES group (the group whose rows show those paths; read through the finder view's
@@ -118,8 +118,8 @@ The example is the same window code; it is a separate executable that no install
 only with `--example`). Build it from the tree of the version being documented with the build commit set to that tree's short
 commit, so that the About card (a spare shot, never published) reads "Version 0.6.0 (<commit>)": `build.rs` bakes the environment
 variable `GITMEDUSSA_COMMIT` into the card as a short hash, and on a documentation branch the real HEAD is a different
-commit, so without the variable the card would show the commit of the documentation branch. For 0.6.0 the pictures are
-made on the branch that holds all of the iteration's code (`it6/p11-pictures`, cut from `it6/p11-guide`):
+commit, so without the variable the card would show the commit of the documentation branch. For 0.6.0 the pictures were
+made on the branch that holds all of the iteration's code (`it6/p11-pictures`, cut from `it6/p11-guide`); for 0.6.1 they are made on `it61/p7b-guide-pictures`, cut from the iteration branch, the same way (the old binary has the `narrow-edge` fault):
 
 ```sh
 GITMEDUSSA_COMMIT=$(git rev-parse --short=8 HEAD) cargo build --release -p gitmedussa --example screenshot-scenes   # through the build slot wrapper
@@ -140,8 +140,8 @@ python3 tools/demo-repo/make-demo-repo.py <work>/aurora-station
 ## The shot list
 
 Window sizes are in points (the display is 2x). "Rig" is the example; the commands are in order.
-`{merge}`, `{multi}`, `{labelled}`, `{diffc}`, `{head}`, `{stash_parent}` are commit ids the tool finds in the
-demo repository by property (the newest merge, the commit with the most changed files on `main`, a commit with branch labels and several changed files, a commit
+`{merge}`, `{multi}`, `{labelled}`, `{diffc}`, `{head}`, `{stash_parent}`, `{two}`, `{nobranch}` (and `{five}` in the copy of the repository made for `row-menu-submenu`) are commit ids the tool finds in the
+demo repository by property (the newest merge, the commit with the most changed files on `main`, a commit with exactly two branches, an ordinary commit with no branch, a commit with branch labels and several changed files, a commit
 with a real code hunk, `HEAD`, the commit the newest stash was made on), so a change of the generator
 does not break a shot. `{diffc}` is `capture.find_hunk_commit`: one C, Python or JavaScript file changed by
 10 to 30 lines, at least 3 added and 2 removed, at least six of them real code (not constants), the most
@@ -159,14 +159,18 @@ balanced one; the generator makes about 20 such commits and a test checks the pi
 | `uncommitted` | 1280 x 800 | `scroll-row 0`, `wip`. The uncommitted row selected: staged, unstaged and untracked lists. | User guide, uncommitted changes |
 | `stash-row` | 1280 x 800 | `scroll-row 0`, `row 0`: the newest stash ("On main") selected, with its lane running down to the `main` commit it was made on, both in view. | User guide, stashes |
 | `compare` | 1280 x 800 | `scroll-row 0`, `pick 3 9`: row 3 selected as a click does, row 9 Cmd-clicked (Ctrl on Windows) at the point where the window draws it (`LIST_TOP`, `ROW_H`, `ROW_CLICK_X` in `scenes.rs`, checked against the drawn rows by a test). Saved after `state` says `picked=2`. Both rows washed; the details panel reads "Comparing 2 commits" with the two ends and the files. | README, compare two commits; user guide, the graph |
-| `hide-and-solo` | 1280 x 800 | `scroll-row 0`, `hide docs/protocol-v3 chore/ci-cache` (what the eye of the branches panel does). Saved after `state` says `hidden=2`. Dimmed rows with the closed eye in the left panel, the "2 branches hidden · Show all" row under the filter box, the note in the status bar. The two names are `HIDDEN_BRANCHES` in `capture.py`: two local-only branches whose hiding removes 9 commits, 4 of them in the top 40 rows (the `feature/*` branches have remote twins that keep their commits in the graph). | README, show only the branches you need; user guide, hide and solo |
-| `one-column-labels` | 1280 x 800 | `left off`, `commit {diffc}`, `file 0`, `scroll-row 0`, then the drag of the edge as pointer commands with a pause before each event (`capture.narrow_edge_commands`: move to (68, 198), press, move held to the middle, move held to (328, 198), release): a diff open beside the one-column graph, its edge dragged out so that the labels column shows the chips. The rig's one-line `narrow-edge 300` sends the five events at once; on the real window that missed the edge and clicked a row (it passes on the test platform, which draws between events), so the tool paces the events itself. Saved after `state` says `narrow=true`. | User guide, the graph |
+| `hide-and-solo` | 1280 x 800 | `scroll -100000`, `hide docs/protocol-v3 chore/ci-cache` (what the eye of the branches panel does). Saved after `state` says `hidden=2`. Dimmed rows with the closed eye in the left panel, the "2 branches hidden · Show all" row under the filter box, the note in the status bar. The two names are `HIDDEN_BRANCHES` in `capture.py`: two local-only branches whose hiding removes 9 commits, 4 of them in the top 40 rows (the `feature/*` branches have remote twins that keep their commits in the graph). | README, show only the branches you need; user guide, hide and solo |
+| `one-column-labels` | 1280 x 800 | `left off`, `commit {diffc}`, `file 0`, `scroll -100000`, `narrow-edge 300`: a diff open beside the one-column graph, its edge dragged out so that the labels column shows the chips. `narrow-edge` is the one command of the rig that takes time (about 0.75 s): it waits 250 ms before its first pointer event and 100 ms after each of the five, so that the window has drawn what the commands before it changed (a real window hit-tests a pointer event against the last frame it drew, and draws only at the display's next tick; the test platform draws at the end of every update, so there the old one-turn command passed). Before 0.6.1 it sent the five events at once and, run right after `scroll-row 0`, pressed on a row of the old frame; `capture.py` paced the drag itself with pointer commands (`narrow_edge_commands`, removed). Saved after `state` says `narrow=true` and `diff=true` (a press that missed the edge and hit a row closes the diff). | User guide, the graph |
 | `search` | 1280 x 800 | `search wind`, `search-step 2`: the second match is current (the counter reads "2 of 145", not "0 of 145": no match is current until a step, which is the application's behaviour), its row marked, the other matches lit. The step selects the commit, so its details open on the right. | User guide, search |
-| `finder` | 1280 x 800 | `commit {merge}`, `finder`, `type mode`. Branches (for example `feature/dark-mode`), files and commands that match. Saved only if `state` reports `finder_repos=0` (the finder rule above). | User guide, the finder |
+| `finder` | 1280 x 800 | `commit {merge}`, `finder`, `type mesh` (0.6.0 typed `mode`, which finds no stash). The branch `feature/lora-mesh` under BRANCHES and the stash "WIP: mesh neighbour table" under STASHES (0.6.1 lists stashes in a group of their own), and the files and commands that match. Saved only if `state` reports `finder_repos=0` (the finder rule above). | User guide, the finder |
 | `history-blame` | 1280 x 800 | `history {head} firmware/src/sampling.c blame`, then a wait for `blame=Done`. The File side with blame (a long block pinned at the top of the gutter), the two Detect switches (moved and copied lines), and the list of commits on the left. No "Renamed from" row shows in the picture. | README features; user guide, file history and blame |
 | `blame-gutter` | crop of 1280 x 800 | The same state, cropped to the blame gutter (author, age, commit, colour bar, line numbers). The rectangle `BLAME_GUTTER_CROP` is (514, 250, 1000, 677) points, read off the 0.6.0 captures (the gutter's left edge, so that the avatars show, and a bottom edge between the third and fourth colour band: cyan, cyan, blue); correct it with `--crop blame-gutter=L,T,R,B`. The redaction is done on the whole picture first. | README close-up; user guide, blame |
 | `graph-lanes-crop` | derived | **Derived still, no capture:** `capture.py derive --out <folder>` crops `graph-lanes.png` to `GRAPH_LANES_CROP` (32, 133, 932, 778 points): the graph and the commit messages, above the status bar, with no side strips, no toolbar and no Author column (at 1036 the crop cut the author names mid-letter); the edges fall between two rows. About 1800 px wide at 2x. | README, the graph |
 | `context-menu` | 1280 x 800 | `commit {multi}`, a right button down and up at a point over the first changed file (a guess: 80 points in from the left edge of the right panel, 330 points down). It has to be corrected by looking at the first picture (`--menu-at X,Y`). The menu: File history, File blame, Copy file path. | User guide, the right-click menu |
+| `row-menu` | 1280 x 800 | `commit {two}`, `@scroll-to-selected`, `wait 0.6`, `@right-click-selected`. `{two}` is the newest commit of the top 40 that carries exactly two branches (a local branch and its remote twin). The menu is the flat shape: Hide and Solo for each branch, then Show all greyed out. The three `@` steps are run by `capture.run_setup_command`: `@scroll-to-selected` reads `selected_row` from `state` and sends `scroll-row N-3`; `@right-click-selected` reads `message_x` and `row_y` from `state` (the rig reports where the window draws the selected row; `message_x` is in the message column, because a right-click on a label chip, which `row_x` hits, opens that branch's own menu) and sends `mouse move`, `mouse down ... right` and `mouse up ... right` there. The wait after the scroll lets the window draw the new layout before a raw pointer event (a real window hit-tests against the last frame it drew). Saved after `state` says `menu=true` and `menu_items` is the flat shape (Hide and Solo named for each of two branches, then Show all). | User guide, hide and solo |
+| `row-menu-submenu` | 1280 x 800 | The same steps on `{five}`, in a COPY of the demo repository (`variant five-branches`: the copy has the same folder name, the demo repository is not changed): a commit near the top that carries five branches, among them a remote branch with a name over 40 characters, which the menu cuts in the middle. Then `@hover-menu-line 1` rests the pointer on the second line and a wait of 0.6 s opens its submenu (it opens when the pointer rests for 200 ms). The offsets `MENU_FIRST_LINE` and `MENU_LINE_H` are worked out from `overlay/menu_view.rs` (28-point lines, 5 points of padding), not yet checked on a capture; the rig's `state` says whether the submenu opened (`menu_submenu=1`), and the shot is saved only if it did. | User guide, hide and solo |
+| `row-menu-no-branch` | 1280 x 800 | The same steps on `{nobranch}`, the newest ordinary commit of the top 40 that no branch, tag or `HEAD` points at: Hide and Solo greyed out, "This commit has no branch", Show all greyed out. | User guide, hide and solo |
+| `details-no-branch` | 1280 x 800 | `commit {nobranch}`, setting `details.layout = tree`: the details panel with the dimmed eye and viewfinder where the label chips would be. The tooltip is not shown (the pointer rule). | User guide, hide and solo |
 | `panels-collapsed` | 1280 x 800 | `commit {merge}`, `left off`, `right off`: both panels reduced to the Branches and Details strips. | User guide, the panels |
 | `left-panel` | 1280 x 800 | `commit {merge}`, a click on the filter box at `FILTER_POINT` (90, 125), the middle of the box as the window draws it at the 0.6.0 defaults, `type feat`. The refs filtered. | User guide, the left panel |
 | `command-palette` | 1280 x 800 | `commands`: the runnable commands and the greyed-out write commands. | User guide, the command palette |
@@ -200,7 +204,7 @@ not step and is not planned.
 - Calibration, about 10 to 15 minutes: one launch of `overview` and `context-menu`, looking at the pictures,
   fixing the measurement (is the box right?), the right-click point, the finder redactions and the speed of a
   captured frame.
-- The run: twenty-two stills at 10 to 20 s each (a launch, the load, the settle, the capture, the quit): 4 to 7
+- The run: twenty-six stills at 10 to 20 s each (a launch, the load, the settle, the capture, the quit): 4 to 7
   minutes. Three animations at 75 to 85 captured frames each: 1 to 2 minutes each, if a frame takes under a
   second. The GIF and WebP fitting takes some seconds each, with no window open.
 - Estimate: 25 to 35 minutes with the window appearing and disappearing a few dozen times; plan for 50.
@@ -214,6 +218,7 @@ under every one of them (the first run for 0.6.0 could not start for that reason
 outside the rectangle, with at least 4 points of margin, on any side: beside the window (left of its left edge or right of its right
 edge, whatever the height), above or below it, or on another display. On 2026-12-16 the pointer was parked at (158, 982), left of
 both windows, and every picture was made.
+On 2026-12-21, on the same 1512 x 982 display, the windows were measured by `shotlib.window_bounds` as x 116 to 1396, y 78 to 910 for the 1280 wide window and x 106 to 1406, y 39 to 951 for the hero: the pointer must be left of x 102, right of x 1410 or below y 955 (a pointer resting in the middle of the display, as it did that day, makes the tool wait 30 s and fail the picture, as it must).
 
 What the maintainer must not do meanwhile: keep the pointer OFF the application window (the pointer rule
 above: a tab's tooltip would show a full path outside the box; the tool waits up to 30 s for it to leave and then
@@ -232,7 +237,7 @@ now the defaults in `capture.py`; none needs an option.
 | Value | Setting |
 |---|---|
 | Hero window | 1300 x 880 points (a centred 1440 wide window covered the pointer's resting place; the rig never moves the pointer, so a window that clears it was used). `--hero-size W,H` changes it. |
-| `context-menu` | right click at window point (60, 577) from the right panel's left edge (`RIGHT_CLICK_OFFSET`), the first file row; the pointer then waits 300 points higher (`MENU_ITEM_OFFSET`) so that no file row shows its hover text over the menu. `--menu-at X,Y` overrides. |
+| `context-menu` | right click at window point (60, 611) from the right panel's left edge (`RIGHT_CLICK_OFFSET`), the first file row; the pointer then waits 300 points higher (`MENU_ITEM_OFFSET`) so that no file row shows its hover text over the menu. `--menu-at X,Y` overrides. |
 | `blame-gutter` crop | (514, 250, 1000, 677) points of the window image (`BLAME_GUTTER_CROP`) |
 | `tab-bar` crop | (0, 0, 560, 76) points (`TAB_BAR_CROP`) |
 | `overview-callouts` | (1, 600, 55), (2, 905, 103), (3, 150, 250), (4, 700, 395), (5, 1285, 340), (6, 962, 899) |

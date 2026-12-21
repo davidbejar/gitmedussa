@@ -397,10 +397,17 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   Give the panel `.occlude()` so clicks do not fall through to rows. Proof:
   `gpui:src/elements/deferred.rs#pub fn with_priority`, `gpui:src/elements/anchored.rs#pub fn snap_to_window_with_margin`,
   `probe:src/app.rs#fn menu_panel`.
-- **M3. Close a menu with a full-window transparent backdrop (`deferred(div().absolute().size_full()
-  .occlude().on_mouse_down(..))`, lower priority than the menu), Escape, or a choice.**
-  `on_mouse_down_out` cannot do it when a submenu sits outside the parent's bounds. Proof:
-  `probe:src/app.rs#fn render_backdrop`, `probe:NOTES.md#APIs that did not behave as I assumed`.
+- **M3. Close a menu on a press outside it, Escape, or a choice.** Two ways work. The probe used a
+  full-window transparent backdrop (`deferred(div().absolute().size_full().occlude().on_mouse_down(..))`,
+  lower priority than the menu). The product's menu uses `on_mouse_down_out` on its panel, which
+  hears the press in the capture phase, so it can stop the press or pass it on (a right press
+  outside is passed on, to open the menu where it landed). `on_mouse_down_out` alone counts a
+  press on a submenu as outside, because the submenu lies outside the panel's bounds: the product
+  records the submenu's bounds each frame (a `canvas` inside it) and ignores a press inside them.
+  Proof: `probe:src/app.rs#fn render_backdrop`, `probe:NOTES.md#APIs that did not behave as I assumed`,
+  `gpui:src/elements/div.rs#pub fn on_mouse_down_out(`,
+  `repo:crates/gitmedussa/src/overlay/menu_view.rs#The submenu is`. Tested:
+  `repo:crates/gitmedussa/tests/context_submenu.rs#a_click_on_a_submenu_item_chooses_it_and_nothing_else_happens`.
 - **M4. Drag and drop is typed:** `.on_drag(payload, |payload, offset, window, cx| cx.new(|_| Ghost{..}))`
   on the source (the closure returns the view drawn under the pointer; `gpui::EmptyView` for none),
   `.drag_over::<Payload>(|style, payload, window, cx| style..)` for the hover look, and
@@ -463,7 +470,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
      root node of the dispatch tree, which is the root view's own element: no `div`'s `on_action`
      is on that path, so no window key works. `MainView::render` gives the keyboard back to its
      own handle when nothing has it. Proof: `gpui:src/window.rs#fn focus_node_id_in_rendered_frame`.
-  `on_mouse_down_out` is not needed (M3's reason stands for menus with submenus). Our code:
+  `on_mouse_down_out` is not needed here (the layer's own press is the click outside). Our code:
   `repo:crates/gitmedussa/src/overlay/mod.rs#pub struct Layer`, `repo:crates/gitmedussa/src/overlay/mod.rs#pub fn keep_focus`,
   `repo:crates/gitmedussa/src/main_window/finder_slot.rs#fn finder_layer`. Proof:
   `gpui:src/window.rs#hitbox.should_handle_scroll() == false`, `gpui:src/window.rs#if hitbox.behavior == HitboxBehavior::BlockMouse {`,
@@ -643,7 +650,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 | wrap `cx.listener(..)` in a helper closure | lifetime errors | R3 |
 | `flex_shrink()` / assuming Tailwind names | compile error, `flex_shrink(f32)` | R7 |
 | `on_scroll_wheel` | deprecated | M8 |
-| `on_mouse_down_out` to close a menu with a submenu | submenu click counts as outside | M3 |
+| `on_mouse_down_out` alone to close a menu with a submenu | submenu click counts as outside | ignore presses inside the submenu's recorded bounds, or a backdrop (M3) |
 | call `window.window_handle()` with `raw_window_handle` imported | ambiguous method | W6 |
 | hold `&self.rows` while building elements, or read bench state while mutating it | borrow checker | fill a buffer first, then read it (L4) |
 | hover handler written for top-level entries reused on submenu entries | click fell through to the backdrop (found by a test) | separate flag per level; test it |

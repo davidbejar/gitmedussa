@@ -7,9 +7,11 @@
 //! [`TextCache::clear`] when refs are set again.
 
 use super::columns::label_width;
+use super::cut::{chars_fitting, cut_in_the_middle};
 use super::text::{author_label, avatar_color, initials, relative_date};
 use gitmedussa_core::{CommitView, GitRef, RefKind, RowIndex};
 use gpui::SharedString;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -24,6 +26,55 @@ pub struct LabelText {
     pub checked_out: bool,
     /// The width its chip takes, estimated when the label was made.
     pub width: f32,
+    /// How many characters `name` has, counted once.
+    chars: usize,
+    /// The last cut of `name` that [`LabelText::shown`] made.
+    cut: CutMemo,
+}
+
+/// The name cut for one budget of characters, kept so that a chip drawn again at the same width
+/// builds nothing. Two memos are always equal: it is no part of what a label is.
+#[derive(Clone, Debug, Default)]
+struct CutMemo(RefCell<Option<(usize, SharedString)>>);
+
+impl PartialEq for CutMemo {
+    fn eq(&self, _: &CutMemo) -> bool {
+        true
+    }
+}
+
+impl LabelText {
+    /// Whether the chip is drawn filled and in bold: the checked-out branch and `HEAD`.
+    pub fn is_filled(&self) -> bool {
+        self.checked_out || self.kind == RefKind::Head
+    }
+
+    /// The number of characters the last cut was made for, if one was made.
+    #[cfg(test)]
+    pub(crate) fn cut_budget(&self) -> Option<usize> {
+        self.cut.0.borrow().as_ref().map(|(budget, _)| *budget)
+    }
+
+    /// The text a chip `chip_width` wide draws: the whole name when it fits, else the name cut in
+    /// the middle (DES-0159). The width is only estimated (no text is shaped, see
+    /// [`chars_fitting`]). A name that fits is the name itself; a cut one is built once for each
+    /// number of characters the chip has room for and then handed out again, so a frame drawn
+    /// again at the same width builds nothing.
+    pub fn shown(&self, chip_width: f32) -> SharedString {
+        let budget = chars_fitting(chip_width, self.is_filled());
+        if self.chars <= budget {
+            return self.name.clone();
+        }
+        let mut memo = self.cut.0.borrow_mut();
+        match &*memo {
+            Some((made_for, text)) if *made_for == budget => text.clone(),
+            _ => {
+                let text = SharedString::from(cut_in_the_middle(&self.name, budget).into_owned());
+                *memo = Some((budget, text.clone()));
+                text
+            }
+        }
+    }
 }
 
 /// The text of one commit row.
@@ -72,7 +123,12 @@ impl RowText {
                 name: SharedString::from(label.name.clone()),
                 kind: label.kind,
                 checked_out: label.is_checked_out,
-                width: label_width(&label.name),
+                width: label_width(
+                    &label.name,
+                    label.is_checked_out || label.kind == RefKind::Head,
+                ),
+                chars: label.name.chars().count(),
+                cut: CutMemo::default(),
             })
             .collect();
         let author = author_label(commit.author_name, commit.author_email);
@@ -154,6 +210,7 @@ impl TextCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::columns::label_width;
     use gitmedussa_core::ObjectId;
 
     const NOW: i64 = 1_800_000_000;
@@ -266,8 +323,93 @@ mod tests {
         assert_eq!(&*text.labels[1].name, "feature/x");
         assert_eq!(text.labels[1].kind, RefKind::LocalBranch);
         assert_eq!(text.label_widths.len(), 2);
-        assert_eq!(text.label_widths[0], label_width("main"));
-        assert_eq!(text.labels[1].width, label_width("feature/x"));
+        // "main" is the checked-out branch: a bold chip, sized for wider letters.
+        assert_eq!(text.label_widths[0], label_width("main", true));
+        assert!(text.label_widths[0] > label_width("main", false));
+        assert_eq!(text.labels[1].width, label_width("feature/x", false));
+    }
+
+    fn long_label() -> LabelText {
+        let text = RowText::build(
+            &commit(&[], "x"),
+            &[branch("origin/feature/selection-hide-solo", false)],
+            NOW,
+        );
+        text.labels[0].clone()
+    }
+
+    #[test]
+    fn a_label_that_fits_its_chip_shows_its_name_itself() {
+        let label = long_label();
+        let shown = label.shown(label.width + 200.);
+        assert_eq!(&*shown, "origin/feature/selection-hide-solo");
+        assert!(std::ptr::eq(shown.as_ptr(), label.name.as_ptr()), "no copy");
+        let main = RowText::build(&commit(&[], "x"), &[branch("main", true)], NOW);
+        let main = &main.labels[0];
+        assert_eq!(&*main.shown(main.width), "main");
+    }
+
+    #[test]
+    fn a_label_too_wide_for_its_chip_is_cut_in_the_middle_and_keeps_its_full_name() {
+        let label = long_label();
+        // Room for 17 characters.
+        let shown = label.shown(17. * 6.4 + 18.);
+        assert_eq!(&*shown, "origin/…hide-solo");
+        assert_eq!(&*label.name, "origin/feature/selection-hide-solo");
+        assert_eq!(label.chars, 34);
+    }
+
+    #[test]
+    fn a_cut_is_built_once_for_a_budget_and_handed_out_again() {
+        // A cut longer than 23 bytes lives on the heap (a shorter one is stored inline), so the
+        // same address proves that the second draw built nothing.
+        let name = "origin/feature/a-really-long-selection-hide-solo-name";
+        let text = RowText::build(&commit(&[], "x"), &[branch(name, false)], NOW);
+        let label = &text.labels[0];
+        let width = 30. * 6.4 + 18.;
+        let first = label.shown(width);
+        assert_eq!(first.chars().count(), 30);
+        let again = label.shown(width);
+        assert!(std::ptr::eq(first.as_ptr(), again.as_ptr()), "same text");
+        // A width a few points off that leaves the same room is the same cut.
+        let near = label.shown(width + 2.);
+        assert!(std::ptr::eq(first.as_ptr(), near.as_ptr()));
+        // A width with another room is another cut, and the memo follows it.
+        let wider = label.shown(32. * 6.4 + 18.);
+        assert_eq!(wider.chars().count(), 32);
+        assert_eq!(&*label.shown(width), &*first);
+    }
+
+    #[test]
+    fn the_chip_of_the_checked_out_branch_is_bold_and_is_cut_for_wider_letters() {
+        let name = "origin/feature/selection-hide-solo";
+        let plain = RowText::build(&commit(&[], "x"), &[branch(name, false)], NOW);
+        let current = RowText::build(&commit(&[], "x"), &[branch(name, true)], NOW);
+        let head = RowText::build(
+            &commit(&[], "x"),
+            &[GitRef {
+                kind: RefKind::Head,
+                name: "HEAD".into(),
+                target: id(0xab),
+                is_checked_out: false,
+            }],
+            NOW,
+        );
+        assert!(!plain.labels[0].is_filled());
+        assert!(current.labels[0].is_filled());
+        assert!(head.labels[0].is_filled());
+        // The same chip width: a bold chip shows fewer characters, but still start and ending.
+        let (a, b) = (plain.labels[0].shown(168.), current.labels[0].shown(168.));
+        assert_eq!(a.chars().count(), 23);
+        assert_eq!(b.chars().count(), 20);
+        assert!(b.starts_with("origin/…") && b.ends_with("hide-solo"), "{b}");
+    }
+
+    #[test]
+    fn two_labels_are_equal_whatever_each_has_cut() {
+        let (a, b) = (long_label(), long_label());
+        a.shown(100.);
+        assert_eq!(a, b);
     }
 
     #[test]
