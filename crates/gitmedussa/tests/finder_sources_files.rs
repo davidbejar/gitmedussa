@@ -125,7 +125,7 @@ fn the_refs() -> Vec<GitRef> {
 }
 
 #[gpui::test]
-fn the_branches_group_lists_branches_tags_and_stashes_of_the_repository_shown(
+fn the_finder_lists_branches_and_tags_and_the_stashes_in_their_own_group_of_the_repository_shown(
     cx: &mut TestAppContext,
 ) {
     let (rig, cx) = start(cx, with_stash(the_refs()));
@@ -142,7 +142,9 @@ fn the_branches_group_lists_branches_tags_and_stashes_of_the_repository_shown(
     }
     assert!(!all.iter().any(|l| l == "origin/HEAD"));
     let groups = groups(&rig, cx);
-    assert_eq!(groups[0], ("BRANCHES".to_string(), 5), "{groups:?}");
+    // The stash has a group of its own, right after the branches and before the commands.
+    assert_eq!(groups[0], ("BRANCHES".to_string(), 4), "{groups:?}");
+    assert_eq!(groups[1], ("STASHES".to_string(), 1), "{groups:?}");
 }
 
 #[gpui::test]

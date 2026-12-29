@@ -15,6 +15,7 @@ use super::FileLayout;
 use super::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::copy_button::copy_button;
+use crate::shell::dimmed;
 use crate::shell::file_list;
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
@@ -87,7 +88,7 @@ impl CommitDetailsPanel {
                     .overflow_y_scroll()
                     .child(author_row(shown, header))
                     .child(message_card(shown, derived))
-                    .children(self.labels_row(cx))
+                    .child(self.labels_row(cx))
                     .child(self.grid(shown, header, cx)),
             )
             .child(counts_bar(&derived.counts))
@@ -179,12 +180,15 @@ impl CommitDetailsPanel {
 
     /// The row of the commit's labels under the message: a chip for each branch and tag. A
     /// branch chip has a hide and a solo icon; a hidden one is dimmed and shows the closed eye.
-    /// `None` for a commit with no labels. The row wraps.
-    fn labels_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.labels().is_empty() {
-            return None;
-        }
-        let chips: Vec<AnyElement> = self
+    /// A commit with no branch label (none at all, or tags only) gets a dimmed eye and viewfinder
+    /// after the chips instead, with the tooltip `NO_BRANCH_TIP` and no action (DES-0158). The row
+    /// wraps.
+    fn labels_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let has_branch = self
+            .labels()
+            .iter()
+            .any(|(label, _)| matches!(label.kind, RefKind::LocalBranch | RefKind::RemoteBranch));
+        let mut chips: Vec<AnyElement> = self
             .labels()
             .iter()
             .enumerate()
@@ -253,18 +257,19 @@ impl CommitDetailsPanel {
                     .into_any_element()
             })
             .collect();
-        Some(
-            div()
-                .debug_selector(|| "details-labels".into())
-                .flex()
-                .flex_wrap()
-                .flex_none()
-                .gap(px(6.))
-                .mx(px(PAD))
-                .mt(px(10.))
-                .children(chips)
-                .into_any_element(),
-        )
+        if !has_branch {
+            chips.push(no_branch_icons());
+        }
+        div()
+            .debug_selector(|| "details-labels".into())
+            .flex()
+            .flex_wrap()
+            .flex_none()
+            .gap(px(6.))
+            .mx(px(PAD))
+            .mt(px(10.))
+            .children(chips)
+            .into_any_element()
     }
 
     /// The mockup's grid of labelled values: id, parents, author, date.
@@ -848,7 +853,65 @@ fn message_card(shown: &Shown, derived: &Derived) -> impl IntoElement {
         }))
 }
 
-/// One labelled row of the grid: the label right-aligned in 64 pixels, then the value.
+/// The words that open the row of a commit with no branch (DES-0158, decision of 2026-12-21).
+pub(super) const NO_BRANCH_TEXT: &str = "No branch";
+
+/// What the words and the dimmed icons of a commit with no branch say.
+pub(super) const NO_BRANCH_TIP: &str = "This commit has no branch";
+
+/// The words "No branch" in muted text at the row's left edge (no box: a statement, not a
+/// label), then the eye and the viewfinder of a commit that no branch reaches: the disabled Hide
+/// and Solo controls. The words never wrap and have the tooltip too. The icons have the size of
+/// a chip's icons and the space a chip puts between them (4 points; the same 4 separate the words
+/// from the eye), in a row of the chip's height, so they sit where a chip's icons would. They are
+/// dimmed as every disabled control of the product is ([`dimmed`], `theme::DISABLED_OPACITY`),
+/// and have a tooltip, no click handler, no hover and no pointer, so they do nothing. The size,
+/// the spacing and the place are tested; the dimming is painting that no test sees.
+fn no_branch_icons() -> AnyElement {
+    let one = |id: &'static str, which: Icon| {
+        dimmed(
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(18.)),
+        )
+        .tooltip(text_tip(NO_BRANCH_TIP.into()))
+        .child(icon(which, 13., 1.8, theme::muted()))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .h(px(24.))
+        .child(
+            div()
+                .id("details-no-branch-text")
+                .debug_selector(|| "details-no-branch-text".into())
+                .flex_none()
+                .whitespace_nowrap()
+                .text_size(px(11.5))
+                .text_color(theme::muted())
+                .tooltip(text_tip(NO_BRANCH_TIP.into()))
+                .child(NO_BRANCH_TEXT),
+        )
+        .child(one("details-no-branch-hide", Icon::Eye))
+        .child(one("details-no-branch-solo", Icon::Solo))
+        .into_any_element()
+}
+
+/// The least width of the grid's label column. "Co-authors" is the longest label: it measures 72
+/// pixels on the Mac, more than the 64 the column had, so it broke after "Co-". The column keeps
+/// a margin over that (other fonts differ), so every value starts at the same x; it
+/// never wraps, and a label wider still pushes its own value, not the others.
+const LABEL_MIN_W: f32 = 76.;
+
+/// One labelled row of the grid: the label right-aligned in at least `LABEL_MIN_W` pixels, on one
+/// line, then the value.
 fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
     div()
         .flex()
@@ -856,8 +919,10 @@ fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
         .gap(px(12.))
         .child(
             div()
+                .debug_selector(move || format!("details-grid-label-{label}"))
                 .flex_none()
-                .w(px(64.))
+                .min_w(px(LABEL_MIN_W))
+                .whitespace_nowrap()
                 .text_right()
                 .text_color(theme::muted())
                 .child(label),

@@ -8,7 +8,7 @@
 | Area | Performance |
 | Applies from | Fix round 0.6.1 |
 
-This record changes how the scroll figures of a benchmark run are taken, from one launch to several. It is decided and not yet built.
+This record changes how the scroll figures of a benchmark run are taken, from one launch to several. It was decided on 2026-12-21 and built in fix round 0.6.1 (see "As built").
 
 ## Context
 
@@ -34,7 +34,16 @@ A run takes about 8 more minutes, and the median of several launches is expected
 
 ## As built
 
-Not built. The benchmark tool and the text that describes a run still describe one scroll launch. They are changed in fix round 0.6.1.
+Built in fix round 0.6.1, package P6 (`tools/bench/`; the product's own scroll scenario is unchanged).
+
+- **Plan.** `bench-mac.sh` plans five launches of the product's `scroll` scenario with `--seconds 90` under the plan name `scroll-frames`, right after the one 300-second `scroll` launch, with no memory sample. The names and counts are in `machine.json` under `recorded_plan` (with `scroll_frames_seconds`), never under `plan`, because the growth gate counts every launch planned as `scroll` and a 90-second launch has no sample at 285 s. `--quick` makes two of 20 seconds, to try the plumbing; a `--recorded-only` run makes none.
+- **Analysis.** `analyze.py` keeps the `scroll-frames` launches out of the gates, the figure groups, the problems and the discarded list. It reports them in a section `scroll_frames`: per launch the frame figures (median, p95, p99, longest, the share over 8.33 ms and over 16.67 ms) and the first rows since launch, then per figure the median of the launches with the lowest and the highest, taken per launch and not pooled. A launch that was discarded, never ran, had a window problem or a stall of a second or more, is of another scenario or dataset, or has no usable frame list is left out and listed with its reason. The report then says "median of n of 5" and marks the figure incomplete, or says NOT MEASURED with no valid launch. None of this changes a gate, the verdict, whether the run is official or the exit code.
+- **The 300-second launch's own figures** stay as they were (`scroll@synthetic-100k` in `figures` and `frame_timing`), so older and newer runs compare like for like. The growth gate code is untouched, and every recorded result analyses to the same verdicts, figures and `summary.md` as before.
+- **Tables.** `results_tables.py` adds one table to the frame-time part of the results page for the runs that have the section, and nothing for the runs that do not.
+- **Length.** The first official run with the five launches, of 2026-12-21 on commit `a4c79f4f1f`, took 30 minutes 33 seconds, from 16:58:42 to 17:29:15 UTC (from `machine.json`). The estimate was 29 to 31 minutes; iteration 6's pass took 20 minutes 49 seconds, so the run was 9 minutes 44 seconds longer.
+- **The first run.** All five launches counted: "median of 5 of 5" ([summary](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md)): p95 10.1 ms (9.9 to 10.3), p99 15.5 ms (14.9 to 15.7).
+- **A stalled launch is not retried** (an open point for the maintainer): a run can read "median of 4 of 5" and stay official. The five launches run right after the 300-second one, so the recorded measurements that follow start about 8 minutes later and warmer than in 0.6.0.
+- **No like-for-like baseline yet.** 0.6.0's official frame figures come from one 300-second launch, so the first median of five (the 0.6.1 run above) has no median before it to be compared with. The 300-second launch's own figures remain the bridge.
 
 ## Related
 

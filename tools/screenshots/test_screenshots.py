@@ -261,14 +261,15 @@ class Plans(unittest.TestCase):
         x = float(down.split()[2])
         self.assertTrue(240.0 - 6.0 < x < 240.0, down)
 
-    def test_twenty_two_stills_and_three_animations(self):
+    def test_twenty_six_stills_and_three_animations(self):
         kinds = [s.kind for s in capture.shots()]
-        self.assertEqual(kinds.count("still"), 22)
+        self.assertEqual(kinds.count("still"), 26)
         self.assertEqual(kinds.count("animation"), 3)
         names = [s.name for s in capture.shots()]
         self.assertEqual(len(names), len(set(names)))
         for wanted in ("graph-lanes", "blame-gutter", "left-panel", "command-palette", "welcome", "diff-inline",
-                       "tab-bar", "overview-callouts", "compare", "hide-and-solo", "one-column-labels"):
+                       "tab-bar", "overview-callouts", "compare", "hide-and-solo", "one-column-labels",
+                       "row-menu", "row-menu-submenu", "row-menu-no-branch", "details-no-branch"):
             self.assertIn(wanted, names)
         self.assertNotIn("history-blame-anim", names)
         self.assertNotIn("diff-too-large", names)
@@ -286,19 +287,15 @@ class Plans(unittest.TestCase):
         self.assertEqual(sorted(hide.setup[-1].split()[1:]), ["chore/ci-cache", "docs/protocol-v3"])
         # a diff open beside the one-column graph, whose edge is dragged out
         labels = by_name["one-column-labels"]
-        # the drag is a pointer sequence with a pause between its events: the rig's `narrow-edge`, which sends all
-        # five in one go, was seen on the real window to miss the edge and click a row instead (2026-12-16)
-        self.assertFalse(any(c.startswith("narrow-edge") for c in labels.setup), labels.setup)
-        down = [i for i, c in enumerate(labels.setup) if c.startswith("mouse down ")]
-        self.assertEqual(len(down), 1, labels.setup)
-        self.assertLess(labels.setup.index("file 0"), down[0])
-        self.assertLess(labels.setup.index("scroll-row 0"), down[0])
-        self.assertEqual(labels.setup[down[0]], "mouse down 68 198")  # 4 points inside the strip's right end, on the third row
-        drag = labels.setup[down[0] - 1:]  # from the pause before the press
-        self.assertTrue(drag[-1].startswith("mouse up 328 "), drag)  # 28 (the left strip) + 300
-        for i, command in enumerate(drag):
-            if command.startswith("mouse") and i > 0:
-                self.assertTrue(drag[i - 1].startswith("wait "), (command, drag))
+        # the drag is the rig's one-line `narrow-edge`, which waits for the window to draw (0.6.1: the pointer
+        # commands with pauses that stood here were a workaround for the command sending its events at once)
+        drag = [c for c in labels.setup if c.startswith(("narrow-edge", "mouse", "wait"))]
+        self.assertEqual(drag, ["narrow-edge 300"], labels.setup)
+        self.assertEqual(labels.setup[-1], "narrow-edge 300")
+        self.assertLess(labels.setup.index("file 0"), labels.setup.index("narrow-edge 300"))
+        # the list is scrolled to its very top, so that the Uncommitted changes row shows (0.6.1: it was scrolled out)
+        self.assertLess(labels.setup.index("scroll -100000"), labels.setup.index("narrow-edge 300"))
+        self.assertEqual(hide.setup[0], "scroll -100000")
         self.assertEqual(labels.expect.get("narrow"), "true")
         self.assertEqual(labels.expect.get("diff"), "true")
         # the details picture shows a commit that carries labels
@@ -310,7 +307,72 @@ class Plans(unittest.TestCase):
                  "state", "quit", "wait"}
         for shot in capture.shots() + capture.spare_shots():
             for command in shot.setup:
+                if command.startswith("@"):
+                    self.assertIn(command.split()[0], ("@scroll-to-selected", "@right-click-selected", "@hover-menu-line"), (shot.name, command))
+                    continue
                 self.assertIn(command.split()[0], known, (shot.name, command))
+
+    def test_the_row_menu_pictures_select_a_commit_scroll_to_it_and_right_click_it(self):
+        by_name = {s.name: s for s in capture.shots()}
+        for name, pick in (("row-menu", "{two}"), ("row-menu-submenu", "{five}"), ("row-menu-no-branch", "{nobranch}")):
+            shot = by_name[name]
+            self.assertEqual(shot.setup[0], "commit " + pick, name)
+            self.assertLess(shot.setup.index("@scroll-to-selected"), shot.setup.index("@right-click-selected"), name)
+            # the window needs a frame between the scroll and the raw pointer events (a real window hit-tests the last frame it drew)
+            between = shot.setup[shot.setup.index("@scroll-to-selected"):shot.setup.index("@right-click-selected")]
+            self.assertTrue(any(c.startswith("wait ") for c in between), (name, between))
+            self.assertEqual(shot.expect.get("menu"), "true", name)
+        # only the submenu picture needs the copy with five branches, and it opens a submenu after the menu has drawn
+        self.assertEqual(by_name["row-menu-submenu"].variant, "five-branches")
+        self.assertIsNone(by_name["row-menu"].variant)
+        sub = by_name["row-menu-submenu"].setup
+        self.assertTrue(sub.index("@hover-menu-line 1") > sub.index("@right-click-selected"))
+        self.assertTrue(any(c.startswith("wait ") for c in sub[sub.index("@right-click-selected"):sub.index("@hover-menu-line 1")]))
+        # the submenu opens after the pointer rests more than 200 ms: the last wait is longer than that
+        self.assertGreater(float(sub[-1].split()[1]), 0.2)
+        # the details of a commit with no branch
+        self.assertIn("commit {nobranch}", by_name["details-no-branch"].setup)
+
+    def test_the_finder_picture_shows_a_stash(self):
+        finder = [s for s in capture.shots() if s.name == "finder"][0]
+        self.assertEqual(capture.FINDER_QUERY, "mesh")  # the stash "WIP: mesh neighbour table" and the branch feature/lora-mesh
+        self.assertIn("type " + capture.FINDER_QUERY, finder.setup)
+
+    def test_a_right_click_point_comes_from_the_state_of_the_window(self):
+        state = "loaded=true menu=false selected_row=5 row_y=300.0 row_x=148 message_x=612.5 hidden=0"
+        self.assertEqual(capture.selected_row_point(state, 800.0), (612.5, 300.0))  # in the message column, not at row_x (a label chip)
+        with self.assertRaises(ValueError):
+            capture.selected_row_point("selected_row=-1 row_y=-1 row_x=-1 message_x=-1", 800.0)
+        with self.assertRaises(ValueError):  # too near the bottom for the menu to open below the pointer
+            capture.selected_row_point("selected_row=20 row_y=700 row_x=148 message_x=600", 800.0)
+        with self.assertRaises(ValueError):  # scrolled under the header
+            capture.selected_row_point("selected_row=2 row_y=90 row_x=148 message_x=600", 800.0)
+        self.assertEqual(capture.row_menu_commands(148.0, 300.0),
+                         ["mouse move 148.0 300.0", "mouse down 148.0 300.0 right", "mouse up 148.0 300.0 right"])
+        x, y = capture.menu_line_point((148.0, 300.0), 1)
+        self.assertGreater(x, 148.0)
+        self.assertEqual(y, 300.0 + capture.MENU_FIRST_LINE[1] + capture.MENU_LINE_H)
+
+    def test_the_setup_steps_that_need_the_window_send_the_right_commands(self):
+        class Rig(object):
+            def __init__(self):
+                self.sent = []
+
+            def send(self, command, timeout=60):
+                self.sent.append(command)
+                return "selected_row=7 row_y=260 row_x=150 message_x=560" if command == "state" else "ok"
+
+        rig, context = Rig(), {"window_h": 800.0}
+        with mock.patch.object(capture.time, "sleep"):
+            capture.run_setup_command(rig, "@scroll-to-selected", {}, context)
+            capture.run_setup_command(rig, "@right-click-selected", {}, context)
+            capture.run_setup_command(rig, "@hover-menu-line 1", {}, context)
+        self.assertIn("scroll-row 4", rig.sent)
+        down = rig.sent.index("mouse down 560.0 260.0 right")
+        self.assertEqual(rig.sent[down - 1], "mouse move 560.0 260.0")
+        self.assertEqual(rig.sent[down + 1], "mouse up 560.0 260.0 right")
+        self.assertEqual(context["click"], (560.0, 260.0))
+        self.assertTrue(rig.sent[-1].startswith("mouse move "))
 
     def test_the_filter_box_is_clicked_inside_its_drawn_box(self):
         # lp-filter on the test platform: x 10 to 173, y 110 to 140 (tests/screenshot_scenes.rs checks the layout)
@@ -799,6 +861,74 @@ def rounded_window(width=640, height=400, radius=20):
 
 
 @needs_pillow
+class RowMenuPicks(unittest.TestCase):
+    """The commits of the row menu pictures, on a small repository made here."""
+
+    @staticmethod
+    def repo(tmp):
+        folder = os.path.join(tmp, "aurora-station")
+        os.makedirs(folder)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="A", GIT_AUTHOR_EMAIL="a@x.example",
+                   GIT_COMMITTER_NAME="A", GIT_COMMITTER_EMAIL="a@x.example")
+
+        def run(*args):
+            subprocess.run(["git", "-C", folder] + list(args), env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        run("init", "-q", "-b", "main")
+        ids = []
+        for i in range(6):
+            run("commit", "-q", "--allow-empty", "-m", "commit %d" % i)
+            ids.append(capture.git(folder, "rev-parse", "HEAD").strip())
+        run("branch", "feature/a", ids[3])
+        run("update-ref", "refs/remotes/origin/feature/a", ids[3])
+        run("tag", "v1", ids[1])
+        return folder, ids
+
+    def test_a_commit_with_exactly_two_branches_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, ids = self.repo(tmp)
+            self.assertEqual(capture.find_branch_count_commit(folder, 2), ids[3])
+            self.assertIsNone(capture.find_branch_count_commit(folder, 5))
+
+    def test_a_commit_that_nothing_points_at_is_found_and_a_tagged_one_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, ids = self.repo(tmp)
+            found = capture.find_unlabelled_commit(folder)
+            self.assertIn(found, (ids[4], ids[2], ids[0]))
+            self.assertNotIn(found, (ids[5], ids[3], ids[1]))  # HEAD, two branches, a tag
+            self.assertEqual(capture.git(folder, "for-each-ref", "--points-at", found).strip(), "")
+
+    def test_the_picks_include_the_two_branch_and_the_no_branch_commits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, ids = self.repo(tmp)
+            picks = capture.resolve_picks(folder)
+            self.assertEqual(picks["two"], ids[3])
+            self.assertIn("nobranch", picks)
+
+    def test_five_branches_are_added_in_a_copy_and_the_original_stays_as_it_was(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, ids = self.repo(tmp)
+            before = capture.git(folder, "for-each-ref")
+            copy, extra = capture.make_variant(folder, "five-branches", tmp)
+            self.assertEqual(capture.git(folder, "for-each-ref"), before)
+            self.assertEqual(os.path.basename(copy), "aurora-station")  # the status bar reads the same folder name
+            self.assertNotEqual(os.path.realpath(copy), os.path.realpath(folder))
+            self.assertEqual(len(capture.branches_at(copy, extra["five"])), 5)
+            self.assertTrue(any(len(r.rsplit("/", 1)[-1]) > 40 or len(r) > 40 for r in capture.EXTRA_BRANCHES))
+
+    def test_a_variant_that_does_not_exist_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, _ = self.repo(tmp)
+            with self.assertRaises(ValueError):
+                capture.make_variant(folder, "nope", tmp)
+
+    def test_too_few_names_to_reach_five_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, ids = self.repo(tmp)
+            with self.assertRaises(ValueError):
+                capture.add_extra_branches(folder, ids[2], wanted=5, names=("refs/heads/only-one",))
+
+
 class ColourAndCorners(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(P3_PROFILE), "no Display P3 profile on this machine")
     def test_a_picture_with_a_display_profile_comes_out_srgb_with_no_profile(self):

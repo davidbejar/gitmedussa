@@ -3,6 +3,7 @@
 //! See "Graph view and loader wiring" in `crates/README.md`.
 
 mod columns;
+pub(crate) mod cut;
 pub(crate) mod file_diff;
 mod geometry;
 mod hover_zone;

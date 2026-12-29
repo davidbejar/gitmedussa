@@ -107,6 +107,15 @@ HISTORY_TIME_KEYS = (
     ("first_blame_ms", "history_first_blame_ms"),
     ("blame_complete_ms", "history_blame_complete_ms"),
 )
+# Fix round 0.6.1 (ADR-0131): beside the one 300-second scroll launch, which alone decides the memory growth gate, an
+# official run makes five scroll launches of 90 seconds under their own plan name (`recorded_plan` in machine.json,
+# never `plan`: the growth gate counts every launch planned as `scroll`, and a 90-second launch has no sample at
+# 285 s). They give the frame timing: each figure is taken per launch and the median of the launches is reported, with
+# the lowest and highest beside it. Recorded, never gated; a missing launch leaves the figure incomplete and changes no
+# gate, verdict or official flag. A result of an older run has no such launch and no such section.
+SCROLL_FRAMES_PLAN_NAME = "scroll-frames"
+# The per-launch frame figures that are reported as a median of the launches, in the order they are shown.
+SCROLL_FRAMES_KEYS = ("median", "p95", "p99", "max", "over_8_33_pct", "over_16_67_pct")
 # The tabs of the tab measurements: the active one and two in the background.
 TABS_EXPECTED = 3
 # The words the search figure uses (bench/search.rs) match this share of the commits of the generated
@@ -1286,13 +1295,79 @@ def machine_key(machine):
     return (machine.get("model_identifier"), machine.get("chip"), machine.get("memory_bytes"))
 
 
+def scroll_frames_launch_problem(launch):
+    """Why a launch of the five 90-second scroll launches gives no frame figures, or None when it does: the product's
+    result is not a scroll result, its window had a problem, the window stopped drawing for a second or more (a stall
+    makes the percentiles mean nothing), or it has no usable frame list."""
+    result = launch["result"]
+    if result.get("scenario") != "scroll":
+        return "the result is of scenario %s, not scroll" % result.get("scenario")
+    run = {"result": result}
+    for text in (window_problem_of(run), stall_problem_of(run)):
+        if text:
+            return text
+    if not frames_of([run]):
+        return "no usable frame_ms list"
+    return None
+
+
+def scroll_frames_section(launches, machine):
+    """The frame timing of the five 90-second scroll launches: per figure the median of the launches, with the lowest
+    and the highest, and how many launches were valid of how many were planned. None when the run neither planned
+    nor made such a launch. Recorded and never gated: a launch that does not count is listed under `skipped` and
+    only makes the figure incomplete."""
+    plan = machine.get("recorded_plan") if isinstance(machine.get("recorded_plan"), dict) else {}
+    planned = plan.get(SCROLL_FRAMES_PLAN_NAME) if type(plan.get(SCROLL_FRAMES_PLAN_NAME)) is int else None
+    mine = [l for l in launches if l.get("scenario") == SCROLL_FRAMES_PLAN_NAME and not l.get("warmup")]
+    if not mine and SCROLL_FRAMES_PLAN_NAME not in plan:
+        return None
+    found, skipped = recorded_launches(mine, SCROLL_FRAMES_PLAN_NAME, machine)
+    per_launch = []
+    for launch in found:
+        problem = scroll_frames_launch_problem(launch)
+        if problem:
+            skipped.append("%s: %s" % (launch.get("file") or SCROLL_FRAMES_PLAN_NAME, problem))
+            continue
+        figures = frame_figures(frames_of([{"result": launch["result"]}]))
+        row = {"file": launch.get("file"), "n": figures["n"]}
+        row.update((key, figures[key]) for key in SCROLL_FRAMES_KEYS)
+        first_rows = launch["result"].get(FIRST_ROWS_FIELD)
+        row[FIRST_ROWS_FIELD] = number(first_rows)
+        per_launch.append(row)
+    valid = len(per_launch)
+    seconds = machine.get("scroll_frames_seconds") if type(machine.get("scroll_frames_seconds")) is int else None
+    section = {
+        "id": "scroll_frames",
+        "title": "Frame timing, median of the %d-second scroll launches" % (seconds if seconds is not None else 90),
+        "status": NOT_YET,
+        "reason": None,
+        "planned": planned,
+        "valid": valid,
+        "complete": None if planned is None else valid >= planned,
+        "label": "median of %d of %d" % (valid, planned) if planned is not None else "median of %d launches" % valid,
+        "seconds": seconds,
+        "figures": None,
+        "first_rows_since_launch_ms": None,
+        "launches": per_launch,
+        "skipped": skipped,
+    }
+    if not per_launch:
+        section["reason"] = "no valid 90-second scroll launch (%s planned)" % (planned if planned is not None else "number not recorded")
+        return section
+    section["status"] = RECORDED
+    section["figures"] = dict((key, stats([row[key] for row in per_launch])) for key in SCROLL_FRAMES_KEYS)
+    section["first_rows_since_launch_ms"] = stats([row[FIRST_ROWS_FIELD] for row in per_launch if row[FIRST_ROWS_FIELD] is not None])
+    return section
+
+
 def summarise(folder):
     machine = read_json(os.path.join(folder, "machine.json"))
     launches = read_launches(folder)
-    apart = (DIFF_PLAN_NAME,) + RECORDED_SPEED_NAMES
+    apart = (DIFF_PLAN_NAME, SCROLL_FRAMES_PLAN_NAME) + RECORDED_SPEED_NAMES
     measured = [l for l in launches if not l.get("warmup") and l.get("scenario") not in apart]
     diff_launches = [l for l in launches if not l.get("warmup") and l.get("scenario") == DIFF_PLAN_NAME]
     speed_launches = [l for l in launches if not l.get("warmup") and l.get("scenario") in RECORDED_SPEED_NAMES]
+    frames_launches = [l for l in launches if not l.get("warmup") and l.get("scenario") == SCROLL_FRAMES_PLAN_NAME]
     valid, discarded = [], []
     for launch in measured:
         reason = invalid_reason(launch)
@@ -1305,7 +1380,9 @@ def summarise(folder):
     recorded_only = bool(machine.get("recorded_only"))
     problems = []
     for scenario, planned in sorted(({} if recorded_only else (machine.get("plan") or {})).items()):
-        if scenario == DIFF_PLAN_NAME:
+        # Neither is gated: the diff and the 90-second scroll launches are recorded figures. The script plans the second under
+        # `recorded_plan` only, but a count of them that reached `plan` must not make a run unofficial.
+        if scenario in (DIFF_PLAN_NAME, SCROLL_FRAMES_PLAN_NAME):
             continue
         got = len(runs_named(valid, scenario))
         if got < planned:
@@ -1357,7 +1434,7 @@ def summarise(folder):
             "one does, frame timing is recorded and compared with the previous result, but it does "
             "not fail an iteration.",
         }
-    return {
+    summary = {
         "schema_version": SCHEMA_VERSION,
         "id": "%s/%s" % (os.path.basename(os.path.dirname(os.path.abspath(folder))), os.path.basename(os.path.abspath(folder))),
         "label": machine.get("label"),
@@ -1402,6 +1479,12 @@ def summarise(folder):
         "discarded": discarded,
         "comparison": None,
     }
+    # Only a result that planned or ran the 90-second launches has the section, so a result of an older run keeps
+    # its summary as it always was.
+    frames = None if recorded_only else scroll_frames_section(frames_launches, machine)
+    if frames is not None:
+        summary["scroll_frames"] = frames
+    return summary
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1426,6 +1509,12 @@ def compared_figures(summary):
         if frames:
             for name in ("median", "p95", "p99"):
                 out.append(("%s frame_ms %s" % (key, name), "ms", frames[name]))
+    # The median of the five 90-second launches, from the runs that have it; a run without it has no such rows.
+    section = summary.get("scroll_frames")
+    if section and section.get("figures"):
+        for name in ("median", "p95", "p99"):
+            key = figure_key(SCROLL_FRAMES_PLAN_NAME, (summary.get("dataset") or {}).get("name"))
+            out.append(("%s frame_ms %s (median of launches)" % (key, name), "ms", section["figures"][name]["median"]))
     return out
 
 
@@ -1848,6 +1937,58 @@ def render_window_buffers(section):
     return lines
 
 
+SCROLL_FRAMES_ROWS = (
+    ("median", "Frame interval, median (ms)", ms),
+    ("p95", "Frame interval, p95 (ms)", ms),
+    ("p99", "Frame interval, p99 (ms)", ms),
+    ("max", "Frame interval, longest (ms)", ms),
+    ("over_8_33_pct", "Frames over 8.33 ms (%)", ms),
+    ("over_16_67_pct", "Frames over 16.67 ms (%)", ms),
+)
+
+
+def render_scroll_frames(section, dataset, quick=False):
+    """The lines of the frame timing of the 90-second scroll launches, under the frame timing of the 300-second one. A
+    quick run makes shorter and fewer launches (its length is in the section): the text then names that length, does not
+    name the official lengths, and says that the figures are not a result."""
+    lines = []
+    add = lines.append
+    key = figure_key("scroll", (dataset or {}).get("name"))
+    seconds = section["seconds"] if section["seconds"] is not None else 90
+    long_launch = "the one scroll launch" if quick else "the one 300-second scroll launch"
+    add("")
+    add("### Frame timing of the %d-second scroll launches (%s)" % (seconds, section["label"]))
+    add("")
+    if quick:
+        add("**Quick run: it tests the script, these figures are not a result.**")
+        add("")
+    add("Recorded, never gated (fix round 0.6.1, ADR-0131). The table above is %s (row `%s`):" % (long_launch, key))
+    add("every frame of that launch pooled, the same figures as in the results of earlier runs, so older and newer runs can still")
+    add("be compared like for like. This section is the %s scroll launches of %d seconds each that the run makes beside it. Each" % (
+        "planned" if section["planned"] is None else str(section["planned"]), seconds))
+    add("figure is taken per launch, and the table gives the **median of the launches**, with the lowest and the highest")
+    add("beside it so that the spread is visible.")
+    add("None of it changes a gate, the verdict or whether the run is official.")
+    add("")
+    if section["status"] == NOT_YET:
+        add("%s: %s." % (NOT_YET, section["reason"]))
+    else:
+        if section["complete"] is False:
+            add("**Incomplete: %s.** Launches that did not run or do not count are left out, so this median is of fewer launches" % section["label"])
+            add("than were planned.")
+            add("")
+        add("| Figure | Median of launches | Lowest | Highest | Launches |")
+        add("|---|---|---|---|---|")
+        for field, label, fmt in SCROLL_FRAMES_ROWS:
+            add(stat_row(label, section["figures"][field], fmt))
+        add(stat_row("First rows since launch (ms)", section["first_rows_since_launch_ms"], ms))
+    if section["skipped"]:
+        add("")
+        for text in section["skipped"]:
+            add("- Left out: %s" % text)
+    return lines
+
+
 def render_markdown(s):
     lines = []
     add = lines.append
@@ -1942,6 +2083,8 @@ def render_markdown(s):
             add("| %s | %d | %s | %s | %s | %s | %d (%.1f %%) | %d (%.1f %%) |" % (
                 key, fr["n"], ms(fr["median"]), ms(fr["p95"]), ms(fr["p99"]), ms(fr["max"]),
                 fr["over_8_33"], fr["over_8_33_pct"], fr["over_16_67"], fr["over_16_67_pct"]))
+    if s.get("scroll_frames"):
+        lines.extend(render_scroll_frames(s["scroll_frames"], s["dataset"], quick=bool(s.get("quick"))))
     add("")
     add("## Diff measurements (recorded, not gated)")
     add("")

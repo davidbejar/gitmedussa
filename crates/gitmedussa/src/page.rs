@@ -153,6 +153,8 @@ pub(crate) struct RepositoryPage {
     /// none and the selection has not moved. It makes the status bar note of that stash.
     pub(crate) unplaced_stash: Option<gitmedussa_core::ObjectId>,
     pub(crate) commits_loaded: usize,
+    /// The commits shown, while branches are hidden; `None` with nothing hidden.
+    commits_shown: Option<usize>,
     pub(crate) load_finished: bool,
     /// The status bar text for the commit count, rebuilt when its inputs change.
     status: SharedString,
@@ -211,6 +213,7 @@ impl RepositoryPage {
             partial_shown: false,
             unplaced_stash: None,
             commits_loaded: 0,
+            commits_shown: None,
             load_finished: false,
             status: SharedString::default(),
             hint_visible: false,
@@ -324,7 +327,22 @@ impl RepositoryPage {
 
     pub(crate) fn rebuild_status(&mut self) {
         let loading = !self.load_finished && self.error.is_none();
-        self.status = status_bar::status_text(true, self.commits_loaded, loading).into();
+        self.status = match self.commits_shown {
+            Some(shown) => {
+                status_bar::hidden_status_text(self.commits_loaded, shown, loading).into()
+            }
+            None => status_bar::status_text(true, self.commits_loaded, loading).into(),
+        };
+    }
+
+    /// The commits the graph shows while it hides branches, `None` while it hides none. The
+    /// status text is rebuilt only when this changes.
+    pub(crate) fn set_commits_shown(&mut self, shown: Option<usize>, cx: &mut Context<MainView>) {
+        if self.commits_shown != shown {
+            self.commits_shown = shown;
+            self.rebuild_status();
+            self.changed(cx);
+        }
     }
 
     /// Names the repository by the top of its work tree; see `sync` in `crate::graph::wiring`. True

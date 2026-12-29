@@ -25,6 +25,7 @@
 
 use super::{ColumnsSettled, GraphView};
 use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode};
+use crate::graph::geometry::ROW_H;
 // The look and the width of a strip are the shared divider's (`shell/divider/handle.rs`): one source
 // for the line under the pointer, its two colours and the strip it sits in.
 use crate::shell::divider::{
@@ -34,7 +35,7 @@ use crate::shell::divider::{
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
     Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    WeakEntity, Window,
+    UniformListScrollHandle, WeakEntity, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -91,12 +92,15 @@ type Hitboxes = [Option<(Divider, Hitbox)>; ALL_DIVIDERS.len()];
 
 /// The canvas laid over the view, after the list and the strips, for all the edges: see the
 /// module's documentation. `held` is the edge being dragged; `release` is the view, which a
-/// release or a double-click is told to.
+/// release or a double-click is told to. `wip` is the list's scroll handle and the number of its
+/// rows while the list has the uncommitted-changes row, `None` without it: the lines of the edges that would cut across its
+/// summary leave the row out (see [`crosses_summary`]).
 pub(super) fn edges_layer(
     plan: Budget,
     held: Option<Divider>,
     hovered: Rc<Cell<Option<Divider>>>,
     pressed: Rc<Cell<Option<Divider>>>,
+    wip: Option<(UniformListScrollHandle, usize)>,
     release: WeakEntity<GraphView>,
 ) -> impl IntoElement {
     canvas(
@@ -118,7 +122,27 @@ pub(super) fn edges_layer(
         move |view, found, window, _| {
             let under = under_pointer(&found, window);
             hovered.set(under);
+            // Where the uncommitted row is in this frame: the list has prepainted before this
+            // canvas (GPUI rules L9), so its bounds and offset are this frame's.
+            let row = wip.as_ref().and_then(|(list, rows)| {
+                let list = list.0.borrow();
+                // The row is as high as the list measured it: a device-pixel whole number at a
+                // fractional scale, which is not `ROW_H` (GPUI rules P10).
+                let row_h = list
+                    .last_item_size
+                    .filter(|_| *rows > 0)
+                    .map_or(ROW_H, |size| f32::from(size.contents.height) / *rows as f32);
+                let list = &list.base_handle;
+                wip_span(
+                    f32::from(list.bounds().top()),
+                    f32::from(list.offset().y),
+                    f32::from(list.max_offset().y),
+                    row_h,
+                )
+            });
+            let (view_top, view_bottom) = (f32::from(view.top()), f32::from(view.bottom()));
             for (divider, hitbox) in found.iter().flatten() {
+                let gap = row.filter(|_| crosses_summary(*divider));
                 let colour = if held == Some(*divider) {
                     held_line()
                 } else if under == Some(*divider) {
@@ -127,29 +151,26 @@ pub(super) fn edges_layer(
                     // At rest: the resting mark, one pixel wide in the border colour on the pixel
                     // left of the edge (the strip is centred on the edge), over the full height
                     // of the view. It takes no layout width, and one quad serves all the rows.
-                    let mark = Bounds::new(
-                        point(
-                            hitbox.bounds.left() + px(HANDLE_W / 2. - REST_W),
-                            view.top(),
-                        ),
-                        size(px(REST_W), view.size.height),
-                    );
-                    window.paint_quad(fill(mark, rest_line()));
+                    let left = hitbox.bounds.left() + px(HANDLE_W / 2. - REST_W);
+                    for (top, bottom) in pieces(view_top, view_bottom, gap).into_iter().flatten() {
+                        let mark =
+                            Bounds::new(point(left, px(top)), size(px(REST_W), px(bottom - top)));
+                        window.paint_quad(fill(mark, rest_line()));
+                    }
                     continue;
                 };
-                let line = Bounds::new(
-                    point(
-                        hitbox.bounds.left() + px((HANDLE_W - LINE_W) / 2.),
-                        view.top(),
-                    ),
-                    size(px(LINE_W), view.size.height),
-                );
-                window.paint_quad(fill(line, colour));
+                let left = hitbox.bounds.left() + px((HANDLE_W - LINE_W) / 2.);
+                for (top, bottom) in pieces(view_top, view_bottom, gap).into_iter().flatten() {
+                    let line =
+                        Bounds::new(point(left, px(top)), size(px(LINE_W), px(bottom - top)));
+                    window.paint_quad(fill(line, colour));
+                }
             }
             // One listener for the view. It sees every release in the capture phase, before any
             // element does, and does nothing unless a change is pending.
-            let found = Rc::new(found);
-            let moves = Rc::clone(&found);
+            // Each listener takes its own copy of the hitboxes: a copy costs no allocation, a
+            // shared `Rc` would cost one in every frame.
+            let moves = found.clone();
             let view_id = window.current_view();
             // Nothing redraws when the pointer comes onto an edge or leaves it: ask for a frame
             // when it does, as an element with a hover style does.
@@ -162,7 +183,7 @@ pub(super) fn edges_layer(
             // Which strip a press was on, for the release to compare with: a double-click resets
             // only when its press and its release are on the same strip.
             let presses = Rc::clone(&pressed);
-            let at_press = Rc::clone(&found);
+            let at_press = found.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                     presses.set(under_pointer(&at_press, window));
@@ -183,6 +204,43 @@ pub(super) fn edges_layer(
     )
     .absolute()
     .size_full()
+}
+
+/// Whether `divider` runs through the summary of the uncommitted-changes row. That row's text
+/// cell begins at the edge between the graph and the message and takes the rest of the row, so
+/// the edges to the right of the message (and the two before it, which bound the cell, do not)
+/// cut across its words.
+pub(super) fn crosses_summary(divider: Divider) -> bool {
+    !matches!(divider, Divider::LabelsGraph | Divider::GraphMessage)
+}
+
+/// The pieces, as `(top, bottom)`, of a line from `top` to `bottom` that leaves out `gap`: one
+/// piece when the gap is not inside it, two when it is, none of the part that is gone.
+pub(super) fn pieces(top: f32, bottom: f32, gap: Option<(f32, f32)>) -> [Option<(f32, f32)>; 2] {
+    let Some((from, to)) = gap else {
+        return [Some((top, bottom)), None];
+    };
+    let above = (from > top).then(|| (top, bottom.min(from)));
+    let below = (to < bottom).then(|| (top.max(to), bottom));
+    if above.is_some() {
+        [above, below]
+    } else {
+        [below, None]
+    }
+}
+
+/// The span of the uncommitted row in the window, from the top of the list, the list's scroll
+/// offset (zero or negative, as the list holds it) and how far it can scroll; `None` when none of
+/// the row is in view. The row is the first of the list, `row_h` high.
+pub(super) fn wip_span(
+    list_top: f32,
+    offset_y: f32,
+    max_offset_y: f32,
+    row_h: f32,
+) -> Option<(f32, f32)> {
+    let top = list_top + offset_y.clamp(-max_offset_y.max(0.), 0.);
+    let bottom = top + row_h;
+    (bottom > list_top).then(|| (top.max(list_top), bottom))
 }
 
 impl GraphView {
@@ -260,5 +318,71 @@ impl GraphView {
             self.chosen.set(chosen);
         }
         self.settle_columns(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_edges_right_of_the_graph_cross_the_summary_and_the_first_two_do_not() {
+        assert!(!crosses_summary(Divider::LabelsGraph));
+        assert!(!crosses_summary(Divider::GraphMessage));
+        assert!(crosses_summary(Divider::MessageRight));
+        assert!(crosses_summary(Divider::AuthorDate));
+        assert!(crosses_summary(Divider::DateSha));
+    }
+
+    #[test]
+    fn a_line_without_a_gap_is_one_piece() {
+        assert_eq!(pieces(0., 100., None), [Some((0., 100.)), None]);
+    }
+
+    #[test]
+    fn a_gap_inside_the_line_leaves_two_pieces() {
+        assert_eq!(
+            pieces(0., 100., Some((30., 64.))),
+            [Some((0., 30.)), Some((64., 100.))]
+        );
+    }
+
+    #[test]
+    fn a_gap_at_either_end_leaves_one_piece() {
+        assert_eq!(
+            pieces(30., 100., Some((30., 64.))),
+            [Some((64., 100.)), None]
+        );
+        assert_eq!(pieces(0., 64., Some((30., 64.))), [Some((0., 30.)), None]);
+    }
+
+    #[test]
+    fn a_gap_outside_the_line_or_covering_it_changes_nothing_or_removes_it() {
+        assert_eq!(
+            pieces(0., 100., Some((120., 154.))),
+            [Some((0., 100.)), None]
+        );
+        assert_eq!(
+            pieces(40., 100., Some((0., 34.))),
+            [Some((40., 100.)), None]
+        );
+        assert_eq!(pieces(0., 100., Some((-10., 110.))), [None, None]);
+    }
+
+    #[test]
+    fn the_uncommitted_row_is_the_first_row_of_the_list_and_moves_up_as_the_list_scrolls() {
+        assert_eq!(wip_span(30., 0., 900., 34.), Some((30., 64.)));
+        assert_eq!(wip_span(30., -10., 900., 34.), Some((30., 54.)));
+        assert_eq!(wip_span(30., -33., 900., 34.), Some((30., 31.)));
+        assert_eq!(wip_span(30., -34., 900., 34.), None);
+        assert_eq!(wip_span(30., -500., 900., 34.), None);
+    }
+
+    #[test]
+    fn an_offset_that_overshoots_the_ends_is_clamped_as_the_list_will_clamp_it() {
+        // Positive (pulled past the top) is no offset; past the end is the end.
+        assert_eq!(wip_span(30., 12., 900., 34.), Some((30., 64.)));
+        assert_eq!(wip_span(30., -5000., 900., 34.), None);
+        assert_eq!(wip_span(30., -5., 0., 34.), Some((30., 64.)));
     }
 }

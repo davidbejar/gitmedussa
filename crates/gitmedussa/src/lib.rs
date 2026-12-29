@@ -84,7 +84,7 @@ pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use session::Remembered;
-pub use shell::branch_visibility::{BranchCommand, BranchMenuRequested};
+pub use shell::branch_visibility::{BranchCommand, BranchMenuRequested, RowMenuRequested};
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},

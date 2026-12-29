@@ -244,7 +244,7 @@ pub(crate) fn ref_entries(refs: &[GitRef], stashes: &[Stash]) -> Vec<Entry> {
                     stash.index,
                     String::from_utf8_lossy(&stash.message)
                 ),
-                Group::BRANCHES,
+                Group::STASHES,
             )
             .kind(MatchKind::Name)
             .description("Stash")
@@ -532,6 +532,13 @@ mod tests {
             ]
         );
         assert_eq!(entries[1].kind, MatchKind::Name);
+        assert_eq!(
+            entries[0].group,
+            Group::BRANCHES,
+            "a tag stays with the branches"
+        );
+        assert_eq!(entries[1].group, Group::STASHES);
+        assert_eq!(entries[2].group, Group::STASHES);
     }
 
     #[test]

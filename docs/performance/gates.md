@@ -106,6 +106,7 @@ run on one machine.
 | [0.5.0 (iteration 5)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5/attempt-1-20261212T025544Z/summary.md) | 2026-12-12 | 1 | PASS: worst 263 ms of under 350 ms | PASS: worst 81.4 MB of under 120 MB | PASS: -0.2 % of under 10 % | PASS |
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 1 | PASS: worst 242 ms of under 350 ms | PASS: worst 79.2 MB of under 120 MB | PASS: 0.8 % of under 10 % | PASS |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 1 | PASS: worst 273 ms of under 350 ms | PASS: worst 79.4 MB of under 120 MB | PASS: 1.0 % of under 10 % | PASS |
+| [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 1 | PASS: worst 220 ms of under 350 ms | PASS: worst 80.1 MB of under 120 MB | PASS: -4.9 % of under 10 % | PASS |
 <!-- gate-history:end -->
 
 What the history shows, and does not:

@@ -472,6 +472,60 @@ class PinnedResult(Rig):
         self.assertEqual(rt.PINNED["iteration-6"], "iteration-6/attempt-1-20261215T200551Z")
 
 
+def frames_section(valid=5, planned=5, **over):
+    keys = ("median", "p95", "p99", "max", "over_8_33_pct", "over_16_67_pct")
+    figures = dict((k, stat(v[0], v[1], v[2], n=valid)) for k, v in zip(keys, (
+        (8.33, 8.33, 8.34), (9.1, 8.9, 10.2), (12.5, 10.1, 16.0), (40.0, 33.0, 61.0), (30.0, 25.0, 41.0), (0.3, 0.1, 0.6))))
+    section = {"id": "scroll_frames", "status": "RECORDED", "planned": planned, "valid": valid, "complete": valid >= planned,
+               "label": "median of %d of %d" % (valid, planned), "figures": figures, "launches": [], "skipped": []}
+    section.update(over)
+    return section
+
+
+class MedianOfFiveFrames(Rig):
+    def test_a_run_with_the_section_has_a_row_with_the_median_and_the_spread_of_each_figure(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"scroll_frames": frames_section()})
+        text = rt.frames_median_table(rt.load_runs(self.root))
+        row = [l for l in text.splitlines() if "0.6.1" in l][0]
+        for cell in ("5 of 5", "8.3 (8.3 to 8.3)", "9.1 (8.9 to 10.2)", "12.5 (10.1 to 16.0)", "40.0 (33.0 to 61.0)", "0.3 (0.1 to 0.6)"):
+            self.assertIn(cell, row)
+
+    def test_a_run_without_the_section_has_no_row_so_the_tables_of_older_runs_stay_as_they_were(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z")
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"scroll_frames": frames_section()})
+        text = rt.frames_median_table(rt.load_runs(self.root))
+        self.assertNotIn("0.6.0", text)
+
+    def test_with_no_run_that_has_it_nothing_is_added_to_the_page(self):
+        write_run(self.root, "iteration-6", 1, "20261216T120000Z", "2026-12-16T12:00:00Z")
+        runs = rt.load_runs(self.root)
+        self.assertEqual(rt.frames_median_table(runs), "")
+        page = rt.render_page(runs)
+        self.assertNotIn("median of the launches", page)
+        self.assertNotIn("90-second", page)
+
+    def test_an_incomplete_median_is_marked_with_how_many_launches_it_is_of(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"scroll_frames": frames_section(valid=3)})
+        row = [l for l in rt.frames_median_table(rt.load_runs(self.root)).splitlines() if "0.6.1" in l][0]
+        self.assertIn("3 of 5 (incomplete)", row)
+
+    def test_a_section_that_was_not_measured_has_no_row(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"scroll_frames": frames_section(valid=0, status="NOT MEASURED", figures=None)})
+        self.assertEqual(rt.frames_median_table(rt.load_runs(self.root)), "")
+
+    def test_the_page_explains_the_two_frame_tables_when_a_run_has_the_section(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"scroll_frames": frames_section()})
+        page = rt.render_page(rt.load_runs(self.root))
+        self.assertIn("median of the launches", page)
+        self.assertIn("300 s", page)
+        self.assertIn("90 s", page)
+
+
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
 class CommittedResults(unittest.TestCase):
     """The tables are only worth having if they agree with the files they are made from."""

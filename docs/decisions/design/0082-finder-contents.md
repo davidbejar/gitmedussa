@@ -26,7 +26,7 @@ The finder does not list every tracked file, and does not open a file's history;
 
 ## As built
 
-The groups are BRANCHES, COMMANDS, FILES and REPOSITORIES ([`finder/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/source.rs)). The details of each source are in [DES-0090](0090-finder-sources-package-13.md). See [search and the finder](../../guide/search-and-finder.md).
+The groups are BRANCHES, COMMANDS, FILES and REPOSITORIES (since 0.6.1 STASHES too, right after BRANCHES, holding the stashes that the mockup listed under BRANCHES; [`finder/source.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/finder/source.rs)). The details of each source are in [DES-0090](0090-finder-sources-package-13.md). See [search and the finder](../../guide/search-and-finder.md).
 
 ## Related
 

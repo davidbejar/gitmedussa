@@ -52,9 +52,10 @@ same file in that commit, when that commit changed it; otherwise the diff closes
 **Uncommitted changes** row, a stash or nothing closes the diff, and so does selecting anything
 while a stash's file is shown.
 
-A right-click on a branch label opens a small menu with **Hide**, **Solo** and **Show all** (see
-[Hide and solo branches](hide-and-solo.md)). There is no right-click menu on commits, and nothing
-can be dragged in the graph: those actions are planned for a later version.
+A right-click on a commit's row opens a menu with **Hide** and **Solo** for the branches at that
+commit, and **Show all**. A right-click on a branch label opens that branch's own menu. See [Hide
+and solo branches](hide-and-solo.md#right-click-a-commit). The other actions a commit's menu could
+hold, and dragging in the graph, are planned for a later version.
 
 ## Select several commits and compare them
 
@@ -140,6 +141,10 @@ commit:
 Rest the pointer on a **+N** chip to see every label of the commit in a tooltip, one chip each,
 with the same tooltip delay of half a second.
 
+A name that does not fit in its chip is cut in the middle, so that its start and its ending both
+stay readable, for example `origin/…hide-solo`. The one-column graph's labels column cuts names the
+same way.
+
 The label of a hidden branch is not drawn ([Hide and solo branches](hide-and-solo.md)).
 
 The remote's own pointer to its default branch (`origin/HEAD`) is not shown.
@@ -149,7 +154,7 @@ The toolbar and the status bar always name the branch you are on.
 ## The "Uncommitted changes" row and its snake head
 
 <figure markdown="span">
-  ![The Uncommitted changes row at the top of the graph, marked with a snake head, and its three lists in the details panel](../assets/screens/uncommitted.png)
+  ![The Uncommitted changes row at the top of the graph, selected, with its WIP mark and the counts of staged, unstaged and untracked files (its snake head is outside the narrow graph column), and the three lists in the details panel](../assets/screens/uncommitted.png)
   <figcaption>Work you have not committed yet sits on top of the commit it is based on.</figcaption>
 </figure>
 
@@ -211,7 +216,7 @@ the right to see them.
 ### The one-column graph beside a diff
 
 <figure markdown="span">
-  ![A split diff open beside the one-column graph, whose edge has been dragged out so that the labels column shows the branch chips to the left of the lanes](../assets/screens/one-column-labels.png)
+  ![A split diff open beside the one-column graph, whose edge has been dragged out so that the labels column shows the branch chips, some cut in the middle, to the left of the lanes; at the top of the lanes the head of the Uncommitted changes lane and, beside its dashed tail, the three stash heads](../assets/screens/one-column-labels.png)
   <figcaption>The one-column graph beside a diff, with its edge dragged out to show the labels column.</figcaption>
 </figure>
 

@@ -1,7 +1,7 @@
 # Settings
 
 This page lists what gitMedussa remembers between launches and where it keeps it. There is no
-settings screen in gitMedussa 0.6.0: every choice is made in the window itself and remembered for
+settings screen in gitMedussa 0.6.1: every choice is made in the window itself and remembered for
 you.
 
 ## What gitMedussa remembers

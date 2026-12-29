@@ -2,6 +2,12 @@
 //! real repository in the window on GPUI's test platform: what each command does to the window,
 //! and that a wrong command is an error and not a panic. The example's own entry point (its
 //! window size, its reader of standard input) is not covered here: it is program entry.
+//!
+//! Debug builds only. The tests find the drawn rows by `debug_selector`, which GPUI records only
+//! when `debug_assertions` is on (gpui-rules X4); in a release build `debug_bounds` is `None`, so
+//! `open` waited 20 s for "the rows" and every test that opens the window failed (13 of 17 on
+//! 2026-12-21; the four that passed are the parse tests of `scenes.rs`). In a release build the
+//! window tests are therefore ignored, with that reason, instead of failing.
 #![allow(dead_code)]
 
 mod common;
@@ -158,7 +164,49 @@ fn run(
     reply
 }
 
+/// Runs a command as the example does, through `apply_paced`, and gives the test the clock: each
+/// step lets the work run, then moves the test clock on by `step`. `watch` is called after every
+/// step with the window; the reply comes when the command has finished.
+fn run_paced_with(
+    cx: &mut VisualTestContext,
+    window: WindowHandle<MainView>,
+    line: &str,
+    step: Duration,
+    mut watch: impl FnMut(&mut VisualTestContext),
+) -> Result<String, String> {
+    let command = parse(line)?;
+    let app = APP.with(|slot| slot.borrow().clone().expect("the window is open"));
+    let reply = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = reply.clone();
+    app.spawn(move |cx| async move {
+        let result = scenes::apply_paced(&command, window, &cx).await;
+        *slot.borrow_mut() = Some(result);
+    })
+    .detach();
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if let Some(result) = reply.borrow_mut().take() {
+            return result;
+        }
+        watch(cx);
+        app.executor().advance_clock(step);
+    }
+    panic!("`{line}` did not finish");
+}
+
+fn run_paced(
+    cx: &mut VisualTestContext,
+    window: WindowHandle<MainView>,
+    line: &str,
+) -> Result<String, String> {
+    run_paced_with(cx, window, line, scenes::EDGE_PAUSE, |_| {})
+}
+
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppContext) {
     let folder = repository("row");
     let (window, main, cx) = open(cx, &folder);
@@ -189,6 +237,10 @@ fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppC
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_commit_by_id_and_the_uncommitted_row_can_be_selected(cx: &mut TestAppContext) {
     let folder = repository("id");
     let (window, main, cx) = open(cx, &folder);
@@ -204,6 +256,10 @@ fn a_commit_by_id_and_the_uncommitted_row_can_be_selected(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_panels_the_search_and_the_scroll_obey(cx: &mut TestAppContext) {
     let folder = repository("panels");
     let (window, main, cx) = open(cx, &folder);
@@ -228,6 +284,10 @@ fn the_panels_the_search_and_the_scroll_obey(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
     let folder = repository("search-step");
     let (window, main, cx) = open(cx, &folder);
@@ -271,6 +331,10 @@ fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
     let folder = repository("overlays");
     let (window, main, cx) = open(cx, &folder);
@@ -307,6 +371,10 @@ fn the_about_card_and_the_finder_open_and_close(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
     let folder = repository("history");
     let (window, main, cx) = open(cx, &folder);
@@ -325,6 +393,10 @@ fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppContext) {
     let folder = repository("reports");
     let (window, main, cx) = open(cx, &folder);
@@ -368,6 +440,10 @@ fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
     let folder = repository("errors");
     let (window, _main, cx) = open(cx, &folder);
@@ -390,6 +466,10 @@ fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
 /// The newest rows picked for a comparison: the first plain, the others Cmd-clicked (Ctrl on
 /// Windows) at the point where the real window draws them.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppContext) {
     let folder = repository("pick");
     let (window, main, cx) = open(cx, &folder);
@@ -425,6 +505,10 @@ fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn a_branch_is_hidden_by_name_and_shown_again(cx: &mut TestAppContext) {
     let folder = repository("hide");
     git(&folder, &["branch", "feature/one", "HEAD~1"]);
@@ -447,11 +531,15 @@ fn a_branch_is_hidden_by_name_and_shown_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContext) {
     let folder = repository("edge");
     let (window, main, cx) = open(cx, &folder);
     assert!(
-        run(cx, window, "narrow-edge 190").is_err(),
+        run_paced(cx, window, "narrow-edge 190").is_err(),
         "no diff is open, so the graph is not the one-column graph"
     );
     assert!(run(cx, window, "row 1").is_ok());
@@ -461,24 +549,140 @@ fn the_edge_of_the_one_column_graph_is_dragged_to_a_width(cx: &mut TestAppContex
     });
     let width = |cx: &mut VisualTestContext| cx.debug_bounds("graph-narrow").unwrap().size.width;
     assert_eq!(f32::from(width(cx)), 44.0);
-    assert!(run(cx, window, "state").unwrap().contains("narrow=true"));
-    assert!(run(cx, window, "narrow-edge 190").is_ok());
+    let narrow_state = run(cx, window, "state").unwrap();
+    assert!(narrow_state.contains("narrow=true"));
+    assert!(
+        narrow_state.contains("message_x=-1"),
+        "the one-column graph has no message column: {narrow_state}"
+    );
+    assert!(run_paced(cx, window, "narrow-edge 190").is_ok());
     assert_eq!(f32::from(width(cx)), 190.0);
-    assert!(run(cx, window, "narrow-edge 120 190").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 120 190").is_ok());
     assert_eq!(f32::from(width(cx)), 120.0);
-    assert!(run(cx, window, "narrow-edge x").is_err());
+    assert!(run_paced(cx, window, "narrow-edge x").is_err());
     // With the left panel collapsed to its strip the graph starts at the strip's edge, and the
     // edge is found there.
-    assert!(run(cx, window, "narrow-edge 44 120").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 44 120").is_ok());
     assert!(run(cx, window, "left off").is_ok());
     let left = f32::from(cx.debug_bounds("graph-narrow").unwrap().origin.x);
     assert_eq!(left, scenes::STRIP_W);
-    assert!(run(cx, window, "narrow-edge 160").is_ok());
+    assert!(run_paced(cx, window, "narrow-edge 160").is_ok());
     assert_eq!(f32::from(width(cx)), 160.0);
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// Why the drag is paced, and what the test platform can and cannot say about it. A real window
+/// draws a changed layout at its next frame; the test platform draws a changed window at the end
+/// of every update, so there every command is followed by a draw and the old failure (the press
+/// landing on a row of the old frame) cannot be reproduced across commands. It can be reproduced
+/// inside one update: the one-turn drag, run in the same update as `left off`, missed the edge
+/// (width 44, not 160; seen on 2026-12-21 before the fix). The drag therefore may not run in one
+/// turn: the plain `apply` refuses it, and `apply_paced` is the way in.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_edge_drag_does_not_run_in_one_turn(cx: &mut TestAppContext) {
+    let folder = repository("oneturn");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "row 1").is_ok());
+    poll(cx, "the diff", |cx| {
+        let _ = run(cx, window, "file 0");
+        main.read_with(cx, |m, _| m.has_diff())
+    });
+    assert!(run(cx, window, "narrow-edge 160").is_err());
+    let width = cx.debug_bounds("graph-narrow").unwrap().size.width;
+    assert_eq!(f32::from(width), 44.0, "nothing was dragged");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The five events of the drag are spread over time: none before the settle pause, then one
+/// after each pause, and the command answers only after the last has been followed by a pause.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_edge_drag_sends_one_pointer_event_per_pause(cx: &mut TestAppContext) {
+    let folder = repository("paced");
+    let (window, main, cx) = open(cx, &folder);
+    assert!(run(cx, window, "row 1").is_ok());
+    poll(cx, "the diff", |cx| {
+        let _ = run(cx, window, "file 0");
+        main.read_with(cx, |m, _| m.has_diff())
+    });
+    assert!(run(cx, window, "left off").is_ok());
+    let app = APP.with(|slot| slot.borrow().clone().unwrap());
+    let command = parse("narrow-edge 160").unwrap();
+    let reply = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = reply.clone();
+    app.spawn(move |cx| async move {
+        let result = scenes::apply_paced(&command, window, &cx).await;
+        *slot.borrow_mut() = Some(result);
+    })
+    .detach();
+    let pointer_x = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |_, window, _| f32::from(window.mouse_position().x))
+            .unwrap()
+    };
+    let mut seen = Vec::new();
+    let mut waits = Vec::new();
+    for pause in [
+        Duration::ZERO,
+        scenes::EDGE_SETTLE,
+        scenes::EDGE_PAUSE,
+        scenes::EDGE_PAUSE,
+        scenes::EDGE_PAUSE,
+        scenes::EDGE_PAUSE,
+    ] {
+        app.executor().advance_clock(pause);
+        cx.run_until_parked();
+        seen.push(pointer_x(cx));
+        waits.push(reply.borrow().is_some());
+    }
+    // The edge is at 28 + 44 - 4 = 68; the pointer goes to 68, 68, 128 (the middle), 188, 188.
+    assert_eq!(seen, [0.0, 68.0, 68.0, 128.0, 188.0, 188.0]);
+    assert_eq!(waits, [false; 6], "it answers only after a last pause");
+    app.executor().advance_clock(scenes::EDGE_PAUSE);
+    cx.run_until_parked();
+    assert!(reply.borrow().as_ref().expect("finished").is_ok());
+    let width = cx.debug_bounds("graph-narrow").unwrap().size.width;
+    assert_eq!(f32::from(width), 160.0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Only `narrow-edge` pauses: every other command answers in the same turn, without the clock.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_other_commands_do_not_wait(cx: &mut TestAppContext) {
+    let folder = repository("unpaced");
+    let (window, _main, cx) = open(cx, &folder);
+    let app = APP.with(|slot| slot.borrow().clone().unwrap());
+    for line in ["state", "layout", "row 1", "left off", "left on"] {
+        let command = parse(line).unwrap();
+        let reply = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot = reply.clone();
+        app.spawn(move |cx| async move {
+            let result = scenes::apply_paced(&command, window, &cx).await;
+            *slot.borrow_mut() = Some(result);
+        })
+        .detach();
+        cx.run_until_parked();
+        assert!(reply.borrow().is_some(), "`{line}` waited for the clock");
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
     let folder = repository("modifiers");
     let (window, _main, cx) = open(cx, &folder);
@@ -493,9 +697,97 @@ fn the_modifier_flags_of_a_pointer_event_are_accepted(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// `state` says which commit row is selected and where the window draws it (the middle of the row,
+/// in window points), so that a picture's script can right-click the row without guessing.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_state_says_where_the_selected_row_is_drawn(cx: &mut TestAppContext) {
+    let folder = repository("selected-row");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let none = run(cx, window, "state").unwrap();
+    assert!(none.contains("selected_row=-1 row_y=-1 row_x=-1"), "{none}");
+    assert!(run(cx, window, "row 1").is_ok());
+    assert!(run(cx, window, "scroll-row 0").is_ok());
+    let state = run(cx, window, "state").unwrap();
+    let left = main.read_with(cx, |m, cx| f32::from(m.left_panel_width(cx)));
+    let drawn = cx.debug_bounds("graph-row-1").unwrap();
+    let want_y = f32::from(drawn.origin.y) + scenes::ROW_H / 2.0;
+    let want = format!(
+        "selected_row=1 row_y={want_y} row_x={}",
+        left + scenes::ROW_CLICK_X
+    );
+    assert!(state.contains(&want), "{state} does not say {want}");
+    assert!(run(cx, window, "wip").is_ok());
+    assert!(run(cx, window, "state")
+        .unwrap()
+        .contains("selected_row=-1 row_y=-1 row_x=-1"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// `state` says what an open menu holds, so that a picture's script can tell the menu of a commit
+/// row (a line for each branch) from the menu of a label, and see that a submenu is open.
+#[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
+fn the_state_says_what_the_open_menu_holds(cx: &mut TestAppContext) {
+    let folder = repository("menu-state");
+    let (window, main, cx) = open(cx, &folder);
+    poll(cx, "the uncommitted row", |cx| {
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).has_wip_row())
+    });
+    let closed = run(cx, window, "state").unwrap();
+    assert!(
+        closed.contains("menu_items=- menu_submenu=-1 menu_children=-"),
+        "{closed}"
+    );
+    assert!(run(cx, window, "row 1").is_ok());
+    assert!(run(cx, window, "scroll-row 0").is_ok());
+    let state = run(cx, window, "state").unwrap();
+    let value = |state: &str, key: &str| -> String {
+        state
+            .split(' ')
+            .find_map(|part| part.strip_prefix(&format!("{key}=")))
+            .unwrap_or_else(|| panic!("{state} has no {key}"))
+            .to_string()
+    };
+    // The point in the message column is off the label chips, so the menu is the row's own.
+    let (x, y) = (value(&state, "message_x"), value(&state, "row_y"));
+    let message_x: f32 = x.parse().unwrap();
+    assert!(
+        message_x > value(&state, "row_x").parse::<f32>().unwrap(),
+        "{state}"
+    );
+    for line in [
+        format!("mouse move {x} {y}"),
+        format!("mouse down {x} {y} right"),
+        format!("mouse up {x} {y} right"),
+    ] {
+        assert!(run(cx, window, &line).is_ok(), "{line}");
+    }
+    let open = run(cx, window, "state").unwrap();
+    assert!(open.contains("menu=true"), "{open}");
+    let items = value(&open, "menu_items");
+    assert!(items.ends_with("|Show_all"), "{items}");
+    assert!(items.split('|').count() >= 2, "{items}");
+    assert_eq!(value(&open, "menu_submenu"), "-1", "{open}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The point the rig clicks for a row is on that row as the window draws it (the constants of
 /// `scenes.rs` against the drawn rows), with and without the uncommitted row above the commits.
 #[gpui::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "needs GPUI's debug selectors, which only debug builds record (gpui-rules X4): run without --release"
+)]
 fn the_rig_knows_where_the_rows_are_drawn(cx: &mut TestAppContext) {
     let folder = repository("geometry");
     let (window, main, cx) = open(cx, &folder);
