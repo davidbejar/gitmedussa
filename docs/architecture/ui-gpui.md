@@ -38,14 +38,19 @@ whose trial missed the start-up, idle memory and binary size limits. Both decisi
 
 ## The pin
 
-GPUI is not taken from crates.io. The workspace takes `gpui` and `gpui_platform` straight from the
-Zed repository at one commit, `0b8d056a5f11bb26f25ab3370523102612b20d84` (2026-12-05), and repeats
-the `[patch.crates-io]` entries GPUI's own workspace needs (see [Crates and dependencies](crates.md)).
-The pin moved there on 2026-12-10 for an upstream fix: a macOS window stopped drawing after an
-external display slept and woke. The same GPUI change made `App::open_window` return a `Task`, so
-the product's `open_main_window*` functions return one too.
+GPUI is not taken from crates.io. The workspace takes `gpui` and `gpui_platform` straight from
+GPUI's own repository, `zed-industries/gpui`, at one commit,
+`8033604e6b36262fd4548998ff5d0091d824ff37` (2026-12-29); see
+[Crates and dependencies](crates.md#the-pinned-gpui-revision). It moved there in version 0.6.2;
+before that, the pin was a commit of the Zed repository, where GPUI lived until late 2026.
 
-The pin is [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), moved by [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (accepted, with parts that are working choices). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
+Two things in the product come from how GPUI behaves at these commits. `App::open_window` returns a
+`Task`, so the product's `open_main_window*` functions return one too. And the window size given to
+GPUI is that of the frame, title bar included, so `launch` asks for a window higher by the title bar
+to keep the content at 1280 by 800, and corrects it after the open where the title bar has another
+height.
+
+The first pins are recorded in [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), moved by [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (accepted, with parts that are working choices). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
 
 The project keeps its own rule book for this exact GPUI, with each rule citing the pinned source, in
 [`.claude/skills/gpui-rules/SKILL.md`](https://github.com/davidbejar/gitmedussa/blob/main/.claude/skills/gpui-rules/SKILL.md).

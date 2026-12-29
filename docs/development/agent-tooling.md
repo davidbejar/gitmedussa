@@ -72,8 +72,10 @@ are injected at start.
 
 ### Keeping the skills in step with the GPUI pin
 
-The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (git `rev` for `gpui` and
-`gpui_platform`), since 2026-12-10. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
+The pin is commit `8033604e6b36262fd4548998ff5d0091d824ff37` of `zed-industries/gpui` (git `rev` for
+`gpui` and `gpui_platform`), since version 0.6.2; until then it was commit
+`0b8d056a5f11bb26f25ab3370523102612b20d84` of the Zed repository, the one the skills were checked
+against. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
 taken from the iteration 0 brief and equals the probe's pin; package a's trial report recommends
 options for the library question and the maintainer's decision of 2026-12-04 (build our own parts
 on Zed's GPUI, keep this pin) is recorded in [ADR-0039](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) and [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), with the move of
