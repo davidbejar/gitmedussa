@@ -46,7 +46,7 @@ Read these with four cautions:
   is loaded, what the allocator kept), so subtracting one from another does not give the cost of a
   component.
 
-How the third drawable is handled, and that nothing is built for it yet, is in [ADR-0099](../decisions/adr/0099-postpone-the-third-window-drawable.md) (status: open, postponed).
+How the third drawable is handled, and that nothing is built for it yet, is in [ADR-0099](../decisions/adr/0099-postpone-the-third-window-drawable.md) (status: open, measured only in round 0.6.2).
 
 ## What is known about where it goes
 
