@@ -14,7 +14,7 @@ Round 0.6.2 is the second round on iteration 6. It was decided on 2026-12-29 and
 - **GPUI:** "Pinned commit of main" of [zed-industries/gpui](https://github.com/zed-industries/gpui), not the released 0.3.0.
 - **Other dependencies:** every direct dependency goes to its latest version, major versions included, except `md-5` and `windows-sys` ("Match GPUI for these two").
 - **Third window drawable:** "Yes, measure only". No patch, no upstream post.
-- **Benchmark:** if it fails a gate or is "Over 10 % worse on any" than 0.6.1 (first rows, idle memory, scroll-frame p95 or p99), "Stop and report": the work stays on the round's branch, with no pull request into `main`, and the maintainer decides.
+- **Benchmark:** if it fails a gate or is "Over 10 % worse on any" than 0.6.1 (first rows, idle memory, scroll-frame p95 or p99), "Stop and report": the work stays on the round's branch, with no pull request into `main`, and the maintainer decides. The third drawable level is read apart and does not trigger this alone.
 - **Pictures:** "Compare, retake what changed".
 - **Windows:** "CI only".
 - **Records:** "Inside the round's branch".

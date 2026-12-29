@@ -21,7 +21,7 @@ The product takes GPUI from the zed repository at one pinned commit, `0b8d056a5f
 
 ## Options considered
 
-For the GPUI target the two options were a pinned commit of the main branch of zed-industries/gpui and the released 0.3.0. For the other dependencies, the first choice was "Follow GPUI, report the rest", replaced the same day (decision 3). The other options offered in the question dialog are not recorded here.
+For the GPUI target the maintainer chose "Pinned commit of main" over the released 0.3.0. For the other dependencies, the first choice was "Follow GPUI, report the rest", replaced the same day (decision 3). The other options offered in the question dialog are not recorded here.
 
 ## Decision
 
