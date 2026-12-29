@@ -212,3 +212,25 @@ alternately on the same machine on the same day: 14 idle runs each and 6 first-r
 - Not established: what decides whether a run reaches the third drawable; why today's two levels
   (74 and 90 MB) are about 4 MB under the levels of the official runs (78.5 and 94.5 MB).
 - The raw files of this check are not in the repository.
+
+## State on 2026-12-29
+
+Facts checked on 2026-12-29. No new measurements were made.
+
+- GPUI was extracted from the zed repository into zed-industries/gpui on 2026-12-09 (zed pull
+  request 68052). The crates were split and renamed; the Metal renderer is now
+  `crates/gpui_renderer_metal`.
+- `setMaximumDrawableCount(3)` is still a literal, now in
+  `crates/gpui_renderer_metal/src/metal_renderer.rs`.
+- The released GPUI 0.3.0 (tag and crates.io, 2026-12-09) predates gpui pull request 728 (merged
+  2026-12-17, "gpui_platform_macos: Acquire Metal drawables off the main thread") and about 430
+  later commits.
+- The maintainer's discussion (zed-industries/zed, discussion 68093) had no reply. It was posted in
+  the zed repository one day after the extraction.
+- gpui issue 13 (the same topic, two drawables) was closed on 2026-12-10 as "not planned in the
+  short term".
+
+Decision of the maintainer, 2026-12-29: "Yes, measure only". Round 0.6.2 runs a probe after it moves
+the GPUI pin and records the results in this note, with no patch and no upstream post
+([ADR-0132](../decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md)). The question
+stays open.
