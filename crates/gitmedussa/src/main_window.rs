@@ -1313,6 +1313,7 @@ impl MainView {
             directories: true,
             multiple: false,
             prompt: None,
+            starting_directory: None,
         });
         cx.spawn(async move |this, cx| {
             // The outer error is a dropped sender, the inner one a platform failure, `None` the

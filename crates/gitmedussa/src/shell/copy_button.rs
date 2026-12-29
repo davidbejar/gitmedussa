@@ -8,8 +8,9 @@
 
 use crate::theme;
 use gpui::{
-    div, px, App, ClipboardItem, Context, ElementId, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window,
+    div, px, App, ClipboardItem, ClipboardKind, Context, ElementId, InteractiveElement,
+    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task,
+    Window,
 };
 use std::time::Duration;
 
@@ -91,7 +92,10 @@ impl RenderOnce for CopyButton {
             .cursor_pointer()
             .hover(|style| style.bg(theme::chip()))
             .on_click(move |_, _, cx: &mut App| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                cx.write_clipboard(
+                    ClipboardKind::Standard,
+                    ClipboardItem::new_string(text.to_string()),
+                );
                 state.update(cx, |state, cx| state.start(text.clone(), cx));
             })
             .child(if copied {
