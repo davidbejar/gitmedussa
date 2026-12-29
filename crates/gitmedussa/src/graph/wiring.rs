@@ -13,9 +13,7 @@ use super::view::{
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
 use crate::main_window::file_list_keys;
-use crate::main_window::{
-    keep_content_size, main_window_options, when_opened, MainView, OpenRequested, StartState,
-};
+use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
 use crate::shell::branch_visibility::BranchCommand;
@@ -552,11 +550,7 @@ fn open_window_with(
 ) -> Task<gpui::Result<WindowHandle<MainView>>> {
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
-    let content = options.window_bounds.map(|bounds| bounds.get_bounds().size);
     cx.open_window(options, move |window, cx| {
-        if let Some(content) = content {
-            keep_content_size(content, window);
-        }
         // The native title bar is made dark first of all, before the root view is built and
         // before the first draw. Test windows have no handle, so this does nothing there.
         #[cfg(windows)]

@@ -21,10 +21,12 @@ pub mod version;
 use cli::Command;
 use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
-use gpui::{App, AppContext as _, QuitMode};
+use gpui::{px, App, AppContext as _, Pixels, QuitMode, Size, WindowBounds, WindowOptions};
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::Instant;
 
 pub use about::{AboutCard, REPOSITORY_URL};
@@ -197,6 +199,8 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
             // run opens the window exactly as before. GPUI opens it in a task of its own, on the
             // next turn of the main thread's queue; the wiring runs inside that open, right after
             // the window's first draw (GPUI rules S9).
+            let content = Rc::new(Cell::new(None));
+            let wanted = Rc::clone(&content);
             let open = open_main_window_with_options(
                 start,
                 first_load,
@@ -205,8 +209,14 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
                     if is_bench {
                         bench::pin_window(options, cx);
                     }
+                    content.set(add_title_bar(options));
                 },
-                move |window, cx| wire(window, bench, t0, store, cx),
+                move |window, cx| {
+                    if let Some(size) = wanted.get() {
+                        keep_content_size(window, size, cx);
+                    }
+                    wire(window, bench, t0, store, cx)
+                },
                 cx,
             );
             // Holding the task keeps the open from being cancelled. A window that cannot be opened
@@ -216,6 +226,33 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
             })
             .detach();
         });
+}
+
+/// The height of the native title bar on macOS 26 and later, in points. Where the real one differs
+/// (an older macOS, Windows), [`keep_content_size`] corrects the window after it has opened.
+const TITLE_BAR_HEIGHT: f32 = 32.;
+
+/// Makes the window higher by the title bar, and gives the size its content is to have. GPUI takes
+/// the size in the options as the one of the window's frame; the application's sizes are those of
+/// the content. The top left corner stays where it is. `None` when the options name no size.
+fn add_title_bar(options: &mut WindowOptions) -> Option<Size<Pixels>> {
+    let Some(WindowBounds::Windowed(bounds)) = &mut options.window_bounds else {
+        return None;
+    };
+    let content = bounds.size;
+    bounds.size.height += px(TITLE_BAR_HEIGHT);
+    Some(content)
+}
+
+/// Resizes the window when its content did not come out at `content`: the system's title bar or
+/// borders are not those [`add_title_bar`] made room for. Not covered by a test (window size): the
+/// test platform's windows have no frame.
+fn keep_content_size(window: gpui::WindowHandle<MainView>, content: Size<Pixels>, cx: &mut App) {
+    let _ = window.update(cx, |_, window, _| {
+        if window.viewport_size() != content {
+            window.resize(content);
+        }
+    });
 }
 
 /// The settings store of this run: none in a bench mode (nothing is read and nothing is ever
@@ -297,6 +334,29 @@ mod tests {
     fn a_bench_run_never_opens_the_settings() {
         let store = store_for_run(true, || panic!("a bench run must not read the settings"));
         assert!(store.is_none());
+    }
+
+    #[test]
+    fn the_window_is_made_higher_by_the_title_bar_and_the_content_keeps_its_size() {
+        use gpui::{point, size, Bounds};
+        let (origin, asked) = (point(px(10.), px(20.)), size(px(1280.), px(800.)));
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, asked))),
+            ..Default::default()
+        };
+        assert_eq!(add_title_bar(&mut options), Some(asked));
+        let Some(WindowBounds::Windowed(frame)) = options.window_bounds else {
+            panic!("still a windowed window");
+        };
+        assert_eq!(frame.origin, origin);
+        assert_eq!(frame.size, size(px(1280.), px(800. + TITLE_BAR_HEIGHT)));
+    }
+
+    #[test]
+    fn options_without_a_size_are_left_alone() {
+        let mut options = WindowOptions::default();
+        assert_eq!(add_title_bar(&mut options), None);
+        assert!(options.window_bounds.is_none());
     }
 
     #[test]
