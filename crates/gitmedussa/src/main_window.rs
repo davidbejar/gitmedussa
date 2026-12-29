@@ -42,7 +42,7 @@ use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, Entity,
     EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle,
-    SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    SharedString, Size, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -1734,7 +1734,19 @@ impl Render for MainView {
     }
 }
 
-/// How the main window is opened: titled with the product name, in the native title bar.
+/// Gives the window's content the size the window was opened with. GPUI takes the size of
+/// [`WindowOptions::window_bounds`] as the one of the frame, title bar included, so the content
+/// comes out lower than asked for by the height of the bar. Call it from the build closure: the
+/// resize is then queued before the window's first frame is presented. Not covered by a test: the
+/// test platform's windows have no frame, so there is nothing to put right.
+pub(crate) fn keep_content_size(content: Size<Pixels>, window: &mut Window) {
+    if window.viewport_size() != content {
+        window.resize(content);
+    }
+}
+
+/// How the main window is opened: titled with the product name, in the native title bar. The size
+/// is the one of the content (see [`keep_content_size`]).
 pub fn main_window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
     WindowOptions {
