@@ -3,8 +3,10 @@
 //! which exist only in debug builds, so these tests run with plain `cargo test`.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::Platform as _;
 
 use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
@@ -12,7 +14,7 @@ use gitmedussa_core::Error;
 use gpui::{
     div, point, px, rgb, AnyView, App, AppContext, Bounds, Context, Entity, Hsla,
     InteractiveElement, IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Render, Styled,
-    Subscription, TestAppContext, VisualTestContext, Window,
+    Subscription, TestAppContext, Window,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;

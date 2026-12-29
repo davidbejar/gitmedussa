@@ -2,12 +2,11 @@
 //! layouts built in the background for a large diff, and the smaller review items of the body
 //! (hover after a scroll, the room under the last row, long paths, the cache bound, recording).
 
-#[path = "common/keep.rs"]
-mod keep;
-
-use keep::KeepWindow as _;
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use diff_common::*;
 use gitmedussa::{
     ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode, DiffView,
@@ -15,7 +14,7 @@ use gitmedussa::{
     FOREGROUND_BUILD_LINES,
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
-use gpui::{point, px, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
+use gpui::{point, px, Entity, ScrollDelta, ScrollEvent, TestAppContext};
 use std::sync::Arc;
 
 fn rows(view: &Entity<DiffView>, cx: &mut VisualTestContext) -> Vec<PaintedRow> {
@@ -421,7 +420,7 @@ fn a_frame_that_shows_the_same_rows_again_shapes_nothing(cx: &mut TestAppContext
 fn what_was_painted_is_recorded_only_when_asked(cx: &mut TestAppContext) {
     let (old, new) = code(50);
     let shared = SharedChoices::new();
-    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.add_visual_window(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, hunks()), cx)
     });
@@ -596,7 +595,7 @@ fn a_diff_with_many_hunks_builds_its_layouts_in_the_background_and_one_with_fewe
 fn the_unified_rows_of_a_large_diff_need_no_build_but_the_others_do(cx: &mut TestAppContext) {
     let (old, new) = large();
     let shared = SharedChoices::new();
-    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.add_visual_window(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, whole_file()), cx)
     });
@@ -620,7 +619,7 @@ fn while_the_first_layout_of_a_large_document_is_built_the_view_says_it_is_prepa
     };
     let shared = SharedChoices::new();
     shared.set(choices);
-    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.add_visual_window(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, whole_file()), cx)
     });
@@ -717,7 +716,7 @@ fn a_large_document_that_arrives_with_whole_file_chosen_is_prepared_away_from_th
     };
     let shared = SharedChoices::new();
     shared.set(choices);
-    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.add_visual_window(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, hunks()), cx)
     });

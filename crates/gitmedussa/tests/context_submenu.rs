@@ -2,16 +2,16 @@
 //! closes with the pointer and the keys, where it is placed, what choosing in it tells the owner,
 //! and that a note is text, not an item.
 
-#[path = "common/keep.rs"]
-mod keep;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{bind_menu_keys, ContextMenu, Icon, MenuEvent, MenuItem};
 use gpui::{
     div, point, px, size, AppContext as _, Bounds, Context, Entity, Focusable, InteractiveElement,
     IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Point, Render,
-    StatefulInteractiveElement, Styled, Subscription, TestAppContext, VisualTestContext, Window,
+    StatefulInteractiveElement, Styled, Subscription, TestAppContext, Window,
 };
-use keep::KeepWindow as _;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -88,7 +88,7 @@ fn open_with(
     at: Point<Pixels>,
 ) -> (Entity<Host>, &mut VisualTestContext) {
     cx.update(bind_menu_keys);
-    let (host, cx) = cx.keep_window_view(|_, _| Host {
+    let (host, cx) = cx.add_visual_window(|_, _| Host {
         menu: None,
         events: Rc::default(),
         left_clicks: Rc::default(),

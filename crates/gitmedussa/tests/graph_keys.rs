@@ -3,9 +3,10 @@
 //! Down. On GPUI's test platform. Typed j and k never move the graph from a text box.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,
@@ -13,7 +14,7 @@ use gitmedussa::{
     StartState, TextInput,
 };
 use gitmedussa_core::{CommitBatch, LoadEvent};
-use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext, Window};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

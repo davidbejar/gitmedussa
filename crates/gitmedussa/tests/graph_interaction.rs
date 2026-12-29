@@ -2,8 +2,10 @@
 //! and the hooks the benchmark uses. On GPUI's test platform.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use common::*;
@@ -12,10 +14,7 @@ use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{
-    point, px, Bounds, Entity, Hsla, Modifiers, MouseButton, Pixels, TestAppContext,
-    VisualTestContext,
-};
+use gpui::{point, px, Bounds, Entity, Hsla, Modifiers, MouseButton, Pixels, TestAppContext};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;

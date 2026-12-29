@@ -3,14 +3,15 @@
 //! commit. A remote's own row hides or shows all its branches. Tags and stashes get no eye.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::KeepWindow as _;
-
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
 use gitmedussa::{BranchCommand, PanelEvent, PanelView};
 use gitmedussa_core::panel::PanelEntry;
 use gitmedussa_core::{GitRef, RefKind};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -41,7 +42,7 @@ struct Rig {
 
 /// A panel with `refs()` and one stash, every section open.
 fn loaded(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
-    let (view, cx) = cx.keep_window_view(|_, cx| PanelView::new(cx));
+    let (view, cx) = cx.add_visual_window(|_, cx| PanelView::new(cx));
     let commands = Rc::new(RefCell::new(Vec::new()));
     let events = Rc::new(RefCell::new(Vec::new()));
     let (c, e) = (commands.clone(), events.clone());

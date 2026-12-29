@@ -3,11 +3,13 @@
 //! real repository read through a spy port that counts what is asked.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -19,7 +21,7 @@ use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Result, RunOrigin, UntrackedFolder,
     WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide, WorkTreeStatus,
 };
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};

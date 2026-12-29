@@ -3,10 +3,12 @@
 //! `search_graph.rs`.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
 mod diff_common;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use diff_common::{document, hunks, numbered};
 use gitmedussa::{
@@ -14,7 +16,7 @@ use gitmedussa::{
     open_main_window_with_loader, DiffView, GraphView, MainView, RowMark, Selection, Session,
     StartState, TextInput,
 };
-use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
+use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, Window};
 use std::path::PathBuf;
 use std::rc::Rc;
 

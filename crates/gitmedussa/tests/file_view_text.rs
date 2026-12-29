@@ -3,12 +3,15 @@
 //! and the keys.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{FileShown, HistoryChunk, ViewKind};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::FileLogStatus;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 
 fn record(fv: &Fv, cx: &mut VisualTestContext) {
     fv.view.update(cx, |view, cx| {

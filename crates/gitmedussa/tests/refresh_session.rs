@@ -2,6 +2,8 @@
 //! store, and turned into the new graph's load when it differs from its first batch.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use common::*;
 use gitmedussa::{Checked, LoadStatus, Session};

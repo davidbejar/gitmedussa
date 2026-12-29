@@ -1,6 +1,8 @@
 //! The panel keys while a diff is open: they work and the diff stays.
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY};
 use gpui::TestAppContext;

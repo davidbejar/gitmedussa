@@ -2,6 +2,8 @@
 //! that come late or change, and commits that arrive after the branches were hidden.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use common::*;
 use gitmedussa::Session;

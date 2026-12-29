@@ -5,11 +5,8 @@
 
 #![allow(dead_code)]
 
-#[path = "../common/keep.rs"]
-mod keep;
-
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
-use keep::IntoMut as _;
 #[path = "../history_window/mod.rs"]
 pub mod base;
 
@@ -23,7 +20,7 @@ use gitmedussa_core::{
     CommitBatchBuilder, CommitGraph, LoadEvent, Result, RunOrigin, UntrackedFolder, WorkTreeDiff,
     WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};

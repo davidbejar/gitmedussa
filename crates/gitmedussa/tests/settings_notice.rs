@@ -5,6 +5,8 @@
 mod common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{StartState, SAVE_PAUSE};
 use gitmedussa_core::settings::SaveOutcome;

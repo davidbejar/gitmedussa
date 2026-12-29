@@ -5,9 +5,10 @@
 //! them. Folding in the left panel is remembered per repository folder while the program runs.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -18,7 +19,7 @@ use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind, RepositoryInfo,
 };
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::any::Any;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

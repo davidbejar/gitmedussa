@@ -5,8 +5,10 @@
 //! quiet period of the last test, which can only be shown by waiting.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
@@ -18,7 +20,7 @@ use gitmedussa_core::{
     Changes, GitRef, LoadOptions, ObjectId, Result, Stash, StashFiles, UntrackedFolder,
     WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};

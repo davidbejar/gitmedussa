@@ -2,6 +2,8 @@
 //! submodule, unchanged, error, and a text diff with nothing to show.
 
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_common::*;
 use gitmedussa::{
@@ -25,7 +27,7 @@ fn side(size: u64, blob_id: Option<ObjectId>) -> Option<BinarySide> {
     })
 }
 
-fn clipboard(cx: &mut gpui::VisualTestContext) -> Option<String> {
+fn clipboard(cx: &mut crate::visual::VisualTestContext) -> Option<String> {
     cx.platform()
         .read_clipboard(gpui::ClipboardKind::Standard)
         .and_then(|item| item.text())

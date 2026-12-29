@@ -5,16 +5,17 @@
 //! when the list scrolls, without being started again.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::KeepWindow as _;
-
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
 use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingOutcome, TrackingSink};
 use gitmedussa_core::panel::{
     AheadBehind, PanelRow, Tracking, TrackingMode, TrackingPolicy, UpstreamState,
 };
 use gitmedussa_core::{Error, GitRef, RefKind};
-use gpui::{px, Entity, TestAppContext, VisualTestContext};
+use gpui::{px, Entity, TestAppContext};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -91,7 +92,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<PanelView>, Arc<Held>, &mut VisualTe
     cx.update(bind_filter_keys);
     let held = Arc::new(Held::default());
     let backend = Arc::clone(&held);
-    let (view, cx) = cx.keep_window_view(move |_window, cx| {
+    let (view, cx) = cx.add_visual_window(move |_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(backend);
         view

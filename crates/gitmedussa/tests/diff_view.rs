@@ -6,6 +6,8 @@
 //! nothing here asserts a real font's metrics.
 
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_common::*;
 use gitmedussa::{
@@ -84,7 +86,7 @@ fn a_view_starts_from_the_choices_it_is_given(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, _| v.choices()), choices);
 }
 
-fn has_quad(cx: &mut gpui::VisualTestContext, colour: u32) -> bool {
+fn has_quad(cx: &mut crate::visual::VisualTestContext, colour: u32) -> bool {
     let wanted = Hsla::from(rgb(colour));
     cx.update(|window, _| {
         window
@@ -336,7 +338,7 @@ fn a_short_diff_does_not_scroll(cx: &mut TestAppContext) {
     );
 }
 
-fn wheel(cx: &mut gpui::VisualTestContext, dx: f32, dy: f32) {
+fn wheel(cx: &mut crate::visual::VisualTestContext, dx: f32, dy: f32) {
     let at = bounds(cx, "diff-body").center();
     cx.simulate_event(ScrollEvent {
         position: at,
@@ -660,7 +662,8 @@ fn a_replaced_document_paints_its_own_text_not_the_cached_text_of_the_one_before
     let a_old = lettered("alpha", 10);
     let a_new = a_old.replace("alpha 5\n", "alpha five\n");
     let (view, cx) = open(cx, document(&a_old, &a_new, hunks()));
-    let shown = |view: &gpui::Entity<gitmedussa::DiffView>, cx: &mut gpui::VisualTestContext| {
+    let shown = |view: &gpui::Entity<gitmedussa::DiffView>,
+                 cx: &mut crate::visual::VisualTestContext| {
         view.read_with(cx, |v, _| {
             v.painted()
                 .rows
@@ -729,7 +732,7 @@ fn the_inline_layout_can_be_chosen_like_the_others(cx: &mut TestAppContext) {
     assert_eq!(*events.borrow(), [DiffEvent::ModeChanged(DiffMode::Inline)]);
 }
 
-fn pointer_cursor_over(cx: &mut gpui::VisualTestContext, selector: &'static str) -> bool {
+fn pointer_cursor_over(cx: &mut crate::visual::VisualTestContext, selector: &'static str) -> bool {
     let at = bounds(cx, selector).center();
     cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     cx.run_until_parked();

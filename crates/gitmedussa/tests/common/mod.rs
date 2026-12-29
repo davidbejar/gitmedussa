@@ -2,8 +2,6 @@
 //! and the window open.
 #![allow(dead_code)]
 
-pub mod keep;
-
 use gitmedussa_core::CommitGraph;
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
@@ -170,7 +168,10 @@ pub fn has_work_tree(events: &[LoadEvent<CommitBatch>]) -> bool {
 
 /// Makes the uncommitted row show in `graph`, with `HEAD` at the first commit, as a dirty work
 /// tree would.
-pub fn show_dirty(graph: &gpui::Entity<gitmedussa::GraphView>, cx: &mut gpui::VisualTestContext) {
+pub fn show_dirty(
+    graph: &gpui::Entity<gitmedussa::GraphView>,
+    cx: &mut crate::visual::VisualTestContext,
+) {
     graph.update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(0))), cx));
     cx.run_until_parked();
 }

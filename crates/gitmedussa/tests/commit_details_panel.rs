@@ -1,9 +1,10 @@
 //! The commit details panel on GPUI's test platform: what it draws for a commit, as the
 //! worker's replies arrive, and what it tells its owner when the user clicks.
 
-#[path = "common/keep.rs"]
-mod keep;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{
     details_format, CommitDetailsPanel, CommitSummary, FileSelected, ParentLink, ParentSelected,
 };
@@ -14,9 +15,8 @@ use gitmedussa_core::{
 use gpui::Platform as _;
 use gpui::{
     div, prelude::*, px, Bounds, Entity, IntoElement, Modifiers, Pixels, Render, TestAppContext,
-    VisualTestContext, Window,
+    Window,
 };
-use keep::KeepWindow as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -42,7 +42,7 @@ impl Render for Host {
 fn open(cx: &mut TestAppContext) -> (Entity<CommitDetailsPanel>, &mut VisualTestContext) {
     let panel_slot = Rc::new(RefCell::new(None));
     let slot = Rc::clone(&panel_slot);
-    let (_host, cx) = cx.keep_window_view(move |_, cx| {
+    let (_host, cx) = cx.add_visual_window(move |_, cx| {
         let panel = cx.new(CommitDetailsPanel::new);
         *slot.borrow_mut() = Some(panel.clone());
         Host(panel)

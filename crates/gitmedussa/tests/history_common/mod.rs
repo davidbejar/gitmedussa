@@ -7,13 +7,14 @@
 #[path = "../diff_wiring_common/mod.rs"]
 mod diff_wiring_common;
 
+use crate::visual::VisualTestContext;
 pub use diff_wiring_common::*;
 use gitmedussa::{
     HistoryChunk, HistoryMessage, HistoryRow, HistorySender, HistorySource, HistoryView, SidesJob,
     StartHistory, ViewKind,
 };
 use gitmedussa_core::{FileLogRequest, FileLogStatus, LaterCommitsRequest, LoadEvent, Result};
-use gpui::{Entity, VisualTestContext};
+use gpui::Entity;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;

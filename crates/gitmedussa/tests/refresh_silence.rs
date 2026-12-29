@@ -15,8 +15,10 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
@@ -25,7 +27,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::SilenceEvent;
 use gitmedussa_core::{LoadOptions, SilenceAnswer};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

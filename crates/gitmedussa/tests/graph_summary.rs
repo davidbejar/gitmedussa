@@ -2,9 +2,10 @@
 //! selected commit taken from the store and the layout, and jumping to a parent.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -14,7 +15,7 @@ use gitmedussa::{
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, RefKind,
 };
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

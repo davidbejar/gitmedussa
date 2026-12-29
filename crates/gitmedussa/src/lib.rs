@@ -18,6 +18,11 @@ mod theme;
 pub mod title_bar;
 pub mod version;
 
+/// The window context of the interface tests, shared with `tests/`.
+#[cfg(test)]
+#[path = "../tests/common/visual.rs"]
+mod visual;
+
 use cli::Command;
 use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;

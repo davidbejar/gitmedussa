@@ -3,9 +3,12 @@
 //! product's (a worker that serves the diff view too); the worker is the hand of the diff wiring
 //! tests, and the test keeps the sender the replies go to.
 
+#[path = "common/visual.rs"]
+mod visual;
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
+use crate::visual::VisualTestContext;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, GraphView, MainView, Selection,
@@ -14,7 +17,7 @@ use gitmedussa_core::{
     changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, CommitObject,
     DetailsEvent, DetailsReply, FileListing, LoadEvent,
 };
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

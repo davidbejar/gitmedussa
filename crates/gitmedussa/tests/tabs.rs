@@ -4,6 +4,8 @@
 
 mod common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use common::oid;
 use gitmedussa::{ClosedTab, Selection, TabEvent};

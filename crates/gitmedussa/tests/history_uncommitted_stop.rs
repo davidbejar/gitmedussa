@@ -5,9 +5,12 @@
 //! gitmedussa --examples` first.
 
 mod history_uncommitted_window;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::HistoryView;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use history_uncommitted_window::*;
 use std::path::PathBuf;
 

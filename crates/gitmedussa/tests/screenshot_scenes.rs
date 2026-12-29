@@ -11,15 +11,17 @@
 #![allow(dead_code)]
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 #[path = "../examples/screenshot-scenes/scenes.rs"]
 mod scenes;
 
 use gitmedussa::{open_main_window_with_options, real_loader, MainView, Session, StartState};
-use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{TestAppContext, WindowHandle};
 use scenes::{apply, parse};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

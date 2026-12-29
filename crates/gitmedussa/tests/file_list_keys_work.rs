@@ -5,14 +5,17 @@
 mod diff_wiring_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{RealWorkTree, StartWorkTree, UncommittedList as List, WorkTreePort};
 use gitmedussa_core::{
     changed_files_from_output, CommitBatch, LoadEvent, Result, Stash, StashFiles, UntrackedFolder,
     WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{FocusHandle, TestAppContext, VisualTestContext, Window};
+use gpui::{FocusHandle, TestAppContext, Window};
 use std::rc::Rc;
 use std::sync::Arc;
 use uncommitted_common::*;

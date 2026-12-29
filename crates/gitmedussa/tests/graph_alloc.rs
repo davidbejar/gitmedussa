@@ -8,16 +8,14 @@
 //! const-initialised counter, as in `diff_alloc.rs`).
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{
-    point, px, size, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext,
-    VisualTestContext,
-};
+use gpui::{point, px, size, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::path::PathBuf;

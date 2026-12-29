@@ -5,7 +5,10 @@
 mod file_view_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{
     ContextMenu, FileLayout, RealWorkTree, StartWorkTree, UncommittedList as List,
@@ -14,7 +17,7 @@ use gitmedussa::{
 use gitmedussa::{FileWanted, ViewKind};
 use gitmedussa_core::ObjectId;
 use gpui::TestBackgroundExecutorExt as _;
-use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;

@@ -3,8 +3,10 @@
 //! root view of a test window; refs are handed to it with `set_refs`, the way the window does.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::KeepWindow as _;
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gpui::Platform as _;
 
 use common::oid;
@@ -16,7 +18,6 @@ use gitmedussa_core::panel::{PanelEntry, PanelRow, RowKind, Section, Tracking, T
 use gitmedussa_core::{GitRef, RefKind};
 use gpui::{
     ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext,
-    VisualTestContext,
 };
 use std::any::Any;
 use std::cell::RefCell;
@@ -106,7 +107,7 @@ fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     cx.update(bind_filter_keys);
     let fake = Arc::new(Fake::default());
     let backend = Arc::clone(&fake);
-    let (view, cx) = cx.keep_window_view(move |_window, cx| {
+    let (view, cx) = cx.add_visual_window(move |_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(backend);
         view

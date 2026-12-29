@@ -1,15 +1,16 @@
 //! What the graph view gives the left panel: the refs it loaded, and selecting a commit by id.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 

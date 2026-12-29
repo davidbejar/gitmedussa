@@ -2,9 +2,10 @@
 //! keyboard going in and coming back, and the keys behind it staying quiet.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -13,8 +14,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{
-    px, size, AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext,
-    VisualTestContext, Window,
+    px, size, AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext, Window,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;

@@ -3,11 +3,14 @@
 //! A commit with no lane (not loaded, hidden, unreachable) gets the neutral grey band.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{GraphView, ViewKind};
 use gitmedussa_core::{CommitBatch, GitRef, LoadEvent};
-use gpui::{Entity, VisualTestContext};
+use gpui::Entity;
 
 /// The lane colours of the graph, by colour index.
 const PALETTE: [u32; 8] = [

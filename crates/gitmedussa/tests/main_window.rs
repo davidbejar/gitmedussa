@@ -1,11 +1,12 @@
 //! Headless tests of the main window, on GPUI's test platform (no window, no GPU).
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use gitmedussa_core::PRODUCT_NAME;
-use gpui::{rgb, Hsla, TestAppContext, VisualTestContext};
+use gpui::{rgb, Hsla, TestAppContext};
 
 #[gpui::test]
 fn the_main_window_title_is_the_product_name(cx: &mut TestAppContext) {

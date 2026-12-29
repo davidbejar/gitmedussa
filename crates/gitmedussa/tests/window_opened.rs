@@ -4,6 +4,8 @@
 //! gets no extra turn of the main thread's queue between the open and the wiring.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{open_main_window_with_options, MainView, Session, StartState};
 use gpui::{TestAppContext, WindowHandle};

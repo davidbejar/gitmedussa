@@ -3,9 +3,10 @@
 //! is in `search_graph.rs`; the box, its keys and its focus are in `search_window.rs`.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,
@@ -13,7 +14,7 @@ use gitmedussa::{
     STEPPER_W,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext, Window};
 use std::path::PathBuf;
 use std::rc::Rc;
 

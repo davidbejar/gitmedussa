@@ -4,14 +4,17 @@
 //! records what is asked (see `diff_wiring_common`).
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{
     GraphView, MainView, Selection, HIDE_DETAILS, RIGHT_STRIP_W, SHOW_DETAILS, STRIP_LABEL,
 };
 use gpui::{
     point, px, Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    TestAppContext, VisualTestContext,
+    TestAppContext,
 };
 use std::time::Duration;
 

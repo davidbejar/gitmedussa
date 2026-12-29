@@ -3,6 +3,8 @@
 
 mod common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{
     CloseTab, FileLayout, NextTab, PanelChoices, PreviousTab, SelectTab, TabEvent, UncommittedPanel,

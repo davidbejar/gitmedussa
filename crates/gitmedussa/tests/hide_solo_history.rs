@@ -3,10 +3,13 @@
 //! is a hand (see `history_common`).
 
 mod history_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{HistoryMessage, ViewKind};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Modifiers, TestAppContext};
 use history_common::*;
 
 fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef {

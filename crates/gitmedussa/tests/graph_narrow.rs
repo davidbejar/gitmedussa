@@ -4,13 +4,16 @@
 //! records what is asked (see `diff_wiring_common`).
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{DiffBody, Selection};
 use gitmedussa_core::{
     changed_files_from_output, DetailsReply, FileListing, FileReply, GitRef, LoadEvent, RefKind,
 };
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 
 /// The width of the column, the mockup's 44 px.
 const NARROW_W: f32 = 44.;

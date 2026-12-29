@@ -2,11 +2,14 @@
 //! from the oldest selected commit to the newest (DES-0137), and the details panel takes its
 //! replies by generation. The worker is the hand of the diff wiring tests.
 
+#[path = "common/visual.rs"]
+mod visual;
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
+use crate::visual::VisualTestContext;
 use gitmedussa_core::{CompareEnds, CompareRequest, DetailsReply, Error};
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Modifiers, TestAppContext};
 use worker::*;
 
 fn click_with(cx: &mut VisualTestContext, selector: &'static str, modifiers: Modifiers) {

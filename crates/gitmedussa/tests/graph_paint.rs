@@ -2,13 +2,14 @@
 //! device-pixel rules, read back from the quads of the last frame.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{check_window, CommitBatch, LoadEvent};
-use gpui::{rgb, Bounds, Entity, Hsla, Pixels, TestAppContext, VisualTestContext};
+use gpui::{rgb, Bounds, Entity, Hsla, Pixels, TestAppContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 

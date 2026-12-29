@@ -3,19 +3,17 @@
 //! row and `HEAD` uses, joining `HEAD`'s node in `HEAD`'s row. On GPUI's test platform.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Session, StartState, UncommittedPlace,
 };
 use gitmedussa_core::{CommitBatch, LoadEvent};
-use gpui::{
-    point, px, size, Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext,
-    VisualTestContext,
-};
+use gpui::{point, px, size, Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 

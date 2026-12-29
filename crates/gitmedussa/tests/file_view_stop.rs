@@ -8,9 +8,12 @@
 //! the gutter.
 
 mod history_window;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{bind_file_view_keys, file_source_with_git, BlameStatus, FileShown, ViewKind};
-use gpui::{Modifiers, VisualTestContext};
+use gpui::Modifiers;
 use history_window::*;
 
 fn open_files<'a>(

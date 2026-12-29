@@ -4,6 +4,8 @@
 mod common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{DiffMode, FileLayout, Remembered, StartState, SAVE_PAUSE};
 use gitmedussa_core::panel::{FoldKey, Section};

@@ -4,6 +4,8 @@
 
 mod common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{
     CloseTab, DiffMode, EntryId, FileLayout, FinderMode, FinderSource, FinderView, NextTab,

@@ -7,15 +7,16 @@ mod common;
 mod divider_common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{
     tooltip_with_key, Remembered, StartState, BRANCHES_STRIP_LABEL, HIDE_BRANCHES, RIGHT_STRIP_W,
     SAVE_PAUSE, SHOW_BRANCHES, TOGGLE_BRANCHES_KEY,
 };
 use gitmedussa_core::settings::{LayoutKey, Settings, SettingsStore};
-use gpui::{
-    point, px, size, Bounds, Focusable, Modifiers, Pixels, TestAppContext, VisualTestContext,
-};
+use gpui::{point, px, size, Bounds, Focusable, Modifiers, Pixels, TestAppContext};
 use session_common::*;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;

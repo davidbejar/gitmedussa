@@ -3,10 +3,12 @@
 //! with no repository or after an error it is the empty panel.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
 mod divider_common;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -17,7 +19,7 @@ use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,
 };
-use gpui::{px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{px, Entity, Focusable, Modifiers, TestAppContext};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

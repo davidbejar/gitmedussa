@@ -2,7 +2,10 @@
 //! gutter, the two switches, and everything that stops a run.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{
     BlameStatus, FileMessage, FilePoint, FileShown, HistoryEvent, ViewKind, REFRESH_SETTLE,
@@ -10,7 +13,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::blame::{BlameOptions, BlameSource};
 use gitmedussa_core::ObjectId;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;

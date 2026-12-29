@@ -4,8 +4,10 @@
 //! work.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
@@ -13,7 +15,7 @@ use gitmedussa::{
     StartState,
 };
 use gitmedussa_core::panel::TrackingPolicy;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

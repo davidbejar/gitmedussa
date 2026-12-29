@@ -5,9 +5,10 @@
 //! counting port. No real file, no real Git, no real time.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -20,7 +21,7 @@ use gitmedussa_core::{
     ObjectId, Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff,
     WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility};
+use gpui::{Entity, TestAppContext, WindowVisibility};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

@@ -9,15 +9,18 @@
 mod file_view_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{FileWanted, HistoryStop, RealWorkTree, StartWorkTree, ViewKind, WorkTreePort};
 use gitmedussa_core::blame::BlameSource;
 use gitmedussa_core::{
     Result, RunOrigin, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
+use gpui::TestAppContext;
 use gpui::TestBackgroundExecutorExt as _;
-use gpui::{TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;

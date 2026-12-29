@@ -4,10 +4,13 @@
 
 mod diff_wiring_common;
 mod peek_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa_core::{GitRef, LoadEvent};
-use gpui::{point, px, Modifiers, MouseButton, Pixels, Point, VisualTestContext};
+use gpui::{point, px, Modifiers, MouseButton, Pixels, Point};
 use peek_common::peek;
 use std::time::Duration;
 

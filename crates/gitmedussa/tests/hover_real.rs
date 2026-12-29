@@ -3,12 +3,14 @@
 //! window. The newest commit names two co-authors in its message.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{open_main_window_with_options, real_loader, MainView, StartState};
-use gpui::{point, px, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, Modifiers, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

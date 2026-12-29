@@ -2,8 +2,10 @@
 //! tab is kept and shows the message when it is selected (it is not dropped without a word).
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
+use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 mod session_common;
 
@@ -11,7 +13,7 @@ use gitmedussa::{
     open_main_window_with_options, real_loader, MainView, Remembered, Session, StartState,
 };
 use gitmedussa_core::LoadOptions;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use session_common::{settings, TempDir};
 use std::time::{Duration, Instant};
 

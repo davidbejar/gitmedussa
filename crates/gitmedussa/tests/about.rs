@@ -6,16 +6,17 @@
 //! given and opens nothing.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
-use common::keep::IntoMut as _;
-
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_loader, About, MainView, Session, StartLoad, StartState, REPOSITORY_URL,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{point, px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, Entity, Focusable, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

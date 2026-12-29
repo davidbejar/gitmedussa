@@ -1,12 +1,15 @@
 //! Hiding and soloing in the main window: what the eye of the left panel, and the other places
 //! that offer it, do to the graph, and how the panel follows the graph.
 
+#[path = "common/visual.rs"]
+mod visual;
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{GraphView, MainView, PanelView};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
-use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext};
 use worker::*;
 
 fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef {

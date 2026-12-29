@@ -9,6 +9,8 @@ mod divider_common;
 mod file_view_common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use divider_common::{press_and_move, release};
 use file_view_common::{answer, numbered_text, open_file_side, send_blame, Feed};

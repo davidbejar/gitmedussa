@@ -6,9 +6,12 @@
 //! what every automatic refresh of the work tree ends in (see `refresh_window.rs`).
 
 mod history_uncommitted_window;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{DiffBody, HistoryItem, HistoryView, Selection};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use history_uncommitted_window::*;
 use std::cell::Cell;
 use std::path::Path;
