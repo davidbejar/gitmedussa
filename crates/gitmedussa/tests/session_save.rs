@@ -34,9 +34,7 @@ fn attach(rig: &mut Rig<'_>, store: SettingsStore) -> Arc<AtomicUsize> {
 
 /// Lets the pause that follows a change pass, and what it starts run.
 fn pass_the_pause(rig: &mut Rig<'_>) {
-    rig.cx
-        .executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    rig.cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     rig.cx.run_until_parked();
 }
 

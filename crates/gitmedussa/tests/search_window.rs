@@ -3,6 +3,8 @@
 //! `search_graph.rs`.
 
 mod common;
+
+use common::keep::IntoMut as _;
 mod diff_common;
 
 use common::*;
@@ -71,7 +73,7 @@ fn graph(shown: &Shown, cx: &mut VisualTestContext) -> Entity<GraphView> {
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..400 {
         cx.run_until_parked();
-        if cx.update(|window, app| window.simulate_next_frame(app)) == 0 {
+        if cx.update(|window, app| window.run_next_frame_callbacks(app)) == 0 {
             return;
         }
     }
@@ -272,8 +274,7 @@ fn the_find_key_is_listed_for_the_command_palette(cx: &mut TestAppContext) {
 /// Draws the window once, as the platform does when it asks for a frame.
 fn draw_once(cx: &mut VisualTestContext) {
     cx.update(|window, app| {
-        let needed = window.draw(app);
-        needed.clear(app);
+        window.draw(app);
     });
     cx.run_until_parked();
 }
@@ -347,14 +348,14 @@ fn a_quiet_window_asks_for_no_frame_with_no_query_and_after_a_search_has_caught_
     settle(cx);
     draw_once(cx);
     assert_eq!(
-        cx.update(|window, app| window.simulate_next_frame(app)),
+        cx.update(|window, app| window.run_next_frame_callbacks(app)),
         0,
         "no query: a draw asks for no next frame"
     );
     type_in_box(&shown, "number 1", cx);
     draw_once(cx);
     assert_eq!(
-        cx.update(|window, app| window.simulate_next_frame(app)),
+        cx.update(|window, app| window.run_next_frame_callbacks(app)),
         0,
         "caught up: a draw asks for no next frame"
     );

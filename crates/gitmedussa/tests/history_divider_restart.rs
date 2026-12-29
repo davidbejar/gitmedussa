@@ -51,8 +51,7 @@ fn the_list_width_and_the_gutter_width_written_by_one_window_are_in_the_next(
             press_and_move(cx, from, &[at]);
             release(cx, at);
         }
-        cx.executor()
-            .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+        cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
         cx.run_until_parked();
     }
     // The first window's last tasks run before the new window opens.

@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::KeepWindow as _;
+
 use common::oid;
 use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingSink};
 use gitmedussa_core::panel::{AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState};
@@ -55,7 +57,7 @@ fn bounds(cx: &mut VisualTestContext, name: String) -> Option<Bounds<gpui::Pixel
 #[gpui::test]
 fn the_counts_stay_inside_the_panel_at_every_width(cx: &mut TestAppContext) {
     cx.update(bind_filter_keys);
-    let (view, cx) = cx.add_window_view(|_window, cx| {
+    let (view, cx) = cx.keep_window_view(|_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(Arc::new(Quiet));
         view

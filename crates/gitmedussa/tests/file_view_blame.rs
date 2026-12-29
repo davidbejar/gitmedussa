@@ -750,8 +750,7 @@ fn the_tooltip_texts_are_built_only_when_a_tooltip_is_shown(cx: &mut TestAppCont
     );
     let at = bounds_of(cx, "file-gutter-0".to_string()).unwrap().center();
     cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(600));
+    cx.advance_clock(std::time::Duration::from_millis(600));
     cx.run_until_parked();
     assert!(fv.view.read_with(cx, |v, _| v.tip_builds()) >= 1);
 }
@@ -878,8 +877,7 @@ fn the_pinned_entry_takes_the_mouse_one_hover_builds_one_tooltip(cx: &mut TestAp
         .center();
     let before = fv.view.read_with(cx, |v, _| v.tip_builds());
     cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(600));
+    cx.advance_clock(std::time::Duration::from_millis(600));
     cx.run_until_parked();
     assert_eq!(
         fv.view.read_with(cx, |v, _| v.tip_builds()) - before,

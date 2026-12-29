@@ -6,6 +6,8 @@
 
 mod common;
 
+use common::keep::KeepWindow as _;
+
 use common::oid;
 use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingOutcome, TrackingSink};
 use gitmedussa_core::panel::{
@@ -89,7 +91,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<PanelView>, Arc<Held>, &mut VisualTe
     cx.update(bind_filter_keys);
     let held = Arc::new(Held::default());
     let backend = Arc::clone(&held);
-    let (view, cx) = cx.add_window_view(move |_window, cx| {
+    let (view, cx) = cx.keep_window_view(move |_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(backend);
         view

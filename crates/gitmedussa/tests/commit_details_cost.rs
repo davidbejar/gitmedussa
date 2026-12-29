@@ -9,6 +9,9 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
+
 use gitmedussa::{
     open_main_window_with_options, real_loader, Counts, Files, GraphView, LoadStatus, MainView,
     Part, Session, StartState,

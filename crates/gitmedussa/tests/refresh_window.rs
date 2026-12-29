@@ -6,6 +6,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -454,9 +456,7 @@ impl Rig<'_> {
     }
 
     fn visibility(&mut self, visibility: WindowVisibility) {
-        let window = self.cx.update(|window, _| window.window_handle());
-        self.cx
-            .simulate_window_visibility_change(window, visibility);
+        self.cx.simulate_visibility_change(visibility);
         self.cx.run_until_parked();
     }
 
@@ -500,7 +500,7 @@ impl Rig<'_> {
 
     /// Moves the test clock on and lets what falls due run.
     fn advance(&mut self, by: Duration) {
-        self.cx.executor().advance_clock(by);
+        self.cx.advance_clock(by);
         self.cx.run_until_parked();
     }
 
@@ -2439,7 +2439,7 @@ fn dropping_the_window_cancels_the_pending_retry(cx: &mut TestAppContext) {
     rig.cx.update(|window, _| window.remove_window());
     drop((rig.main, rig.graph));
     rig.cx.run_until_parked();
-    rig.cx.executor().advance_clock(STOPPED_RETRY_AFTER * 2);
+    rig.cx.advance_clock(STOPPED_RETRY_AFTER * 2);
     rig.cx.run_until_parked();
     assert_eq!(rig.status.reads.load(Ordering::SeqCst), reads);
     assert_eq!(rig.loads.borrow().len() - 1, loads);

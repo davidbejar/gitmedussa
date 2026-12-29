@@ -9,6 +9,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -180,7 +182,7 @@ impl Shown<'_> {
             self.cx.run_until_parked();
             if self
                 .cx
-                .update(|window, app| window.simulate_next_frame(app))
+                .update(|window, app| window.run_next_frame_callbacks(app))
                 == 0
             {
                 return;

@@ -9,6 +9,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
@@ -464,7 +466,7 @@ fn an_open_submenu_under_a_resting_pointer_does_not_redraw(cx: &mut TestAppConte
         .expect("an item")
         .center();
     moves(cx, &[item]);
-    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.advance_clock(Duration::from_millis(250));
     cx.run_until_parked();
     assert!(
         cx.debug_bounds("context-menu-submenu").is_some(),
@@ -472,7 +474,7 @@ fn an_open_submenu_under_a_resting_pointer_does_not_redraw(cx: &mut TestAppConte
     );
     moves(cx, &[item + point(px(1.), px(0.))]);
     let waited = allocations(|| {
-        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.advance_clock(Duration::from_secs(2));
         cx.run_until_parked();
     });
     let resting: Vec<_> = (0..20)

@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::KeepWindow as _;
+
 use gitmedussa::{
     bind_finder_keys, bind_overlay_keys, bind_text_input_keys, Entry, EntryId, FinderEvent,
     FinderMode, FinderView, Group,
@@ -53,7 +55,7 @@ fn open(
         bind_finder_keys(cx);
     });
     let (view, cx) =
-        cx.add_window_view(move |_, cx| FinderView::new(entries, FinderMode::Everything, cx));
+        cx.keep_window_view(move |_, cx| FinderView::new(entries, FinderMode::Everything, cx));
     let log: Log = Rc::default();
     let sink = Rc::clone(&log);
     cx.update(|_, cx| {

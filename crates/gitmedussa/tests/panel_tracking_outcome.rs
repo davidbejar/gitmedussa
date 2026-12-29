@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::KeepWindow as _;
+
 use common::oid;
 use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingOutcome, TrackingSink};
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
@@ -68,7 +70,7 @@ fn open(
         held: Mutex::new(Vec::new()),
     });
     let backend = Arc::clone(&fake);
-    let (view, cx) = cx.add_window_view(move |_window, cx| {
+    let (view, cx) = cx.keep_window_view(move |_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(backend);
         view

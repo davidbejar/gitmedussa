@@ -3,6 +3,8 @@
 //! once when the drag ends. On GPUI's test platform; the look is read from the painted quads.
 
 mod common;
+
+use common::keep::IntoMut as _;
 mod session_common;
 
 use common::*;
@@ -77,8 +79,7 @@ fn open_saving<'a>(
 }
 
 fn pass_the_pause(cx: &mut VisualTestContext) {
-    cx.executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     cx.run_until_parked();
 }
 

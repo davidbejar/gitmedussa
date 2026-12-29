@@ -3,6 +3,9 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
+
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{

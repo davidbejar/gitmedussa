@@ -674,6 +674,7 @@ mod tests {
     use crate::{open_main_window_with_options, real_loader, Session, StartState};
     use gitmedussa_testrepo::{DiffFixtures, Options};
     use gpui::TestAppContext;
+    use gpui::TestBackgroundExecutorExt as _;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
@@ -800,7 +801,7 @@ mod tests {
         let started = Instant::now();
         while !out.exists() {
             cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_millis(2));
+            cx.advance_clock(Duration::from_millis(2));
             assert!(
                 started.elapsed() < Duration::from_secs(120),
                 "the scenario did not finish"

@@ -445,9 +445,7 @@ fn a_tab_shown_again_catches_up_when_its_repository_has_no_watcher(cx: &mut Test
     let one = rig.open_and_load(&folder("one"), 40);
     rig.open_and_load(&folder("two"), 25);
     let loads = rig.load_count();
-    rig.cx
-        .executor()
-        .advance_clock(gitmedussa::UNWATCHED_CATCH_UP_QUIET);
+    rig.cx.advance_clock(gitmedussa::UNWATCHED_CATCH_UP_QUIET);
     rig.cx.run_until_parked();
     assert_eq!(
         rig.load_count(),

@@ -155,7 +155,7 @@ fn rest_on_avatar(cx: &mut VisualTestContext, row: u32) {
         .center();
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.run_until_parked();
-    cx.executor().advance_clock(DELAY);
+    cx.advance_clock(DELAY);
     cx.run_until_parked();
 }
 

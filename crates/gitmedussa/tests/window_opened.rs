@@ -48,7 +48,7 @@ fn the_wiring_runs_in_the_open_s_own_task_after_its_first_draw(cx: &mut TestAppC
         "nothing runs before the open's task"
     );
     // Nothing else is queued in a new test, so one tick runs the open's task and only that.
-    assert!(cx.executor().tick(), "the open is queued as a task");
+    assert!(cx.tick(), "the open is queued as a task");
     let window = futures::FutureExt::now_or_never(open)
         .expect("the open ran in that one task")
         .expect("the window can be opened");

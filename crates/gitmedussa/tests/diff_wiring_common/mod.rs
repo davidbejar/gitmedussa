@@ -7,6 +7,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+use common::keep::IntoMut as _;
+
 pub use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{

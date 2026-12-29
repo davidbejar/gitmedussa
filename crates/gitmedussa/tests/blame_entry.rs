@@ -16,6 +16,7 @@ use gitmedussa_core::blame::BlameSource;
 use gitmedussa_core::{
     Result, RunOrigin, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::Path;

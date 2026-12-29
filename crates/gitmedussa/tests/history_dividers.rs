@@ -63,8 +63,7 @@ fn snapshot_size(fv: &Fv, cx: &mut VisualTestContext, key: LayoutKey) -> Option<
 }
 
 fn pass_the_pause(cx: &mut VisualTestContext) {
-    cx.executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     cx.run_until_parked();
 }
 

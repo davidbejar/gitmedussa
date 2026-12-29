@@ -5,6 +5,11 @@
 
 #![allow(dead_code)]
 
+#[path = "../common/keep.rs"]
+mod keep;
+
+use gpui::TestBackgroundExecutorExt as _;
+use keep::IntoMut as _;
 #[path = "../history_window/mod.rs"]
 pub mod base;
 

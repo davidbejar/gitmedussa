@@ -243,11 +243,10 @@ mod tests {
         mut done: impl FnMut() -> bool,
     ) {
         for _ in 0..4000 {
-            cx.executor().advance_clock(Duration::from_millis(2));
+            cx.advance_clock(Duration::from_millis(2));
             cx.run_until_parked();
             VisualTestContext::from_window(window.into(), cx).update(|window, app| {
-                let needed = window.draw(app);
-                needed.clear(app);
+                window.draw(app);
             });
             if done() {
                 break;
@@ -318,8 +317,7 @@ mod tests {
         graph.update(cx, |graph, _| graph.set_search_slice_rows(Some(0)));
         cx.update(|cx| search_with(run_on(&out), window, cx, exits.exit(), &TEST_PLAN));
         cx.run_until_parked();
-        cx.executor()
-            .advance_clock(SEARCH_TIMEOUT + Duration::from_secs(1));
+        cx.advance_clock(SEARCH_TIMEOUT + Duration::from_secs(1));
         cx.run_until_parked();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");

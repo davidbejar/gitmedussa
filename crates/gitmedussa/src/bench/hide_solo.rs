@@ -425,11 +425,10 @@ mod tests {
         mut done: impl FnMut() -> bool,
     ) {
         for _ in 0..6000 {
-            cx.executor().advance_clock(Duration::from_millis(2));
+            cx.advance_clock(Duration::from_millis(2));
             cx.run_until_parked();
             VisualTestContext::from_window(window.into(), cx).update(|window, app| {
-                let needed = window.draw(app);
-                needed.clear(app);
+                window.draw(app);
             });
             if done() {
                 break;
@@ -523,12 +522,11 @@ mod tests {
             frames >= 300 || out.exists()
         });
         assert!(!out.exists());
-        cx.executor()
-            .advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
+        cx.advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
         cx.run_until_parked();
         assert!(!out.exists(), "the deadline ended the idle stretch");
         assert!(exits.codes().is_empty(), "{:?}", exits.codes());
-        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.advance_clock(Duration::from_secs(60));
         run_frames(cx, window, || out.exists());
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"ok\"");
@@ -547,8 +545,7 @@ mod tests {
         cx.update(|cx| hide_solo_with(run_on(&out), window, cx, exits.exit(), &TEST_PLAN));
         run_frames(cx, window, || out.exists());
         assert!(!out.exists());
-        cx.executor()
-            .advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
+        cx.advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
         cx.run_until_parked();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");

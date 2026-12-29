@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use gitmedussa::{
     bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,
@@ -71,7 +73,7 @@ fn graph(shown: &Shown, cx: &mut VisualTestContext) -> Entity<GraphView> {
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..400 {
         cx.run_until_parked();
-        if cx.update(|window, app| window.simulate_next_frame(app)) == 0 {
+        if cx.update(|window, app| window.run_next_frame_callbacks(app)) == 0 {
             draw_once(cx);
             return;
         }
@@ -81,8 +83,7 @@ fn settle(cx: &mut VisualTestContext) {
 
 fn draw_once(cx: &mut VisualTestContext) {
     cx.update(|window, app| {
-        let needed = window.draw(app);
-        needed.clear(app);
+        window.draw(app);
     });
     cx.run_until_parked();
 }
@@ -397,7 +398,7 @@ fn a_quiet_window_with_the_arrows_asks_for_no_frame(cx: &mut TestAppContext) {
     assert!(present(cx, DOWN));
     draw_once(cx);
     assert_eq!(
-        cx.update(|window, app| window.simulate_next_frame(app)),
+        cx.update(|window, app| window.run_next_frame_callbacks(app)),
         0,
         "the arrows ask for no next frame"
     );

@@ -9,6 +9,9 @@
 #[path = "../common/mod.rs"]
 pub mod common;
 
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
+
 use gitmedussa::{
     open_main_window_with_loader, source_with_git, source_with_git_and_stall, MainView, Session,
     StartLoad, StartState,

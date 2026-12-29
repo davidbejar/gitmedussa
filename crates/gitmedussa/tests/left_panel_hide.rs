@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::KeepWindow as _;
+
 use common::oid;
 use gitmedussa::{BranchCommand, PanelEvent, PanelView};
 use gitmedussa_core::panel::PanelEntry;
@@ -39,7 +41,7 @@ struct Rig {
 
 /// A panel with `refs()` and one stash, every section open.
 fn loaded(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
-    let (view, cx) = cx.add_window_view(|_, cx| PanelView::new(cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| PanelView::new(cx));
     let commands = Rc::new(RefCell::new(Vec::new()));
     let events = Rc::new(RefCell::new(Vec::new()));
     let (c, e) = (commands.clone(), events.clone());

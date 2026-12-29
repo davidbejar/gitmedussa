@@ -12,6 +12,9 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
+
 #[path = "../examples/screenshot-scenes/scenes.rs"]
 mod scenes;
 
@@ -189,7 +192,7 @@ fn run_paced_with(
             return result;
         }
         watch(cx);
-        app.executor().advance_clock(step);
+        app.advance_clock(step);
     }
     panic!("`{line}` did not finish");
 }
@@ -383,7 +386,7 @@ fn the_file_history_opens_with_blame(cx: &mut TestAppContext) {
     poll(cx, "the blame", |cx| {
         let state = run(cx, window, "state").unwrap();
         // The screen waits a settle time on the executor's clock, which a test moves by hand.
-        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.advance_clock(Duration::from_millis(400));
         state.contains("blame=Done")
     });
     assert!(main.read_with(cx, |m, _| m.has_history()));
@@ -637,7 +640,7 @@ fn the_edge_drag_sends_one_pointer_event_per_pause(cx: &mut TestAppContext) {
         scenes::EDGE_PAUSE,
         scenes::EDGE_PAUSE,
     ] {
-        app.executor().advance_clock(pause);
+        app.advance_clock(pause);
         cx.run_until_parked();
         seen.push(pointer_x(cx));
         waits.push(reply.borrow().is_some());
@@ -645,7 +648,7 @@ fn the_edge_drag_sends_one_pointer_event_per_pause(cx: &mut TestAppContext) {
     // The edge is at 28 + 44 - 4 = 68; the pointer goes to 68, 68, 128 (the middle), 188, 188.
     assert_eq!(seen, [0.0, 68.0, 68.0, 128.0, 188.0, 188.0]);
     assert_eq!(waits, [false; 6], "it answers only after a last pause");
-    app.executor().advance_clock(scenes::EDGE_PAUSE);
+    app.advance_clock(scenes::EDGE_PAUSE);
     cx.run_until_parked();
     assert!(reply.borrow().as_ref().expect("finished").is_ok());
     let width = cx.debug_bounds("graph-narrow").unwrap().size.width;

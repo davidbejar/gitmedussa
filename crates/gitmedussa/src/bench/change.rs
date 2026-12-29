@@ -378,7 +378,7 @@ mod tests {
         for _ in 0..10_000 {
             cx.run_until_parked();
             window.update(cx, |_, window, _| window.refresh()).unwrap();
-            cx.executor().advance_clock(Duration::from_millis(1));
+            cx.advance_clock(Duration::from_millis(1));
             if out.exists() {
                 break;
             }

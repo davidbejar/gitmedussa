@@ -2,6 +2,9 @@
 //! and a recorder of its events.
 #![allow(dead_code)]
 
+#[path = "../common/keep.rs"]
+mod keep;
+
 use gitmedussa::{
     bind_diff_keys, ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader,
     DiffView, SharedChoices, TextDiff,
@@ -11,6 +14,7 @@ use gpui::{
     px, size, App, Bounds, Entity, Focusable, Modifiers, Pixels, Subscription, TestAppContext,
     VisualTestContext,
 };
+use keep::KeepWindow as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -80,7 +84,7 @@ pub fn open_with(
     cx.update(|cx: &mut App| bind_diff_keys(cx));
     let shared = SharedChoices::new();
     shared.set(choices);
-    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |view, cx| {
         view.record_painted(true);
         view.set_document(document, cx)
@@ -98,7 +102,7 @@ pub fn open(
 
 pub fn open_empty(cx: &mut TestAppContext) -> (Entity<DiffView>, &mut VisualTestContext) {
     cx.update(|cx: &mut App| bind_diff_keys(cx));
-    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(SharedChoices::new(), cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(SharedChoices::new(), cx));
     cx.run_until_parked();
     (view, cx)
 }

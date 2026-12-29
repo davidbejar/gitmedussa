@@ -111,6 +111,7 @@ impl RenderOnce for CopyButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::Platform as _;
     use gpui::{Context, Modifiers, Render, TestAppContext, Window};
     use std::time::Duration;
 
@@ -128,12 +129,16 @@ mod tests {
 
     #[gpui::test]
     fn each_button_copies_its_own_text(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Two);
+        let (_, mut cx) = cx.add_window_view(|_, _| Two);
+        let cx = &mut cx;
         for (selector, expected) in [("copy-a", "alpha"), ("copy-b", "beta 2")] {
             let at = cx.debug_bounds(selector).expect("drawn").center();
             cx.simulate_click(at, Modifiers::none());
             cx.run_until_parked();
-            let copied = cx.read_from_clipboard().and_then(|item| item.text());
+            let copied = cx
+                .platform()
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text());
             assert_eq!(copied.as_deref(), Some(expected));
         }
     }
@@ -145,7 +150,7 @@ mod tests {
     }
 
     fn wait(cx: &mut gpui::VisualTestContext, ms: u64) {
-        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.advance_clock(Duration::from_millis(ms));
         cx.run_until_parked();
     }
 
@@ -157,10 +162,14 @@ mod tests {
 
     #[gpui::test]
     fn a_click_shows_copied_for_one_and_a_half_seconds_then_reverts(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Two);
+        let (_, mut cx) = cx.add_window_view(|_, _| Two);
+        let cx = &mut cx;
         assert!(!shows_copied(cx, "copy-a-copied"));
         click(cx, "copy-a");
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let copied = cx
+            .platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("alpha"));
         assert!(shows_copied(cx, "copy-a-copied"));
         assert!(!shows_copied(cx, "copy-b-copied"));
@@ -174,11 +183,15 @@ mod tests {
     fn a_second_click_restarts_the_period_and_the_first_timer_does_not_revert_it(
         cx: &mut TestAppContext,
     ) {
-        let (_, cx) = cx.add_window_view(|_, _| Two);
+        let (_, mut cx) = cx.add_window_view(|_, _| Two);
+        let cx = &mut cx;
         click(cx, "copy-a");
         wait(cx, 1_000);
         click(cx, "copy-a");
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let copied = cx
+            .platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("alpha"));
         // 2.0 s after the first click, 1.0 s after the second: the first timer has fired.
         wait(cx, 1_000);
@@ -200,7 +213,8 @@ mod tests {
 
     #[gpui::test]
     fn copied_shows_only_for_the_text_that_was_copied(cx: &mut TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        let (view, mut cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        let cx = &mut cx;
         click(cx, "copy-s");
         assert!(shows_copied(cx, "copy-s-copied"));
         // The same id now stands for other text: it was not copied, so the button says "Copy".
@@ -224,7 +238,8 @@ mod tests {
 
     #[gpui::test]
     fn copying_the_new_text_after_a_change_shows_copied_for_a_full_period(cx: &mut TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        let (view, mut cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        let cx = &mut cx;
         click(cx, "copy-s");
         wait(cx, 1_000);
         view.update(cx, |view, cx| {
@@ -233,7 +248,10 @@ mod tests {
         });
         wait(cx, 10);
         click(cx, "copy-s");
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let copied = cx
+            .platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("beta"));
         wait(cx, 1_400);
         assert!(shows_copied(cx, "copy-s-copied"));

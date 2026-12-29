@@ -2,6 +2,9 @@
 //! tab is kept and shows the message when it is selected (it is not dropped without a word).
 
 mod common;
+
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
 mod session_common;
 
 use gitmedussa::{

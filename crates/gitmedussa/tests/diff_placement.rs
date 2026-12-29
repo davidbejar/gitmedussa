@@ -14,6 +14,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 mod common;
+
+use common::keep::IntoMut as _;
 use common::*;
 
 fn open_window(cx: &mut TestAppContext) -> (WindowHandle<MainView>, &mut VisualTestContext) {

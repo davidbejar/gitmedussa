@@ -3,6 +3,8 @@
 //! real repository read through a spy port that counts what is asked.
 
 mod common;
+
+use common::keep::IntoMut as _;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
 

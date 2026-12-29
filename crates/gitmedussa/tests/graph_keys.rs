@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use gitmedussa::{
     bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,

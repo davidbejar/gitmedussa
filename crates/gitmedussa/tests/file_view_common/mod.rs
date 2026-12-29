@@ -150,7 +150,7 @@ pub fn answer_other(calls: &Rc<RefCell<FileCalls>>, cx: &mut VisualTestContext, 
 
 /// Lets the settle time of the blame pass.
 pub fn settle(cx: &mut VisualTestContext, by: std::time::Duration) {
-    cx.executor().advance_clock(by);
+    cx.advance_clock(by);
     cx.run_until_parked();
 }
 

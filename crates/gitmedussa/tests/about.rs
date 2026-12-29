@@ -7,6 +7,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -124,13 +126,13 @@ fn the_application_menu_holds_about_a_separator_and_quit_in_that_order(cx: &mut 
         .items
         .iter()
         .map(|item| match item {
-            gpui::OwnedMenuItem::Action { name, action, .. } => {
+            gpui::MenuItem::Action { name, action, .. } => {
                 if name == "About gitMedussa" {
                     assert!(action.partial_eq(&About), "the item runs the About action");
                 }
-                name.clone()
+                name.to_string()
             }
-            gpui::OwnedMenuItem::Separator => "-".to_string(),
+            gpui::MenuItem::Separator => "-".to_string(),
             _ => "other".to_string(),
         })
         .collect();
@@ -353,11 +355,15 @@ fn the_keyboard_goes_back_to_what_had_it_before_the_finder_opened(cx: &mut TestA
 fn a_click_on_the_link_asks_to_open_the_repository_and_nothing_else(cx: &mut TestAppContext) {
     let (main, _, cx) = open(cx);
     choose_about_in_the_menu(cx);
-    assert_eq!(cx.opened_url(), None, "opening the dialog opens nothing");
+    assert_eq!(
+        cx.platform().opened_url(),
+        None,
+        "opening the dialog opens nothing"
+    );
     let link = cx.debug_bounds("about-link").expect("the link is drawn");
     cx.simulate_click(link.center(), Modifiers::none());
     assert_eq!(
-        cx.opened_url().as_deref(),
+        cx.platform().opened_url().as_deref(),
         Some("https://github.com/davidbejar/gitmedussa")
     );
     assert_eq!(REPOSITORY_URL, "https://github.com/davidbejar/gitmedussa");
@@ -370,7 +376,7 @@ fn a_click_elsewhere_on_the_card_opens_no_url(cx: &mut TestAppContext) {
     choose_about_in_the_menu(cx);
     let name = cx.debug_bounds("about-name").unwrap();
     cx.simulate_click(name.center(), Modifiers::none());
-    assert_eq!(cx.opened_url(), None);
+    assert_eq!(cx.platform().opened_url(), None);
 }
 
 // ---- while it is open --------------------------------------------------------------------------
@@ -388,7 +394,10 @@ fn the_keys_of_the_window_do_nothing_while_it_is_open(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(about_is_open(&main, cx));
     assert!(!finder_is_open(&main, cx), "the finder keys are quiet");
-    assert!(!cx.did_prompt_for_paths(), "Open Repository is quiet");
+    assert!(
+        !cx.platform().did_prompt_for_paths(),
+        "Open Repository is quiet"
+    );
     assert_eq!(main.read_with(cx, |main, _| main.tabs().len()), 2);
     assert_eq!(main.read_with(cx, |main, _| main.active_page()), shown);
     let search_has_the_keyboard =
@@ -403,7 +412,7 @@ fn the_keys_work_again_once_it_is_closed(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.simulate_keystrokes("secondary-o");
     cx.run_until_parked();
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
     cx.simulate_keystrokes("secondary-p");
     assert!(finder_is_open(&main, cx));
 }

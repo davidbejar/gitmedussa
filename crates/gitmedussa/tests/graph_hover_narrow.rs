@@ -39,7 +39,7 @@ fn move_to(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 fn wait(cx: &mut VisualTestContext) {
-    cx.executor().advance_clock(DELAY);
+    cx.advance_clock(DELAY);
     cx.run_until_parked();
 }
 

@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -88,7 +90,7 @@ fn written(commits: &[(&str, &str)]) -> Vec<LoadEvent<CommitBatch>> {
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..400 {
         cx.run_until_parked();
-        if cx.update(|window, app| window.simulate_next_frame(app)) == 0 {
+        if cx.update(|window, app| window.run_next_frame_callbacks(app)) == 0 {
             return;
         }
     }
@@ -334,7 +336,7 @@ fn the_search_goes_on_one_slice_a_frame_and_stops_when_it_has_caught_up(cx: &mut
     );
     // Idle: more frames and more time do nothing.
     for _ in 0..5 {
-        cx.update(|window, app| window.simulate_next_frame(app));
+        cx.update(|window, app| window.run_next_frame_callbacks(app));
         cx.run_until_parked();
     }
     assert_eq!(graph.read_with(cx, |g, _| g.search_advances()), done);

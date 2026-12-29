@@ -672,7 +672,7 @@ fn closing_the_focused_tab_leaves_the_keys_working(cx: &mut TestAppContext) {
         "ctrl-o"
     });
     assert!(
-        rig.cx.did_prompt_for_paths(),
+        rig.cx.platform().did_prompt_for_paths(),
         "Open still works on the welcome screen"
     );
 }
@@ -697,11 +697,13 @@ fn the_search_of_a_tab_in_the_background_runs_nothing_and_asks_for_no_frame(
     rig.open_and_load(&folder("two"), 10);
     let advances = graph.read_with(rig.cx, |g, _| g.search_advances());
     for _ in 0..5 {
-        rig.cx.update(|window, app| window.simulate_next_frame(app));
+        rig.cx
+            .update(|window, app| window.run_next_frame_callbacks(app));
         rig.cx.run_until_parked();
     }
     assert_eq!(
-        rig.cx.update(|window, app| window.simulate_next_frame(app)),
+        rig.cx
+            .update(|window, app| window.run_next_frame_callbacks(app)),
         0,
         "no frame is asked for the search of the tab in the background"
     );
@@ -711,7 +713,8 @@ fn the_search_of_a_tab_in_the_background_runs_nothing_and_asks_for_no_frame(
         "and none of it runs"
     );
     rig.select(one);
-    rig.cx.update(|window, app| window.simulate_next_frame(app));
+    rig.cx
+        .update(|window, app| window.run_next_frame_callbacks(app));
     rig.cx.run_until_parked();
     assert!(
         graph.read_with(rig.cx, |g, _| g.search_advances()) > advances,

@@ -6,6 +6,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{

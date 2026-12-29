@@ -2,6 +2,9 @@
 //! proof that a view that is not the main window can use the shared piece.
 #![allow(dead_code)]
 
+#[path = "../common/keep.rs"]
+mod keep;
+
 use gitmedussa::divider::{model, Divider, Limits, Pane, Settled, Side, Sizes, Spec};
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
 use gpui::{
@@ -9,6 +12,7 @@ use gpui::{
     Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Render,
     ScrollHandle, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext, Window,
 };
+use keep::KeepWindow as _;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -142,7 +146,7 @@ pub fn host_inset(
 ) -> (Entity<Host>, Entity<Sizes>, &mut VisualTestContext) {
     let sizes = cx.new(|_| Sizes::new(saved));
     let for_host = sizes.clone();
-    let (host, cx) = cx.add_window_view(move |_, cx| Host::new(for_host, side, inset, cx));
+    let (host, cx) = cx.keep_window_view(move |_, cx| Host::new(for_host, side, inset, cx));
     (host, sizes, cx)
 }
 
@@ -207,7 +211,7 @@ pub fn host_over_a_row(
         scroll: ScrollHandle::new(),
     };
     let given = under.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, cx) = cx.keep_window_view(move |_, cx| {
         let mut host = Host::new(for_host, side, 0., cx);
         host.under = Some(given);
         host

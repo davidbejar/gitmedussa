@@ -13,6 +13,7 @@ use gitmedussa::{
 };
 use gitmedussa::{FileWanted, ViewKind};
 use gitmedussa_core::ObjectId;
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::Path;
@@ -116,7 +117,10 @@ fn choose(cx: &mut VisualTestContext, n: usize) {
 }
 
 fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
-    cx.update(|_, app| app.read_from_clipboard().and_then(|item| item.text()))
+    cx.update(|_, app| {
+        app.read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text())
+    })
 }
 
 #[gpui::test]

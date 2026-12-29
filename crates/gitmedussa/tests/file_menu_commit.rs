@@ -72,7 +72,10 @@ fn choose(cx: &mut VisualTestContext, n: usize) {
 }
 
 fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
-    cx.update(|_, app| app.read_from_clipboard().and_then(|item| item.text()))
+    cx.update(|_, app| {
+        app.read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text())
+    })
 }
 
 fn mark(rig: &Rig, cx: &mut VisualTestContext) -> Option<usize> {

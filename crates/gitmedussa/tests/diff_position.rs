@@ -2,6 +2,10 @@
 //! layouts built in the background for a large diff, and the smaller review items of the body
 //! (hover after a scroll, the room under the last row, long paths, the cache bound, recording).
 
+#[path = "common/keep.rs"]
+mod keep;
+
+use keep::KeepWindow as _;
 mod diff_common;
 
 use diff_common::*;
@@ -417,7 +421,7 @@ fn a_frame_that_shows_the_same_rows_again_shapes_nothing(cx: &mut TestAppContext
 fn what_was_painted_is_recorded_only_when_asked(cx: &mut TestAppContext) {
     let (old, new) = code(50);
     let shared = SharedChoices::new();
-    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, hunks()), cx)
     });
@@ -494,7 +498,7 @@ fn a_document_that_arrives_is_shown_in_the_form_the_whole_file_choice_asks_for(
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..400 {
         cx.run_until_parked();
-        let asked = cx.update(|window, app| window.simulate_next_frame(app));
+        let asked = cx.update(|window, app| window.run_next_frame_callbacks(app));
         if asked == 0 {
             return;
         }
@@ -592,7 +596,7 @@ fn a_diff_with_many_hunks_builds_its_layouts_in_the_background_and_one_with_fewe
 fn the_unified_rows_of_a_large_diff_need_no_build_but_the_others_do(cx: &mut TestAppContext) {
     let (old, new) = large();
     let shared = SharedChoices::new();
-    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, whole_file()), cx)
     });
@@ -616,7 +620,7 @@ fn while_the_first_layout_of_a_large_document_is_built_the_view_says_it_is_prepa
     };
     let shared = SharedChoices::new();
     shared.set(choices);
-    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, whole_file()), cx)
     });
@@ -646,7 +650,7 @@ fn a_view_that_has_finished_its_work_asks_for_no_more_frames(cx: &mut TestAppCon
     for _ in 0..3 {
         view.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
-        let asked = cx.update(|window, app| window.simulate_next_frame(app));
+        let asked = cx.update(|window, app| window.run_next_frame_callbacks(app));
         assert_eq!(asked, 0, "an idle view asked for another frame");
     }
     // A scroll to the very end draws lines nobody has seen, and then it is quiet again.
@@ -654,7 +658,10 @@ fn a_view_that_has_finished_its_work_asks_for_no_more_frames(cx: &mut TestAppCon
     settle(cx);
     view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
-    assert_eq!(cx.update(|window, app| window.simulate_next_frame(app)), 0);
+    assert_eq!(
+        cx.update(|window, app| window.run_next_frame_callbacks(app)),
+        0
+    );
 }
 
 #[gpui::test]
@@ -710,7 +717,7 @@ fn a_large_document_that_arrives_with_whole_file_chosen_is_prepared_away_from_th
     };
     let shared = SharedChoices::new();
     shared.set(choices);
-    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    let (view, cx) = cx.keep_window_view(|_, cx| DiffView::new(shared, cx));
     view.update(cx, |v, cx| {
         v.set_document(document(&old, &new, hunks()), cx)
     });

@@ -610,7 +610,7 @@ mod tests {
     }
 
     fn advance(cx: &mut TestAppContext, ms: u64) {
-        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.advance_clock(Duration::from_millis(ms));
         cx.run_until_parked();
     }
 
@@ -920,9 +920,9 @@ mod tests {
             .unwrap();
         let mut highest = 0.0f32;
         for _ in 0..count {
-            cx.executor().advance_clock(Duration::from_millis(ms));
+            cx.advance_clock(Duration::from_millis(ms));
             window
-                .update(cx, |_, window, cx| window.simulate_next_frame(cx))
+                .update(cx, |_, window, cx| window.run_next_frame_callbacks(cx))
                 .unwrap();
             cx.run_until_parked();
             highest = highest.max(graph.read_with(cx, |graph, _| graph.scroll_top()));

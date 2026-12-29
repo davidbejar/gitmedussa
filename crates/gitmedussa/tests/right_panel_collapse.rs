@@ -454,7 +454,7 @@ fn the_strip_says_show_details_when_the_pointer_rests_on_it(cx: &mut TestAppCont
     assert_eq!(SHOW_DETAILS, "Show details");
     let at = bounds(cx, "right-panel-strip").center();
     cx.simulate_mouse_move(at, None, Modifiers::none());
-    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert!(drawn(cx, leak(format!("text-tip: {}", tip(SHOW_DETAILS)))));
 }
@@ -466,7 +466,7 @@ fn the_arrow_says_hide_details_when_the_pointer_rests_on_it(cx: &mut TestAppCont
     assert_eq!(HIDE_DETAILS, "Hide details");
     let at = bounds(cx, "right-panel-close").center();
     cx.simulate_mouse_move(at, None, Modifiers::none());
-    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert!(drawn(cx, leak(format!("text-tip: {}", tip(HIDE_DETAILS)))));
 }

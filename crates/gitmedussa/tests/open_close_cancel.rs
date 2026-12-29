@@ -10,6 +10,9 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
+
 use gitmedussa::{
     open_main_window_with_loader, CloseTab, MainView, OpenRepository, Session, StartLoad,
     StartState,
@@ -159,7 +162,8 @@ fn closing_the_first_tab_kills_its_git_and_opening_another_does_not(cx: &mut Tes
     wait_until_beating(&fakes.old.1);
     cx.dispatch_action(OpenRepository);
     let new = fakes.new.1.parent().unwrap().join("new");
-    cx.simulate_path_prompt_response(move |_| Some(vec![new.clone()]));
+    cx.platform()
+        .simulate_path_prompt_response(move |_| Some(vec![new.clone()]));
     cx.run_until_parked();
     wait_until_beating(&fakes.new.1);
     // The old repository goes on in its tab in the background.

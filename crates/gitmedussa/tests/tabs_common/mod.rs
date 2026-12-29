@@ -2,6 +2,7 @@
 //! injected, and counters for what each of them made and dropped: the rig of the tab tests.
 #![allow(dead_code)]
 
+use super::common::keep::IntoMut as _;
 use super::common::{self, branch, chain_batch};
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{

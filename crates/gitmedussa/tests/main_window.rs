@@ -2,6 +2,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use gitmedussa_core::PRODUCT_NAME;
 use gpui::{rgb, Hsla, TestAppContext, VisualTestContext};
 

@@ -6,6 +6,9 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+use gpui::TestBackgroundExecutorExt as _;
+
 use gitmedussa::{
     open_main_window_with_refresh, real_watch, GraphView, MainView, PanelView, RealWorkTree,
     RefreshReason, Session, StartLoad, StartState, StartWatch, StartWorkTree, WatchPort,

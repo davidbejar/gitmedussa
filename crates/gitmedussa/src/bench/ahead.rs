@@ -327,13 +327,13 @@ mod tests {
         // The default panel backend cannot open the made-up folder, so no step ever starts.
         let (window, out, exits, _tx) = injected(None, "ahead-timeout", cx);
         draw_until(cx, window, || false);
-        cx.executor().advance_clock(Duration::from_millis(29_000));
+        cx.advance_clock(Duration::from_millis(29_000));
         cx.run_until_parked();
         assert!(
             !out.exists() && exits.codes().is_empty(),
             "not before the time is up"
         );
-        cx.executor().advance_clock(Duration::from_millis(2_000));
+        cx.advance_clock(Duration::from_millis(2_000));
         cx.run_until_parked();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");

@@ -65,8 +65,7 @@ fn start(
 
 fn draw_once(cx: &mut VisualTestContext) {
     cx.update(|window, app| {
-        let needed = window.draw(app);
-        needed.clear(app);
+        window.draw(app);
     });
     cx.run_until_parked();
 }

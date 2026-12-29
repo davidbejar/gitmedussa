@@ -571,13 +571,13 @@ mod tests {
     ) {
         let out = test_support::temp_path("watchdog");
         let exits = watched(&out, false, cx);
-        cx.executor().advance_clock(Duration::from_millis(29_999));
+        cx.advance_clock(Duration::from_millis(29_999));
         cx.run_until_parked();
         assert!(
             exits.borrow().is_empty() && !out.exists(),
             "not before the time is up"
         );
-        cx.executor().advance_clock(Duration::from_millis(2));
+        cx.advance_clock(Duration::from_millis(2));
         cx.run_until_parked();
         assert_eq!(*exits.borrow(), vec![EXIT_NO_FRAME]);
         let json = std::fs::read_to_string(&out).unwrap();
@@ -590,7 +590,7 @@ mod tests {
     fn the_watchdog_does_nothing_when_the_frame_came(cx: &mut gpui::TestAppContext) {
         let out = test_support::temp_path("watchdog-quiet");
         let exits = watched(&out, true, cx);
-        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.advance_clock(Duration::from_secs(60));
         cx.run_until_parked();
         assert!(exits.borrow().is_empty() && !out.exists());
     }
@@ -605,7 +605,7 @@ pub(crate) mod test_support {
         CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId,
         RefKind, RepositoryInfo,
     };
-    use gpui::{TestAppContext, WindowHandle};
+    use gpui::{TestAppContext, TestBackgroundExecutorExt as _, WindowHandle};
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
@@ -621,7 +621,7 @@ pub(crate) mod test_support {
     ) -> WindowHandle<V> {
         use futures::FutureExt as _;
         let task = cx.update(open);
-        assert!(cx.executor().tick(), "the open is queued as a task");
+        assert!(cx.tick(), "the open is queued as a task");
         task.now_or_never()
             .expect("the open was the next task to run")
             .expect("the window can be opened")
@@ -840,8 +840,7 @@ pub(crate) mod test_support {
         let started = std::time::Instant::now();
         while !done() {
             cx.run_until_parked();
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(2));
+            cx.advance_clock(std::time::Duration::from_millis(2));
             assert!(started.elapsed() < limit, "timed out waiting for {what}");
             std::thread::sleep(std::time::Duration::from_millis(2));
         }

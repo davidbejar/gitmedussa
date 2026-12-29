@@ -425,10 +425,9 @@ mod tests {
         let started = Instant::now();
         while !done(cx) {
             cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_millis(2));
+            cx.advance_clock(Duration::from_millis(2));
             VisualTestContext::from_window(window.into(), cx).update(|window, app| {
-                let needed = window.draw(app);
-                needed.clear(app);
+                window.draw(app);
             });
             assert!(started.elapsed() < limit, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(2));
@@ -589,8 +588,7 @@ mod tests {
         run_frames(cx, window, Duration::from_secs(60), "the screen", |cx| {
             cx.update(|app| window.read(app).is_ok_and(|main| main.has_history()))
         });
-        cx.executor()
-            .advance_clock(HISTORY_TIMEOUT + Duration::from_secs(1));
+        cx.advance_clock(HISTORY_TIMEOUT + Duration::from_secs(1));
         cx.run_until_parked();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");

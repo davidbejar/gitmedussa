@@ -59,10 +59,10 @@ mod tests {
         let window = open_now(cx, |cx| open_main_window(StartState::Welcome, cx));
         cx.update(|cx| (DEF.run)(run, window, cx));
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(29_999));
+        cx.advance_clock(Duration::from_millis(29_999));
         cx.run_until_parked();
         assert!(!out.exists(), "still idle");
-        cx.executor().advance_clock(Duration::from_millis(2));
+        cx.advance_clock(Duration::from_millis(2));
         cx.run_until_parked();
         let json = std::fs::read_to_string(&out).expect("the result file is written");
         std::fs::remove_file(&out).unwrap();

@@ -7,6 +7,8 @@
 //! cell shows one and a "+2" chip; commit 5 carries one.
 
 mod common;
+
+use common::keep::IntoMut as _;
 mod peek_common;
 
 use common::*;
@@ -112,7 +114,7 @@ fn move_to(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 fn wait(cx: &mut VisualTestContext, by: Duration) {
-    cx.executor().advance_clock(by);
+    cx.advance_clock(by);
     cx.run_until_parked();
 }
 

@@ -11,6 +11,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::open_now;
 use gitmedussa::{
     open_main_window, Entry, EntryId, FinderMode, FinderSource, Group, MainView, StartState,

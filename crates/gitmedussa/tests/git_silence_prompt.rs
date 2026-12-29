@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use gitmedussa::{open_main_window, MainView, StartState, REFRESH_STOPPED_NOTE};
 use gitmedussa_core::{SilenceAnswer, SilenceEvent};
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};

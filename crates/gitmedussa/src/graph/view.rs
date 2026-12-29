@@ -2276,7 +2276,7 @@ mod sha_cell_tests {
 
     #[gpui::test]
     fn a_hash_cell_narrower_than_its_text_stays_one_line(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Cells);
+        let (_, mut cx) = cx.add_window_view(|_, _| Cells);
         let one = cx.debug_bounds("graph-row-1-sha").expect("drawn");
         let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
         assert_eq!(narrow.size.width, px(30.));

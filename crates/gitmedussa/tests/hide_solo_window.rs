@@ -555,8 +555,7 @@ fn a_commit_with_no_branch_shows_a_dimmed_eye_and_viewfinder_with_a_tooltip(
     assert!(hide.right() <= solo.left());
     // Hovering shows the tooltip.
     cx.simulate_mouse_move(hide.center(), None, Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
+    cx.advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     assert!(
         cx.debug_bounds("text-tip: This commit has no branch")
@@ -664,8 +663,7 @@ fn the_row_of_a_commit_with_no_branch_starts_with_the_words_no_branch(cx: &mut T
         assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
         // Hovering the words shows the same tooltip.
         cx.simulate_mouse_move(text.center(), None, Modifiers::none());
-        cx.executor()
-            .advance_clock(std::time::Duration::from_secs(1));
+        cx.advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
         assert!(cx
             .debug_bounds("text-tip: This commit has no branch")

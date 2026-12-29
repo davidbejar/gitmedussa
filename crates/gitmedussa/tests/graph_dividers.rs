@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::keep::IntoMut as _;
+
 use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,

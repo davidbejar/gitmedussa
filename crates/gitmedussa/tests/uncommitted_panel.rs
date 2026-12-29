@@ -2,6 +2,10 @@
 //! counts, the cap of 1,000 entries, opening untracked folders, the Path and Tree layouts, the
 //! notices, and what a refresh keeps. The panel alone in a window, with the real Git behind it.
 
+#[path = "common/keep.rs"]
+mod keep;
+
+use keep::KeepWindow as _;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
 
@@ -95,7 +99,7 @@ fn open_panel<'a>(
     cx: &'a mut TestAppContext,
     root: &Path,
 ) -> (Entity<UncommittedPanel>, &'a mut VisualTestContext) {
-    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    let (panel, cx) = cx.keep_window_view(|_, cx| UncommittedPanel::new(cx));
     panel.update(cx, |panel, cx| {
         panel.set_port(Some(Arc::new(RealWorkTree::new(root))), cx);
         panel.refresh(cx);
@@ -352,7 +356,7 @@ fn an_untracked_folder_opens_and_closes_with_its_files_listed_only_when_open(
 ) {
     let repo = messy("folders");
     let port = Counting::new(&repo.root);
-    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    let (panel, cx) = cx.keep_window_view(|_, cx| UncommittedPanel::new(cx));
     panel.update(cx, |p, cx| {
         p.set_port(Some(port.clone()), cx);
         p.refresh(cx);
@@ -551,7 +555,7 @@ fn a_refresh_follows_a_file_to_its_new_list_drops_it_when_gone_and_closes_a_gone
 fn refreshes_asked_for_together_make_one_read_and_one_after_it(cx: &mut TestAppContext) {
     let repo = messy("coalesce");
     let port = Counting::new(&repo.root);
-    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    let (panel, cx) = cx.keep_window_view(|_, cx| UncommittedPanel::new(cx));
     panel.update(cx, |p, cx| {
         p.set_port(Some(port.clone()), cx);
         p.refresh(cx);
@@ -570,7 +574,7 @@ fn a_read_runs_with_theorigin_asked_for_and_a_read_asked_meanwhile_is_the_users_
     use gitmedussa_core::RunOrigin::{Refresh, User};
     let repo = messy("origins");
     let port = Counting::new(&repo.root);
-    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    let (panel, cx) = cx.keep_window_view(|_, cx| UncommittedPanel::new(cx));
     panel.update(cx, |p, cx| {
         p.set_port(Some(port.clone()), cx);
         p.refresh_as(Refresh, cx);
@@ -593,7 +597,7 @@ fn a_read_runs_with_theorigin_asked_for_and_a_read_asked_meanwhile_is_the_users_
 fn a_new_port_drops_what_the_old_one_was_still_reading(cx: &mut TestAppContext) {
     let first = messy("old");
     let second = base("new");
-    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    let (panel, cx) = cx.keep_window_view(|_, cx| UncommittedPanel::new(cx));
     panel.update(cx, |p, cx| {
         p.set_port(Some(Arc::new(RealWorkTree::new(&first.root))), cx);
         p.refresh(cx);
@@ -627,7 +631,7 @@ fn counting_panel<'a>(
     &'a mut VisualTestContext,
 ) {
     let port = Counting::new(root);
-    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    let (panel, cx) = cx.keep_window_view(|_, cx| UncommittedPanel::new(cx));
     panel.update(cx, |p, cx| {
         p.set_port(Some(port.clone()), cx);
         p.refresh(cx);

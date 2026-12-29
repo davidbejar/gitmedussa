@@ -1,6 +1,9 @@
 //! The commit details panel on GPUI's test platform: what it draws for a commit, as the
 //! worker's replies arrive, and what it tells its owner when the user clicks.
 
+#[path = "common/keep.rs"]
+mod keep;
+
 use gitmedussa::{
     details_format, CommitDetailsPanel, CommitSummary, FileSelected, ParentLink, ParentSelected,
 };
@@ -8,10 +11,12 @@ use gitmedussa_core::{
     changed_files_from_output, CommitObject, DetailsEvent, DetailsReply, FileListing, ObjectId,
     Signature,
 };
+use gpui::Platform as _;
 use gpui::{
     div, prelude::*, px, Bounds, Entity, IntoElement, Modifiers, Pixels, Render, TestAppContext,
     VisualTestContext, Window,
 };
+use keep::KeepWindow as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -37,7 +42,7 @@ impl Render for Host {
 fn open(cx: &mut TestAppContext) -> (Entity<CommitDetailsPanel>, &mut VisualTestContext) {
     let panel_slot = Rc::new(RefCell::new(None));
     let slot = Rc::clone(&panel_slot);
-    let (_host, cx) = cx.add_window_view(move |_, cx| {
+    let (_host, cx) = cx.keep_window_view(move |_, cx| {
         let panel = cx.new(CommitDetailsPanel::new);
         *slot.borrow_mut() = Some(panel.clone());
         Host(panel)
@@ -358,7 +363,10 @@ fn the_full_id_can_be_copied(cx: &mut TestAppContext) {
     show(&panel, cx, summary(&[(1, Some(6))]), 1);
     assert!(drawn(cx, "details-sha"));
     click(cx, "details-copy-sha");
-    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    let copied = cx
+        .platform()
+        .read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|c| c.text());
     assert_eq!(
         copied.as_deref(),
         Some("0123456789abcdef0123456789abcdef01234567")

@@ -4,6 +4,9 @@
 
 mod common;
 
+use common::keep::KeepWindow as _;
+use gpui::Platform as _;
+
 use common::oid;
 use gitmedussa::{
     bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, TrackingOutcome,
@@ -103,7 +106,7 @@ fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     cx.update(bind_filter_keys);
     let fake = Arc::new(Fake::default());
     let backend = Arc::clone(&fake);
-    let (view, cx) = cx.add_window_view(move |_window, cx| {
+    let (view, cx) = cx.keep_window_view(move |_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(backend);
         view
@@ -553,18 +556,27 @@ fn the_filter_box_edits_like_a_text_field(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-home");
     cx.simulate_keystrokes("backspace");
     assert_eq!(text(cx), "");
-    cx.write_to_clipboard(ClipboardItem::new_string("pasted".to_string()));
+    cx.platform().write_clipboard(
+        gpui::ClipboardKind::Standard,
+        ClipboardItem::new_string("pasted".to_string()),
+    );
     cx.simulate_keystrokes("secondary-v");
     assert_eq!(text(cx), "pasted");
     cx.simulate_keystrokes("secondary-a secondary-c");
     assert_eq!(
-        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        cx.platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|c| c.text())
+            .as_deref(),
         Some("pasted")
     );
     cx.simulate_keystrokes("secondary-x");
     assert_eq!(text(cx), "");
     assert_eq!(
-        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        cx.platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|c| c.text())
+            .as_deref(),
         Some("pasted")
     );
 }
@@ -731,7 +743,10 @@ fn the_filter_matches_accented_letters_cjk_and_an_emoji_and_edits_them_whole(
 fn a_huge_paste_into_the_filter_is_cut_to_256_characters(cx: &mut TestAppContext) {
     let (rig, cx) = loaded(cx);
     focus_filter(cx);
-    cx.write_to_clipboard(ClipboardItem::new_string("é".repeat(100_000)));
+    cx.platform().write_clipboard(
+        gpui::ClipboardKind::Standard,
+        ClipboardItem::new_string("é".repeat(100_000)),
+    );
     cx.simulate_keystrokes("secondary-v");
     let text = rig.view.read_with(cx, |v, _| v.filter_text().to_string());
     assert_eq!(text.chars().count(), 256);

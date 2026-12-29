@@ -2,6 +2,8 @@
 //! and the window open.
 #![allow(dead_code)]
 
+pub mod keep;
+
 use gitmedussa_core::CommitGraph;
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
@@ -205,7 +207,7 @@ pub fn open_now<V: 'static>(
 ) -> gpui::WindowHandle<V> {
     use futures::FutureExt as _;
     let task = cx.update(open);
-    assert!(cx.executor().tick(), "the open is queued as a task");
+    assert!(cx.tick(), "the open is queued as a task");
     task.now_or_never()
         .expect("the open was the next task to run")
         .expect("the window can be opened")

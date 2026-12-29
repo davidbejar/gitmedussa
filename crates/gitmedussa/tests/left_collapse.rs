@@ -38,9 +38,7 @@ fn attach(rig: &mut Rig<'_>, store: SettingsStore) -> Arc<AtomicUsize> {
 }
 
 fn pass_the_pause(rig: &mut Rig<'_>) {
-    rig.cx
-        .executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    rig.cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     rig.cx.run_until_parked();
 }
 
@@ -133,7 +131,7 @@ fn the_control_says_hide_branches_with_its_shortcut_when_the_pointer_rests_on_it
     assert!(text.starts_with("Hide branches ("), "{text}");
     let at = bounds(rig.cx, "left-panel-close").center();
     rig.cx.simulate_mouse_move(at, None, Modifiers::none());
-    rig.cx.executor().advance_clock(Duration::from_millis(600));
+    rig.cx.advance_clock(Duration::from_millis(600));
     rig.cx.run_until_parked();
     let selector: &'static str = Box::leak(format!("text-tip: {text}").into_boxed_str());
     assert!(drawn(rig.cx, selector));
@@ -234,7 +232,7 @@ fn the_strip_says_show_branches_with_its_shortcut_when_the_pointer_rests_on_it(
     assert!(text.starts_with("Show branches ("), "{text}");
     let at = bounds(rig.cx, "left-panel-strip").center();
     rig.cx.simulate_mouse_move(at, None, Modifiers::none());
-    rig.cx.executor().advance_clock(Duration::from_millis(600));
+    rig.cx.advance_clock(Duration::from_millis(600));
     rig.cx.run_until_parked();
     let selector: &'static str = Box::leak(format!("text-tip: {text}").into_boxed_str());
     assert!(drawn(rig.cx, selector));

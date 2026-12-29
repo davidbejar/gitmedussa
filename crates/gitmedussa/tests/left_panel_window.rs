@@ -3,6 +3,8 @@
 //! with no repository or after an error it is the empty panel.
 
 mod common;
+
+use common::keep::IntoMut as _;
 mod divider_common;
 
 use common::*;
