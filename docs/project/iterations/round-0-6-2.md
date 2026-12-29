@@ -14,7 +14,7 @@ Round 0.6.2 is the second round on iteration 6. It was decided on 2026-12-29 and
 - **GPUI:** "Pinned commit of main" of [zed-industries/gpui](https://github.com/zed-industries/gpui), not the released 0.3.0.
 - **Other dependencies:** every direct dependency goes to its latest version, major versions included, except `md-5` and `windows-sys` ("Match GPUI for these two").
 - **Third window drawable:** "Yes, measure only". No patch, no upstream post.
-- **Benchmark:** if it fails a gate or is "Over 10 % worse on any" than 0.6.1 (first rows, idle memory, scroll-frame p95 or p99), "Stop and report": the work stays on the round's branch, with no pull request into `main`, and the maintainer decides. The third drawable level is read apart and does not trigger this alone.
+- **Benchmark:** if it fails a gate or is clearly worse than 0.6.1, defined as "Over 10 % worse on any" of first rows, idle memory, scroll-frame p95 or p99, "Stop and report": the work stays on the round's branch, with no pull request into `main`, and the maintainer decides. The third drawable level is read apart and does not trigger this alone.
 - **Pictures:** "Compare, retake what changed".
 - **Windows:** "CI only".
 - **Records:** "Inside the round's branch".
@@ -49,12 +49,12 @@ Official run, PASS, on commit `d60fe50faf`, working tree clean, on the maintaine
 
 Every idle run (empty window, with the repository, and with three tabs) held two window drawables. Two of the three runs with the file history open held three.
 
-**Read before comparing.** The baseline is the commit tagged `v0.6.1`. That is the code of the recorded 0.6.1 run (`a4c79f4f1f`) plus the fixes made after it. It already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms, from the rounded figures). On the same comparison the summary reads scroll-frame p95 7.7 % and p99 3.7 % higher. The load average at the start of the run was 18.7 (2.15 at the end); the script waited 253 s for its conditions. No cause of the difference is claimed.
+**Read before comparing.** The baseline is the commit tagged `v0.6.1`. That is the code of the recorded 0.6.1 run (`a4c79f4f1f`) plus the fixes made after it. It already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms, from the rounded figures; 9.7 % from the recorded values, 240.8 against 219.6 ms). On the same comparison the summary reads scroll-frame p95 7.7 % and p99 3.7 % higher. The load average at the start of the run was 18.7 (2.15 at the end); the script waited 253 s for its conditions. No cause of the difference is claimed.
 
 ## Open questions
 
 - Which commit of zed-industries/gpui is pinned: chosen in P3.
-- Decision 9 compares with the 0.6.1 figures, and the baseline on the old pin already stands at 9.5 % above them on the worst first-rows launch. How a result after the move is read in that light is for the maintainer.
+- Decision 9 compares with the 0.6.1 figures, and the baseline on the old pin already stands at 9.5 % above them (9.7 % unrounded) on the worst first-rows launch. How a result after the move is read in that light is for the maintainer.
 
 ## Round 0.6.2 outcome
 

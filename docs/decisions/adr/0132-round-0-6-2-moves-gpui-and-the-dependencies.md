@@ -17,7 +17,7 @@ Version 0.6.1 was released on 2026-12-29: pull request 38 was merged as `d60fe50
 The product takes GPUI from the zed repository at one pinned commit, `0b8d056a5f11bb26f25ab3370523102612b20d84` ([ADR-0040](0040-pin-gpui-to-one-zed-commit.md), [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md)). Facts checked on 2026-12-29:
 
 - GPUI was extracted from the zed repository into [zed-industries/gpui](https://github.com/zed-industries/gpui) on 2026-12-09 (zed pull request 68052). The crates were split and renamed; for example the Metal renderer is now `crates/gpui_renderer_metal`.
-- The released GPUI 0.3.0 (tag and crates.io, 2026-12-09) predates gpui pull request 728 (merged 2026-12-17, "Acquire Metal drawables off the main thread") and about 430 later commits.
+- The released GPUI 0.3.0 (tag and crates.io, 2026-12-09) predates gpui pull request 728 (merged 2026-12-17, "gpui_platform_macos: Acquire Metal drawables off the main thread") and about 430 later commits.
 
 ## Options considered
 
@@ -29,7 +29,7 @@ The second round on iteration 6 is **version 0.6.2**. It moves the product from 
 
 1. **The round:** "0.6.2 after 0.6.1". A round of its own with only the dependency move, cut from `main` after pull request 38 was merged.
 2. **The GPUI target:** "Pinned commit of main" (of zed-industries/gpui), not the released 0.3.0.
-3. **The other dependencies:** first "Follow GPUI, report the rest". **Replaced** the same day by the maintainer's words: "I am ok upgrading all, and therefore this is a delicated operation that I would like to run on Opus with the appropiate level of effort". Then, for `md-5` and `windows-sys`, which are held at the versions GPUI brings: "Match GPUI for these two" (no second copy of a crate family in the build). So every direct dependency goes to its latest version, major versions included, except those two, which stay at whatever the new GPUI brings.
+3. **The other dependencies:** first "Follow GPUI, report the rest". **Replaced** the same day by the maintainer's words: "I am ok upgrading all, and therefore this is a delicated operation that I would like to run on Opus with the appropiate level of effort". Then, for `md-5` and `windows-sys`, which are held at versions GPUI already brings (the comments in `crates/gitmedussa-core/Cargo.toml` say that no new crate comes with them): "Match GPUI for these two". So every direct dependency goes to its latest version, major versions included, except those two, which stay at whatever the new GPUI brings.
 4. **The third window drawable:** "Yes, measure only". A probe after the pin move, with the results in the [research note](../../research/gpui-third-drawable.md); no patch and no upstream post.
 5. **A benchmark on the new GPUI that fails a gate or is clearly worse than 0.6.1:** "Stop and report". The work stays on the round's branch, no pull request into `main` is opened, and the maintainer decides from the before and after figures.
 6. **Pictures:** "Compare, retake what changed".

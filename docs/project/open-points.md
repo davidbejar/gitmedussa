@@ -134,4 +134,4 @@ Raised when round 0.6.2 was opened (2026-12-29). Neither is a decision.
 | Point | State | Where |
 |---|---|---|
 | Which commit of zed-industries/gpui is pinned | Open; chosen in package P3 | [Round 0.6.2](iterations/round-0-6-2.md) |
-| The baseline on the old pin already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms), close to the "Over 10 % worse on any" line | Open: how a result after the move is read is for the maintainer | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The baseline on the old pin already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms; 9.7 % from the unrounded values), close to the "Over 10 % worse on any" line | Open: how a result after the move is read is for the maintainer | [Round 0.6.2](iterations/round-0-6-2.md) |

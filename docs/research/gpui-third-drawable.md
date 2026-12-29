@@ -223,7 +223,8 @@ Facts checked on 2026-12-29. No new measurements were made.
 - `setMaximumDrawableCount(3)` is still a literal, now in
   `crates/gpui_renderer_metal/src/metal_renderer.rs`.
 - The released GPUI 0.3.0 (tag and crates.io, 2026-12-09) predates gpui pull request 728 (merged
-  2026-12-17, "Acquire Metal drawables off the main thread") and about 430 later commits.
+  2026-12-17, "gpui_platform_macos: Acquire Metal drawables off the main thread") and about 430
+  later commits.
 - The maintainer's discussion (zed-industries/zed, discussion 68093) had no reply. It was posted in
   the zed repository one day after the extraction.
 - gpui issue 13 (the same topic, two drawables) was closed on 2026-12-10 as "not planned in the
