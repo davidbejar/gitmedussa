@@ -289,14 +289,14 @@ here.
 
 **The library search.** The command was `cargo tree --offline --locked -p gitmedussa --target <t>
 -e normal` for `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, run
-with cargo 1.99.1 (the builds use 1.100.1). It is the resolved list of libraries (crates, in Rust's
+again in round 0.6.2 with cargo 1.100.1, as the builds use. It is the resolved list of libraries (crates, in Rust's
 word), not an inspection of the shipped program. None of these common network and screen-capture
 libraries was found: `reqwest`, `hyper`, `h2`, `quinn`, `rustls`, `native-tls`, `openssl`, `curl`,
 `ureq`, `isahc`, `surf`, `attohttpc`, `tokio`, `mio`, `polling`, `async-io`, `async-net`, `smol`,
 `socket2`, `tungstenite`, `async-tungstenite`, `dioxus`, `zbus`, `scap`, `zed-scap`,
-`objc2-screen-capture-kit`. The web-related libraries present are `http_client` (Zed's interface
+`objc2-screen-capture-kit`. The web-related libraries present are `gpui_http_client` (GPUI's interface
 crate), `http`, `http-body` and `url`; they describe web requests and none of them opens a
-connection. `tokio`, `socket2`, `smol`, `async-net` and `zed-scap` are in
+connection. `tokio`, `polling`, `async-io` and `zbus` are in
 [`Cargo.lock`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.lock) for other targets.
 
 ## Known gaps
