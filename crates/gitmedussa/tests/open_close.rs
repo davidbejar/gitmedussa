@@ -2,7 +2,10 @@
 //! "+" and "x", and the teardown of everything that belongs to the repository before.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -10,7 +13,7 @@ use gitmedussa::{
     StartLoad, StartState,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, Error, LoadEvent};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -96,8 +99,11 @@ fn send_rows(tx: &Tx, count: u32) {
 
 /// Answers the folder picker with `folder`.
 fn choose(cx: &mut VisualTestContext, folder: PathBuf) {
-    assert!(cx.did_prompt_for_paths(), "the picker was asked for");
-    cx.simulate_path_prompt_response(move |options| {
+    assert!(
+        cx.platform().did_prompt_for_paths(),
+        "the picker was asked for"
+    );
+    cx.platform().simulate_path_prompt_response(move |options| {
         assert!(options.directories && !options.files && !options.multiple);
         Some(vec![folder.clone()])
     });
@@ -171,8 +177,8 @@ fn cancelling_the_picker_changes_nothing(cx: &mut TestAppContext) {
     send_rows(&starts.tx(0), 10);
     cx.run_until_parked();
     cx.dispatch_action(OpenRepository);
-    assert!(cx.did_prompt_for_paths());
-    cx.simulate_path_prompt_response(|_| None);
+    assert!(cx.platform().did_prompt_for_paths());
+    cx.platform().simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
     assert_eq!(starts.folders(), vec![repo("old")]);
     assert_eq!(rows(&view, cx), 10);
@@ -397,7 +403,7 @@ fn the_tab_close_button_does_nothing_on_the_welcome_screen(cx: &mut TestAppConte
     let (_view, cx) = open(cx, StartState::Welcome, &starts);
     click(cx, "tab-close-0");
     assert!(present(cx, "welcome"));
-    assert!(!cx.did_prompt_for_paths());
+    assert!(!cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
@@ -418,7 +424,7 @@ fn the_open_key_is_bound_for_the_platform_and_opens_the_picker(cx: &mut TestAppC
     assert_eq!(keystrokes[0].modifiers().platform, mac);
     assert_eq!(keystrokes[0].modifiers().control, !mac);
     cx.simulate_keystrokes(key);
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
@@ -432,7 +438,7 @@ fn the_file_menu_has_open_repository_and_close_tab(cx: &mut TestAppContext) {
             .items
             .iter()
             .filter_map(|item| match item {
-                gpui::OwnedMenuItem::Action { name, .. } => Some(name.clone()),
+                gpui::MenuItem::Action { name, .. } => Some(name.to_string()),
                 _ => None,
             })
             .collect();
@@ -464,8 +470,11 @@ fn the_open_key_works_while_the_graph_has_the_focus_and_cancelling_keeps_the_key
     let before = selection(&view, cx);
     assert!(before.is_some(), "control: down works before the key");
     cx.simulate_keystrokes(KEY);
-    assert!(cx.did_prompt_for_paths(), "the key opened the picker");
-    cx.simulate_path_prompt_response(|_| None);
+    assert!(
+        cx.platform().did_prompt_for_paths(),
+        "the key opened the picker"
+    );
+    cx.platform().simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
     assert_eq!(selection(&view, cx), before, "cancelling changes nothing");
     cx.simulate_keystrokes("down");

@@ -2,13 +2,16 @@
 //! the automatic refresh.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{
     BlameStatus, FileShown, FileWanted, StatusApplied, ViewKind, REFRESH_SETTLE, SELECTION_SETTLE,
 };
 use gitmedussa_core::RunOrigin;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::time::Duration;
 
 fn select_extra(fv: &Fv, cx: &mut VisualTestContext) {

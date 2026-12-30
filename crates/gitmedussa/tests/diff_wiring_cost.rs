@@ -10,13 +10,16 @@
 //! document and setting it on the view (which hands a large layout to the background).
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{DiffBody, DiffEvent};
 use gitmedussa_core::{
     DetailsReply, DiffOptions, DiffOutcome, FileDiff, FileEvent, FileReply, Generation,
 };
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::time::{Duration, Instant};
 
 fn ms(d: Duration) -> f64 {

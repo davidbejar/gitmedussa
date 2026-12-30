@@ -5,6 +5,8 @@
 mod diff_wiring_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_wiring_common::*;
 use gitmedussa::{RealWorkTree, StartWorkTree, UncommittedList as List, WorkTreePort};
@@ -18,7 +20,7 @@ fn start(repo: &Repo) -> StartWorkTree {
     Rc::new(move |_| Arc::new(RealWorkTree::new(&root)) as Arc<dyn WorkTreePort>)
 }
 
-fn shown_path(rig: &Rig, cx: &mut gpui::VisualTestContext) -> String {
+fn shown_path(rig: &Rig, cx: &mut crate::visual::VisualTestContext) -> String {
     let view = rig.diff(cx).expect("a diff is shown");
     view.read_with(cx, |v, _| v.document().unwrap().header.path.to_string())
 }

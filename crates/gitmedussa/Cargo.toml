@@ -20,18 +20,31 @@ futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
 
-# The Windows title bar (src/title_bar.rs). Both crates are already in the lock file through GPUI
+# The Windows title bar (src/title_bar.rs) and the size of a window's frame
+# (src/window_frame.rs). Both crates are already in the lock file through GPUI
 # (windows-sys 0.61.2, raw-window-handle 0.6.2), so no package is added. windows-sys, not
-# `windows`: it is a flat list of declarations with no wrapper code, the one call needs nothing
+# `windows`: it is a flat list of declarations with no wrapper code, the few calls need nothing
 # more, and the core already uses it for the file watcher. `raw-window-handle` gives the window's
 # HWND from GPUI's `Window`.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.61.2", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_SystemInformation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # No `metal` shader compiler is needed on the build machine: the shaders are compiled at run time.
 gpui_platform = { workspace = true, features = ["runtime_shaders"] }
+# The height of the native title bar (src/window_frame.rs), one class method of `NSWindow`. Both
+# crates are the ones GPUI uses, at its versions, so no package is added.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry"] }
 
 [dev-dependencies]
 # Real small repositories for the loader wiring tests (not shipped).

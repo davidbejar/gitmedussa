@@ -2,9 +2,12 @@
 //! away while it is selected, its strip, and "Show in graph" on it. A hand stands in for Git.
 
 mod history_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{HistoryEvent, HistoryMessage, HistorySelection, HistoryView, ViewKind};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use history_common::*;
 use std::cell::RefCell;
 use std::rc::Rc;

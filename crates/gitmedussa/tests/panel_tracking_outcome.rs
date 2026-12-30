@@ -3,12 +3,15 @@
 //! the step at once, with an error, or is held back and answered by hand.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
 use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingOutcome, TrackingSink};
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{Error, GitRef, RefKind};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -68,7 +71,7 @@ fn open(
         held: Mutex::new(Vec::new()),
     });
     let backend = Arc::clone(&fake);
-    let (view, cx) = cx.add_window_view(move |_window, cx| {
+    let (view, cx) = cx.add_visual_window(move |_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(backend);
         view

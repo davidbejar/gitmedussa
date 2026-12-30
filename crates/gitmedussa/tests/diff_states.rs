@@ -2,6 +2,8 @@
 //! submodule, unchanged, error, and a text diff with nothing to show.
 
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_common::*;
 use gitmedussa::{
@@ -10,6 +12,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::diff::{md5_of_reader, Exceeded, SizeLimit};
 use gitmedussa_core::ObjectId;
+use gpui::Platform as _;
 use gpui::TestAppContext;
 
 fn blob(n: u8) -> ObjectId {
@@ -24,8 +27,10 @@ fn side(size: u64, blob_id: Option<ObjectId>) -> Option<BinarySide> {
     })
 }
 
-fn clipboard(cx: &mut gpui::VisualTestContext) -> Option<String> {
-    cx.read_from_clipboard().and_then(|item| item.text())
+fn clipboard(cx: &mut crate::visual::VisualTestContext) -> Option<String> {
+    cx.platform()
+        .read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|item| item.text())
 }
 
 #[gpui::test]

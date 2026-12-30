@@ -21,6 +21,7 @@ fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::bench::test_support::{field, open_now, temp_path};
+    use crate::visual::RunDrawn as _;
     use crate::{open_main_window, StartState};
     use gpui::TestAppContext;
     use std::time::Instant;
@@ -46,7 +47,7 @@ mod tests {
         };
         let window = open_now(cx, |cx| open_main_window(StartState::Welcome, cx));
         cx.update(|cx| (DEF.run)(run, window, cx));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = std::fs::read_to_string(&out).expect("the result file is written");
         std::fs::remove_file(&out).unwrap();
         assert_eq!(field(&json, "scenario"), "\"startup\"");

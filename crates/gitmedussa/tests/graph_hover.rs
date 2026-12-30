@@ -7,14 +7,18 @@
 //! cell shows one and a "+2" chip; commit 5 carries one.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
 mod peek_common;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     open_main_window_with_peek, About, GraphView, MainView, PeekWanted, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, ObjectId, PeekAnswer};
-use gpui::{point, px, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{point, px, Entity, Modifiers, Pixels, Point, TestAppContext};
 use peek_common::{co_authors, peek, Peek};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -112,7 +116,7 @@ fn move_to(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 fn wait(cx: &mut VisualTestContext, by: Duration) {
-    cx.executor().advance_clock(by);
+    cx.advance_clock(by);
     cx.run_until_parked();
 }
 

@@ -34,8 +34,8 @@ use futures::StreamExt as _;
 use gitmedussa_core::blame::{BlameModel, BlameOptions, BlameSource};
 use gitmedussa_core::{Error, FileLogStatus, ObjectId};
 use gpui::{
-    actions, Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point, ScrollEvent,
-    SharedString, Subscription, Task, WeakEntity,
+    actions, px, size, Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point,
+    ScrollEvent, SharedString, Subscription, Task, WeakEntity,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
@@ -1051,7 +1051,10 @@ impl FileView {
     }
 
     pub(super) fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(gpui::px(LINE_H as f32));
+        let (width, height) = self.scroll.viewport();
+        let delta = event
+            .delta
+            .pixel_delta(px(LINE_H as f32), size(px(width), px(height)));
         let (mut dx, mut dy) = (f64::from(f32::from(delta.x)), f64::from(f32::from(delta.y)));
         if event.modifiers.shift && dx == 0. {
             (dx, dy) = (dy, 0.);

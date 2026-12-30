@@ -168,7 +168,10 @@ pub fn has_work_tree(events: &[LoadEvent<CommitBatch>]) -> bool {
 
 /// Makes the uncommitted row show in `graph`, with `HEAD` at the first commit, as a dirty work
 /// tree would.
-pub fn show_dirty(graph: &gpui::Entity<gitmedussa::GraphView>, cx: &mut gpui::VisualTestContext) {
+pub fn show_dirty(
+    graph: &gpui::Entity<gitmedussa::GraphView>,
+    cx: &mut crate::visual::VisualTestContext,
+) {
     graph.update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(0))), cx));
     cx.run_until_parked();
 }
@@ -205,7 +208,7 @@ pub fn open_now<V: 'static>(
 ) -> gpui::WindowHandle<V> {
     use futures::FutureExt as _;
     let task = cx.update(open);
-    assert!(cx.executor().tick(), "the open is queued as a task");
+    assert!(cx.tick(), "the open is queued as a task");
     task.now_or_never()
         .expect("the open was the next task to run")
         .expect("the window can be opened")

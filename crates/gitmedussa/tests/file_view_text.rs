@@ -3,12 +3,15 @@
 //! and the keys.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{FileShown, HistoryChunk, ViewKind};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::FileLogStatus;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 
 fn record(fv: &Fv, cx: &mut VisualTestContext) {
     fv.view.update(cx, |view, cx| {
@@ -485,6 +488,36 @@ fn a_wheel_and_a_drag_of_the_scrollbar_move_the_text(cx: &mut TestAppContext) {
     assert_eq!(fv.view.read_with(cx, |v, _| v.top_line()), 5);
     assert!(drawn(cx, "diff-scrollbar-vertical"));
     assert!(fv.view.read_with(cx, |v, _| v.scroll_top()) > 0.);
+}
+
+/// A wheel with notches reports lines, or whole pages where Windows is set to scroll "one screen at
+/// a time".
+#[gpui::test]
+fn a_wheel_that_reports_lines_or_pages_moves_the_text_by_lines_and_by_the_height_of_the_body(
+    cx: &mut TestAppContext,
+) {
+    let (fv, cx) = open_file_side(cx);
+    answer(&fv.files, cx, numbered_text(5_000));
+    let body = bounds_of(cx, "file-body".to_string()).expect("the body is drawn");
+    let mut top_after = |delta| {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: body.center(),
+            delta,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        fv.view.read_with(cx, |v, _| v.scroll_top())
+    };
+    let one = top_after(gpui::ScrollDelta::Lines(gpui::point(0., -1.)));
+    assert!(one > 0.);
+    let three = top_after(gpui::ScrollDelta::Lines(gpui::point(0., -2.)));
+    assert_eq!(three, 3. * one);
+    let page = f64::from(f32::from(body.size.height));
+    assert!(page > 10. * one, "{page}");
+    let down = top_after(gpui::ScrollDelta::Pages(gpui::point(0., -2.)));
+    assert_eq!(down, three + 2. * page);
+    let up = top_after(gpui::ScrollDelta::Pages(gpui::point(0., 1.)));
+    assert_eq!(up, three + page);
 }
 
 #[gpui::test]

@@ -2,12 +2,16 @@
 //! with the count, the two ends in compact lines with an arrow between them, then the changed
 //! files; no message and no grid. On GPUI's test platform.
 
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{CommitDetailsPanel, CommitSummary};
 use gitmedussa_core::{
     changed_files_from_output, CompareEnd, CompareEnds, DetailsEvent, DetailsReply, FileListing,
     ObjectId,
 };
-use gpui::{div, prelude::*, px, Entity, IntoElement, Render, TestAppContext, VisualTestContext};
+use gpui::{div, prelude::*, px, Entity, IntoElement, Render, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -29,7 +33,7 @@ impl Render for Host {
 fn open(cx: &mut TestAppContext) -> (Entity<CommitDetailsPanel>, &mut VisualTestContext) {
     let slot = Rc::new(RefCell::new(None));
     let s = Rc::clone(&slot);
-    let (_host, cx) = cx.add_window_view(move |_, cx| {
+    let (_host, cx) = cx.add_visual_window(move |_, cx| {
         let panel = cx.new(CommitDetailsPanel::new);
         *s.borrow_mut() = Some(panel.clone());
         Host(panel)

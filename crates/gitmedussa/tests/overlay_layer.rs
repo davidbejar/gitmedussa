@@ -1,11 +1,15 @@
 //! The overlay layer on GPUI's test platform: what it does with the mouse and the keyboard.
 
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{bind_overlay_keys, keep_focus, Layer, Restore};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     div, point, px, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, Modifiers, ParentElement, Render, ScrollHandle, StatefulInteractiveElement,
-    Styled, TestAppContext, VisualTestContext, Window,
+    Styled, TestAppContext, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -68,7 +72,7 @@ impl Focusable for Host {
 
 fn open(cx: &mut TestAppContext, open: bool) -> (Entity<Host>, &mut VisualTestContext) {
     cx.update(bind_overlay_keys);
-    let (host, cx) = cx.add_window_view(move |window, cx| {
+    let (host, cx) = cx.add_visual_window(move |window, cx| {
         let host = Host {
             open,
             dim: true,

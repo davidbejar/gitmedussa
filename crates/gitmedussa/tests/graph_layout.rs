@@ -4,11 +4,14 @@
 //! Everything is read from painted bounds.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{px, size, Bounds, Context, Entity, Pixels, TestAppContext, VisualTestContext};
+use gpui::{px, size, Bounds, Context, Entity, Pixels, TestAppContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 

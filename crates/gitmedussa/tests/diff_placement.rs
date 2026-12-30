@@ -2,18 +2,22 @@
 //! how it goes away again.
 
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_common::*;
 use gitmedussa::{
     bind_diff_keys, bind_graph_keys, open_main_window_with_loader, DiffChoices, DiffMode, DiffView,
     MainView, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{AppContext, Entity, Focusable, TestAppContext, WindowHandle};
 use std::path::PathBuf;
 use std::rc::Rc;
 
 mod common;
+
 use common::*;
 
 fn open_window(cx: &mut TestAppContext) -> (WindowHandle<MainView>, &mut VisualTestContext) {

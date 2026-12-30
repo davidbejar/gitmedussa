@@ -6,7 +6,10 @@
 mod diff_wiring_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{
     PanelEvent, RealWorkTree, Selection, StartWorkTree, WorkTreePort, STASH_UNPLACED_NOTE,
@@ -15,7 +18,7 @@ use gitmedussa_core::{
     changed_files_from_output, CommitBatch, DetailsReply, FileListing, GitRef, LoadEvent, RefKind,
     Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::rc::Rc;
 use std::sync::Arc;
 use uncommitted_common::messy;
@@ -65,8 +68,7 @@ fn start(
 
 fn draw_once(cx: &mut VisualTestContext) {
     cx.update(|window, app| {
-        let needed = window.draw(app);
-        needed.clear(app);
+        window.draw(app);
     });
     cx.run_until_parked();
 }

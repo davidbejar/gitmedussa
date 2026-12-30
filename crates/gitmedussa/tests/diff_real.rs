@@ -4,12 +4,17 @@
 //! children counted at the end are this test's.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::VisualTestContext;
+use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
     open_main_window_with_options, real_loader, DiffBody, Files, MainView, Md5State, Side,
     StartState,
 };
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Modifiers, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

@@ -46,6 +46,7 @@ NAMES = {
     "iteration-5-fixes": ("0.5.1 (iteration 5 fix round)", "0.5.1"),
     "iteration-6": ("0.6.0 (iteration 6)", "0.6.0"),
     "iteration-6-fixes": ("0.6.1 (iteration 6 fix round)", "0.6.1"),
+    "iteration-6.2-baseline": ("0.6.1, baseline of round 0.6.2", "0.6.1 base"),
 }
 
 

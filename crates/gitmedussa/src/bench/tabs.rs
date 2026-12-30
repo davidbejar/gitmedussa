@@ -197,6 +197,7 @@ mod tests {
         let out = temp_path("tabs-ok");
         let exits = Exits::default();
         let window = open_real_window(&a, cx);
+        let main = window.root(cx).unwrap();
         cx.update(|cx| idle_tabs(run_on(&a, &[&b, &c], &out), window, cx, exits.exit()));
         pump_until(cx, Duration::from_secs(60), "the result", || out.exists());
         let json = read(&out);
@@ -209,7 +210,7 @@ mod tests {
         // The commits are those of the first repository, the one shown at the end.
         assert_eq!(field(&json, "commits"), "3");
         assert!(field(&json, "tabs_loaded_ms").parse::<f64>().unwrap() > 0.0);
-        let tabs = window.update(cx, |main, _, _| main.tabs()).unwrap();
+        let tabs = main.read_with(cx, |main, _| main.tabs());
         assert_eq!(tabs.len(), 3);
         assert!(tabs[0].active, "the first repository is shown again");
         assert!(!json.contains("gitmedussa-bench-real"), "no folder: {json}");

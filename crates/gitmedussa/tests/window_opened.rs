@@ -4,6 +4,8 @@
 //! gets no extra turn of the main thread's queue between the open and the wiring.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{open_main_window_with_options, MainView, Session, StartState};
 use gpui::{TestAppContext, WindowHandle};
@@ -48,7 +50,7 @@ fn the_wiring_runs_in_the_open_s_own_task_after_its_first_draw(cx: &mut TestAppC
         "nothing runs before the open's task"
     );
     // Nothing else is queued in a new test, so one tick runs the open's task and only that.
-    assert!(cx.executor().tick(), "the open is queued as a task");
+    assert!(cx.tick(), "the open is queued as a task");
     let window = futures::FutureExt::now_or_never(open)
         .expect("the open ran in that one task")
         .expect("the window can be opened");
@@ -87,8 +89,8 @@ fn a_frame_callback_armed_by_the_wiring_runs_once_after_that_frame_is_drawn(
             cx,
         )
     });
-    // The test platform draws a dirty window when an update's effects are flushed, so the frame
-    // the wiring asked for is drawn inside the open's task.
+    assert_eq!(runs.get(), 0, "it waits for the frame");
+    assert!(cx.run_frame(), "the wiring asked for a frame");
     assert_eq!(runs.get(), 1, "the callback ran after the next draw");
     assert!(window_free.get(), "after that draw had finished");
     cx.run_until_parked();

@@ -7,7 +7,10 @@
 //! are a counting port. No real file, no real Git, no real time.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -20,7 +23,7 @@ use gitmedussa_core::{
     ObjectId, Result, RunOrigin, SilenceEvent, UntrackedFolder, WatchRoots, WatchSignal,
     WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -533,31 +536,24 @@ impl Rig<'_> {
 
     /// Moves the test clock on and lets what falls due run.
     fn advance(&mut self, by: std::time::Duration) {
-        self.cx.executor().advance_clock(by);
+        self.cx.advance_clock(by);
         self.cx.run_until_parked();
     }
 
     /// The tasks queued: (foreground, background).
     fn pending(&self) -> (usize, usize) {
-        let executor = self.cx.executor();
-        let scheduler = executor.dispatcher().as_test().unwrap().scheduler();
-        scheduler.pending_task_counts()
+        self.cx.scheduler().pending_task_counts()
     }
 
     /// Moves the test clock on without running anything: what falls due runs at the next tick.
     fn clock_forward(&self, by: std::time::Duration) {
-        let executor = self.cx.executor();
-        let scheduler = executor.dispatcher().as_test().unwrap().scheduler();
-        scheduler.clock().advance(by);
+        self.cx.scheduler().clock().advance(by);
     }
 
     /// Runs one task at a time until `done` holds.
     fn tick_until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         while !done(self) {
-            assert!(
-                self.cx.executor().tick(),
-                "nothing left to run before {what}"
-            );
+            assert!(self.cx.tick(), "nothing left to run before {what}");
         }
     }
 
@@ -1029,14 +1025,7 @@ fn refresh_then_its_folder_read(
     start: impl FnOnce(&mut Rig<'_>),
     events: Vec<LoadEvent<CommitBatch>>,
 ) {
-    let scheduler = rig
-        .cx
-        .executor()
-        .dispatcher()
-        .as_test()
-        .unwrap()
-        .scheduler()
-        .clone();
+    let scheduler = rig.cx.scheduler().clone();
     *rig.tree.tick.lock().unwrap() = Some(Arc::new(move || scheduler.tick()));
     let (loads, folder_reads) = (rig.history_loads(), rig.folder_reads());
     *rig.next_load.borrow_mut() = events;
@@ -1122,14 +1111,7 @@ fn a_manual_folder_read_stopped_after_its_refresh_ended_arms_nothing(cx: &mut Te
 fn a_stopped_folder_read_keeps_the_time_of_the_waiting_retry(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.answer(Answer::Stopped);
-    let scheduler = rig
-        .cx
-        .executor()
-        .dispatcher()
-        .as_test()
-        .unwrap()
-        .scheduler()
-        .clone();
+    let scheduler = rig.cx.scheduler().clone();
     // Git keeps the folder read while everything else runs, then a minute and a half more.
     *rig.tree.slow.lock().unwrap() = Some(Arc::new(move || {
         while scheduler.tick() {}
@@ -1188,16 +1170,15 @@ fn a_catch_up_that_owes_a_comparison_reads_the_status_and_the_folders(cx: &mut T
 #[gpui::test]
 fn a_catch_up_with_a_held_stash_change_reads_the_status_and_the_folders(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
-    let window = rig.cx.update(|window, _| window.window_handle());
     rig.cx.deactivate_window();
     rig.cx
-        .simulate_window_visibility_change(window, gpui::WindowVisibility::Hidden);
+        .simulate_visibility_change(gpui::WindowVisibility::Hidden);
     rig.cx.run_until_parked();
     rig.signal(Changes::STASH);
     assert_eq!(rig.history_loads(), 0, "held while hidden");
     let before = (rig.statuses(), rig.folder_reads());
     rig.cx
-        .simulate_window_visibility_change(window, gpui::WindowVisibility::Visible);
+        .simulate_visibility_change(gpui::WindowVisibility::Visible);
     rig.cx.update(|window, _| window.activate_window());
     rig.cx.run_until_parked();
     assert_eq!(rig.history_loads(), 1, "the catch-up compares the history");
@@ -1236,14 +1217,7 @@ fn the_same_list_is_not_handed_to_the_watcher_again(cx: &mut TestAppContext) {
 #[gpui::test(iterations = 4)]
 fn a_read_replaced_while_it_is_out_never_reaches_the_watcher(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
-    let scheduler = rig
-        .cx
-        .executor()
-        .dispatcher()
-        .as_test()
-        .unwrap()
-        .scheduler()
-        .clone();
+    let scheduler = rig.cx.scheduler().clone();
     *rig.tree.tick.lock().unwrap() = Some(Arc::new(move || scheduler.tick()));
     rig.answer(Answer::Held);
     let opened = rig.lists().len();

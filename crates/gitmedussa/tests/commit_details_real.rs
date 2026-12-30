@@ -2,11 +2,16 @@
 //! installed `git`, in the window. The panel is polled while the threads work.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::VisualTestContext;
+use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
     open_main_window_with_options, real_loader, Counts, Files, MainView, Part, StartState,
 };
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Modifiers, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

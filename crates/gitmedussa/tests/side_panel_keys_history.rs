@@ -2,6 +2,8 @@
 //! `git` is the one of `history_window`.)
 
 mod history_window;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY};
 use gpui::TestAppContext;
@@ -27,7 +29,8 @@ fn the_keys_work_while_the_file_history_is_open(cx: &mut TestAppContext) {
 fn the_history_takes_the_room_of_a_collapsed_left_panel(cx: &mut TestAppContext) {
     let (world, cx) = history_window::open(cx, "side-room", "pass", history_window::Head::Unknown);
     history_window::show(&world, cx, world.commits.main[0]);
-    let view = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("history-view").expect("drawn");
+    let view =
+        |cx: &mut crate::visual::VisualTestContext| cx.debug_bounds("history-view").expect("drawn");
     let open_view = view(cx);
     let left_open_width = f32::from(
         cx.debug_bounds("left-panel")

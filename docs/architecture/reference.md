@@ -284,6 +284,7 @@ The modules below are under [`crates/gitmedussa/src/`](https://github.com/davidb
 | `refresh/` | The window side of the watcher: the handoff that starts a watcher when a load opens the repository |
 | `about.rs`, `logo.rs`, `version.rs` | The About card, the logo painted as paths, the version text |
 | `title_bar.rs` | Windows only: forces the native title bar dark |
+| `window_frame.rs` | Asks the system what its window frame adds, so that the window opens with its content at the size asked for |
 | `theme.rs` | Colours |
 | `cli.rs`, `bench/` | Command-line parsing and the benchmark modes, which are compiled into the shipped binary and run only with `--bench` |
 

@@ -4,11 +4,14 @@
 
 mod common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{
     CloseTab, DiffMode, EntryId, FileLayout, FinderMode, FinderSource, FinderView, NextTab,
     PreviousTab, Quit, RealSource,
 };
+use gpui::Platform as _;
 use gpui::{Entity, TestAppContext};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -204,7 +207,7 @@ fn with_no_repository_the_finder_lists_the_commands_that_work_there(cx: &mut Tes
     );
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
-    assert!(rig.cx.did_prompt_for_paths());
+    assert!(rig.cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
@@ -232,7 +235,7 @@ fn open_repository_asks_for_a_folder(cx: &mut TestAppContext) {
         "Open repository",
         "Open repository\u{2026}",
     );
-    assert!(rig.cx.did_prompt_for_paths());
+    assert!(rig.cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
@@ -409,15 +412,21 @@ fn copy_the_commit_hash_puts_the_full_hash_on_the_clipboard(cx: &mut TestAppCont
         "Copy the commit",
         "Copy the commit hash",
     );
-    let copied = rig.cx.read_from_clipboard().and_then(|item| item.text());
+    let copied = rig
+        .cx
+        .platform()
+        .read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|item| item.text());
     assert_eq!(copied, Some(common::oid(3).to_hex().as_str().to_string()));
 }
 
 #[gpui::test]
 fn copy_the_commit_hash_needs_a_selected_commit(cx: &mut TestAppContext) {
     let mut rig = three(cx);
-    rig.cx
-        .write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
+    rig.cx.platform().write_clipboard(
+        gpui::ClipboardKind::Standard,
+        gpui::ClipboardItem::new_string("untouched".into()),
+    );
     rig.cx.simulate_keystrokes(MODE_COMMANDS);
     rig.cx.simulate_input("Copy the commit");
     assert_eq!(selected(&mut rig).as_deref(), Some("Copy the commit hash"));
@@ -427,7 +436,11 @@ fn copy_the_commit_hash_needs_a_selected_commit(cx: &mut TestAppContext) {
         is_open(&mut rig),
         "a disabled command leaves the finder open"
     );
-    let copied = rig.cx.read_from_clipboard().and_then(|item| item.text());
+    let copied = rig
+        .cx
+        .platform()
+        .read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("untouched"));
 }
 
@@ -485,7 +498,7 @@ fn the_write_commands_are_listed_and_cannot_run(cx: &mut TestAppContext) {
         assert!(!is_open(&mut rig));
     }
     assert_eq!(titles(&mut rig).len(), 3);
-    assert!(!rig.cx.did_prompt_for_paths());
+    assert!(!rig.cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
@@ -606,8 +619,10 @@ fn run_id(rig: &mut Rig<'_>, id: &str) {
 fn a_crafted_id_of_a_write_command_does_nothing(cx: &mut TestAppContext) {
     let mut rig = three(cx);
     let before = (rig.ids(), rig.active(), rig.load_count());
-    rig.cx
-        .write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
+    rig.cx.platform().write_clipboard(
+        gpui::ClipboardKind::Standard,
+        gpui::ClipboardItem::new_string("untouched".into()),
+    );
     for name in [
         "undo",
         "redo",
@@ -642,8 +657,12 @@ fn a_crafted_id_of_a_write_command_does_nothing(cx: &mut TestAppContext) {
         run_id(&mut rig, id);
     }
     assert_eq!((rig.ids(), rig.active(), rig.load_count()), before);
-    assert!(!rig.cx.did_prompt_for_paths());
-    let copied = rig.cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(!rig.cx.platform().did_prompt_for_paths());
+    let copied = rig
+        .cx
+        .platform()
+        .read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("untouched"));
 }
 

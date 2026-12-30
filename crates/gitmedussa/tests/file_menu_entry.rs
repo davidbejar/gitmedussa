@@ -3,6 +3,8 @@
 //! view, so the screen does not fall back to the Diff side.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use file_view_common::*;
 use gitmedussa::ViewKind;
@@ -23,7 +25,7 @@ impl Render for FileSide {
 
 fn blame(
     rig: &Rig,
-    cx: &mut gpui::VisualTestContext,
+    cx: &mut crate::visual::VisualTestContext,
     path: &str,
     start: u32,
 ) -> gpui::Entity<gitmedussa::HistoryView> {

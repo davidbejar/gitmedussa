@@ -1,11 +1,15 @@
 //! The pop-up menu on GPUI's test platform: where it opens, how it closes, what the keys, the
 //! pointer and the wheel do, and what reaches what is behind it.
 
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{bind_menu_keys, ContextMenu, Icon, MenuEvent, MenuItem};
 use gpui::{
     div, point, px, size, AppContext as _, Context, Entity, Focusable, InteractiveElement,
     IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Point, Render, ScrollHandle,
-    StatefulInteractiveElement, Styled, Subscription, TestAppContext, VisualTestContext, Window,
+    StatefulInteractiveElement, Styled, Subscription, TestAppContext, Window,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -75,7 +79,7 @@ fn items(enabled: &[bool]) -> Vec<MenuItem> {
 
 fn window(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
     cx.update(bind_menu_keys);
-    let (host, cx) = cx.add_window_view(|_, _| Host {
+    let (host, cx) = cx.add_visual_window(|_, _| Host {
         menu: None,
         events: Rc::default(),
         left_clicks: Rc::default(),

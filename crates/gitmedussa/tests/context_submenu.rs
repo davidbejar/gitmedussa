@@ -2,11 +2,15 @@
 //! closes with the pointer and the keys, where it is placed, what choosing in it tells the owner,
 //! and that a note is text, not an item.
 
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{bind_menu_keys, ContextMenu, Icon, MenuEvent, MenuItem};
 use gpui::{
     div, point, px, size, AppContext as _, Bounds, Context, Entity, Focusable, InteractiveElement,
     IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Point, Render,
-    StatefulInteractiveElement, Styled, Subscription, TestAppContext, VisualTestContext, Window,
+    StatefulInteractiveElement, Styled, Subscription, TestAppContext, Window,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -84,7 +88,7 @@ fn open_with(
     at: Point<Pixels>,
 ) -> (Entity<Host>, &mut VisualTestContext) {
     cx.update(bind_menu_keys);
-    let (host, cx) = cx.add_window_view(|_, _| Host {
+    let (host, cx) = cx.add_visual_window(|_, _| Host {
         menu: None,
         events: Rc::default(),
         left_clicks: Rc::default(),
@@ -154,8 +158,7 @@ fn submenu(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
 
 /// Lets the hover delay pass.
 fn rest(cx: &mut VisualTestContext) {
-    cx.executor()
-        .advance_clock(ContextMenu::SUBMENU_DELAY + Duration::from_millis(1));
+    cx.advance_clock(ContextMenu::SUBMENU_DELAY + Duration::from_millis(1));
     cx.run_until_parked();
 }
 
@@ -213,8 +216,7 @@ fn the_pointer_resting_on_an_item_opens_its_submenu_after_the_delay(cx: &mut Tes
     hover_item(cx, 1);
     assert_eq!(highlighted(&host, cx), Some(1));
     assert!(submenu(cx).is_none(), "not before the delay");
-    cx.executor()
-        .advance_clock(ContextMenu::SUBMENU_DELAY - Duration::from_millis(20));
+    cx.advance_clock(ContextMenu::SUBMENU_DELAY - Duration::from_millis(20));
     cx.run_until_parked();
     assert!(submenu(cx).is_none(), "still not");
     rest(cx);
