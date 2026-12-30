@@ -20,8 +20,10 @@ use gpui::TestBackgroundExecutorExt as _;
 #[path = "../examples/screenshot-scenes/scenes.rs"]
 mod scenes;
 
-use gitmedussa::{open_main_window_with_options, real_loader, MainView, Session, StartState};
-use gpui::{TestAppContext, WindowHandle};
+use gitmedussa::{
+    make_room, open_main_window_with_options, real_loader, MainView, Session, StartState,
+};
+use gpui::{point, px, size, Bounds, TestAppContext, WindowBounds, WindowHandle, WindowOptions};
 use scenes::{apply, parse};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -807,4 +809,40 @@ fn the_rig_knows_where_the_rows_are_drawn(cx: &mut TestAppContext) {
     assert!(scenes::ROW_CLICK_X < f32::from(row0.size.width));
     let _ = window;
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The window the rig asks for with `--size`: that size, at a whole-point origin, so that no
+/// fractional position changes the layout, and not to be resized.
+#[test]
+fn a_given_size_is_asked_for_at_a_whole_point_origin() {
+    let mut options = WindowOptions::default();
+    let wanted = size(px(1280.), px(800.));
+    scenes::ask_size(
+        &mut options,
+        Bounds::new(point(px(115.5), px(90.6)), wanted),
+    );
+    assert_eq!(
+        options.window_bounds,
+        Some(WindowBounds::Windowed(Bounds::new(
+            point(px(116.), px(91.)),
+            wanted
+        )))
+    );
+    assert!(!options.is_resizable);
+}
+
+/// The rig then makes room for the system's frame as the product does, before the window exists:
+/// it is told the content's size and asks for a frame at least that large. How much larger is the
+/// system's answer (on macOS none off the main thread, where tests run).
+#[test]
+fn room_for_the_frame_is_made_around_the_size_asked_for() {
+    let mut options = WindowOptions::default();
+    let wanted = size(px(640.), px(480.));
+    scenes::ask_size(&mut options, Bounds::new(point(px(60.), px(80.)), wanted));
+    assert_eq!(make_room(&mut options), Some(wanted));
+    let Some(WindowBounds::Windowed(frame)) = options.window_bounds else {
+        panic!("still a windowed window");
+    };
+    assert!(frame.size.width >= wanted.width && frame.size.height >= wanted.height);
+    assert_eq!(make_room(&mut WindowOptions::default()), None);
 }

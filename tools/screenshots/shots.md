@@ -15,8 +15,8 @@ the start of the status-bar path covered by a black box. The final files go to
    list is the table at the top of `examples/screenshot-scenes/scenes.rs`) and does what a person
    would do, through the application's public API and GPUI's own in-window events. It never moves the
    real pointer and needs no Accessibility permission. GPUI takes the bounds a window is asked for as its
-   frame, native title bar included, so once the window is open the example resizes it to the size asked
-   for, which is that of the content. It refuses to start unless
+   frame, native title bar included, so the example, like the application, makes room for the frame before
+   the window exists (`make_room` in `window_frame`): the size asked for is that of the content. It refuses to start unless
    `GITMEDUSSA_SETTINGS_DIR` is set, so it can never touch the settings of the person who runs it.
 2. **The capture.** `tools/screenshots/capture.py` starts that program once per picture with a fresh
    settings folder, finds the window of THAT process by its process id (Quartz `CGWindowListCopyWindowInfo`,

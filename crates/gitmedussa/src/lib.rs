@@ -119,6 +119,7 @@ pub use shell::stash_details::{
     StashFileChosen, StashPanel, StashPressed,
 };
 pub use shell::tab_bar::{TAB_MAX_W, TAB_MIN_W};
+// For the documentation's picture rig, which opens its window the way `run` does.
 pub use shell::text_input::{
     bind_text_input_keys, StepperLook, TextInput, TextInputEvent, STEPPER_W,
 };
@@ -128,6 +129,7 @@ pub use shell::uncommitted::{
     Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
     UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
 };
+pub use window_frame::make_room;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
