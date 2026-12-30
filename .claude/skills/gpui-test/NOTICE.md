@@ -15,14 +15,18 @@ it is byte-identical to the source file (checked with `cmp`). Our own notes abou
 | Licence | Apache-2.0; the text is in [LICENSE-APACHE](LICENSE-APACHE), copied from the same commit |
 
 It replaces the copy taken on 2026-12-03 from `github.com/zed-industries/zed` (commit `7ac54b3`, the same
-file at `0b8d056`), where GPUI was developed until 2026-12-09.
+file at `0b8d056`), where GPUI was developed until 2026-12-09. GPUI's repository got the file on that day, in
+commit `5d0f269d`, "Port the gpui-test and gpui-bench agent skills from Zed (#83)", which also adapted it; the
+commit's message does not speak of a licence.
 
 ## Why the licence is Apache-2.0
 
 The file itself carries no licence header, so the licence comes from the repository: its root has one
-licence file, `LICENSE-APACHE`, and `README.md` ("License") says that GPUI is "licensed under
-Apache-2.0". The exceptions it names are the bundled fonts and two example pictures. The earlier copy
-came from the Zed repository, whose default is GPL-3.0-or-later, and this notice said so then.
+licence file, `LICENSE-APACHE` ("Copyright 2022 - 2025 Zed Industries, Inc."), and `README.md` ("License") says
+that GPUI is "licensed under Apache-2.0". No other licence file of the repository covers `.agents/`. The
+exceptions it names are the bundled fonts and two example pictures. The earlier copy
+came from the Zed repository, whose default is GPL-3.0-or-later, and this notice said so then. Either
+licence allows the copy in this GPL-3.0 project.
 
 Apache-2.0 material may be included in a GPL-3.0 project. The licence asks for a copy of its text and
 for the notices to be kept, which this folder does; the repository has no `NOTICE` file of its own to

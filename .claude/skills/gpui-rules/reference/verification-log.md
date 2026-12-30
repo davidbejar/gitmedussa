@@ -342,7 +342,7 @@ Nothing was built or run for this.
   (quads outside the mask are not in the list), M6 (the return value). Small wording only: T5, S3, S9, I5.
 - **Proof replaced:** L7, L9, L10 and L11 leaned on the scrollbar of Zed's `ui` crate, which is not in the
   new repository. The product's own scrollbar, written from those rules and tested, is the proof now.
-- **New:** X9, the window context the product's tests use. It describes a file that is still under review.
+- **New:** X9, the window context the product's tests use.
 - **Rules whose only proof was the probe** (M5, I4, K6, R8, S6, W3, W4, W6, W7) have a second proof at
   this pin. P8, F1 to F6, X2 and X7 are measurements or guidance, not statements about GPUI's source;
   the measurements were made on the older pins and were not repeated here.
@@ -352,7 +352,29 @@ Nothing was built or run for this.
 - **For the reader of old notes and tests.** `gpui:src/app/test_app.rs` and its `TestApp` are gone; so are
   `TestAppContext::skip_drawing` and `on_quit`. `run_until_parked`, `tick` and `advance_clock` on an
   executor are deprecated in favour of the context's.
-- **After the edits** `check-citations.py` checks 366 citations. Against the product's branch at this pin
-  (`it62/p3-gpui-pin`, `37564a59`) none fails. On a tree without that branch the `repo:` citations of
-  code that only it has fail (T1, S5, X9 and the testing pattern).
+- **After the edits** `check-citations.py` checked 366 citations, none failing (the review below added
+  some). On a tree without the product's move to this pin the `repo:` citations of code that only the move
+  has fail (T1, S5, X9 and the testing pattern).
 - The copied `gpui-test` skill was copied again; see `../gpui-test/PINNED-VERSION-NOTES.md`.
+
+### Review of this recheck (2026-12-30)
+
+A second reader opened the source at `8033604` (and at `0b8d056` where a rule says "changed") for every
+rewritten rule, for X9, and for a sample of the others: S2, E2, E5, E7, R2, R4, R6, R7, L1, L2, L5, L6, L8,
+P3, P4, P7, K1, K5, M3, M4, M9, M11, A1, A2, A4, A9, I2, W6, X3, X4. Nothing was built or run. Corrected:
+
+- **F1** (kept as "unchanged") gave the budgets of before 2026-12-10, 300 ms and 100 MB. They are 350 ms
+  and 120 MB, and the growth gate was missing. S3 repeated the old figure. F2 to F6 were read again for the
+  same fault: none. That the probe's figures are old is now said in the text (section 13, P8).
+- **S5** the Windows border is one device pixel only at 100 %; and the "changed" sentence was unclear:
+  before, the open took the bounds as the content on both systems.
+- **A8** macOS asks for frames on demand only from version 14; older ones use another display link.
+- **A12** the panic while quitting is not new: at the old pin the app was borrowed during that wait, so the
+  same call panicked too. New are `AppAccessError` and `try_update`.
+- **L11** the scrollbar stops the press and the release, not the moves.
+- **X8** `painted_quads()` splits a bordered or rounded quad into several (true at the old pin too).
+- **X5** and the table in `testing-pattern.md`: a key's release draws what its press changed;
+  `dispatch_action` differs from the keys and has a row of its own.
+- **Completed:** E8 (opacity, a view inside, mouse to keyboard), A9 (two more frame-rate caps), Y4 (what
+  brings hover back), P9 (which radii are cut), O1 (how macOS starts the panel), O3 (sequences of keys).
+- **Citations** of E8 and M11 pointed at a string that also occurs elsewhere; they now name the right place.

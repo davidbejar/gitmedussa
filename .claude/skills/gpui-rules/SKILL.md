@@ -79,7 +79,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   the main thread's queue, right after the closure returns. Dropping the task while it is pending
   cancels the open; the task fails when the platform cannot make a window or the app is quitting.
   The build closure must be `'static`. Keep the root view's constructor and first `render` cheap:
-  they are on the start-up path (budget: first rows under 300 ms). Proof:
+  they are on the start-up path (budget: F1). Proof:
   `gpui:src/app.rs#Dropping a pending task cancels the request`, `gpui:src/app.rs#fn open_window_sync<V`,
   `gpui:src/app.rs#allow a window to draw at least once before returning`.
 - **S4. Build the root view inside the `open_window` closure and focus it there**
@@ -89,18 +89,20 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **S5. `WindowOptions::window_bounds` is the window's frame, title bar included; what you lay out in is
   smaller.** `Bounds::centered(None, size(px(w), px(h)), cx)` centres a frame of that size (cut to the
   display's usable area when it is larger). With the system's title bar the content is lower by the
-  title bar's height, and on Windows also smaller by a 1 px border. `Window::bounds` and
+  title bar's height, and on Windows also smaller by the thin visible border (1 device pixel at 100 %; on
+  Windows 11 it grows with the display's scale). `Window::bounds` and
   `window_bounds` are the frame too; `Window::viewport_size` is the content, and `Window::resize`
   takes a content size. To get a content size, ask the system before the open how much its frame adds
   and put that into the bounds, as the product does (`NSWindow` on macOS, `AdjustWindowRectExForDpi` on
-  Windows, where it also compares `viewport_size` after the open): a resize after the open shows a frame
-  of the wrong size first. Changed at the 2026-12-29 pin on Windows,
-  where these bounds were the content; on macOS the open took them as the content. Test windows have no
-  frame, so no test sees the difference. Proof: `gpui:src/platform.rs#pub fn centered(display_id: Option<DisplayId>`,
+  Windows). Do not rely on a resize after the open: it shows a frame of the wrong size first (the product
+  keeps one on Windows as a safety net). Changed at the 2026-12-29 pin: before it, the open took these
+  bounds as the content on both systems, and on Windows `Window::bounds` returned the content too. Test
+  windows have no frame, so no test sees the difference. Proof: `gpui:src/platform.rs#pub fn centered(display_id: Option<DisplayId>`,
   `macos:src/window.rs#contentRectForFrameRect: window_rect`, `windows:src/window.rs#fn place_requested_frame`,
   `gpui:src/window.rs#macOS: the outer frame, including a native titlebar`,
   `gpui:src/window.rs#Windows: the visible frame, including a native titlebar`,
-  `repo:crates/gitmedussa/src/window_frame.rs#pub fn make_room`.
+  `windows:src/window.rs#fn visible_frame_thickness`,
+  `repo:crates/gitmedussa/src/window_frame.rs#pub fn make_room`, `repo:crates/gitmedussa/src/lib.rs#fn keep_content_size`.
 - **S6. Release builds on Windows need `windows_subsystem = "windows"`** or a console window opens.
   Proof: `repo:crates/gitmedussa/src/main.rs#windows_subsystem`.
 - **S7. Start background work before GPUI starts with a plain `std::thread`, and hand its result over
@@ -161,11 +163,12 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/app/context.rs#pub fn spawn<`, `gpui:src/app/entity_map.rs#Returns an error if the entity has`,
   `gpuirepo:docs/src/concepts/entities.md#handles to each other, both stay alive`.
 - **E8. Child views can be cached with `entity.cached(style)`:** the subtree is reused until that
-  entity notifies. It needs a definite size. It is also drawn again when its bounds, content mask, text
-  style or rem size change, and always after `window.refresh()`, which GPUI itself calls on a focus
-  change, on a press on a clickable element, during a drag and when the pointer enters or leaves the
-  window. Mouse listeners painted by a reused subtree stay alive with it. Not exercised by the probe;
-  measure before relying on it. Proof: `gpui:src/view.rs#pub fn cached(self, style: StyleRefinement)`,
+  entity, or a view inside it, notifies. It needs a definite size. It is also drawn again when its bounds,
+  content mask, text style, rem size or opacity change, and always after `window.refresh()`, which GPUI
+  itself calls, among others, on a focus change, on a press on a clickable element, during a drag, when the
+  user goes from mouse to keyboard or back, and when the pointer enters or leaves the window. Mouse listeners
+  painted by a reused subtree stay alive with it. Not exercised by the probe; measure before relying on it. Proof: `gpui:src/view.rs#pub fn cached(self, style: StyleRefinement) -> ViewElement<Entity<T>>`,
+  `gpui:src/window/replay.rs#&& !window.dirty_views.contains(&entity_id)`,
   `gpui:src/window.rs#pub fn refresh(&mut self)`.
 
 ## 4. Rendering and elements
@@ -265,10 +268,10 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **L11. A drag keeps its listener for the whole drag, listens in the capture phase, and ends on any
   mouse up.** Listeners registered in paint see every mouse event of their type in both phases (P11).
   The product's scrollbar listens for moves and the release in `DispatchPhase::Capture`, whether or not
-  the pointer is over it, and calls `cx.stop_propagation()` on the events it uses up. Move
-  events keep coming when the pointer leaves the window with the button held: on Windows the backend
-  calls `SetCapture` on button down and `ReleaseCapture` on button up; macOS handles `mouseDragged:`
-  (that the OS keeps delivering them was not read). `window.capture_pointer(hitbox.id)` exists, but all
+  the pointer is over it, and calls `cx.stop_propagation()` on the press and the release it uses, not on the
+  moves: other listeners still get those. Move events keep coming when the pointer leaves the window with
+  the button held: on Windows the backend calls `SetCapture` on button down and `ReleaseCapture` on button up; macOS handles `mouseDragged:`
+  (not verified: that macOS keeps delivering them outside the window). `window.capture_pointer(hitbox.id)` exists, but all
   it does is make `is_hovered` true for that hitbox until the next mouse up, when it releases itself; it
   routes nothing, and every other listener still gets the events. We do not
   use it. Proof: `gpui:src/window.rs#if window.captured_hitbox == Some(self) {`,
@@ -323,7 +326,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **P7. Shape single lines with `window.text_system().shape_line(text, font_size, &runs, None)`;
   the text must not contain a newline** (debug assertion). Proof: `gpui:src/text_system.rs#pub fn shape_line`.
 - **P8. Per-row canvases were not the measured cost at 100,000 rows** (switching lane painting off
-  did not change frame times; preliminary and noisy runs, not repeated with the final harness); do
+  did not change frame times; preliminary and noisy runs on the probe's older GPUI, not repeated with the
+  final harness nor at this pin); do
   not optimise the painting before profiling the row layout. Proof:
   `probe:NOTES.md#The lanes are not the cost`.
 - **P9. Layout and quads are snapped to whole device pixels; paths are not.** Layout rounds authored
@@ -331,8 +335,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   fractional offset is snapped too, so the `Bounds` a `canvas` gets start and end on whole device
   pixels. `paint_quad` then rounds each of its four edges again, one by one: the device width is
   `round(right) - round(left)`, a fill thinner than one device pixel can round to nothing, and only
-  border and underline widths have a one-pixel minimum. Corner radii are cut to fit the snapped size. `paint_path` has no snapping step, so
-  curves are anti-aliased wherever they fall. Traced by reading, never seen on a screen; a test can
+  border and underline widths have a one-pixel minimum. Corner radii that fit the authored size are cut to fit the
+  snapped one. `paint_path` has no snapping step, so curves are anti-aliased wherever they fall. Traced by reading, never seen on a screen; a test can
   read the snapped quads back (X8). Proof:
   `gpui:src/taffy.rs#Post-layout edge snapping`, `gpui:src/taffy.rs#outer_origin.map(round_half_toward_zero)`,
   `gpui:src/window.rs#let snapped_offset = self.pixel_snap_point(self.element_offset());`,
@@ -394,7 +398,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/elements/svg.rs#pub fn path`, `probe:src/fonts.rs#impl AssetSource for Icons`.
 - **Y4. State styles: `.hover(|s| s.bg(..))`, `.cursor_pointer()`, `.cursor_col_resize()`,
   `.shadow_lg()`, `.rounded(px(..))`, `.text_size(px(..))`, `.line_height(px(..))`.** A key press takes
-  the whole hover style away until the pointer moves again (since the 2026-12-29 pin its text colour and
+  the whole hover style away until the next mouse move, press or release (since the 2026-12-29 pin its text colour and
   size too, not only its background). Proof:
   `gpui:src/elements/interactivity.rs#Layout runs before there is a hitbox, so it has to ignore hover after a key`,
   `gpui:src/elements/interactivity.rs#fn hover(`, `gpuimacros:src/styles.rs#fn cursor_col_resize`.
@@ -506,7 +510,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 - **M11. An overlay layer (the finder, later the menus) is a sibling of the window's shell, drawn
   `deferred`, with an `occlude`d full-window element; the keyboard goes in on open and back on close.**
-  Five facts decide the shape, each read in the source:
+  Six facts decide the shape, each read in the source:
   1. `occlude()` sets `HitboxBehavior::BlockMouse`: every hitbox behind it is ignored for hover,
      press and the wheel (`should_handle_scroll` is false too), so nothing behind can be clicked or
      scrolled. `block_mouse_except_scroll` is the variant that lets the wheel through. A press on
@@ -539,7 +543,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/window.rs#hitbox.should_handle_scroll() == false`, `gpui:src/window.rs#if hitbox.behavior == HitboxBehavior::BlockMouse {`,
   `gpui:src/window.rs#let parent_node = self.rendered_frame.dispatch_tree.active_node_id().unwrap();`,
   `gpui:src/window/dispatch.rs#fn dispatch_action_on_node`, `gpuirepo:docs/src/concepts/actions.md#The two phases have opposite defaults`,
-  `gpui:src/elements/interactivity.rs#during the capture phase.`, `gpui:src/keymap.rs#Precedence is defined by the depth in the tree`,
+  `gpui:src/elements/interactivity.rs#Bind the given callback to an action dispatch during the capture phase.`, `gpui:src/keymap.rs#Precedence is defined by the depth in the tree`,
   `gpui:src/app.rs#pub fn stop_propagation`, `gpui:src/window/focus.rs#pub fn focused(&self, cx: &App) -> Option<FocusHandle>`.
   Tested: `repo:crates/gitmedussa/tests/overlay_layer.rs#with_a_layer_nothing_behind_can_be_clicked_or_scrolled`,
   `repo:crates/gitmedussa/tests/finder_window.rs#the_keys_of_the_window_do_nothing_while_the_finder_is_open`.
@@ -599,12 +603,18 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   locked screen. Windows, since the 2026-12-29 pin: hidden, minimised or on another virtual desktop; a
   window that is only covered by others still gets frames there. `on_next_frame` callbacks wait too.
   Anything that waits for a frame (benchmarks, "first rows" timers) needs a
-  wall-clock watchdog. On both systems a visible window is asked for a frame only while it wants one
-  (Windows used to be asked at every refresh). Proof: `macos:src/window.rs#stop_display_link`,
-  `windows:src/window.rs#fn is_window_presentable`, `gpui:src/platform.rs#request frames for it until it becomes visible again`,
+  wall-clock watchdog. A visible window is asked for a frame only while it wants one: on Windows since
+  the 2026-12-29 pin (before, at every refresh), on macOS from version 14 on (older ones are asked at every
+  refresh). Proof: `macos:src/window.rs#stop_display_link`,
+  `windows:src/window.rs#fn is_window_presentable`,
+  `windows:src/window/registry.rs#if !requested && was_presentable {`, `apple:src/display_link.rs#so an idle window receives no callbacks.`, `gpui:src/platform.rs#request frames for it until it becomes visible again`,
   `probe:NOTES.md#Rendering stops when the window is not visible`.
 - **A9. An unfocused window is capped at about 30 fps** by `WindowOptions::inactive_frame_interval`;
-  set it to `None` for benchmark runs. Proof: `gpui:src/platform.rs#pub inactive_frame_interval`,
+  set it to `None` for benchmark runs. Two more caps hold for a focused window too: about 30 fps in the
+  system's Low Power Mode (`low_power_frame_interval`) and about 60 fps when the machine is very hot
+  (`thermal_frame_interval`). Benchmark with Low Power Mode off, or the figures are the cap's. Proof:
+  `gpui:src/platform.rs#pub inactive_frame_interval`, `gpui:src/platform.rs#pub low_power_frame_interval`,
+  `gpui:src/platform.rs#pub thermal_frame_interval`,
   `probe:src/main.rs#inactive_frame_interval = None`.
 - **A10. Blocking work never runs on the foreground. A short one-shot job goes to the background
   executor; a long blocking read gets a thread of its own.** `cx.background_executor().spawn(async move { .. })`
@@ -640,9 +650,10 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   kill its child process (the probe's thread returns when `unbounded_send` fails); a producer that waits
   long for output also checks a shared cancel flag (our suggestion). While the application quits, the
   window-taking `AsyncApp` methods return `Err`, but its plain ones (`update`, and with it
-  `WeakEntity::update` on an entity that still exists) **panic**: changed at the 2026-12-29 pin. This can
+  `WeakEntity::update` on an entity that still exists) **panic**, as they did before. This can
   only happen in the short wait for the futures given to `on_app_quit`, so such a future must not touch
-  the app without `cx.try_update(..)`, which returns an `AppAccessError` instead. Proof:
+  the app without `cx.try_update(..)`, which returns an `AppAccessError` instead (new at the 2026-12-29
+  pin). Proof:
   `gpui:src/app/entity_map.rs#let entity = self.upgrade().context("entity released")?;`,
   `gpui:src/app.rs#result.context("window not found")`, `gpui:src/app/cell.rs#pub enum AppAccessError`,
   `gpui:src/app/async_context.rs#Panics if the app was released, is waiting for quit futures, or is already borrowed.`,
@@ -709,10 +720,15 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 ## 13. Performance and memory (the project's first priority)
 
-- **F1. Budgets: first rows under 300 ms warm, idle memory under 100 MB, 100,000 commits.** The
+The measurements quoted in F1 to F6 were taken with the probe, on its older GPUI (Zed `7ac54b3`), and were
+not repeated at this pin. Use them as a guide to where the cost is, not as today's figures; those are in
+`docs/benchmarks/`.
+
+- **F1. Budgets, at 100,000 commits: first rows under 350 ms warm, idle memory under 120 MB, memory growth
+  under 10 % after five minutes of scrolling.** (Until 2026-12-10 the first two were 300 ms and 100 MB.) The
   probe, measured by the final harness (run `mac-20261201-2258`), had first rows at a median 215 ms
-  (max 235 ms) and idle memory at most 93.9 MB by `footprint`: about 6 MB of headroom for the whole
-  product, so every cache is a decision. It missed the frame-timing marks. Proof:
+  (max 235 ms) and idle memory at most 93.9 MB by `footprint`: a bare prototype already took
+  more than three quarters of the budget, so every cache is a decision. It missed the frame-timing marks. Proof:
   `repo:docs/project/iteration-process.md#Speed gates and the benchmark`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
 - **F2. Idle must draw nothing.** No timers that `notify` on a loop, no permanent
   `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
@@ -775,7 +791,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `simulate_keystrokes` parses for the host OS, so `secondary-` works there, and it runs the
   executor until parked. Changed at the 2026-12-29 pin: each keystroke is a press **and** a release, so
   `simulate_keystrokes("enter")` or `"space"` clicks a focused element that has an `on_click`; to hold a
-  key, send a `KeyDownEvent` with `simulate_event`. The first mouse move makes the window hovered, and
+  key, send a `KeyDownEvent` with `simulate_event`. Each press and each release first draws a dirty
+  window, so what a key changed is drawn before its release. The first mouse move makes the window hovered, and
   redraws all of it, cached views included: a test that counts draws moves the mouse in before it
   starts to count, and leaves with a `MouseExitEvent`. Mouse events first deliver a frame the window
   asked for, then hit-test. Proof: `gpui:src/app/test_context.rs#pub fn simulate_keystrokes`,
@@ -809,13 +826,15 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `VisualTestContext`) changes it and keeps the logical bounds, so test the pure geometry (P10) at 1,
   1.25, 1.5, 1.75 and 2. With the `test-support` feature, `window.painted_quads()` returns the quads of
   the last drawn frame, bounds in device pixels after snapping (P9) and not yet clipped, so a test can
-  check lane and row quads at fractional scales; a quad wholly outside its content mask is not in the
-  list. `window.painted_underlines()` is the same for underlines. Deliver a frame before reading them
-  (X6). Paths cannot be read back with `test-support` alone (the scene accessor needs
+  check lane and row quads at fractional scales; a quad wholly outside its content mask, or without any
+  visible colour, is not in the list. One `paint_quad` with a border or rounded corners is stored as
+  several quads (the inside and the strips around it), so look for a quad, do not count them.
+  `window.painted_underlines()` is the same for underlines. Deliver a frame before reading them (X6). Paths cannot be read back with `test-support` alone (the scene accessor needs
   `bench-support`), and `window.render_to_image()` needs a headless renderer the test platform does not set up by default. What a curve looks like is looked
   at by a person. The picker is O2. Proof: `gpui:src/platform/test/window.rs#scale_factor: 2.0,`,
   `gpui:src/app/test_context.rs#pub fn simulate_scale_factor_change`, `gpui:src/window.rs#pub fn painted_quads(&self) -> Vec<Quad>`,
   `gpui:src/window.rs#whose bounds don't intersect their content mask are culled at paint time`,
+  `gpui:src/window.rs#Splitting off the interior leaves only the strips around it`,
   `gpui:src/window.rs#pub fn rendered_scene(&self) -> &Scene`,
   `gpui:src/platform/test/window.rs#render_to_image not available: no HeadlessRenderer configured`.
 - **X9. The product's window tests use `crate::visual::VisualTestContext`
@@ -832,8 +851,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   (`GPUI_LEAK_DETECTION`) does not run; (4) it finds dirty windows in
   `App::debug_state()`, whose shape GPUI does not promise, and panics when that changes; (5) that look
   allocates: tests that count allocations leave it out with `checking_for_dirty_windows()`. New at the
-  2026-12-29 pin, and **still under review with the pin's move: read the file before you rely on a
-  detail.** Proof: `repo:crates/gitmedussa/tests/common/visual.rs#pub struct VisualTestContext(gpui::VisualTestContext);`,
+  2026-12-29 pin. Proof: `repo:crates/gitmedussa/tests/common/visual.rs#pub struct VisualTestContext(gpui::VisualTestContext);`,
   `repo:crates/gitmedussa/tests/common/visual.rs#fn draw_dirty_windows`, `repo:crates/gitmedussa/tests/common/visual.rs#fn add_visual_window`,
   `repo:crates/gitmedussa/tests/common/visual.rs#fn run_drawn`.
 
@@ -847,10 +865,11 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   a platform failure, `None` the user cancelling, `Some(paths)` the choice. Handle all four and never `unwrap`. macOS shows an `NSOpenPanel` with `canChooseDirectories`;
   Windows an `IFileOpenDialog` with `FOS_PICKFOLDERS` when `directories` is set, and it cannot mix files
   and folders. The result is a folder, not yet a repository: ask the Git layer. On Windows the dialog
-  is owned by the window and runs on a thread of its own; whether it blocks the window on macOS was not
-  read. Read, never run by a test. Proof: `gpui:src/app.rs#pub fn prompt_for_paths(`,
+  is owned by the active window and runs on a thread of its own. On macOS the panel is started with
+  `beginWithCompletionHandler`, neither as a sheet nor with `runModal`; not verified: whether the window
+  can be used while it is open. Read, never run by a test. Proof: `gpui:src/app.rs#pub fn prompt_for_paths(`,
   `gpui:src/platform.rs#pub struct PathPromptOptions`, `gpui:src/platform.rs#pub starting_directory: Option<PathBuf>`,
-  `macos:src/platform.rs#panel.setCanChooseDirectories(options.directories);`,
+  `macos:src/platform.rs#panel.setCanChooseDirectories(options.directories);`, `macos:src/platform.rs#panel.beginWithCompletionHandler(&handler);`,
   `windows:src/dialog.rs#dialog_options |= FOS_PICKFOLDERS;`, `windows:src/dialog.rs#folder_dialog.Show(Some(window))`.
 - **O2. Test the picker without a dialog, on the test platform: `cx.platform()`.** After the code asked
   (if it asks inside a task, call `cx.run_until_parked()` first), `cx.platform().did_prompt_for_paths()`
@@ -870,8 +889,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   window, straight to the global handlers registered with `cx.on_action(|a: &A, cx| ..)` (the
   example's Quit; they run at the end of the bubble phase). Bind keys before
   `set_menus`, which passes the keymap to the backend; the shortcut shown is that of the
-  highest-priority binding active where the focus is, and an item is greyed out when nothing can
-  receive its action. Read, never run here. Proof:
+  highest-priority binding active where the focus is (none is shown for a sequence
+  of keys), and an item is greyed out when nothing can receive its action. Read, never run here. Proof:
   `gpui:src/app.rs#pub fn set_menus(`, `macos:src/platform.rs#fn create_menu_bar`, `macos:src/platform.rs#if menu_config.name == "Window"`,
   `gpui:src/platform/app_menu.rs#cx.dispatch_action(action)`, `gpui:src/platform/app_menu.rs#binding: window.highest_precedence_binding_for_action(action)`, `gpui:examples/set_menus.rs#set_app_menus(cx);`.
 - **O4. On Windows `set_menus` draws no menu bar.** GPUI keeps the list and returns it from

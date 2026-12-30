@@ -97,13 +97,13 @@ Proof: `gpui:src/app/test_context.rs#Deliver one display tick to each scheduled 
 | `run_until_parked()` | runs tasks, draws nothing | draws, then runs the tasks one by one and draws after each |
 | `advance_clock(d)`, `tick()` | runs tasks, draws nothing | then draws |
 | `simulate_event`, the mouse calls | first deliver a frame the window asked for, then the event, then tasks; what the event changed is not drawn | the same, then draws once for all of it |
-| `simulate_keystrokes`, `simulate_input`, `dispatch_action` | first draw a dirty window (no frame callbacks), then the key or action, then tasks | the same, then draws once for all of it |
+| `simulate_keystrokes`, `simulate_input` | each press and each release first draws a dirty window (no frame callbacks), so what a press changed is drawn before its release; then tasks; what the last release and the tasks changed is not drawn | the same, then draws that too |
+| `dispatch_action` | first draws a dirty window (no frame callbacks), then the action, then tasks; what the action changed is not drawn | the same, then draws once for all of it |
 | `run_frame()` | one tick for each window that asked: `on_next_frame` callbacks, draw, present; no tasks | the same (GPUI's own, reached through `Deref`) |
 
 Use GPUI's context with `run_frame()` for a test about frames: how many are drawn, what waits for one,
 `on_next_frame`. The product's `tests/window_opened.rs` is an example. The product's context is new with
-the 2026-12-29 pin and still under review: check the file before you rely on a detail of the right
-column.
+the 2026-12-29 pin.
 
 ## Opening the product's window in a test
 
@@ -171,6 +171,8 @@ must see a notify from the open itself observes the view type before opening
   if the task that starts the timer has not run yet. The same method on `cx.executor()` is deprecated.
 - A stale layout: with GPUI's own context nothing is drawn after an update until a frame is delivered,
   and `debug_bounds` and `painted_quads()` answer from the last drawn one.
+- `painted_quads()` can hold several quads for one bordered or rounded element (SKILL.md X8): search it,
+  do not count it.
 - A test that counts draws moves the mouse into the window before it starts to count, if it uses the
   mouse at all.
 - Do not call `env_logger::init()` in a test: `#[gpui::test]` has installed a logger already, and a
