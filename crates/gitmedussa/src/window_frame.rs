@@ -281,9 +281,10 @@ mod tests {
         assert!(options.window_bounds.is_none());
     }
 
-    /// The whole of it against the real system: a hidden window opened with the application's
-    /// options has a content of exactly the size asked for, with no resize. (On macOS a window
-    /// can only be made on the process's main thread, which a test does not run on.)
+    /// The whole of it against the real system: a hidden window has a content of exactly the size
+    /// asked for when its root view is built, so with no resize. It is smaller than the
+    /// application's, to fit the display of any machine. (On macOS a window can only be made on the
+    /// process's main thread, which a test does not run on.)
     #[cfg(windows)]
     #[test]
     fn a_real_window_opens_with_the_content_asked_for() {
@@ -295,7 +296,7 @@ mod tests {
             let seen = Rc::new(Cell::new(None));
             let result = Rc::clone(&seen);
             gpui_platform::application().run(move |cx| {
-                let mut options = crate::main_window_options(cx);
+                let mut options = options((60., 80.), (640., 480.));
                 options.show = false;
                 options.is_resizable = resizable;
                 let asked = make_room(&mut options);
@@ -310,7 +311,7 @@ mod tests {
                 .detach();
             });
             let (asked, opened) = seen.get().expect("the window was built");
-            assert_eq!(asked, Some(size(px(1280.), px(800.))));
+            assert_eq!(asked, Some(size(px(640.), px(480.))));
             assert_eq!(asked, Some(opened), "resizable: {resizable}");
         }
     }
