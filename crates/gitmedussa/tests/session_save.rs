@@ -4,6 +4,8 @@
 mod common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{DiffMode, FileLayout, Remembered, StartState, SAVE_PAUSE};
 use gitmedussa_core::panel::{FoldKey, Section};
@@ -34,9 +36,7 @@ fn attach(rig: &mut Rig<'_>, store: SettingsStore) -> Arc<AtomicUsize> {
 
 /// Lets the pause that follows a change pass, and what it starts run.
 fn pass_the_pause(rig: &mut Rig<'_>) {
-    rig.cx
-        .executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    rig.cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     rig.cx.run_until_parked();
 }
 

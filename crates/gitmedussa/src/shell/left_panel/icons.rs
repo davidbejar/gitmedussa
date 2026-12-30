@@ -999,7 +999,7 @@ mod tests {
     /// as wide as asked, does not shrink and does not grow.
     fn left_of_what_follows(cx: &mut gpui::TestAppContext, row_w: f32, size: f32) -> f32 {
         use gpui::{div, InteractiveElement, ParentElement, Styled};
-        let cx = cx.add_empty_window();
+        let cx = &mut cx.add_empty_window();
         cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(500.), px(100.)),

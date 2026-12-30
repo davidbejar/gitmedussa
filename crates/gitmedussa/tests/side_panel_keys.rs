@@ -5,6 +5,8 @@
 
 mod common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{
     OpenFinder, StartState, ToggleBranchesPanel, ToggleDetailsPanel, TOGGLE_BRANCHES_KEY,

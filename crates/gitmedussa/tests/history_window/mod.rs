@@ -9,12 +9,15 @@
 #[path = "../common/mod.rs"]
 pub mod common;
 
+use crate::visual::VisualTestContext;
+use gpui::TestBackgroundExecutorExt as _;
+
 use gitmedussa::{
     open_main_window_with_loader, source_with_git, source_with_git_and_stall, MainView, Session,
     StartLoad, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, ObjectId, RefKind};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};

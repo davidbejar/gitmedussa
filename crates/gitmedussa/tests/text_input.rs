@@ -1,10 +1,15 @@
 //! The shared single-line text input: its events, its options, and several boxes alive in one
 //! window at once, each getting only its own keys.
 
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{bind_text_input_keys, Icon, TextInput, TextInputEvent};
+use gpui::Platform as _;
 use gpui::{
     div, point, px, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    Modifiers, ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window,
+    Modifiers, ParentElement, Render, Styled, TestAppContext, Window,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -30,7 +35,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Host>, Log, &mut VisualTestContext) 
     cx.update(bind_text_input_keys);
     let log: Log = Rc::default();
     let sink = Rc::clone(&log);
-    let (host, cx) = cx.add_window_view(move |_window: &mut Window, cx: &mut Context<Host>| {
+    let (host, cx) = cx.add_visual_window(move |_window: &mut Window, cx: &mut Context<Host>| {
         let a = cx.new(|cx| {
             TextInput::new(cx)
                 .placeholder("Search commits")
@@ -146,7 +151,7 @@ fn the_owner_sets_the_text_silently_and_the_caret_goes_to_the_end(cx: &mut TestA
 #[gpui::test]
 fn select_all_on_focus_is_an_option(cx: &mut TestAppContext) {
     cx.update(bind_text_input_keys);
-    let (inputs, cx) = cx.add_window_view(|_: &mut Window, cx: &mut Context<Pair>| {
+    let (inputs, cx) = cx.add_visual_window(|_: &mut Window, cx: &mut Context<Pair>| {
         let on = cx.new(|cx| TextInput::new(cx).select_all_on_focus(true));
         let off = cx.new(TextInput::new);
         Pair { on, off }
@@ -266,7 +271,7 @@ fn open_outer(
     });
     let seen: Rc<RefCell<Vec<&'static str>>> = Rc::default();
     let sink = Rc::clone(&seen);
-    let (outer, cx) = cx.add_window_view(move |_: &mut Window, cx: &mut Context<Outer>| {
+    let (outer, cx) = cx.add_visual_window(move |_: &mut Window, cx: &mut Context<Outer>| {
         let input = cx.new(|cx| TextInput::new(cx).submit_keys(asked).vertical_keys(asked));
         Outer { input, seen: sink }
     });
@@ -294,7 +299,7 @@ fn up_and_down_say_nothing_without_vertical_keys_even_with_submit_keys(cx: &mut 
     cx.update(bind_text_input_keys);
     let log: Log = Rc::default();
     let sink = Rc::clone(&log);
-    let (input, cx) = cx.add_window_view(move |_: &mut Window, cx: &mut Context<One>| {
+    let (input, cx) = cx.add_visual_window(move |_: &mut Window, cx: &mut Context<One>| {
         let input = cx.new(|cx| TextInput::new(cx).submit_keys(true));
         cx.subscribe(&input, move |_, _, e: &TextInputEvent, _| {
             sink.borrow_mut().push((0, e.clone()))
@@ -352,7 +357,10 @@ fn enter_during_a_composition_does_not_submit(cx: &mut TestAppContext) {
 fn pasted_lines_become_one_line(cx: &mut TestAppContext) {
     let (host, _, cx) = open(cx);
     focus(&host, 0, cx);
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string("one\r\ntwo\nthree".into()));
+    cx.platform().write_clipboard(
+        gpui::ClipboardKind::Standard,
+        gpui::ClipboardItem::new_string("one\r\ntwo\nthree".into()),
+    );
     cx.simulate_keystrokes("secondary-v");
     let t = text(&host, 0, cx);
     assert!(!t.contains('\n') && !t.contains('\r'), "got {t:?}");
@@ -383,7 +391,10 @@ fn clipboard_and_select_all_go_to_the_focused_box_only(cx: &mut TestAppContext) 
     cx.simulate_input("beta");
     cx.simulate_keystrokes("secondary-a secondary-c");
     assert_eq!(
-        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        cx.platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|c| c.text())
+            .as_deref(),
         Some("beta")
     );
     focus(&host, 0, cx);
@@ -407,7 +418,7 @@ impl Render for BareHost {
 #[gpui::test]
 fn a_bare_box_has_the_height_it_was_asked_for_and_no_border_or_background(cx: &mut TestAppContext) {
     cx.update(bind_text_input_keys);
-    let (_, cx) = cx.add_window_view(|_: &mut Window, cx: &mut Context<BareHost>| {
+    let (_, cx) = cx.add_visual_window(|_: &mut Window, cx: &mut Context<BareHost>| {
         BareHost(cx.new(|cx| TextInput::new(cx).bare(36., 15.)))
     });
     let bounds = cx.debug_bounds("text-input").expect("the box is drawn");
@@ -421,7 +432,7 @@ fn a_bare_box_has_the_height_it_was_asked_for_and_no_border_or_background(cx: &m
 #[gpui::test]
 fn a_plain_box_is_30_high_with_a_border(cx: &mut TestAppContext) {
     cx.update(bind_text_input_keys);
-    let (_, cx) = cx.add_window_view(|_: &mut Window, cx: &mut Context<BareHost>| {
+    let (_, cx) = cx.add_visual_window(|_: &mut Window, cx: &mut Context<BareHost>| {
         BareHost(cx.new(TextInput::new))
     });
     let bounds = cx.debug_bounds("text-input").expect("the box is drawn");

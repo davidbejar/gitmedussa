@@ -4,10 +4,13 @@
 //! and where the tail meets them are (the tail's bands are read in `wip_tail.rs`).
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
-use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Pixels, TestAppContext};
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
     cx.debug_bounds(selector)

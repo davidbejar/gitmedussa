@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use super::common::{self, branch, chain_batch};
+use crate::visual::VisualTestContext;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_refresh, DetailsPort, MainView, PageId, Session, StartState, StartWatch,
@@ -13,7 +14,7 @@ use gitmedussa_core::{
     Result, RunOrigin, UntrackedFolder, WatchRoots, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeStatus,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

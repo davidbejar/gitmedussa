@@ -23,10 +23,11 @@ use crate::theme;
 use edit::LineEdit;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    actions, canvas, div, fill, point, px, size, App, Bounds, ClipboardItem, ContentMask, Context,
-    ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, KeyBinding, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, Render, ShapedLine, SharedString, Styled, TextAlign, TextRun, UTF16Selection, Window,
+    actions, canvas, div, fill, point, px, size, App, Bounds, ClipboardItem, ClipboardKind,
+    ContentMask, Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Render, ShapedLine, SharedString, Styled, TextAlign, TextRun,
+    UTF16Selection, Window,
 };
 use std::ops::Range;
 
@@ -366,7 +367,10 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        if let Some(text) = cx
+            .read_clipboard(ClipboardKind::Standard)
+            .and_then(|item| item.text())
+        {
             let changed = self.edit.insert(&text);
             self.edited(changed, cx);
         }
@@ -374,17 +378,19 @@ impl TextInput {
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if !self.edit.selection().is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.edit.selected_text().to_string(),
-            ));
+            cx.write_clipboard(
+                ClipboardKind::Standard,
+                ClipboardItem::new_string(self.edit.selected_text().to_string()),
+            );
         }
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
         if !self.edit.selection().is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.edit.selected_text().to_string(),
-            ));
+            cx.write_clipboard(
+                ClipboardKind::Standard,
+                ClipboardItem::new_string(self.edit.selected_text().to_string()),
+            );
             let changed = self.edit.backspace();
             self.edited(changed, cx);
         }

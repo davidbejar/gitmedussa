@@ -3,8 +3,12 @@
 //! once when the drag ends. On GPUI's test platform; the look is read from the painted quads.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
 mod session_common;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState, SAVE_PAUSE,
@@ -13,7 +17,7 @@ use gitmedussa_core::settings::ColumnWidths;
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{
     point, px, size, Bounds, Entity, Hsla, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
 };
 use session_common::*;
 use std::path::PathBuf;
@@ -77,8 +81,7 @@ fn open_saving<'a>(
 }
 
 fn pass_the_pause(cx: &mut VisualTestContext) {
-    cx.executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     cx.run_until_parked();
 }
 

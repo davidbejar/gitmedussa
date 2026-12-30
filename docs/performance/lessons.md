@@ -76,7 +76,9 @@ boxed twice are boxed once. Looks and behaviour are unchanged.
 | After the fix round (left panel open) | 2,459 | 1,784 |
 | After the fix round (left panel collapsed) | 2,230 | 1,555 |
 
-The result is 182 allocations below 0.5.0 in the wide layout (181 in the compact one).
+The result is 182 allocations below 0.5.0 in the wide layout (181 in the compact one). In round
+0.6.2 the move to a newer GPUI alone brought the same four figures of the fix round to 1,866, 1,348,
+1,682 and 1,165 (wide and compact, left panel open, then collapsed), and the test's bounds with them.
 
 **How it is held.** `crates/gitmedussa/tests/graph_alloc.rs` counts allocations on the test's own
 thread with a counting allocator, and fails if one redraw costs more than the measured figure plus 5.

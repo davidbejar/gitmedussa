@@ -4,7 +4,10 @@
 //! position: the lowest row is the oldest. On GPUI's test platform.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -14,7 +17,7 @@ use gitmedussa::{
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{
     Bounds, Entity, Hsla, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    TestAppContext, VisualTestContext,
+    TestAppContext,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;

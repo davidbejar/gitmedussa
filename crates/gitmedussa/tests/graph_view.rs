@@ -2,13 +2,16 @@
 //! platform, with histories built in memory and injected through the session's sender.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Session, StartLoad, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Entity, Pixels, TestAppContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 

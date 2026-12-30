@@ -4,10 +4,10 @@
 
 #![allow(dead_code)]
 
+use crate::visual::VisualTestContext;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{PeekPort, PeekStart, StartPeek};
 use gitmedussa_core::{CoAuthor, CoAuthors, Generation, ObjectId, PeekAnswer, PeekEvent};
-use gpui::VisualTestContext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

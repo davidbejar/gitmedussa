@@ -78,6 +78,7 @@ mod tests {
     use crate::bench::Run;
     use crate::{open_main_window_with_options, Session};
     use gpui::TestAppContext;
+    use gpui::TestBackgroundExecutorExt as _;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 

@@ -2,7 +2,10 @@
 //! newest first with their real count, and a click on one selects its row in the graph.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -11,7 +14,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

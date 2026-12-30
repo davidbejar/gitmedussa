@@ -10,13 +10,16 @@
 //! In a debug build the figures are printed and nothing is asserted.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::open_now;
 use gitmedussa::{
     open_main_window, Entry, EntryId, FinderMode, FinderSource, Group, MainView, StartState,
 };
 use gitmedussa_core::fuzzy::MatchKind;
-use gpui::{Context, Entity, TestAppContext, VisualTestContext, Window};
+use gpui::{Context, Entity, TestAppContext, Window};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 

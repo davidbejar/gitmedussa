@@ -3,13 +3,16 @@
 //! row in the history.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -4,9 +4,12 @@
 //! back from the quads of the last frame, so the bands, their gaps and where they end are checked.
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
-use gpui::{rgb, BorderStyle, Bounds, Hsla, Pixels, TestAppContext, VisualTestContext};
+use gpui::{rgb, BorderStyle, Bounds, Hsla, Pixels, TestAppContext};
 
 /// The mockup's lane colours (docs/design/mockup/Main.dc.html).
 const LANES: [u32; 8] = [

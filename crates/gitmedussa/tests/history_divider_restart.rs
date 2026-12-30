@@ -9,6 +9,8 @@ mod divider_common;
 mod file_view_common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use divider_common::{press_and_move, release};
 use file_view_common::{answer, numbered_text, open_file_side, send_blame, Feed};
@@ -51,8 +53,7 @@ fn the_list_width_and_the_gutter_width_written_by_one_window_are_in_the_next(
             press_and_move(cx, from, &[at]);
             release(cx, at);
         }
-        cx.executor()
-            .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+        cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
         cx.run_until_parked();
     }
     // The first window's last tasks run before the new window opens.

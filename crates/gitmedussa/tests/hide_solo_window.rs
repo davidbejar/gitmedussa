@@ -1,12 +1,15 @@
 //! Hiding and soloing in the main window: what the eye of the left panel, and the other places
 //! that offer it, do to the graph, and how the panel follows the graph.
 
+#[path = "common/visual.rs"]
+mod visual;
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{GraphView, MainView, PanelView};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
-use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext};
 use worker::*;
 
 fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef {
@@ -555,8 +558,7 @@ fn a_commit_with_no_branch_shows_a_dimmed_eye_and_viewfinder_with_a_tooltip(
     assert!(hide.right() <= solo.left());
     // Hovering shows the tooltip.
     cx.simulate_mouse_move(hide.center(), None, Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
+    cx.advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     assert!(
         cx.debug_bounds("text-tip: This commit has no branch")
@@ -664,8 +666,7 @@ fn the_row_of_a_commit_with_no_branch_starts_with_the_words_no_branch(cx: &mut T
         assert_eq!(rig.graph.read_with(cx, |g, _| g.hidden_count()), 0);
         // Hovering the words shows the same tooltip.
         cx.simulate_mouse_move(text.center(), None, Modifiers::none());
-        cx.executor()
-            .advance_clock(std::time::Duration::from_secs(1));
+        cx.advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
         assert!(cx
             .debug_bounds("text-tip: This commit has no branch")

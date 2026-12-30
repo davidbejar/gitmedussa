@@ -3,9 +3,14 @@
 //! window. The newest commit names two co-authors in its message.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::VisualTestContext;
+use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{open_main_window_with_options, real_loader, MainView, StartState};
-use gpui::{point, px, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, Modifiers, TestAppContext};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -151,7 +156,7 @@ fn the_tooltip_of_a_real_commit_gains_its_co_authors(cx: &mut TestAppContext) {
             cx.simulate_mouse_move(point(px(2.), px(2.)), None, Modifiers::none());
             let at = cx.debug_bounds("graph-row-0-avatar").unwrap().center();
             cx.simulate_mouse_move(at, None, Modifiers::none());
-            cx.executor().advance_clock(Duration::from_millis(500));
+            cx.advance_clock(Duration::from_millis(500));
             cx.run_until_parked();
         },
         |cx| graph.read_with(cx, |g, _| g.tooltip_lines().len() == 2),

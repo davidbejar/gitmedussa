@@ -3,12 +3,15 @@
 //! checked-out tick sit beside the counts and must not push them out either.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
 use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingSink};
 use gitmedussa_core::panel::{AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState};
 use gitmedussa_core::{GitRef, RefKind};
-use gpui::{px, size, Bounds, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{px, size, Bounds, Modifiers, TestAppContext};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -55,7 +58,7 @@ fn bounds(cx: &mut VisualTestContext, name: String) -> Option<Bounds<gpui::Pixel
 #[gpui::test]
 fn the_counts_stay_inside_the_panel_at_every_width(cx: &mut TestAppContext) {
     cx.update(bind_filter_keys);
-    let (view, cx) = cx.add_window_view(|_window, cx| {
+    let (view, cx) = cx.add_visual_window(|_window, cx| {
         let mut view = PanelView::new(cx);
         view.set_backend(Arc::new(Quiet));
         view

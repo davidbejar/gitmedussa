@@ -1,6 +1,8 @@
 //! The per-load struct without any window: events in, store and layout out.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use common::*;
 use gitmedussa::{LoadStatus, Session};

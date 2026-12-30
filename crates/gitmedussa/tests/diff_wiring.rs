@@ -3,13 +3,15 @@
 //! hand that records what is asked (see `diff_wiring_common`).
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_wiring_common::*;
 use gitmedussa::{DiffBody, DiffChoices, MainView, Md5State};
 use gitmedussa_core::{DiffOutcome, FileReply, LineCounts};
 use gpui::TestAppContext;
 
-fn body_kind(rig: &Rig, cx: &mut gpui::VisualTestContext) -> &'static str {
+fn body_kind(rig: &Rig, cx: &mut crate::visual::VisualTestContext) -> &'static str {
     let view = rig.diff(cx).expect("a diff is shown");
     view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
         None => "none",
@@ -25,7 +27,7 @@ fn body_kind(rig: &Rig, cx: &mut gpui::VisualTestContext) -> &'static str {
     })
 }
 
-fn shown_path(rig: &Rig, cx: &mut gpui::VisualTestContext) -> String {
+fn shown_path(rig: &Rig, cx: &mut crate::visual::VisualTestContext) -> String {
     let view = rig.diff(cx).expect("a diff is shown");
     view.read_with(cx, |v, _| v.document().unwrap().header.path.to_string())
 }
@@ -193,7 +195,11 @@ fn binary() -> DiffOutcome {
     }
 }
 
-fn md5_of(rig: &Rig, cx: &mut gpui::VisualTestContext, side: gitmedussa::Side) -> Md5State {
+fn md5_of(
+    rig: &Rig,
+    cx: &mut crate::visual::VisualTestContext,
+    side: gitmedussa::Side,
+) -> Md5State {
     let view = rig.diff(cx).unwrap();
     view.read_with(cx, |v, _| match &v.document().unwrap().body {
         DiffBody::Binary(binary) => binary.side(side).unwrap().md5.clone(),
@@ -457,7 +463,11 @@ fn compute_md5_on_a_side_without_a_git_object_says_so_and_asks_nothing(cx: &mut 
 
 /// The diff is gone, the worker was told, the panel has no file marked and the graph is back with
 /// the keys (the down arrow selects the next commit).
-fn assert_closed_to_the_graph(rig: &Rig, cx: &mut gpui::VisualTestContext, releases: usize) {
+fn assert_closed_to_the_graph(
+    rig: &Rig,
+    cx: &mut crate::visual::VisualTestContext,
+    releases: usize,
+) {
     assert!(!rig.has_diff(cx), "the diff is closed");
     assert_eq!(
         rig.log().releases.get(),
@@ -466,7 +476,7 @@ fn assert_closed_to_the_graph(rig: &Rig, cx: &mut gpui::VisualTestContext, relea
     );
     assert_eq!(rig.selected_file(cx), None, "no file is marked");
     assert!(drawn(cx, "graph-row-3"), "the graph is back in the centre");
-    let shown = |cx: &mut gpui::VisualTestContext| {
+    let shown = |cx: &mut crate::visual::VisualTestContext| {
         rig.panel
             .read_with(cx, |p, _| p.shown().map(|s| s.summary.id))
     };
@@ -648,7 +658,7 @@ fn large_text() -> DiffOutcome {
     text(&old, &new)
 }
 
-fn old_buffer(rig: &Rig, cx: &mut gpui::VisualTestContext) -> std::sync::Weak<Vec<u8>> {
+fn old_buffer(rig: &Rig, cx: &mut crate::visual::VisualTestContext) -> std::sync::Weak<Vec<u8>> {
     let view = rig.diff(cx).unwrap();
     view.read_with(cx, |v, _| match &v.document().unwrap().body {
         DiffBody::Text(t) => std::sync::Arc::downgrade(&t.old_shared()),
@@ -656,7 +666,7 @@ fn old_buffer(rig: &Rig, cx: &mut gpui::VisualTestContext) -> std::sync::Weak<Ve
     })
 }
 
-fn close_now(rig: &Rig, cx: &mut gpui::VisualTestContext) {
+fn close_now(rig: &Rig, cx: &mut crate::visual::VisualTestContext) {
     let main = rig.main.clone();
     cx.update(|window, app| main.update(app, |m, cx| m.clear_diff(window, cx)));
 }
@@ -722,7 +732,7 @@ fn a_large_text_asked_for_again_is_freed_off_the_ui_thread(cx: &mut TestAppConte
 /// Runs `act` on the window in one update, without letting background tasks run.
 fn act_now(
     rig: &Rig,
-    cx: &mut gpui::VisualTestContext,
+    cx: &mut crate::visual::VisualTestContext,
     act: impl FnOnce(&mut MainView, &mut gpui::Context<MainView>),
 ) {
     let main = rig.main.clone();

@@ -3,7 +3,10 @@
 //! when a File view is shown, and the stop hook. The hand stands in for Git.
 
 mod history_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{
     DiffBody, DiffDocument, DiffEvent, DiffHeader, HistoryEvent, HistoryMessage, HistorySelection,
     HistorySide, HistorySides, HistoryView, TooLargeDiff, ViewKind,
@@ -12,8 +15,7 @@ use gitmedussa_core::diff::{Exceeded, SizeLimit};
 use gitmedussa_core::{DiffOutcome, FileLogStatus, FileRequest, ObjectId};
 use gpui::{
     actions, div, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyBinding, Render, Styled, TestAppContext,
-    VisualTestContext, Window,
+    InteractiveElement as _, IntoElement, KeyBinding, Render, Styled, TestAppContext, Window,
 };
 use history_common::*;
 use std::cell::{Cell, RefCell};

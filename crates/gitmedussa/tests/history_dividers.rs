@@ -6,13 +6,16 @@
 mod divider_common;
 mod file_view_common;
 mod session_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use divider_common::{double_click, press_and_move, release, single_click, wheel};
 use file_view_common::*;
 use gitmedussa::{HistoryView, ViewKind, SAVE_PAUSE};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
-use gpui::{point, px, size, Hsla, Modifiers, Pixels, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Hsla, Modifiers, Pixels, TestAppContext};
 use session_common::{counting_writer, writes, TempDir};
 use std::time::Duration;
 
@@ -63,8 +66,7 @@ fn snapshot_size(fv: &Fv, cx: &mut VisualTestContext, key: LayoutKey) -> Option<
 }
 
 fn pass_the_pause(cx: &mut VisualTestContext) {
-    cx.executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     cx.run_until_parked();
 }
 

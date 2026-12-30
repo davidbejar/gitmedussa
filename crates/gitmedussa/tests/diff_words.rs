@@ -3,12 +3,15 @@
 //! text).
 
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_common::*;
 use gitmedussa::{
     DiffChoices, DiffEvent, DiffMode, DiffView, MarkKind, PaintedKind, PaintedRow, MAX_LINE_BYTES,
 };
-use gpui::{rgb, Entity, Hsla, TestAppContext, VisualTestContext};
+use gpui::{rgb, Entity, Hsla, TestAppContext};
 
 /// The third block of the mockup: a comment added, a line changed (compared with the second added
 /// line), a line removed.

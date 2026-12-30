@@ -3,9 +3,12 @@
 //! detached `HEAD`, and a start that is `HEAD`. The stand-in `git` only records what was run.
 
 mod history_window;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::HistoryView;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use history_window::*;
 
 fn history(world: &World, cx: &mut VisualTestContext) -> Entity<HistoryView> {

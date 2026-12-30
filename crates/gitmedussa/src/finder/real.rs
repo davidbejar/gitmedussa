@@ -24,7 +24,7 @@ use crate::shell::commit_details::FileLayout;
 use crate::shell::left_panel::jump_to_commit;
 use crate::shell::uncommitted::List;
 use gitmedussa_core::{ChangeStatus, RefKind};
-use gpui::{App, ClipboardItem, Context, Window};
+use gpui::{App, ClipboardItem, ClipboardKind, Context, Window};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -371,9 +371,10 @@ fn run_command(
                 .graph()
                 .and_then(|graph| graph.read(cx).selected_commit_id());
             if let Some(commit) = selected {
-                cx.write_to_clipboard(ClipboardItem::new_string(
-                    commit.to_hex().as_str().to_string(),
-                ));
+                cx.write_clipboard(
+                    ClipboardKind::Standard,
+                    ClipboardItem::new_string(commit.to_hex().as_str().to_string()),
+                );
             }
         }
         Command::ShowAllBranches => {

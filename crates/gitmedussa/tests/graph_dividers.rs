@@ -3,7 +3,10 @@
 //! GPUI's test platform; everything is read from painted bounds.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
@@ -11,7 +14,7 @@ use gitmedussa::{
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{
     point, px, size, Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext,
+    TestAppContext,
 };
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -1,6 +1,8 @@
 //! The hook that lets a bench run adjust the window options, on GPUI's test platform.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{
     open_main_window_with_loader, open_main_window_with_options, Session, StartState,

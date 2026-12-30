@@ -2,6 +2,8 @@
 //! chip for its stash entry, and counted apart from the commits.
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_wiring_common::*;
 use gitmedussa_core::LoadEvent;
@@ -94,7 +96,7 @@ fn hiding_a_branch_counts_the_shown_commits_without_the_stash_row(cx: &mut TestA
         target: oid(3),
         is_checked_out: false,
     };
-    let counts = |rig: &Rig, cx: &mut gpui::VisualTestContext| {
+    let counts = |rig: &Rig, cx: &mut crate::visual::VisualTestContext| {
         rig.graph
             .read_with(cx, |g, _| (g.shown_commit_count(), g.commit_count()))
     };

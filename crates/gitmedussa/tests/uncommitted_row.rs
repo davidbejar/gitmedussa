@@ -3,7 +3,10 @@
 //! correct when it comes and goes. On GPUI's test platform.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -11,7 +14,7 @@ use gitmedussa::{
     StartState, UncommittedSummary,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Operation};
-use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -2,7 +2,10 @@
 //! keyboard going in and coming back, and the keys behind it staying quiet.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -11,8 +14,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{
-    px, size, AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext,
-    VisualTestContext, Window,
+    px, size, AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext, Window,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -271,7 +273,7 @@ fn the_keys_of_the_window_do_nothing_while_the_finder_is_open(cx: &mut TestAppCo
     cx.simulate_keystrokes("secondary-p secondary-o");
     cx.run_until_parked();
     assert!(
-        !cx.did_prompt_for_paths(),
+        !cx.platform().did_prompt_for_paths(),
         "Open Repository must not act behind the finder"
     );
     assert!(is_open(&main, cx));
@@ -397,7 +399,10 @@ fn the_window_keys_work_after_the_finder_closes_over_a_page_that_changed(cx: &mu
     assert!(!is_open(&main, cx));
     cx.simulate_keystrokes("secondary-o");
     cx.run_until_parked();
-    assert!(cx.did_prompt_for_paths(), "Open Repository works again");
+    assert!(
+        cx.platform().did_prompt_for_paths(),
+        "Open Repository works again"
+    );
     cx.simulate_keystrokes("secondary-p");
     assert!(is_open(&main, cx), "and so does the finder's key");
 }
@@ -435,7 +440,7 @@ fn the_open_key_of_the_window_works_without_the_finder(cx: &mut TestAppContext) 
     let (_, _, _, cx) = open(cx);
     cx.simulate_keystrokes("secondary-o");
     cx.run_until_parked();
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
@@ -497,7 +502,7 @@ fn running_open_repository_from_the_built_in_source_asks_for_a_folder(cx: &mut T
     cx.simulate_keystrokes("secondary-p enter");
     cx.run_until_parked();
     assert!(!is_open(&main, cx));
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
 }
 
 /// Nothing has the keyboard: dispatch starts at the root of the tree.
@@ -528,7 +533,7 @@ fn the_open_key_of_the_window_works_when_nothing_has_the_keyboard(cx: &mut TestA
     blur(cx);
     cx.simulate_keystrokes("secondary-o");
     cx.run_until_parked();
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
 }
 
 #[gpui::test]
