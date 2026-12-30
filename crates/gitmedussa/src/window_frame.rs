@@ -43,6 +43,12 @@ fn surround_content(options: &mut WindowOptions, surround: Surround) -> Option<S
     Some(content)
 }
 
+/// Whether a window's content came out at another size than the one asked for. The two are compared
+/// in device pixels: at some custom scales (106 dpi) no window is exactly 1280 points wide.
+pub fn content_is_off(seen: Size<Pixels>, asked: Size<Pixels>, scale: f32) -> bool {
+    seen.to_device_pixels(scale) != asked.to_device_pixels(scale)
+}
+
 /// The surround on macOS: a title bar of `title_bar` points on top and nothing at the sides. The
 /// frame's corner is the place asked for, which is where the application's windows always opened.
 #[cfg(any(target_os = "macos", test))]
@@ -203,7 +209,8 @@ mod tests {
         );
     }
 
-    /// The native borders of a resizable window with a title bar, at 100, 150 and 200 %.
+    /// Borders like those of a resizable window with a title bar at 100, 150 and 200 %: examples,
+    /// not read from a system.
     const SCALES: [(u32, NativeBorders, i32); 3] = [
         (
             96,
@@ -231,20 +238,58 @@ mod tests {
         ),
     ];
 
+    /// Every scale Windows can be set to, 100 to 500 %, the custom ones included.
+    const EVERY_DPI: std::ops::RangeInclusive<u32> = 96..=480;
+
     #[test]
     fn on_windows_the_content_keeps_its_size_in_device_pixels_at_every_scale() {
-        for (dpi, native, visible) in SCALES {
+        for dpi in EVERY_DPI {
             let scale = dpi as f32 / 96.;
-            let mut options = options((320., 140.), (1280., 800.));
-            surround_content(&mut options, windows_surround(native, visible, dpi));
-            // What GPUI makes of it: the frame in device pixels, less the title bar and the
-            // visible border.
-            let frame = frame(&options).to_device_pixels(scale);
-            let content = size(px(1280.), px(800.)).to_device_pixels(scale);
-            assert_eq!(frame.size.width.0 - 2 * visible, content.width.0, "{dpi}");
-            assert_eq!(
-                frame.size.height.0 - native.title_bar - visible,
-                content.height.0,
+            // The application's size, and one cut to a display's work area.
+            for (width, height) in [(1280., 800.), (1920. / scale, 1040. / scale)] {
+                for title_bar in 20..90 {
+                    let visible = title_bar % 6;
+                    let native = NativeBorders {
+                        title_bar,
+                        bottom: 8,
+                    };
+                    let mut options = options((320., 140.), (width, height));
+                    surround_content(&mut options, windows_surround(native, visible, dpi));
+                    // What GPUI makes of it: the frame in device pixels, less the title bar and
+                    // the visible border.
+                    let frame = frame(&options).to_device_pixels(scale).size;
+                    let content = size(px(width), px(height)).to_device_pixels(scale);
+                    let case = format!("{dpi} dpi, {native:?}, {visible}");
+                    assert_eq!(frame.width.0 - 2 * visible, content.width.0, "{case}");
+                    assert_eq!(
+                        frame.height.0 - title_bar - visible,
+                        content.height.0,
+                        "{case}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_content_is_off_by_whole_device_pixels_only() {
+        let asked = size(px(1280.), px(800.));
+        for dpi in EVERY_DPI {
+            let scale = dpi as f32 / 96.;
+            let device = asked.to_device_pixels(scale);
+            assert!(
+                !content_is_off(device.to_pixels(scale), asked, scale),
+                "{dpi}"
+            );
+            let (mut wider, mut higher) = (device, device);
+            wider.width.0 += 1;
+            higher.height.0 -= 1;
+            assert!(
+                content_is_off(wider.to_pixels(scale), asked, scale),
+                "{dpi}"
+            );
+            assert!(
+                content_is_off(higher.to_pixels(scale), asked, scale),
                 "{dpi}"
             );
         }
