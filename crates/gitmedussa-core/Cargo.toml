@@ -12,9 +12,11 @@ publish.workspace = true
 # (its `should_prune_common_line` starts its window at 100 instead of `pos - 100`; fixed in this
 # copy). Its `unified_diff` printer is not needed: the diff module builds its own hunks and rows.
 gix-imara-diff = { version = "0.3.4", default-features = false }
-# The streamed MD5 of a file. 0.10 is the version already in the lock file, so no new crates
-# come with it; 0.11 would add digest 0.11 and its dependency tree.
-md-5 = { version = "0.10.6", default-features = false }
+# The streamed MD5 of a file. The maintainer's rule (round 0.6.2) is to match the version GPUI
+# brings: 0.11.0 in GPUI's own lock file at the pinned commit. It comes there with a feature that is
+# off here (the Linux keyring), so in this build the core alone uses it and the crates under it
+# (digest, block-buffer, crypto-common, hybrid-array).
+md-5 = { version = "0.11.0", default-features = false }
 
 # The finder's fuzzy matcher (the scoring part of the Helix editor's matcher), chosen by the
 # maintainer on 2026-12-10: this crate alone, not the high-level `nucleo`, and no rayon. Licence
@@ -24,10 +26,11 @@ md-5 = { version = "0.10.6", default-features = false }
 # longer be character indices. Its one dependency, `memchr`, is already in the lock file.
 nucleo-matcher = { version = "0.3.1", default-features = false, features = ["unicode-casefold", "unicode-normalization"] }
 
-# The file watcher's Windows calls (`ReadDirectoryChangesW` on one thread). 0.61.2 is already in
-# the lock file through GPUI, so no new crate comes with it; the five features are those the
-# watcher comparison measured. macOS needs no crate: the few FSEvents, CoreFoundation and
-# libdispatch functions are declared by hand.
+# The file watcher's Windows calls (`ReadDirectoryChangesW` on one thread). The version is held at
+# 0.61.2 by the maintainer's rule to match GPUI (round 0.6.2). GPUI's own lock file has both 0.61.2
+# and 0.101.0, and so has this one, but in the shipped Windows program only our crates use
+# `windows-sys`. The five features are those the watcher comparison measured. macOS needs no crate:
+# the few FSEvents, CoreFoundation and libdispatch functions are declared by hand.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",

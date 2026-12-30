@@ -28,7 +28,7 @@ flowchart LR
     gpui["gpui and gpui_platform (Zed, pinned commit)"]
     futures["futures 0.3"]
     imara["gix-imara-diff 0.3.4"]
-    md5["md-5 0.10.6"]
+    md5["md-5 0.11.0"]
     nucleo["nucleo-matcher 0.3.1"]
     winsys["windows-sys 0.61.2 (Windows only)"]
     rwh["raw-window-handle 0.6 (Windows only)"]
@@ -53,7 +53,7 @@ The arrows are direct dependencies from the crate manifests ([`crates/gitmedussa
 [`crates/gitmedussa-core/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/Cargo.toml),
 [`crates/gitmedussa-testrepo/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-testrepo/Cargo.toml)).
 Dashed arrows are test-only or build-time. Features the tests turn on are not drawn. The lock file
-holds 524 packages in all, almost all of them brought in by GPUI.
+holds 526 packages in all, almost all of them brought in by GPUI.
 
 ## Why three crates
 
@@ -98,9 +98,9 @@ file arrives through GPUI.
 | `gpui`, `gpui_platform` | application | Zed's GPU-drawn interface library, chosen by the maintainer after a probe comparison with Slint in which neither toolkit passed every mark (see [Interface layer](ui-gpui.md)). Both are built without their default features; `gpui_platform` has the `font-kit` feature everywhere and `runtime_shaders` on macOS |
 | `futures` 0.3 | application | The unbounded and bounded channels that carry results from worker threads to the main thread, and `StreamExt`. The drain tasks use `std::future::poll_fn` |
 | `gix-imara-diff` 0.3.4 | core | The line diff (histogram, Myers above 100,000 lines). gitoxide's maintained copy of `imara-diff`, chosen because `imara-diff` 0.2.0 takes quadratic time on repeated lines |
-| `md-5` 0.10.6 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5" |
+| `md-5` 0.11.0 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5". The version is the one in GPUI's own lock file; GPUI uses it for a feature that is off here, so in this build only the core uses it |
 | `nucleo-matcher` 0.3.1 | core | Fuzzy scoring for the finder: the scoring part of the Helix editor's matcher, without the high-level `nucleo` crate and without a rayon thread pool |
-| `windows-sys` 0.61.2 | core and application, Windows only | Declarations for the file watcher (`ReadDirectoryChangesW` and its overlapped I/O), for `DwmSetWindowAttribute`, the dark title bar call, and for the size of the window's frame (`AdjustWindowRectExForDpi`, `GetDpiForMonitor`, `RtlGetVersion`) |
+| `windows-sys` 0.61.2 | core and application, Windows only | Declarations for the file watcher (`ReadDirectoryChangesW` and its overlapped I/O), for `DwmSetWindowAttribute`, the dark title bar call, and for the size of the window's frame (`AdjustWindowRectExForDpi`, `GetDpiForMonitor`, `RtlGetVersion`). Held at 0.61.2 to match GPUI, not at the latest version. GPUI's own lock file has both 0.61.2 and 0.101.0, and so has this one: only the Windows test build compiles 0.101.0 (through `env_logger`, which GPUI's test support brings); no shipped program does |
 | `raw-window-handle` 0.6 | application, Windows only | To get the window's `HWND` from GPUI for the title bar call |
 | `objc2-app-kit`, `objc2-foundation` 0.3.2 | application, macOS only | To ask AppKit how high the native title bar is (`NSWindow frameRectForContentRect:styleMask:`), so that the window opens with its content at the right size. The versions are those GPUI brings |
 | `embed-resource` 3 | application, build time | Embeds the icon and version information in the Windows executable |
@@ -150,7 +150,7 @@ real Git cannot produce on demand) and in `crates/gitmedussa/tests/` (GPUI's tes
 ## Limits and open questions
 
 - **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the C runtime import check runs in CI only.
-- **GPUI's weight.** Almost all of the 524 packages in the lock file come with GPUI. The build time
+- **GPUI's weight.** Almost all of the 526 packages in the lock file come with GPUI. The build time
   and binary size this costs are not recorded on these pages.
 - **The pin.** GPUI's interface still changes between commits. Every move of the pin is a piece of
   work, and the project depends on the `zed-industries/gpui` repository staying available.

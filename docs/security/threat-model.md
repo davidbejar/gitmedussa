@@ -439,7 +439,7 @@ The network use of Git itself is in T13 and T14.
 | --- | --- | --- |
 | T74. gitMedussa's own code reaches the network | No network code, and no network library in the release builds | Defended. Searched |
 | T75. The accessibility support exposes window text to other programs | Not switched off | Unknown. Not verified |
-| T76. Screen capture is built in | The feature is not enabled | Defended. Searched |
+| T76. Screen capture is built in | The pinned GPUI has no such feature | Defended. Searched |
 
 ## Installers and updates
 
