@@ -238,3 +238,251 @@ stays open.
 ## Measured on 2026-12-30
 
 In the benchmark of round 0.6.2 with the new GPUI pin (`8033604e` of zed-industries/gpui), product commit `4fcd30bf`, every idle reading with a repository loaded held three drawables (49.9 MB of IOSurface): the idle repository, three tabs, a branch soloed, and the file history, three of three runs each. The empty window held two (33.3 MB). In the baseline on the old pin the day before, the idle repository, three tabs and soloed runs held two, and two of the three file history runs held three. The cause is not yet established; a probe follows. Figures: [Round 0.6.2](../project/iterations/round-0-6-2.md).
+
+## Probe of 2026-12-30: the third drawable on the new GPUI pin
+
+The probe the maintainer asked for ("Yes, measure only",
+[ADR-0132](../decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md)). No patch to
+GPUI, no change to the product, and nothing was posted anywhere. GPUI is `zed-industries/gpui` at
+`8033604e6b36262fd4548998ff5d0091d824ff37`; the product is commit `4fcd30bf`, a release build.
+
+In short: a window that has drawn frames in quick succession, as ours does while it loads a
+repository, usually ends at three drawables and was never seen to go back to two. Nothing in our
+code keeps redrawing. Reading GPUI, "discard" gives a drawable back to the layer but frees no
+memory, and a bare layer probe agrees.
+
+### Method
+
+- Apple M1 Pro MacBook Pro, macOS 27.2.1 (26B131), on AC power, scale 2.0, 120 Hz, screen not
+  locked in any sample. The machine was shared and in use: other applications' windows lay over
+  ours in some samples, and the one-minute load average was between about 1.5 and 18.
+- `/usr/bin/footprint -f bytes`, the IOSurface row read with the benchmark's own parser
+  (`tools/bench/bench_helpers.py`), and the total footprint. One drawable of the pinned window is
+  16,646,144 bytes; the number of drawables is the IOSurface total divided by that.
+- Launches as the benchmark tools make them: `--bench` scenarios with a fresh settings folder and
+  the synthetic 100,000-commit dataset; also normal launches without `--bench` (the folder on the
+  command line), ended by the script that started them. One application at a time, except for the
+  covering test.
+- A separate throwaway program, not in the repository: one `CAMetalLayer` of 2560 x 1600 pixels
+  with `maximumDrawableCount` 3, no GPUI. It presents a number of frames at a fixed pace, then
+  stays idle while it is read.
+
+### Measurements
+
+Footprint in MB (1 MB = 1,000,000 bytes). "Drawables" is 2 (IOSurface 33.3 MB) or 3 (49.9 MB).
+
+**Idle, no input, several readings** (`--bench idle --seconds 125`, read at 0.3, 0.6, 1, 1.5, 2,
+2.5, 3, 4, 5, 15, 30, 60 and 120 s after launch):
+
+| Launch | Window | Drawables at 5 s | at 120 s | Third first seen | Footprint at 30 s |
+| --- | --- | --- | --- | --- | --- |
+| 1 | empty | 2 | 2 | never | 60.9 |
+| 2 | empty | 2 | 3 | at 15 s (see below) | 78.8 |
+| 3 | empty | 2 | 2 | never | 61.0 |
+| 4 | empty | 2 | 2 | never | 61.5 |
+| 5 | empty | 2 | 2 | never | 61.4 |
+| 1 | repository | 3 | 3 | 0.6 s | 95.7 |
+| 2 | repository | 2 | 2 | never | 77.7 |
+| 3 | repository | 2 | 2 | never | 78.0 |
+| 4 | repository | 3 | 3 | 1.0 s (2 at 0.6 s) | 95.0 |
+| 5 | repository | 3 | 3 | 0.6 s (2 at 0.3 s) | 94.2 |
+
+Where the third came with a repository, it was there by the reading at 0.6 or 1.0 s, about when
+the history finished loading (0.69 to 1.31 s). No launch went from three back to two. Empty launch 2
+was disturbed: between its 5 s and 15 s readings another application's window covered it. It is
+recorded, not explained.
+
+**Idle, one reading at 25 s**, as the benchmark reads it (`--seconds 30`):
+
+| Window | Launches | Drawables | Footprint |
+| --- | --- | --- | --- |
+| repository | 10 | 3 in all 10 | 93.9 to 94.8 |
+| empty | 4 | 2 in all 4 | 61.0 to 61.7 |
+
+The launches read many times kept two in two of five; those read once never did. Reading the
+process during the load may delay it; that is not established.
+
+**Normal launch**, not the benchmark mode (read at 2, 5, 15, 30, 60 and 120 s; the window is a
+little larger than the pinned one, so a drawable is 16.8 MB):
+
+| Window | Launches | Drawables, first to last reading | Footprint at 30 s |
+| --- | --- | --- | --- |
+| repository | 3 | 3 in all | 95.8 to 96.6 |
+| empty | 3 | 2 in all | 62.8 to 63.0 |
+
+**After activity** (repository, three launches each):
+
+| Scenario | What happens | Readings | Drawables | Footprint |
+| --- | --- | --- | --- | --- |
+| `scroll` | scrolling throughout | 5, 15, 30 s | 3 in all | 105.7 to 114.4 |
+| `history` | history and blame load, idle from about 2.3 s | 5 to 70 s | 3 in all | 98.1 to 98.7 at 70 s |
+| `hide-solo` | hundreds of hides, idle from about 6.6 s | 5 to 70 s | 3 in all | 96.3 to 97.1 at 70 s |
+
+**Covered by another window.** At 30 s a second, empty instance of the application was started for
+30 s; its window has the same place and size, and the window list showed it covering the first
+completely (occlusion is inferred from that). Readings at 25 s (before), 35, 45 and 58 s
+(covered), 75 and 95 s (after). Repository: three launches, 3 in every reading. Empty: three
+launches, 2 in every reading. Covering released nothing.
+
+**The bare layer** (three runs of each, the same result every time; read 1, 10 and 30 s after the
+last frame):
+
+| Frames | Pace | A drawable taken ahead | Surfaces |
+| --- | --- | --- | --- |
+| 2 | 200 ms | no | 2 |
+| 60 | 100 ms | no | 2 |
+| 120 | 8 ms | no | 3, still 3 after 30 s |
+| 120 | 8 ms | yes, the last one then released without being presented | 3, still 3 after 30 s |
+| 120 | 8 ms | yes, the last one kept | 3 |
+
+### What the code does (a reading of GPUI; nothing in this part is measured)
+
+All paths are in `zed-industries/gpui` at `8033604e6b36262fd4548998ff5d0091d824ff37`.
+
+**Which path runs.** On macOS 14 and later a window gets a view display link
+(`crates/gpui_platform_macos/src/window.rs` lines 1175 to 1201), and only such a window uses the
+drawable worker: `draw()` calls `DrawableRequest::for_draw` when that link exists and takes the
+drawable synchronously otherwise (lines 2361 to 2380). The product requires macOS 27, so it is
+always the first case.
+
+**Where a drawable is taken from the layer.** Three places in production code:
+
+- The end of a display-link tick, when GPUI asked for another frame during it:
+  `display_link_frame` calls `prefetch` (`window.rs` lines 3960 to 3964). `prefetch` queues
+  `nextDrawable` on the worker thread if no request is outstanding
+  (`crates/gpui_platform_macos/src/drawable_request.rs` lines 111 to 120 and 289 to 292; the call
+  itself is line 91). So there is at most one drawable ahead.
+- A draw that finds no request (the first frame after a quiet spell) queues one itself, waits up
+  to 2 ms and otherwise defers the frame to the next tick (`drawable_request.rs` lines 14, 193 to
+  205 and 211 to 218; `window.rs` lines 2364 to 2372).
+- A frame presented with AppKit's transaction (`displayLayer:`, and a window becoming key again:
+  `window.rs` lines 3763 and 3895) calls `nextDrawable` on the main thread
+  (`crates/gpui_renderer_metal/src/metal_renderer.rs` line 507).
+
+**Where it is handed back.** `discard` has these callers:
+
+- The end of a tick in which GPUI asked for no other frame (`window.rs` lines 3965 to 3967).
+- `stop_display_link` (lines 954 to 955), which runs when the window is occluded, before a
+  synchronous draw, and when starting the link on a window that is not visible (lines 931, 3548,
+  3764 and 3896).
+- The window being dropped (line 1518).
+
+The test calls are below line 314 of `drawable_request.rs` and are not counted here.
+
+**What `discard` does.** If the request is queued or complete, the mailbox goes back to idle and
+the value in it is dropped, which releases the retained `CAMetalDrawable` if there is one
+(`drawable_request.rs` lines 168 to 177). If the worker is inside `nextDrawable`, the request is
+only marked, and the drawable is dropped when the call returns (lines 147 and 104 to 107). It does
+not change the layer. In these crates the maximum drawable count is set once, to 3
+(`metal_renderer.rs` line 199), and the drawable size is set only in `update_drawable_size` (line
+450). Nothing shrinks the layer, lowers the count or asks the pool to free a surface. The comment
+at `window.rs` lines 3957 to 3959 ("so a window that went idle doesn't hold one of the layer's
+three") is about a place in the layer's pool; it says nothing about memory.
+
+**The frame loop in the core.** GPUI asks for another frame while the window is dirty, has
+next-frame callbacks, has a scene not yet presented or has a running scene animation
+(`crates/gpui/src/window.rs` lines 2121 to 2149). For a short time after input at a high rate it
+also presents on every tick (lines 1972 and 2078 to 2081). The link pauses after a tick that
+neither presented nor was woken (`crates/gpui_platform_apple/src/display_link.rs` lines 196 to
+198 and 274 to 280). So an idle window gets no ticks, and at the last tick before that the request
+is either consumed by a draw or discarded.
+
+**Why this can end at three surfaces (an inference, not a reading).** In a run of consecutive
+frames, the prefetch is issued just after a frame was presented. At that moment one surface is on
+the screen and one is queued behind it, so the request is likely to be answered with a third, which
+the layer then allocates. Before the pin move GPUI took a drawable only when the next frame was
+drawn, about one refresh later, when the oldest surface was more often free. An empty window draws
+once or twice and has no run of consecutive frames. What Core Animation does inside cannot be read;
+the probe of a bare layer (above) shows that frames in quick succession are enough for a third,
+with or without a request ahead, so it does not show how much of the change is the prefetch.
+
+### Is it GPUI, or something our code does?
+
+As far as this probe can tell it is GPUI (with Core Animation), not a redraw loop of ours.
+
+- In the product's sources outside `bench/`, the only `request_animation_frame` calls are bounded:
+  while a search has not caught up with the loaded rows (`crates/gitmedussa/src/shell/search_box.rs`
+  line 92), while the diff's width scan is not finished (`diff/body.rs` line 747) and once when the
+  widest line seen grows (line 1438). There is no `on_next_frame` or animation there, the caret does
+  not blink (`shell/text_input/mod.rs` line 9), and the timers are one-shot waits.
+- The benchmark reads 0.00 % processor use when idle with the watcher on.
+- A normal launch, without any of the benchmark's frame hooks, held three with a repository in
+  three of three launches.
+
+What our program contributes is that it draws several frames in a row when it opens, as it shows
+rows while the history is still loading. So the answer is not "any window that has drawn more than
+a few frames": frames have to follow each other closely (the bare layer stayed at two over 60
+frames 100 ms apart), and even then it is not certain (two of the launches with a repository stayed
+at two).
+
+### Would two be enough?
+
+Not settled; it cannot be measured without a change. GPUI at this pin has no environment variable
+or public option for the count (a search of the macOS platform, Apple and Metal renderer crates and
+of `gpui`'s window found none); the 3 is a literal.
+
+Reading the code, with `setMaximumDrawableCount(2)`:
+
+- A request made just after a frame was presented would often find no free surface. `nextDrawable`
+  would then wait on the worker thread, not on the main thread, and a draw would find nothing ready
+  and defer to the next tick (`drawable_request.rs` lines 216 to 218). The likely cost is late or
+  skipped frames under load, not a blocked main thread.
+- The paths that still wait on the main thread (lines 206 to 210 of the same file, and
+  `metal_renderer.rs` line 507: resize, window activation) could wait longer. The module's own
+  comment says `nextDrawable` can block for a second.
+- The frame timing of 2026-12-10 with two drawables was measured before the prefetch existed. It
+  does not carry over.
+
+The product can reach the layer without patching GPUI: the window's raw handle gives the view
+(`crates/gpui_platform_macos/src/window.rs` lines 2785 to 2792), and the view's layer is the
+renderer's (lines 3841 to 3845). Setting the count there would be new product code using unsafe
+Objective-C. It was not tried.
+
+### What remains unknown
+
+- Frame timing and input latency with two drawables on this pin.
+- Whether lowering the maximum frees a surface already allocated, on this pin (one run of the old
+  probe saw it).
+- Why two of the five launches read many times stayed at two, and whether reading them caused it.
+- Why one empty window went to three when another application covered it, while covering by our own
+  window did not do that.
+- Scrolling and then idle: not measured. The benchmark's scroll run ends when the scroll ends, and
+  driving the scroll of a normal launch would have meant scripting the interface.
+- Minimise, hide, screen lock, display sleep, resize, full screen, 60 Hz and external displays: not
+  measured. Losing focus was not measured apart from covering.
+- Windows: not looked at.
+
+### Open questions for the maintainer
+
+1. Keep the third drawable and accept about 94 MB idle with a repository, or try to limit it: the
+   options of "Options and costs" above, now also setting the count from the product's side. Open.
+2. Post the note below to GPUI, change it, or leave it. Open.
+
+### Draft of a note the maintainer could post in zed-industries/gpui (not posted)
+
+Title: macOS: the third drawable is now usually held after a window loads content
+
+Hello, and thank you for GPUI.
+
+This follows zed-industries/zed discussion 68093, which I opened there before GPUI had its own
+repository. I know the related issue 13 here was closed as not planned in the short term; this is
+an update with new figures.
+
+What changed since: we moved to `8033604e`, which includes #728 (drawables acquired off the main
+thread). On the same machine and window (2560 x 1600 pixels), an idle window that has loaded a
+repository now usually holds three drawables, 49.9 MB of IOSurface, where our application on the old
+GPUI usually held two, 33.3 MB. In our benchmark all 12 idle readings with a repository held three; in a
+later probe, 10 of 10 read once, and 3 of 5 read repeatedly. An empty window holds two. We saw no
+redraws of our own that would explain it, and no return to two in up to two minutes idle or when
+covered.
+
+From reading the code: `discard` releases the drawable ahead, but the layer keeps the surface it
+allocated, so handing it back does not reduce memory. A small test with a plain `CAMetalLayer`
+agrees: once frames at 8 ms pace had taken it to three, it stayed there.
+
+Questions:
+
+1. Would an option for `maximumDrawableCount` (2 or 3) be acceptable?
+2. Or a way to prefetch that does not allocate the third until it is needed?
+
+We can share numbers and scripts. Thank you.

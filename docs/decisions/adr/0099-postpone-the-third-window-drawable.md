@@ -8,7 +8,7 @@
 | Area | Performance |
 | Applies from | Postponed |
 
-This record leaves the third window drawable of GPUI on macOS uninvestigated in the product for now: the evidence went to the GPUI project, and the measurement was postponed twice. Round 0.6.2 measures it, without a patch. The question is open.
+This record leaves GPUI's third window drawable on macOS as it is in the product for now: the evidence went to the GPUI project, the measurement was postponed twice, and round 0.6.2 measured it without a patch. The question is open.
 
 ## Context
 
@@ -70,6 +70,16 @@ a literal, now in `crates/gpui_renderer_metal/src/metal_renderer.rs`; the upstre
 (zed-industries/zed, discussion 68093), posted in the zed repository one day after that move, had no
 reply; gpui issue 13 (the same topic, two drawables) was closed on 2026-12-10 as "not planned in the
 short term". The question stays open.
+
+As measured on the new pin (2026-12-30), with no patch and nothing posted upstream
+([research note](../../research/gpui-third-drawable.md), "Probe of 2026-12-30"). With a repository
+loaded, an idle window held three drawables (49.9 MB of IOSurface) in all 10 launches read once, in
+3 of 5 launches read repeatedly and in all 3 normal launches; the empty window held two in every
+launch but one, which another application's window covered during it. No window went from three
+back to two, idle or covered. Read from GPUI's code at `8033604e`: handing a drawable back releases
+it to the layer and frees no surface, and a bare Metal layer behaved the same way. No redraw loop
+was found in the product. Whether two drawables would be enough is not settled: it cannot be
+measured without a change. The question stays open.
 
 Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
