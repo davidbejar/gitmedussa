@@ -64,7 +64,8 @@ impl VisualTestContext {
     /// `unsafe`, also in a test that quits the application itself. What the application holds does
     /// not leak with it: `#[gpui::test]` quits the application when the test ends, and that drops
     /// the windows and releases the entities. What is lost is GPUI's check for leaked entities,
-    /// which runs when the application is dropped, and only in a build with `GPUI_LEAK_DETECTION`.
+    /// which runs when the application is dropped, and only in a build with leak detection on
+    /// (`GPUI_LEAK_DETECTION`, or GPUI's `leak-detection` feature).
     ///
     /// Closing the last window does not quit the application here, on any system: GPUI builds its
     /// test applications with `QuitMode::Explicit`. So a test can go on without its window.

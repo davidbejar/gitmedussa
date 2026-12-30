@@ -54,7 +54,7 @@ The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gp
 - **The pin** (`Cargo.toml`): `zed-industries/gpui` at `8033604e6b36262fd4548998ff5d0091d824ff37`, dated 2026-12-29, for `gpui` and `gpui_platform`, with GPUI's default features off.
 - **The two held dependencies:** `md-5` 0.11.0 and `windows-sys` 0.61.2.
 - **The lock file:** 634 packages before, 526 after.
-- **The program file**, release build, from `d60fe50f` (0.6.1) to the round: macOS 8,882,768 to 6,667,024 bytes, Windows x64 12,399,104 to 8,370,176, Windows ARM64 10,685,440 to 7,132,160.
+- **The program file**, release build, from `d60fe50f` (0.6.1) to the round: macOS 8,882,768 to 6,667,024 bytes, Windows x64 12,399,104 to 8,370,176, Windows ARM64 10,685,440 to 7,132,160. The macOS figures are local builds on the maintainer's Mac, the Windows figures CI builds.
 - **Added by the move:** the new GPUI takes the bounds asked for as the window's frame, so the product asks the system for the frame before the window opens (`crates/gitmedussa/src/window_frame.rs`).
 - **The benchmark** (attempt 1, official, commit `4fcd30bf`): all three gates passed (first rows worst 228 ms, idle 94.0 MB, growth -4.1 %). Idle memory is **17 % above 0.6.1** as measured (94.0 against 80.1 MB, worst runs). Read apart from the window buffers it is lower (44.1 against 46.8 MB). The rise is a third window drawable, now held in every idle reading with a repository loaded.
 - **Point 4** (the drawable): measured only, with no patch ([research note](../../research/gpui-third-drawable.md)).

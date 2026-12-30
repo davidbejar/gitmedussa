@@ -127,7 +127,8 @@ Known issues in 0.6.2, the ones you are most likely to meet first:
 - Scrolling a very large history has a slightly larger share of slow frames than in 0.5.1 at the
   default window size. This was seen in one measurement and not proven on the real window; see
   [Frame timing](../project/iterations/iteration-6.md#frame-timing). The measurement of 0.6.1 shows
-  the same gap.
+  the same gap. In 0.6.2, 0.2 % of the frames of the five-minute scroll took over 16.67 ms (0.5 % in
+  0.6.1), but the newer GPUI can put a frame off, so the two are not strictly comparable.
 - A long branch or tag name is cut in the middle in the Branch/tag column, and a single cut name has
   no tooltip that shows it whole. The width of the text is estimated, so a name of many wide capital
   letters can still show two ellipses.

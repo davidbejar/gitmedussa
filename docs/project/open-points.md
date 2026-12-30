@@ -151,7 +151,7 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | Idle memory with three tabs is 121.6 to 121.8 MB against about 107 MB, above the 120 MB of the idle gate. Acceptable? | Open; recorded, not gated | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The new Parent label position and the narrower text | Accepted for now (2026-12-30); the maintainer's manual test is owed before a release | [Round 0.6.2](iterations/round-0-6-2.md) |
 | A picture from the changed screenshot rig compared with a published one | Owed | [Round 0.6.2](iterations/round-0-6-2.md) |
-| `md-5`: confirm 0.11.0 (GPUI's lock file has it only for a Linux feature that is off here), or go back to 0.10.6? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| `md-5`: confirm 0.11.0 (GPUI's lock file has it only for a Linux feature that is off here; it is also the latest release), or go back to 0.10.6? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Try `windows-sys` 0.101.0 in a later round? It stays at 0.61.2 | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Shaders: keep `runtime_shaders`, or take prebuilt Metal shaders through `GPUI_SHADERS_DIR`? | Open; kept as in 0.6.1 | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The baseline on unchanged 0.6.1 code read 9.7 % above the recorded first-rows figure; the scroll figures of the two GPUI versions are not strictly comparable (deferred frames); the longest frame of the 300 s scroll is 41.6 against 37.6 ms. How are they read? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |

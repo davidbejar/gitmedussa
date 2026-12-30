@@ -19,11 +19,11 @@ Round 0.6.2 (report of 2026-12-30) is **built and benchmarked, and waits for the
 - **Windows:** "CI only".
 - **Records:** "Inside the round's branch".
 
-**Decisions of 2026-12-30.** The maintainer's words in conversation, after the benchmark and the picture comparison: "lets continue, we need to relook at the extra window buffer, open again a discussion in the right forum in github. 1, new parent label accepted for now, until I see it in manual test I assume is not deal breaker. 2. same for slightly narrower text. 3. screenshots open its window the way the product does. 4. no need retaking animations due to subtle changes only".
+**Decisions of 2026-12-30.** The maintainer's words in conversation, after the benchmark and the picture comparison, began: "lets continue, we need to relook at the extra window buffer, open again a discussion in the right forum in github."
 
 - **"lets continue":** the round goes on, with the third drawable as it is. Whether to keep it or to limit it in the product was not decided and stays open.
 - **The upstream discussion:** asked for again. This replaces "no upstream post" of 2026-12-29. Later that day: "i assume all is good so you post upstream". The review then found that GPUI's `CONTRIBUTING.md` asks people not to let a model hold the conversation. Asked through the question dialog how the text should be posted, the maintainer chose "I post it myself".
-- **The four numbered answers** are on the label, the narrower text, the screenshot rig and the animations: see "Pictures" below.
+- **The rest of the message** answers four questions, on the label, the narrower text, the screenshot rig and the animations. It is quoted under "Pictures" below.
 
 ## Packages and staffing
 
@@ -147,7 +147,7 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 ## Round 0.6.2 outcome
 
-Written on 2026-12-30. The round is built and benchmarked and waits for the maintainer's merge; the pull request that ends the round is for the maintainer to merge. **Nothing is merged into `main`, tagged or released**: the maintainer does that, and only on their word. The work ran on the branch `iteration/6.2-gpui-move`, cut from `main` after the merge of pull request 38, and was built on small branches `it62/<name>`. Version 0.6.2 is in the workspace `Cargo.toml`.
+Written on 2026-12-30. The round is built and benchmarked and waits for the maintainer's merge; the pull request that ends the round is for the maintainer to merge. **Nothing is merged into `main`, tagged or released**: the maintainer does that, and only on their word. The work ran on the branch `iteration/6.2-gpui-move`, cut from `main` after the merge of pull request 38, and was built on small branches `it62/<name>`. Version 0.6.2 is in the workspace `Cargo.toml`. The tip before this close-out is `d7fec94f`.
 
 ### What was built
 
@@ -157,17 +157,17 @@ The writer and reviewer of each package are those of the plan, with the efforts 
 |---|---|---|
 | P1 | The records that open the round: [ADR-0132](../../decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md) and this page | Sonnet, medium |
 | P2 | The baseline benchmark on the old pin | Main agent |
-| P3 | GPUI pinned to `zed-industries/gpui` at `8033604e6b36262fd4548998ff5d0091d824ff37` (dated 2026-12-29), with GPUI's default features off, the product's calls and the test context following the new GPUI | Opus, high; Opus, high |
-| P3b | Added during the round: the window opens at its content size, by asking the system for the frame before the window exists (`window_frame`) | Opus (commits); not planned |
+| P3 | GPUI pinned to `zed-industries/gpui` at `8033604e6b36262fd4548998ff5d0091d824ff37` (dated 2026-12-29), with GPUI's default features off, the product's calls and the test context following the new GPUI, and the window opening at its content size, by asking the system for the frame before the window exists (`window_frame`) | Opus, high; Opus, high |
+| P3b | A follow-up to P3: the safety net that resizes the window on Windows compares in device pixels | Opus (commits); not planned |
 | P4 | The other dependencies and the lock file | Opus, high; Opus, high |
 | P5 | The `gpui-rules` and `gpui-test` skills rechecked against the new pin | Opus, high; Opus, high |
 | P6 | The benchmark after the move | Main agent (the commits are Sonnet's) |
 | P7 | The third drawable probe and a text for GPUI | Sonnet, high; the review commits are Opus's, where the plan said Sonnet |
 | P8 | The pictures compared and the changed ones retaken | Sonnet, high; Sonnet, medium |
-| P8b | Added during the round: the screenshot rig opens its window the way the product does | Sonnet (commits); not planned |
+| P8b | The maintainer's answer 3: the screenshot rig opens its window the way the product does | Sonnet (commits); not planned |
 | P9 | This close | Sonnet, medium; Sonnet, medium |
 
-The product code changed after the benchmarked commit `4fcd30bf` in one way that matters to no figure: the library now exports `make_room` for the screenshot rig. The rest is the rig, its tests, comments and the version number.
+P3b and P8b were not in the plan explained before the go. After the benchmarked commit `4fcd30bf`, the only change to the product's code is that the library exports `make_room` for the screenshot rig; the rest is the rig, its tests, comments and the version number. The benchmark was not run again.
 
 The dependencies as shipped: `md-5` 0.11.0 and `windows-sys` 0.61.2; the lock file went from 634 to 526 packages. The program file, release build:
 
@@ -193,7 +193,7 @@ The text for a discussion in zed-industries/gpui is at the end of the note. It i
 
 ### Code written under the standing test-first exception
 
-The exception of 2026-12-04 covers pixel painting, window size and placement, the program entry point and quit behaviour. This round used it for:
+Only code the test platform cannot observe (approved 2026-12-04: pixel painting, window size and placement, the program entry point, quit behaviour).
 
 1. The macOS `system_surround` in `crates/gitmedussa/src/window_frame.rs`, which asks AppKit for the title bar's height (a window can only be made on the process's main thread, where no test runs). The Windows one has a test with a real window, run by CI.
 2. The wiring of `make_room` in `launch` (`crates/gitmedussa/src/lib.rs`).
@@ -205,7 +205,6 @@ The exception of 2026-12-04 covers pixel painting, window size and placement, th
 
 - Three merge commits have no `Co-Authored-By` line: `37564a59`, `89af7747` and `1963e456`.
 - Test-first was reported as not kept for `add_title_bar`, a helper of the window frame since replaced by `make_room`. The history cannot show the order: its first commit (`15adc9d5`) holds the function and its tests together.
-- P3b and P8b were added during the round and were not in the plan explained before the go.
 
 ### Seen on the real window
 
@@ -224,7 +223,7 @@ The exception of 2026-12-04 covers pixel painting, window size and placement, th
 
 ### Assumptions and open questions for the maintainer
 
-None of these is decided.
+**All of these are open. Nobody but the maintainer decides them.**
 
 1. **Third drawable:** keep it (about 94 MB idle with a repository, 17 % above 0.6.1), or try to limit it?
 2. **The stop rule:** is the clause "The third drawable level is read apart and does not trigger this alone" (ADR-0132, point 9) meant to cover a drawable held on every loaded window? It was held in 12 of 12 idle readings with a repository loaded.
@@ -232,7 +231,7 @@ None of these is decided.
 4. **Idle memory with three tabs:** 121.6 to 121.8 MB against about 107 MB. Recorded, not gated, and above the 120 MB of the idle gate. Is that acceptable?
 5. **The Parent label and the narrower text:** accepted for now. The maintainer's manual test is owed before a release.
 6. **The screenshot rig:** the comparison of a real picture after the rig change is owed; the commands are under "Still to come".
-7. **`md-5`:** the maintainer said to match GPUI. GPUI's lock file has 0.11.0 only for a Linux feature that is off here. Confirm 0.11.0, or go back to 0.10.6?
+7. **`md-5`:** the maintainer said to match GPUI. GPUI's lock file has 0.11.0 only for a Linux feature that is off here. 0.11.0 is also the latest release, so "upgrade all" gives the same version. Confirm 0.11.0, or go back to 0.10.6?
 8. **`windows-sys`:** it stays at 0.61.2. Try 0.101.0 in a later round? A second `windows-sys`, 0.101.0, is in the Windows test build only.
 9. **Shaders:** `runtime_shaders` is kept, as in 0.6.1. GPUI can now take prebuilt Metal shaders through `GPUI_SHADERS_DIR`. Keep, or change?
 10. **Baseline noise:** the baseline, on unchanged 0.6.1 code, already read 9.7 % above the recorded 0.6.1 first-rows figure. How should a result after the move be read in that light?
