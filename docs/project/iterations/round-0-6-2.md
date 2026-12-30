@@ -84,6 +84,8 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 **Judged.** Noise, not retaken: text runs that stand one or two device pixels (0.5 to 1 point) further left or right, with the same text, colours and lines. Changes of the look, retaken: the **Parent** (**Parents**) label of the commit details now stands level with the parent hash, 5 device pixels (2.5 points) higher than on the old GPUI, because the new GPUI aligns `items_baseline` rows on the text's baseline and the old one did not; and one cut title in the file history shows one letter more, because its text now measures narrower.
 
+**Animations.** The three animations were compared too. At their size the difference is subtle: the label moves by about 1 to 2.5 pixels. They were retaken at first and then, by the maintainer's decision below, put back as they were published.
+
 **Sizes.** Every still has the same size in pixels as the published one, and the same rounded corners, once the rig gave its window the content size (below).
 
 | Picture | Used in | Changed | What changed | Retaken |
@@ -102,9 +104,9 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 | `row-menu-no-branch` | guide: hide and solo | yes | the Parent label | yes |
 | `search` | README; guide: search and finder | yes | the Parent label | yes |
 | `history-blame` | README; guide and architecture: history and blame; design record 0099 | yes | one cut title in the history list shows one letter more ("mois..." is now "moist...") | yes |
-| `open-commit-diff` (GIF, WebP) | README; guide: commit details and diff | yes | the Parent label | yes |
-| `panels` (WebP) | guide: panels and layout | yes | the Parents label | yes |
-| `scroll` (WebP) | guide: graph | yes | the Parents label | yes |
+| `open-commit-diff` (GIF, WebP) | README; guide: commit details and diff | subtle | the Parent label | no (maintainer) |
+| `panels` (WebP) | guide: panels and layout | subtle | the Parents label | no (maintainer) |
+| `scroll` (WebP) | guide: graph | subtle | the Parents label | no (maintainer) |
 | `overview` | README; home page; architecture: overview; design record 0010 | noise | text 1 to 2 pixels | no |
 | `overview-callouts` | guide: tour | noise | text 1 to 2 pixels | no |
 | `graph-lanes` | source of the crop | noise | text 1 pixel | no |
@@ -125,12 +127,17 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 **The rig was broken by the pin move.** The new GPUI takes the bounds asked for as the window's frame, title bar included. The product allows for that (`window_frame`), the screenshot example did not, and its pictures came out 64 pixels short. The example now resizes its window to the content size once it is open (window size, under the standing test-first exception). The product itself is as it was: on the same Mac the application built from `v0.6.1` and the one built from this branch both open a window of 1280 by 832 points, which is a content of 1280 by 800 (read from the window's size alone, with a settings folder of its own).
 
-**Open for the maintainer.** None of these is decided.
+**Decided by the maintainer on 2026-12-30.** Four questions were put to them: the new position of the **Parent** label; the slightly narrower text (runs move by up to 1 point, up to 3 points in the diff toolbar, and a cut title can show one letter more); how the screenshot rig opens its window; and whether the three animations needed retaking. Their words: "1, new parent label accepted for now, until I see it in manual test I assume is not deal breaker. 2. same for slightly narrower text. 3. screenshots open its window the way the product does. 4. no need retaking animations due to subtle changes only".
 
-- The round is meant to change no behaviour, but the **Parent** label now sits 2.5 points higher. Is the new position accepted? If not, the retaken pictures go back with the code.
-- Text now measures slightly narrower: runs move by up to 1 point (up to 3 points in the diff toolbar), and a cut title can show one letter more. Is that accepted?
-- Should the screenshot rig keep resizing its window once it is open, or share the product's `make_room`? With the resize, the rig does not open its window the way the product does.
-- Did the three animations need retaking? At their smaller size the label moves by about 1 to 2.5 pixels; they were retaken to match the stills.
+- The **Parent** label: accepted for now.
+- The narrower text: accepted for now.
+- The screenshot rig opens its window the way the product does.
+- The animations are not retaken.
+
+**Still to come.**
+
+- The maintainer looks at the label and the text in a manual test; both acceptances stand until then.
+- The rig is still to be changed: today it resizes its window after opening it, and the product sizes the frame before (`make_room` in `window_frame`). A separate package does that work.
 
 ## Open questions
 
