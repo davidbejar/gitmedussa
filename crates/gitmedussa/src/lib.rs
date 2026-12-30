@@ -244,7 +244,7 @@ fn keep_content_size(window: gpui::WindowHandle<MainView>, content: Size<Pixels>
         return;
     }
     let _ = window.update(cx, |_, window, _| {
-        if window.viewport_size() != content {
+        if window_frame::content_is_off(window.viewport_size(), content, window.scale_factor()) {
             window.resize(content);
         }
     });
