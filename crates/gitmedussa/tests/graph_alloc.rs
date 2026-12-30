@@ -292,8 +292,7 @@ fn one_redraw_of_the_compact_graph_with_the_left_panel_collapsed_stays_within_it
 }
 
 /// The bounds on one redraw of the full window, 500 commits, in each layout and with the left
-/// panel open or collapsed to its strip: what this test measured at the end of the fix round's
-/// allocation job, plus 5.
+/// panel open or collapsed to its strip: what this test measured last, plus 5.
 ///
 /// The history of the figures (wide / compact, left panel open): 2641 / 1965 in 0.5.0 (`43bf659e`);
 /// 2713 / 2036 with the side panels' strips and collapse controls (`c1a84306`); 2715 / 2039 with
@@ -301,15 +300,17 @@ fn one_redraw_of_the_compact_graph_with_the_left_panel_collapsed_stays_within_it
 /// and kept (a cache of two generations of 128), an icon is its own small element instead of a
 /// canvas with two boxed closures, and the panels' click listeners are not boxed a second time.
 /// With the left panel collapsed: 2230 / 1555 (2298 / 1622 at `721b0bf4`, measured with this test).
+/// In round 0.6.2 the move of the GPUI pin to `8033604e` alone took them to 1866 / 1348, and to
+/// 1682 / 1165 with the left panel collapsed.
 ///
 /// What is left is GPUI's own work for the 30 or so rows in view (elements, their children and
 /// styles, text shaping, the painted paths binned for the display), the labels and the
 /// `debug_selector` strings that exist only in this test build, and the paint of each icon's path
 /// (GPUI bins it into tiles on every frame).
-const WIDE_BOUND: u64 = 2459 + 5;
-const COMPACT_BOUND: u64 = 1784 + 5;
-const WIDE_COLLAPSED_BOUND: u64 = 2230 + 5;
-const COMPACT_COLLAPSED_BOUND: u64 = 1555 + 5;
+const WIDE_BOUND: u64 = 1866 + 5;
+const COMPACT_BOUND: u64 = 1348 + 5;
+const WIDE_COLLAPSED_BOUND: u64 = 1682 + 5;
+const COMPACT_COLLAPSED_BOUND: u64 = 1165 + 5;
 
 /// One redraw of the one-column graph (what the graph is while a diff is open beside it), drawn
 /// in the wide window, after a few that warm the caches.
@@ -342,17 +343,18 @@ fn one_redraw_of_the_one_column_graph_stays_within_its_bound(cx: &mut TestAppCon
 /// iteration branch of fix round 0.6.1 before the row menu (`42389c9d`); 1496 with it, the one
 /// boxed listener that hears the right-click (fix round 0.6.1, package P1). The full graph pays
 /// for that listener with the edges' hitboxes copied instead of shared (`b4e2ec3f`); this
-/// layout has no edges to take it from.
-const ONE_COLUMN_BOUND: u64 = 1496 + 5;
-/// A redraw with the uncommitted row half scrolled out, measured at the base of fix round 0.6.1
-/// (before the lines left that row out) plus 5: the gap must cost no allocation.
-const WIDE_UNCOMMITTED_BOUND: u64 = 2582 + 5;
+/// layout has no edges to take it from. 1125 with the GPUI pin of round 0.6.2.
+const ONE_COLUMN_BOUND: u64 = 1125 + 5;
+/// A redraw with the uncommitted row half scrolled out, plus 5: the gap must cost no allocation.
+/// 2582 at the base of fix round 0.6.1, before the lines left that row out, and no more after it;
+/// 1968 with the GPUI pin of round 0.6.2.
+const WIDE_UNCOMMITTED_BOUND: u64 = 1968 + 5;
 /// A redraw after the list scrolled back by a row, with 38-character branch names that the chips
-/// cut: what the tree measured at the head of the fix round's branch before the labels were cut
-/// (the names drawn whole and ellipsised at their end), 3707, plus 5. The cuts are made once for a
-/// row text that the cache keeps, so scrolling back must not make them again (without the memo
-/// this figure is over 3750).
-const SCROLLED_BACK_BOUND: u64 = 3707 + 5;
+/// cut: measured, plus 5. The cuts are made once for a row text that the cache keeps, so scrolling
+/// back must not make them again. 3707 in fix round 0.6.1, which is also what the names drawn whole
+/// and ellipsised at their end cost before the labels were cut (over 3750 without the memo); 2860
+/// with the GPUI pin of round 0.6.2 (2908 without the memo).
+const SCROLLED_BACK_BOUND: u64 = 2860 + 5;
 
 // ---- the pointer on an edge does not redraw the graph ----------------------------------------------
 
