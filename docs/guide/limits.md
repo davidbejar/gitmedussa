@@ -1,9 +1,9 @@
 # What is not there yet
 
-This page lists what gitMedussa 0.6.1 does not do, the limits it has, and its known issues, grouped
+This page lists what gitMedussa 0.6.2 does not do, the limits it has, and its known issues, grouped
 the way you would look for them. Read it before you decide whether gitMedussa fits your work.
 
-gitMedussa 0.6.1 is a read-only viewer of Git history. It reads repositories and never changes
+gitMedussa 0.6.2 is a read-only viewer of Git history. It reads repositories and never changes
 them. The project builds it in four **milestones**: milestone 1 is this read-only viewer and will
 be version 1.0.0; milestones 2 to 4 add the actions that write. The
 [roadmap](../project/roadmap.md) sets no delivery dates for them.
@@ -90,8 +90,8 @@ written in MB, as the project's measurements record it.
 - **Unsigned installers.** The installers are not signed by a registered publisher, so macOS and
   Windows warn on first use. Windows' Smart App Control, when it is on, blocks them and offers no
   way to run them anyway. See [Install](install.md).
-- **Windows has been tried less.** Version 0.6.1 was built and tested automatically on Windows,
-  but nothing added in 0.5.0, 0.5.1, 0.6.0 or 0.6.1 has been tried there by hand, apart from the dark
+- **Windows has been tried less.** Version 0.6.2 was built and tested automatically on Windows,
+  but nothing added in 0.5.0, 0.5.1, 0.6.0, 0.6.1 or 0.6.2 has been tried there by hand, apart from the dark
   title bar. That includes the file history and blame, the resizable panels and their shortcuts,
   and comparing commits, hiding and soloing branches and the new graph keys. Earlier
   versions were tried by hand on Windows: on 2026-12-04 an early build installed and started on
@@ -109,7 +109,7 @@ written in MB, as the project's measurements record it.
 
 ## Known issues
 
-Known issues in 0.6.1, the ones you are most likely to meet first:
+Known issues in 0.6.2, the ones you are most likely to meet first:
 
 - When the list of branches takes more than 250 ms to read as a repository opens, stashes are not
   shown until the next refresh.
@@ -127,7 +127,8 @@ Known issues in 0.6.1, the ones you are most likely to meet first:
 - Scrolling a very large history has a slightly larger share of slow frames than in 0.5.1 at the
   default window size. This was seen in one measurement and not proven on the real window; see
   [Frame timing](../project/iterations/iteration-6.md#frame-timing). The measurement of 0.6.1 shows
-  the same gap.
+  the same gap. In 0.6.2, 0.2 % of the frames of the five-minute scroll took over 16.67 ms (0.5 % in
+  0.6.1), but the newer GPUI can put a frame off, so the two are not strictly comparable.
 - A long branch or tag name is cut in the middle in the Branch/tag column, and a single cut name has
   no tooltip that shows it whole. The width of the text is estimated, so a name of many wide capital
   letters can still show two ellipses.
@@ -138,6 +139,9 @@ Known issues in 0.6.1, the ones you are most likely to meet first:
 - The right-click menu on a commit row does not change the selection, opens nothing while the graph
   is being rebuilt, and is not on the "Uncommitted changes" row or on a stash. A menu left open
   while the repository refreshes can list a branch that is gone; its lines then do nothing.
+- With a repository open, gitMedussa uses about 14 MB more memory at rest than 0.6.1 did (94.0
+  against 80.1 MB, worst run of the benchmark on one Mac): the window now usually keeps a third
+  drawing buffer. See [Memory](../architecture/memory.md).
 - Two more, technical ones are in the reference below.
 
 ## Reference: technical known issues

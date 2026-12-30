@@ -21,7 +21,7 @@
 
 use gpui::{
     Action, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, InputEvent, Modifiers,
-    MouseButton, Pixels, Point, QuitMode, Render, TestAppContext, Window, WindowContext,
+    MouseButton, Pixels, Point, Render, TestAppContext, Window, WindowContext,
 };
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
@@ -64,13 +64,13 @@ impl VisualTestContext {
     /// `unsafe`, also in a test that quits the application itself. What the application holds does
     /// not leak with it: `#[gpui::test]` quits the application when the test ends, and that drops
     /// the windows and releases the entities. What is lost is GPUI's check for leaked entities,
-    /// which runs when the application is dropped, and only in a build with `GPUI_LEAK_DETECTION`.
+    /// which runs when the application is dropped, and only in a build with leak detection on
+    /// (`GPUI_LEAK_DETECTION`, or GPUI's `leak-detection` feature).
     ///
-    /// Closing the last window does not quit the application here. On Windows it would by default,
-    /// in the middle of a test that goes on without its window.
+    /// Closing the last window does not quit the application here, on any system: GPUI builds its
+    /// test applications with `QuitMode::Explicit`. So a test can go on without its window.
     pub fn into_mut(self) -> &'static mut Self {
         let cx = Box::leak(Box::new(self));
-        cx.0.cx.update(|app| app.set_quit_mode(QuitMode::Explicit));
         draw_dirty_windows(&mut cx.0.cx);
         cx
     }

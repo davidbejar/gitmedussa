@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted (parts are working choices, marked in the Decision) |
+| Status | Amended by [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md) (the pinned commit); parts are working choices, marked in the Decision |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Technology |
@@ -53,5 +53,6 @@ helpers are reworked.
 ## Related
 
 - Amends [ADR-0040](0040-pin-gpui-to-one-zed-commit.md); replaces item 2 of [ADR-0096](0096-answer-iteration-3s-open-questions.md).
+- Amended by [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md): the pin moved to a commit of zed-industries/gpui; the asynchronous window open stands.
 
 Moved from the old decisions file: Decision of 2026-12-10: the GPUI pin. The [source map](source-map.md) lists where every part of that file went.

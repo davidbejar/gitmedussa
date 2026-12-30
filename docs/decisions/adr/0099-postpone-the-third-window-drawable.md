@@ -84,7 +84,8 @@ without a change. The question stays open.
 
 On 2026-12-30 the maintainer asked for a new upstream post: "lets continue, we need to relook at the
 extra window buffer, open again a discussion in the right forum in github", and later "i assume all is
-good so you post upstream". The text is at the end of the research note. Whether to keep the third
+good so you post upstream". The text is at the end of the research note. Asked through the question dialog how to post it, after GPUI's
+`CONTRIBUTING.md` rule against model-written replies was found, the maintainer chose "I post it myself". Whether to keep the third
 drawable or limit it in the product was not decided and stays open.
 
 Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
