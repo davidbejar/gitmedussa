@@ -72,8 +72,8 @@ fn dragging_a_row_onto_another_opens_the_drop_menu(cx: &mut TestAppContext) {
 (The behaviour is the one of `probe:tests/drag_drop.rs#dragging_a_row_onto_another_opens_the_drop_menu_and_escape_closes_it`;
 the probe itself is written for an older GPUI. This listing was not compiled as it stands.)
 `add_visual_window` opens the window, runs the ready tasks, draws until nothing is dirty and gives a
-context that acts as window and app. Proof: `repo:crates/gitmedussa/tests/common/visual.rs#fn add_visual_window`,
-used in `repo:crates/gitmedussa/tests/overlay_layer.rs#use crate::visual::{AddVisualWindow as _, VisualTestContext};`.
+context that acts as window and app. Proof: `repo:crates/gitmedussa/tests/common/visual.rs#fn add_visual_window`;
+`tests/overlay_layer.rs` is a short example.
 
 With GPUI's own context the same test begins `let (view, mut cx) = cx.add_window_view(..)`, passes
 `&cx` or `&mut cx` where a context is wanted, and says itself when a frame comes:

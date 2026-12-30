@@ -394,6 +394,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `.shadow_lg()`, `.rounded(px(..))`, `.text_size(px(..))`, `.line_height(px(..))`.** A key press takes
   the whole hover style away until the pointer moves again (since the 2026-12-29 pin its text colour and
   size too, not only its background). Proof:
+  `gpui:src/elements/interactivity.rs#Layout runs before there is a hitbox, so it has to ignore hover after a key`,
   `gpui:src/elements/interactivity.rs#fn hover(`, `gpuimacros:src/styles.rs#fn cursor_col_resize`.
 
 ## 8. Actions, key bindings, focus
@@ -423,7 +424,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/keymap/context.rs#fn is_identifier_char`, `gpui:src/elements/interactivity.rs#key_context.try_into().log_err()`.
 - **K5. A view that takes keys implements `Focusable` and owns a `FocusHandle` from
   `cx.focus_handle()`.** A mouse press inside a tracked element focuses it, unless a handler that
-  runs first (for example on a child) calls `window.prevent_default()` (it is on `Window`). Proof:
+  runs first (for example on a child) calls `window.prevent_default()` (it is on `Window`;
+  the source comment's `cx.prevent_default()` is stale). Proof:
   `probe:src/app.rs#impl Focusable for ProbeView`,
   `gpui:src/elements/interactivity.rs#automatically transfer focus when hitting the element`,
   `gpui:src/window.rs#pub fn prevent_default(&mut self)`.
@@ -607,11 +609,13 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   runs a `Send + 'static` future "to completion on a background thread" (macOS: a Grand Central
   Dispatch global queue; Windows: the system thread pool) and returns a `Task<R>` that a foreground
   `cx.spawn` task awaits before it updates the entity (read, never run: the probe used the executor
-  only for timers). The source says nothing about how long a job may
-  block a pool thread, so the long read of a `git` pipe uses what the probe used: a named `std::thread`
+  only for timers). That pool is for work that ends soon: for blocking I/O the source points to a second
+  one, `spawn_blocking` (new at the 2026-12-29 pin; we do not use it, and in a test its closure runs on the
+  test's own thread). The long read of a `git` pipe uses what the probe used: a named `std::thread`
   that sends batches over a channel (A3). With `panic = "abort"` a panic on any thread ends the
   app, so that thread returns errors as values and sends them as a message. Proof:
   `gpui:src/executor.rs#Enqueues the given future to be run to completion on a background thread.`,
+  `gpui:src/executor.rs#Use this for blocking I/O, not to bound the parallelism of CPU-intensive work.`,
   `apple:src/dispatcher.rs#DispatchQueue::global_queue`, `windows:src/dispatcher.rs#TrySubmitThreadpoolCallback`,
   `probe:src/app.rs#.name("row-stream".into())`, `repo:Cargo.toml#panic = "abort"`.
 - **A11. Send batches, not items; the foreground task appends a batch and notifies once.** A channel
@@ -789,9 +793,12 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   only once its task has run: await it, run the scheduler, or use the product's `open_now` test helper,
   which runs that one task and asserts nothing else ran first (`reference/testing-pattern.md`).
   `cx.quit()` only asks: the quit handlers run at the next `run_until_parked()`, and `#[gpui::test]`
-  does both at the end of each test. Proof: `gpui:src/app/test_context.rs#Drain ready tasks without delivering display ticks or advancing time.`,
+  does both at the end of each test. Then the quit handlers really run and the windows are gone. Closing
+  the last window does not quit a test application, on any system: it starts with `QuitMode::Explicit`.
+  Proof: `gpui:src/app/test_context.rs#Drain ready tasks without delivering display ticks or advancing time.`,
   `gpui:src/app/test_context.rs#pub fn run_frame(&self) -> bool`, `gpui:src/app/test_context.rs#pub fn run_until_parked_with_frame(&self)`,
-  `gpui:src/app/test_context.rs#Advance virtual time and run tasks as timers expire.`, `gpui:src/app/test_context.rs#pub fn quit(&self)`.
+  `gpui:src/app/test_context.rs#Advance virtual time and run tasks as timers expire.`, `gpui:src/app/test_context.rs#pub fn quit(&self)`,
+  `gpui:src/app/test_context.rs#.with_quit_mode(crate::QuitMode::Explicit)`.
 - **X7. Pure logic (graph layout, parsing, git output) is tested without GPUI at all;** only code that
   needs elements, focus or input goes through `TestAppContext`. Keep views thin so most code is the first kind. Proof: the probe's data layer is its own crate,
   `probe:Cargo.toml#probe-core`.
@@ -817,7 +824,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   limits: (1) it draws only: nothing is presented and `on_next_frame` callbacks do not run, so a test of
   frames uses `cx.run_frame()` (X6); (2) only the methods it defines draw, a method reached through its
   `Deref` to GPUI's context does not; (3) `into_mut` frees the context when the application quits, so a
-  test that quits by itself keeps the context by value or uses GPUI's; (4) it finds dirty windows in
+  test that calls `App::quit` keeps the context by value or uses GPUI's (closing the last window is no
+  quit, X6); (4) it finds dirty windows in
   `App::debug_state()`, whose shape GPUI does not promise, and panics when that changes; (5) that look
   allocates: tests that count allocations leave it out with `checking_for_dirty_windows()`. New at the
   2026-12-29 pin, and **still under review with the pin's move: read the file before you rely on a

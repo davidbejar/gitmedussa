@@ -223,7 +223,8 @@ was open, with `check-citations.py` run afterwards. The same method as above, wi
 - **Not verified, left out of the rules**:
   - Whether the executors of `Application` can run work before `Application::run` (S7 says to use a
     thread instead).
-  - How long a job may block the background executor's threads (GCD queue, Windows pool; A10).
+  - How long a job may block the background executor's threads (GCD queue, Windows pool; A10). At 8033604
+    the source answers it: blocking I/O belongs on `spawn_blocking`.
   - Where the Windows and macOS folder dialogs open, and whether they block the window (O1).
   - How the macOS menu shows shortcuts and greys out items (O3), and anything about a menu on Windows
     beyond "the backend draws none" (O4).
@@ -325,18 +326,20 @@ Nothing was built or run for this.
   renamed, 66 failed at the new pin. Most had moved: `elements/div.rs` to `elements/interactivity.rs`,
   `window.rs` to `window/focus.rs` and `window/dispatch.rs`, `path_builder.rs` to `path.rs`.
 - **Rewritten because GPUI now does something else:** T1 to T4 (repository, checkout, guide, no patches),
-  S5 (window bounds are the frame), E8 (what redraws a cached view), L9 (the wheel clamps, and is silent
-  at an end stop), L13 (why the header still clamps), K7 (the wrong page is gone), M8 (`Pages`), A5
-  (`Timer`), A6 (`DrawOutcome::Deferred`), A8 (Windows stops hidden windows too), A12 (a panic while
-  quitting), I3 (clipboard calls), X1, X5, X6 (tests deliver their frames; keys are released; the
-  pointer enters the window), O1, O2, O4.
-- **Corrected or completed without a change in GPUI:** K2 and K4 (what a key string and a context name
-  may hold), A7 (the callbacks run before the next draw, not "after the current frame"), P11 (a listener
-  lives as long as what painted it is reused, not always one frame), W1 (it said GPUI cannot name the
-  graphics device, from a doc comment that the backends' code contradicts; on Windows this was wrong at
-  the old pins too), W5 (when GPUI sets the title bar
-  again), A11 (the product does use `futures`), O3 (how shortcuts and grey items are decided), X8 (quads
-  outside the mask are not in the list).
+  S5 (window bounds are the frame), L9 (the wheel clamps, and is silent at an end stop), L10
+  (`pixel_delta` takes the viewport), L13 (why the header still clamps), K7 (the wrong page is gone), M8
+  (`Pages`), A5 (`Timer`), A6 (`DrawOutcome::Deferred`), A8 (Windows stops hidden windows too), A12 (a
+  panic while quitting), I3 (clipboard calls), X1, X5, X6 (tests deliver their frames; keys are released;
+  the pointer enters the window), O1, O2, O4.
+- **A sentence added for a change in GPUI:** K2 (a dash after the key), K4 (characters in a context), M2
+  (hit order of nested deferred layers), P9 (corner radii), P11 (a listener lives as long as what painted
+  it is reused), P12 (no hover outside the window), Y4 (a key press takes the whole hover style), W5
+  (Windows 10), A10 (`spawn_blocking`), T6 (Zed's crates are elsewhere).
+- **Corrected or completed without a change in GPUI:** E8 (what redraws a cached view), A7 (the callbacks
+  run before the next draw, not "after the current frame"), W1 (it said GPUI cannot name the graphics
+  device, from a doc comment that the backends' code contradicts; on Windows this was wrong at the old
+  pins too), A11 (the product does use `futures`), O3 (how shortcuts and grey items are decided), X8
+  (quads outside the mask are not in the list), M6 (the return value). Small wording only: T5, S3, S9, I5.
 - **Proof replaced:** L7, L9, L10 and L11 leaned on the scrollbar of Zed's `ui` crate, which is not in the
   new repository. The product's own scrollbar, written from those rules and tested, is the proof now.
 - **New:** X9, the window context the product's tests use. It describes a file that is still under review.
@@ -344,9 +347,12 @@ Nothing was built or run for this.
   this pin. P8, F1 to F6, X2 and X7 are measurements or guidance, not statements about GPUI's source;
   the measurements were made on the older pins and were not repeated here.
 - **Still not verified**, as before: that macOS keeps delivering `mouseDragged:` outside the window (L11),
-  whether the folder dialog blocks the window on macOS (O1), how long a job may block a pool thread (A10),
-  the look of anything at a fractional scale (P9, P10), anything about menus run on Windows (O4).
+  whether the folder dialog blocks the window on macOS (O1), the look of anything at a fractional scale
+  (P9, P10), anything about menus run on Windows (O4).
 - **For the reader of old notes and tests.** `gpui:src/app/test_app.rs` and its `TestApp` are gone; so are
   `TestAppContext::skip_drawing` and `on_quit`. `run_until_parked`, `tick` and `advance_clock` on an
   executor are deprecated in favour of the context's.
+- **After the edits** `check-citations.py` checks 366 citations. Against the product's branch at this pin
+  (`it62/p3-gpui-pin`, `012a80ec`) none fails. On a tree without that branch the `repo:` citations of
+  code that only it has fail (T1, S5, X9 and the testing pattern).
 - The copied `gpui-test` skill was copied again; see `../gpui-test/PINNED-VERSION-NOTES.md`.
