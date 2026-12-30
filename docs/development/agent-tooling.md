@@ -1,6 +1,6 @@
 # Agent tooling
 
-The files this repository keeps for its AI coding agents: the two skills for writing GPUI code, the language server, and how they are kept true. It is for anyone who wants to see how agents are prepared for this codebase; [how the project is built](../method/overview.md) says how they are used. A **skill** is a folder of instructions that an agent loads when a task matches it. **GPUI** is the user-interface library of the product, pinned to one commit of Zed's repository. **`CLAUDE.md`** is the file of rules that every agent session in this repository reads first.
+The files this repository keeps for its AI coding agents: the two skills for writing GPUI code, the language server, and how they are kept true. It is for anyone who wants to see how agents are prepared for this codebase; [how the project is built](../method/overview.md) says how they are used. A **skill** is a folder of instructions that an agent loads when a task matches it. **GPUI** is the user-interface library of the product, pinned to one commit of its own repository, `zed-industries/gpui` (until version 0.6.2, of Zed's). **`CLAUDE.md`** is the file of rules that every agent session in this repository reads first.
 
 What the repository gives its coding subagents beyond `CLAUDE.md`, why, and how it is kept true.
 Written for iteration 0, package e, on 2026-12-03. The parallel-work convention is a separate page:
@@ -8,7 +8,7 @@ Written for iteration 0, package e, on 2026-12-03. The parallel-work convention 
 
 ## Why this exists
 
-GPUI, the UI toolkit the product pins, has almost no documentation: the source is the
+GPUI, the UI toolkit the product pins, has a short guide and little else: beyond it the source is the
 documentation. Every subagent that touches the UI would otherwise rediscover the same traps (the
 probe lost time to a key-binding panic, a lifetime error in listeners, a missing `flex_shrink`
 argument; see `spikes/probe-gpui/NOTES.md`). Models also know older or different GPUI versions from
@@ -19,9 +19,9 @@ subagent, and makes it checkable.
 
 | Tool | Where | What it is for | Who keeps it true |
 |---|---|---|---|
-| `gpui-test` skill | `.claude/skills/gpui-test/` | Zed's own skill for `#[gpui::test]`: seeds, iterations, parking failures, reproducing flaky tests. Vendored unmodified. | Nobody edits `SKILL.md`; our corrections are in `PINNED-VERSION-NOTES.md` beside it |
-| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 117 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
-| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source and the probe. 274 citations after iteration 1, package 3 (2026-12-04), all passing. | Run it after any change to the rules or the pin |
+| `gpui-test` skill | `.claude/skills/gpui-test/` | The GPUI team's own skill for `#[gpui::test]`: seeds, iterations, parking failures, reproducing flaky tests. Vendored unmodified. | Nobody edits `SKILL.md`; our corrections are in `PINNED-VERSION-NOTES.md` beside it |
+| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 122 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
+| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source, the product and the probe. 375 citations after the pin move of round 0.6.2 (2026-12-30), all passing. | Run it after any change to the rules or the pin |
 | rust-analyzer plugin | maintainer's Claude Code install, not in the repository | Diagnostics and code navigation for `.rs` files | The maintainer (steps below) |
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
 
@@ -42,7 +42,7 @@ Read in Claude Code's documentation (code.claude.com/docs/en/skills, on 2026-12-
   the directory name, and unknown fields are ignored without an error. Both of ours have `name` and
   `description`.
 - A skill directory may hold more files (`reference.md`, `scripts/`); `SKILL.md` should link them
-  and stay under 500 lines. `gpui-rules/SKILL.md` is about 650 lines after iteration 1, package 3 (over that advice; if loading it costs too much, split the newest sections into `reference/`), with `reference/` and a script beside it.
+  and stay under 500 lines. `gpui-rules/SKILL.md` is about 900 lines after round 0.6.2 (well over that advice; if loading it costs too much, split the newest sections into `reference/`), with `reference/` and a script beside it.
 - Subagents: the sub-agents documentation says a subagent's `skills:` field preloads skills into its
   context, and that without it "the subagent can still discover and invoke project, user, and plugin
   skills through the Skill tool". Built-in agents do not preload skills. Subagents inherit
@@ -73,42 +73,51 @@ are injected at start.
 ### Keeping the skills in step with the GPUI pin
 
 The pin is commit `8033604e6b36262fd4548998ff5d0091d824ff37` of `zed-industries/gpui` (git `rev` for
-`gpui` and `gpui_platform`), since version 0.6.2; until then it was commit
-`0b8d056a5f11bb26f25ab3370523102612b20d84` of the Zed repository, the one the skills were checked
-against. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
+`gpui` and `gpui_platform`), since version 0.6.2, and both skills were checked against it on 2026-12-30;
+until then it was commit `0b8d056a5f11bb26f25ab3370523102612b20d84` of the Zed repository. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
 taken from the iteration 0 brief and equals the probe's pin; package a's trial report recommends
 options for the library question and the maintainer's decision of 2026-12-04 (build our own parts
 on Zed's GPUI, keep this pin) is recorded in [ADR-0039](../decisions/adr/0039-build-the-ui-parts-ourselves-on-gpui.md) and [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), with the move of
 2026-12-10 (past the macOS display-sleep fix) in [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md). **If the product ends up on any other GPUI snapshot,
 redo everything below before UI work starts.** When the pin changes:
 
-1. Make sure the new commit is in cargo's git cache (any build of it does that), then update the
+1. Get the source of the new commit: any build of it puts it in cargo's git cache
+   (`~/.cargo/git/checkouts/gpui-*/`), or clone the repository and check the commit out. Then update the
    `PIN` constant at the top of `.claude/skills/gpui-rules/check-citations.py` and the commit in
    `gpui-rules/SKILL.md` (T1), `gpui-test/NOTICE.md` and `gpui-test/PINNED-VERSION-NOTES.md`.
-2. Run `python3 -I .claude/skills/gpui-rules/check-citations.py`. Every `MISSING` line is a rule
-   whose proof moved or vanished: read the new source, fix or drop the rule.
+2. Run `python3 -I .claude/skills/gpui-rules/check-citations.py`. It finds the source in cargo's cache by
+   the `PIN`; `--gpui DIR` names a clone instead, and `--repo DIR` another checkout of this repository
+   (for rules about product code that is still on another branch). Every `MISSING` line is a rule
+   whose proof moved or vanished: read the new source, fix or drop the rule. If GPUI renamed or split
+   crates, correct the prefix table (`CRATES`) in the script and the citation key in `SKILL.md` too.
 3. The script proves places, not claims. Re-read the rules that rest on behaviour that tends to
-   change: K2/K3 (key parsing), L2/L3 (uniform list signature), M2 to M4 (menus, drag),
-   A2/A3/A6/A7 (spawn, defer, frames), P3 (`PathBuilder`), X3 to X6 (test context methods).
+   change: S5 (window bounds), K2/K3 (key parsing), L2/L3 (uniform list signature), L9 (scroll
+   limits), M2 to M4 (menus, drag), M8 (wheel), A2/A3 and A5 to A8 (spawn, timers, defer, frames), P3
+   (`PathBuilder`), X3 to X6 (test context methods).
    `reference/verification-log.md` says which rules rest on reading only.
 4. `gpui-test`: compare `.agents/skills/gpui-test/SKILL.md` at the new commit with the vendored copy
-   (`diff`). If Zed changed it, copy the new file unchanged, update `NOTICE.md` (commit, last-change
+   (`diff`). If it changed, copy the new file unchanged, update `NOTICE.md` (commit, last-change
    commit) and re-check `PINNED-VERSION-NOTES.md` item by item. If the file moved or its licence
    marking changed, redo the licence reading in `NOTICE.md` first.
 5. Run the probe-style test pattern once (`reference/testing-pattern.md`) against the new pin; a
    compile error in the recipes means a rule is stale.
 6. Record the date and the new commit in the verification log.
 
-## The vendored Zed skill and its licence
+## The vendored GPUI skill and its licence
 
-Zed's `.agents/skills/gpui-test/SKILL.md` exists at the pinned commit and is copied byte-for-byte.
-Its licence is GPL-3.0-or-later, read from the Zed repository (not from a mirror): the root has only
-`LICENSE-GPL` and `LICENSE-APACHE`; `README.md` says the code is "licensed primarily under
-GPL-3.0-or-later, with Apache-2.0 components where marked"; "marked" means a licence symlink in a
-crate folder, and `.agents/` is not a crate; `script/check-licenses` forbids AGPL. GPL-3.0-or-later
-may go into this GPL-3.0 project with the notice kept. `NOTICE.md` has the reasoning and the caveat
-that the file itself has no header, so the licence is inferred from the repository's statements. The
-skill's own mistakes and its mismatches with our use are in `PINNED-VERSION-NOTES.md`.
+`.agents/skills/gpui-test/SKILL.md` exists in the GPUI repository at the pinned commit and is copied
+byte-for-byte. What the repository says about its licence at that commit (read on 2026-12-30):
+
+- the root has one licence file, `LICENSE-APACHE`, and `README.md` says GPUI is licensed under Apache-2.0;
+  the exceptions it names are the bundled fonts and two example pictures;
+- no other licence file covers `.agents/`, there is no `NOTICE` file, and the skill has no header of its
+  own, so its licence is read from the repository's statements.
+
+So the copy is taken as Apache-2.0, with the licence text and the origin beside it
+(`LICENSE-APACHE`, `NOTICE.md`). Until version 0.6.2 the copy came from the Zed repository, where the
+default is GPL-3.0-or-later, and this page named that licence. Either licence allows the copy in this
+GPL-3.0 project. `NOTICE.md` has the reasoning. The skill's own mistakes and its mismatches with our use are
+in `PINNED-VERSION-NOTES.md`.
 
 ## The rust-analyzer plugin (a step for the maintainer)
 
@@ -187,11 +196,13 @@ This part was prepared by reading; **nothing here was run**, and nothing was ins
   not, and used `$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin`. Subagent briefs that
   build must give that path or the maintainer must fix `PATH`.
 
-The roadmap's two TO VERIFY rows for package e are resolved by this page: the skill's licence is
-GPL-3.0-or-later (vendoring allowed); the plugin command is as above, still unrun, and the
+The roadmap's two TO VERIFY rows for package e are resolved by this page: the skill may be vendored (its
+licence is in the section above); the plugin command is as above, still unrun, and the
 `rust-analyzer` rustup component is **not** currently installed.
 
 ## What was looked at and not adopted
+
+Looked at on 2026-12-03, when GPUI was still part of the Zed repository; "at the pin" means the pin of then.
 
 | Item | Why not |
 |---|---|
