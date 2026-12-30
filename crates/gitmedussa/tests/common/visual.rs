@@ -12,7 +12,7 @@
 
 use gpui::{
     Action, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, InputEvent, Modifiers,
-    MouseButton, Pixels, Point, Render, TestAppContext, Window, WindowContext,
+    MouseButton, Pixels, Point, QuitMode, Render, TestAppContext, Window, WindowContext,
 };
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
@@ -49,17 +49,23 @@ impl VisualTestContext {
     }
 
     /// Keeps the context until the application quits, which is how `#[gpui::test]` ends a test.
+    ///
+    /// The application must not quit before that: the returned reference would dangle. So closing
+    /// the last window does not quit it here (on Windows it would by default), and a test that
+    /// runs `App::quit` itself holds the context by value, or GPUI's own.
     pub fn into_mut(self) -> &'static mut Self {
         let kept = Box::into_raw(Box::new(self));
         // SAFETY: `kept` comes from a `Box` and is freed once, by the quit below.
         let cx = unsafe { &mut *kept };
         let mut kept = Some(kept);
         cx.0.update(|_, app| {
+            app.set_quit_mode(QuitMode::Explicit);
             app.on_app_quit(move |_| {
                 if let Some(kept) = kept.take() {
-                    // SAFETY: the test's body, the only user of the reference, has returned. The
-                    // context holds the application, so without this the application would never
-                    // be dropped and GPUI's check for leaked entities would never run.
+                    // SAFETY: only the end of the test quits (see above), so its body, the only
+                    // user of the reference, has returned. The context holds the
+                    // application, so without this the application would never be dropped and
+                    // GPUI's check for leaked entities would never run.
                     drop(unsafe { Box::from_raw(kept) });
                 }
                 std::future::ready(())

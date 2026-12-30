@@ -51,7 +51,7 @@ The arrows are direct dependencies from the crate manifests ([`crates/gitmedussa
 [`crates/gitmedussa-core/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/Cargo.toml),
 [`crates/gitmedussa-testrepo/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-testrepo/Cargo.toml)).
 Dashed arrows are test-only or build-time. Features the tests turn on are not drawn. The lock file
-holds 634 packages in all, almost all of them brought in by GPUI.
+holds 524 packages in all, almost all of them brought in by GPUI.
 
 ## Why three crates
 
