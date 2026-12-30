@@ -61,7 +61,13 @@ The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gp
 
 **Decided by the maintainer during the round, 2026-12-30**, in conversation: "lets continue, we need to relook at the extra window buffer, open again a discussion in the right forum in github. 1, new parent label accepted for now, until I see it in manual test I assume is not deal breaker. 2. same for slightly narrower text. 3. screenshots open its window the way the product does. 4. no need retaking animations due to subtle changes only". The four numbered answers are about the pictures ([Round 0.6.2](../../project/iterations/round-0-6-2.md), "Pictures"). The request for a discussion replaces "no upstream post" of point 4. The maintainer then said "i assume all is good so you post upstream"; asked through the question dialog how to post it, after GPUI's rule against model-written replies was found, the maintainer chose "I post it myself".
 
-**Still open:** whether to keep the third drawable or limit it, and whether point 9's clause "The third drawable level is read apart and does not trigger this alone" covers a drawable held on every loaded window. The main agent read it as covering it and continued; that is not a decision of the maintainer.
+**Answered by the maintainer on 2026-12-30, after the pull request was opened** (the numbers in the quoted words are those of the list put to them):
+
+- To "Third drawable: keep it at about 94 MB idle, or try to limit it in the product. You said to continue and look at it again, so I continued on my reading of your stop rule; that reading is yours to confirm.": "1. is fine." The third drawable is accepted as it is for this round, and so is the main agent's reading that point 9's stop rule did not fire. The clause is not reworded.
+- To "Three tabs idle: 121.7 MB against about 107 MB. It is not gated, but it is above the gate's 120 MB figure.": "2. it is fine."
+- To "`md-5` 0.11.0: it is both GPUI's version and the latest; confirm it or go back to 0.10.6.": "5. I don't understand why this is even a question. What am I missing ? it meets the criteria we set at the start, right?" It does: upgrading all and matching GPUI both give 0.11.0, so `md-5` 0.11.0 stands and the question is closed. It arose from the main agent's brief being narrower than the maintainer's decision, not from any doubt about the result.
+
+**Still open:** whether to limit the third drawable later. "1. is fine." does not decide that it is never limited; the maintainer's words "we need to relook at the extra window buffer" and the upstream discussion, which they post themselves, still stand.
 
 ## Related
 

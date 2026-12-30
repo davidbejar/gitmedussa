@@ -21,7 +21,7 @@ Round 0.6.2 (report of 2026-12-30) is **built and benchmarked, and waits for the
 
 **Decisions of 2026-12-30.** The maintainer's words in conversation, after the benchmark and the picture comparison, began: "lets continue, we need to relook at the extra window buffer, open again a discussion in the right forum in github."
 
-- **"lets continue":** the round goes on, with the third drawable as it is. Whether to keep it or to limit it in the product was not decided and stays open.
+- **"lets continue":** the round goes on, with the third drawable as it is. Whether to keep it or to limit it in the product was not decided and stays open. (Later that day it was accepted for this round: outcome, question 1.)
 - **The upstream discussion:** asked for again. This replaces "no upstream post" of 2026-12-29. Later that day: "i assume all is good so you post upstream". The review then found that GPUI's `CONTRIBUTING.md` asks people not to let a model hold the conversation. Asked through the question dialog how the text should be posted, the maintainer chose "I post it myself".
 - **The rest of the message** answers four questions, on the label, the narrower text, the screenshot rig and the animations. It is quoted under "Pictures" below.
 
@@ -80,7 +80,7 @@ Every idle reading with a repository loaded now holds three drawables (49.9 MB o
 
 - As measured, idle memory is 17 % worse than 0.6.1 (worst run).
 - Read apart from the window buffers, none of decision 9's figures is more than 10 % worse. First rows are 3.6 % higher on the worst launch (228 against 220 ms; 3.9 % from the recorded values, 228.2 against 219.6 ms). Idle memory without the buffers is lower. Scroll-frame p95 and p99 are lower.
-- **The main agent's reading of the clause:** the stop rule did not fire, and the round continues. This is not a decision of the maintainer. The clause was written when the drawable level varied by chance between runs; see the open question below.
+- **The main agent's reading of the clause:** the stop rule did not fire, and the round continues. This is not a decision of the maintainer. The clause was written when the drawable level varied by chance between runs; see the open question below. (Accepted later on 2026-12-30: outcome, questions 1 and 2.)
 
 **Scroll frames are not strictly comparable.** The new GPUI can put off presenting a frame on macOS (`DrawOutcome::Deferred`, when no drawable is ready yet; rule A6 of the `gpui-rules` skill). So the figures of the two GPUI versions may not measure quite the same thing.
 
@@ -183,7 +183,7 @@ The figures are in "Benchmark before and after the move" above. In short:
 
 - All three gates passed: first rows worst 228 ms, idle memory worst 94.0 MB, growth -4.1 %.
 - **Idle memory is 17 % higher than in 0.6.1** as measured (94.0 against 80.1 MB, worst runs). Read apart from the window buffers it is lower (44.1 against 46.8 MB).
-- The stop rule of decision 9 was read by the main agent as not having fired. That reading is not a decision of the maintainer.
+- The stop rule of decision 9 was read by the main agent as not having fired. The maintainer accepted that reading for this round on 2026-12-30, after the pull request was opened ("1. is fine.", question 1 below); that does not change decision 9 or decide that the drawable is never limited.
 
 ### The third window drawable
 
@@ -223,15 +223,15 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 
 ### Assumptions and open questions for the maintainer
 
-**All of these are open. Nobody but the maintainer decides them.**
+**Questions 1, 2, 4 and 7 were answered on 2026-12-30, after the pull request was opened; the others remain open. Nobody but the maintainer decides them.** The numbers inside the quoted answers are those of the list put to the maintainer in conversation, not of this list.
 
-1. **Third drawable:** keep it (about 94 MB idle with a repository, 17 % above 0.6.1), or try to limit it?
-2. **The stop rule:** is the clause "The third drawable level is read apart and does not trigger this alone" (ADR-0132, point 9) meant to cover a drawable held on every loaded window? It was held in 12 of 12 idle readings with a repository loaded.
+1. **Third drawable: answered on 2026-12-30.** Put to the maintainer as: "Third drawable: keep it at about 94 MB idle, or try to limit it in the product. You said to continue and look at it again, so I continued on my reading of your stop rule; that reading is yours to confirm." Their answer: "1. is fine." This accepts the third drawable as it is for this round, and the main agent's reading that the stop rule did not fire. It is not a decision never to limit the drawable: their words "we need to relook at the extra window buffer" and the upstream discussion, which they post themselves, still stand.
+2. **The stop rule: answered on 2026-12-30**, by the same answer, "1. is fine.", to the question quoted under 1. The main agent's reading that the stop rule did not fire is accepted for this round. The clause "The third drawable level is read apart and does not trigger this alone" (ADR-0132, point 9) is not reworded.
 3. **The upstream discussion:** owed. The maintainer posts it ("I post it myself"). Is it posted, and what came of it?
-4. **Idle memory with three tabs:** 121.6 to 121.8 MB against about 107 MB. Recorded, not gated, and above the 120 MB of the idle gate. Is that acceptable?
+4. **Idle memory with three tabs: answered on 2026-12-30.** Put to the maintainer as: "Three tabs idle: 121.7 MB against about 107 MB. It is not gated, but it is above the gate's 120 MB figure." Their answer: "2. it is fine."
 5. **The Parent label and the narrower text:** accepted for now. The maintainer's manual test is owed before a release.
 6. **The screenshot rig:** the comparison of a real picture after the rig change is owed; the commands are under "Still to come".
-7. **`md-5`:** the maintainer said to match GPUI. GPUI's lock file has 0.11.0 only for a Linux feature that is off here. 0.11.0 is also the latest release, so "upgrade all" gives the same version. Confirm 0.11.0, or go back to 0.10.6?
+7. **`md-5`: answered on 2026-12-30; closed.** Put to the maintainer as: "`md-5` 0.11.0: it is both GPUI's version and the latest; confirm it or go back to 0.10.6." Their answer: "5. I don't understand why this is even a question. What am I missing ? it meets the criteria we set at the start, right?" It does: "upgrade all" and "match GPUI" both give 0.11.0, so `md-5` 0.11.0 stands. The question arose because the main agent's brief was narrower than the maintainer's decision, not from any doubt about the result.
 8. **`windows-sys`:** it stays at 0.61.2. Try 0.101.0 in a later round? A second `windows-sys`, 0.101.0, is in the Windows test build only.
 9. **Shaders:** `runtime_shaders` is kept, as in 0.6.1. GPUI can now take prebuilt Metal shaders through `GPUI_SHADERS_DIR`. Keep, or change?
 10. **Baseline noise:** the baseline, on unchanged 0.6.1 code, already read 9.7 % above the recorded 0.6.1 first-rows figure. How should a result after the move be read in that light?

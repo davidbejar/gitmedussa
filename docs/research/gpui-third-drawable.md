@@ -526,7 +526,9 @@ unsafe Objective-C. It was not tried.
 ### Open questions for the maintainer
 
 1. Keep the third drawable and accept about 94 MB idle with a repository, or try to limit it: the
-   options of "Options and costs" above, now also setting the count from the product's side. **Open.**
+   options of "Options and costs" above, now also setting the count from the product's side.
+   Answered on 2026-12-30 for round 0.6.2, "1. is fine.": kept as it is for this round. Not a
+   decision never to limit it; **limiting it later stays open.**
 2. Post to GPUI? Answered on 2026-12-30: yes (quoted at the start of this section).
 3. GPUI's AI policy, found during the review, after that answer. `CONTRIBUTING.md` of
    zed-industries/gpui says "Agents may not hold the conversation" and "Don't rely on LLMs to write
