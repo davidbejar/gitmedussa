@@ -21,7 +21,7 @@ subagent, and makes it checkable.
 |---|---|---|---|
 | `gpui-test` skill | `.claude/skills/gpui-test/` | The GPUI team's own skill for `#[gpui::test]`: seeds, iterations, parking failures, reproducing flaky tests. Vendored unmodified. | Nobody edits `SKILL.md`; our corrections are in `PINNED-VERSION-NOTES.md` beside it |
 | `gpui-rules` skill | `.claude/skills/gpui-rules/` | 122 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
-| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source, the product and the probe. 375 citations after the pin move of round 0.6.2 (2026-12-30), all passing. | Run it after any change to the rules or the pin |
+| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source, the product and the probe. 376 citations after the pin move of round 0.6.2 (2026-12-30), all passing. | Run it after any change to the rules or the pin |
 | rust-analyzer plugin | maintainer's Claude Code install, not in the repository | Diagnostics and code navigation for `.rs` files | The maintainer (steps below) |
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
 

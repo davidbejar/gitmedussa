@@ -11,7 +11,7 @@ it is byte-identical to the source file (checked with `cmp`). Our own notes abou
 | Commit | `8033604e6b36262fd4548998ff5d0091d824ff37` (2026-12-29), the exact commit gitMedussa pins for GPUI |
 | Last commit that touched the file | `bb6cb571ca8cfc38b912e3d7ed39bc89beb61190`, "Remove the `smol` dependency (#297)", 2026-12-09 |
 | Copied on | 2026-12-30, from a clone of the repository at the pin; compared with `cmp`, identical |
-| Copyright | Zed Industries, Inc. and its contributors |
+| Copyright | "Copyright 2022 - 2025 Zed Industries, Inc.", as `LICENSE-APACHE` says |
 | Licence | Apache-2.0; the text is in [LICENSE-APACHE](LICENSE-APACHE), copied from the same commit |
 
 It replaces the copy taken on 2026-12-03 from `github.com/zed-industries/zed` (commit `7ac54b3`, the same
@@ -22,7 +22,7 @@ commit's message does not speak of a licence.
 ## Why the licence is Apache-2.0
 
 The file itself carries no licence header, so the licence comes from the repository: its root has one
-licence file, `LICENSE-APACHE` ("Copyright 2022 - 2025 Zed Industries, Inc."), and `README.md` ("License") says
+licence file, `LICENSE-APACHE`, and `README.md` ("License") says
 that GPUI is "licensed under Apache-2.0". No other licence file of the repository covers `.agents/`. The
 exceptions it names are the bundled fonts and two example pictures. The earlier copy
 came from the Zed repository, whose default is GPL-3.0-or-later, and this notice said so then. Either

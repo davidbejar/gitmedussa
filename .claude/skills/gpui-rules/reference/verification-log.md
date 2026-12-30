@@ -377,4 +377,5 @@ P3, P4, P7, K1, K5, M3, M4, M9, M11, A1, A2, A4, A9, I2, W6, X3, X4. Nothing was
   `dispatch_action` differs from the keys and has a row of its own.
 - **Completed:** E8 (opacity, a view inside, mouse to keyboard), A9 (two more frame-rate caps), Y4 (what
   brings hover back), P9 (which radii are cut), O1 (how macOS starts the panel), O3 (sequences of keys).
-- **Citations** of E8 and M11 pointed at a string that also occurs elsewhere; they now name the right place.
+- **Wording:** T4 (the `calloop` fork is gone, not just unneeded), K7 (the old page is a pointer, as T3 says).
+- **Citations** of E8, M11, P12 and X5 used a string whose first hit is another place; they now name the right one.

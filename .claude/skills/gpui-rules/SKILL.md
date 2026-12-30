@@ -50,8 +50,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   only pointers to the website. Proof: `gpuirepo:docs/src/concepts/contexts.md#Use the inner`,
   `gpuirepo:docs/src/concepts/entities.md#Break reference cycles with`.
 - **T4. No `[patch.crates-io]` is needed on macOS or Windows.** GPUI names its `async-task` fork as a
-  direct git dependency, which a git dependency does inherit; the other fork, for `calloop`, concerns
-  Linux only. Changed at the 2026-12-29 pin: before it, the workspace had to copy Zed's patch entries.
+  direct git dependency, which a git dependency does inherit; the fork of `calloop` (Linux only) that
+  the old pin needed is no longer used. Changed at the 2026-12-29 pin: before it, the workspace had to copy Zed's patch entries.
   Do not add them back. Proof: `gpuirepo:Cargo.toml#async-task = { git = "https://github.com/Veykril/async-task"`,
   `gpuirepo:crates/gpui_platform_linux/Cargo.toml#calloop = "0.14.3"`.
 - **T5. `test-support` is a dev-dependency only.** Reason: it must not reach the release graph (our
@@ -379,7 +379,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   hover changes: keep the hovered cell in the view, set it from a `MouseMoveEvent` listener through a `WeakEntity` (E7), and `cx.notify(view_id)` only when it
   changed (E4); `div` does the same with `window.current_view()`, which you take in paint. Cursor:
   `window.set_cursor_style(CursorStyle::PointingHand, &hitbox)` in paint; the last request whose hitbox is
-  hovered wins. Read, never run. Proof: `gpui:src/window.rs#self.mouse_hit_test = self.pointer_hit_test();`,
+  hovered wins. Read, never run. Proof: `gpui:src/window.rs#self.rendered_frame.records.prepare_native_view_hitboxes();`,
+  `gpui:src/window.rs#fn pointer_hit_test`,
   `gpui:src/window.rs#if window.last_input_was_keyboard() {`, `gpui:src/elements/interactivity.rs#hover_state.borrow_mut().element = hovered;`,
   `gpui:src/window.rs#pub fn set_cursor_style(&mut self, style: CursorStyle, hitbox: &Hitbox)`,
   `gpui:src/window.rs#pub fn current_view(&self) -> EntityId`, `gpui:src/platform.rs#PointingHand`.
@@ -441,7 +442,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **K7. An action handler given to `on_action` is `Fn(&A, &mut Window, &mut App)`:** it gets no view, so
   go through `cx.listener`. A handler written as a closure needs the action's type spelled out
   (`|action: &SelectNext, window, cx|`), because that type is what it is registered under. Changed at the
-  2026-12-29 pin: this rule used to warn of a wrong snippet in `docs/key_dispatch.md`; that page is gone and
+  2026-12-29 pin: this rule used to warn of a wrong snippet in `docs/key_dispatch.md`; that page is now only a pointer (T3) and
   the guide's examples have the right shape. Proof:
   `gpui:src/elements/interactivity.rs#pub fn on_action<A: Action>(&mut self, listener: impl Fn(&A, &mut Window, &mut App)`,
   `gpuirepo:docs/src/concepts/actions.md#cx.listener`.
@@ -728,7 +729,7 @@ not repeated at this pin. Use them as a guide to where the cost is, not as today
   under 10 % after five minutes of scrolling.** (Until 2026-12-10 the first two were 300 ms and 100 MB.) The
   probe, measured by the final harness (run `mac-20261201-2258`), had first rows at a median 215 ms
   (max 235 ms) and idle memory at most 93.9 MB by `footprint`: a bare prototype already took
-  more than three quarters of the budget, so every cache is a decision. It missed the frame-timing marks. Proof:
+  more than three quarters of the memory budget, so every cache is a decision. It missed the frame-timing marks. Proof:
   `repo:docs/project/iteration-process.md#Speed gates and the benchmark`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
 - **F2. Idle must draw nothing.** No timers that `notify` on a loop, no permanent
   `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
@@ -797,7 +798,7 @@ not repeated at this pin. Use them as a guide to where the cost is, not as today
   starts to count, and leaves with a `MouseExitEvent`. Mouse events first deliver a frame the window
   asked for, then hit-test. Proof: `gpui:src/app/test_context.rs#pub fn simulate_keystrokes`,
   `gpui:src/app/test_context.rs#The first mouse move hovers the window until it receives a`,
-  `gpui:src/app/test_context.rs#self.platform_window().simulate_scheduled_frame();`,
+  `gpui:src/app/test_context.rs#Deliver a pending frame before platform input so hit testing uses the`,
   `gpui:src/elements/interactivity.rs#// Press enter, space to trigger click, when the element is focused.`,
   `probe:tests/drag_drop.rs#simulate_mouse_move`.
 - **X6. A test delivers frames, tasks and time itself.** Changed at the 2026-12-29 pin: a test window
