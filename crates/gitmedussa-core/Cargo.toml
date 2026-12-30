@@ -26,11 +26,11 @@ md-5 = { version = "0.11.0", default-features = false }
 # longer be character indices. Its one dependency, `memchr`, is already in the lock file.
 nucleo-matcher = { version = "0.3.1", default-features = false, features = ["unicode-casefold", "unicode-normalization"] }
 
-# The file watcher's Windows calls (`ReadDirectoryChangesW` on one thread). The version is
-# held at 0.61.2 by the maintainer's rule to match GPUI (round 0.6.2). GPUI's own lock file has both
-# 0.61.2 and 0.101.0, and so has this one, but in the shipped Windows program only our crates use
-# `windows-sys`. The five features are those the watcher comparison measured. macOS needs no crate: the few FSEvents, CoreFoundation and
-# libdispatch functions are declared by hand.
+# The file watcher's Windows calls (`ReadDirectoryChangesW` on one thread). The version is held at
+# 0.61.2 by the maintainer's rule to match GPUI (round 0.6.2). GPUI's own lock file has both 0.61.2
+# and 0.101.0, and so has this one, but in the shipped Windows program only our crates use
+# `windows-sys`. The five features are those the watcher comparison measured. macOS needs no crate:
+# the few FSEvents, CoreFoundation and libdispatch functions are declared by hand.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
