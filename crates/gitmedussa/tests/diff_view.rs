@@ -339,10 +339,14 @@ fn a_short_diff_does_not_scroll(cx: &mut TestAppContext) {
 }
 
 fn wheel(cx: &mut crate::visual::VisualTestContext, dx: f32, dy: f32) {
+    wheel_by(cx, gpui::ScrollDelta::Pixels(point(px(dx), px(dy))));
+}
+
+fn wheel_by(cx: &mut crate::visual::VisualTestContext, delta: gpui::ScrollDelta) {
     let at = bounds(cx, "diff-body").center();
     cx.simulate_event(ScrollEvent {
         position: at,
-        delta: gpui::ScrollDelta::Pixels(point(px(dx), px(dy))),
+        delta,
         ..Default::default()
     });
     cx.run_until_parked();
@@ -358,6 +362,30 @@ fn the_wheel_scrolls_and_stops_at_the_ends(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, _| v.scroll_top()), 60.);
     wheel(cx, 0., 10_000.);
     assert_eq!(view.read_with(cx, |v, _| v.scroll_top()), 0.);
+}
+
+/// A wheel with notches reports lines, or whole pages where Windows is set to scroll "one screen at
+/// a time".
+#[gpui::test]
+fn a_wheel_that_reports_lines_or_pages_scrolls_by_lines_and_by_the_height_of_the_body(
+    cx: &mut TestAppContext,
+) {
+    let huge = huge();
+    let (view, cx) = open(cx, document(&huge.old, &huge.new, whole_file()));
+    let page = f64::from(f32::from(bounds(cx, "diff-body").size.height));
+    assert!(page > 10. * LINE_H, "{page}");
+    wheel_by(cx, gpui::ScrollDelta::Lines(point(0., -3.)));
+    assert_eq!(view.read_with(cx, |v, _| v.scroll_top()), 3. * LINE_H);
+    wheel_by(cx, gpui::ScrollDelta::Pages(point(0., -2.)));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.scroll_top()),
+        3. * LINE_H + 2. * page
+    );
+    wheel_by(cx, gpui::ScrollDelta::Pages(point(0., 1.)));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.scroll_top()),
+        3. * LINE_H + page
+    );
 }
 
 #[gpui::test]
