@@ -17,15 +17,16 @@ runners (`probe:NOTES.md#So GPUI's`).
 
 ```toml
 [dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84" }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "8033604e6b36262fd4548998ff5d0091d824ff37", default-features = false }
 
 [dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84", features = ["test-support"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "8033604e6b36262fd4548998ff5d0091d824ff37", default-features = false, features = ["test-support"] }
 # plus `rand` if a test takes a `StdRng` parameter
 ```
 
-Proof: `probe:Cargo.toml#features = ["test-support"]`. Run plain `cargo test` (debug): `debug_bounds`
-needs `debug_assertions` and `test-support` (`gpui:src/elements/div.rs#Selectors are only recorded in debug builds`).
+(The product writes the address once, in the workspace manifest.) Proof:
+`repo:crates/gitmedussa/Cargo.toml#features = ["test-support"]`. Run plain `cargo test` (debug): `debug_bounds`
+needs `debug_assertions` and `test-support` (`gpui:src/elements/interactivity.rs#Selectors are only recorded in debug builds`).
 
 ## Make the view testable (part of the design, not an afterthought)
 
@@ -40,13 +41,19 @@ needs `debug_assertions` and `test-support` (`gpui:src/elements/div.rs#Selectors
 
 ## The shape of a test
 
+With the product's window context (SKILL.md X9), which every window test of the product uses:
+
 ```rust
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::AddVisualWindow as _;
+
 #[gpui::test]
 fn dragging_a_row_onto_another_opens_the_drop_menu(cx: &mut TestAppContext) {
     cx.update(|cx| { my_app::bind_keys(cx); });                       // key bindings
     let data = test_data();                                            // built in memory
-    let (view, cx) = cx.add_window_view(|window, cx| MyView::new(data, window, cx));
-    cx.run_until_parked();                                             // first frame, async work
+    let (view, cx) = cx.add_visual_window(|window, cx| MyView::new(data, window, cx));
 
     let a = cx.debug_bounds("row-2").expect("row 2 was laid out").center();
     let b = cx.debug_bounds("row-5").expect("row 5 was laid out").center();
@@ -62,12 +69,45 @@ fn dragging_a_row_onto_another_opens_the_drop_menu(cx: &mut TestAppContext) {
 }
 ```
 
-(From `probe:tests/drag_drop.rs#dragging_a_row_onto_another_opens_the_drop_menu_and_escape_closes_it`.)
-`add_window_view` shadows `cx` with a `VisualTestContext` that acts as window and app.
+(The behaviour is the one of `probe:tests/drag_drop.rs#dragging_a_row_onto_another_opens_the_drop_menu_and_escape_closes_it`;
+the probe itself is written for an older GPUI. This listing was not compiled as it stands.)
+`add_visual_window` opens the window, runs the ready tasks, draws until nothing is dirty and gives a
+context that acts as window and app. Proof: `repo:crates/gitmedussa/tests/common/visual.rs#fn add_visual_window`,
+used in `repo:crates/gitmedussa/tests/overlay_layer.rs#use crate::visual::{AddVisualWindow as _, VisualTestContext};`.
+
+With GPUI's own context the same test begins `let (view, mut cx) = cx.add_window_view(..)`, passes
+`&cx` or `&mut cx` where a context is wanted, and says itself when a frame comes:
+
+```rust
+let (view, mut cx) = cx.add_window_view(|window, cx| MyView::new(data, window, cx)); // drawn once
+view.update(&mut cx, |v, cx| { v.select(3); cx.notify(); });
+cx.run_frame();                                                        // now it is laid out again
+let row = cx.debug_bounds("row-3");
+```
+
+Proof: `gpui:src/app/test_context.rs#Deliver one display tick to each scheduled window in this app.`,
+`gpui:examples/view_example/example_tests.rs#mut cx) = cx.add_window_view`.
+
+## What draws, and what does not
+
+| Call | GPUI's `VisualTestContext` | The product's (X9) |
+|---|---|---|
+| opening a window | draws once | draws until clean |
+| `update(..)`, `view.update(cx, ..)` | draws nothing | draws what became dirty |
+| `run_until_parked()` | runs tasks, draws nothing | runs tasks and draws, until both are done |
+| `advance_clock(d)`, `tick()` | runs tasks, draws nothing | then draws |
+| `simulate_event`, the mouse calls | first deliver a frame the window asked for, then the event, then tasks; what the event changed is not drawn | then draws |
+| `simulate_keystrokes`, `simulate_input`, `dispatch_action` | first draw a dirty window (no frame callbacks), then the key or action, then tasks | then draws |
+| `run_frame()` | one tick for each window that asked: `on_next_frame` callbacks, draw, present; no tasks | the same (GPUI's own, reached through `Deref`) |
+
+Use GPUI's context with `run_frame()` for a test about frames: how many are drawn, what waits for one,
+`on_next_frame`. The product's `tests/window_opened.rs` is an example. The product's context is new with
+the 2026-12-29 pin and still under review: check the file before you rely on a detail of the right
+column.
 
 ## Opening the product's window in a test
 
-The test context's `add_window` and `add_window_view` open synchronously. The product's
+The test context's `add_window` and `add_window_view` open synchronously and run no task. The product's
 `open_main_window*` go through `App::open_window`, which returns a `Task`: the window exists only
 once that task has run (SKILL.md S3). Tests open it with `open_now` (`tests/common/mod.rs`, and a
 twin in the crate's `bench::test_support` for the unit tests):
@@ -75,8 +115,10 @@ twin in the crate's `bench::test_support` for the unit tests):
 ```rust
 let window = common::open_now(cx, |cx| open_main_window_with_loader(start, first, loader, cx));
 let view = window.root(cx).expect("the window is open");
-let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+let cx = VisualTestContext::from_window(window.into(), cx).into_mut(); // the product's (X9)
 ```
+
+`into_mut` draws what is dirty, so read "only the open's own draw" before it.
 
 `open_now` runs one scheduler tick and asserts that it ran the open. The window has been built and
 drawn once and the open's effects are flushed; no other task has run. That is the moment the old
@@ -86,20 +128,20 @@ order, so that work would go first), `open_now` fails: let that work finish befo
 `tests/diff_wiring.rs` does for its second window. Do not use `run_until_parked` to wait for the
 open when the test needs that moment: it also runs everything the open started. Do not drop the
 task before it ran: that cancels the open. Proof: `repo:crates/gitmedussa/tests/common/mod.rs#pub fn open_now`,
-`scheduler:src/test_scheduler.rs#only the first task from each session`, `gpui:src/executor.rs#In tests, run one task.`.
+`scheduler:src/test_scheduler.rs#only the first task from each session`, `gpui:src/app/test_context.rs#Run one task, returning whether there was work to do.`.
 
 Effects of the open are flushed inside its task, before the test's next `cx.update`. A test that
 must see a notify from the open itself observes the view type before opening
 (`cx.observe_new::<GraphView>(..)`), as `tests/graph_layout.rs` does.
 
-## Input recipes (each proven in the probe)
+## Input recipes (each proven in the probe, on the older GPUI; the calls are the same at this pin)
 
 | Interaction | Calls | Proof |
 |---|---|---|
 | click | `simulate_click(point, Modifiers::none())` | `probe:tests/interactions.rs#simulate_click` |
 | right click | `simulate_mouse_down(.., MouseButton::Right, ..)` then `simulate_mouse_up` | `probe:tests/interactions.rs#MouseButton::Right` |
-| hover | `simulate_mouse_move(point, None, mods)` (second argument is the pressed button) | `probe:tests/interactions.rs#simulate_mouse_move(reset, None` |
-| keys | `simulate_keystrokes("down down up")`, space-separated, GPUI names (`escape`, `pagedown`) | `probe:tests/interactions.rs#simulate_keystrokes("home pagedown")` |
+| hover | `simulate_mouse_move(point, None, mods)` (second argument is the pressed button); the first one also makes the window hovered and redraws it whole; `simulate_event(MouseExitEvent{..})` leaves | `probe:tests/interactions.rs#simulate_mouse_move(reset, None` |
+| keys | `simulate_keystrokes("down down up")`, space-separated, GPUI names (`escape`, `pagedown`); each is pressed and released, so `enter` and `space` click a focused element with `on_click` | `probe:tests/interactions.rs#simulate_keystrokes("home pagedown")` |
 | typing | click the input to focus it, then `simulate_input("feat")` | `probe:tests/interactions.rs#simulate_input("feat")` |
 | drag | down, a move over 2 px, a move to the target, up | `probe:tests/drag_drop.rs#simulate_mouse_up` |
 | OS file drop | `simulate_event(FileDropEvent::Entered{..})`, `Pending`, `Submit` | `probe:tests/interactions.rs#FileDropEvent` |
@@ -125,9 +167,17 @@ must see a notify from the open itself observes the view type before opening
 - Hover and drag tests need real mouse moves; setting view state directly proves nothing about the
   event handling. A hover-handler bug in the probe's submenu was found only because a test moved the
   pointer (`probe:NOTES.md#A new headless test found a real bug`).
-- Time: advance the clock with `cx.executor().advance_clock(d)`, then `run_until_parked()`.
+- Time: `cx.advance_clock(d)` moves the clock and runs what its timers wake; `run_until_parked()` first
+  if the task that starts the timer has not run yet. The same method on `cx.executor()` is deprecated.
+- A stale layout: with GPUI's own context nothing is drawn after an update until a frame is delivered,
+  and `debug_bounds` and `painted_quads()` answer from the last drawn one.
+- A test that counts draws moves the mouse into the window before it starts to count, if it uses the
+  mouse at all.
+- Do not call `env_logger::init()` in a test: `#[gpui::test]` has installed a logger already, and a
+  second one panics. Set `RUST_LOG` instead.
 - Do not spawn real threads or sleep in a test; the `gpui-test` skill lists work that escapes GPUI's
   executors as a cause of non-determinism. Put the thing under test behind a trait or a channel and
   feed it from the test.
 - Examples inside GPUI: `gpui:examples/testing.rs#test_counter_in_window` (window, actions, async,
-  `allow_parking`, random operations), `gpui:examples/view_example/example_tests.rs#add_window_view`.
+  `allow_parking`, random operations), `gpui:examples/view_example/example_tests.rs#add_window_view`. The guide's
+  `docs/src/concepts/testing.md` explains the contexts and the frame calls.

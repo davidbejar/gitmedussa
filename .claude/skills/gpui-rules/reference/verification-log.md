@@ -2,7 +2,9 @@
 
 Checked on 2026-12-03 against Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, read from
 cargo's git checkout. Re-checked on 2026-12-10 against `0b8d056a5f11bb26f25ab3370523102612b20d84`,
-the pin since then (see "Pin move to 0b8d056" at the end). Re-run `python3 -I .claude/skills/gpui-rules/check-citations.py` whenever the
+the pin until 2026-12-29 (see "Pin move to 0b8d056"). Re-checked on 2026-12-30 against GPUI commit
+`8033604e6b36262fd4548998ff5d0091d824ff37` of its own repository, the pin since then (see "Pin move to
+8033604" at the end; the sections before it describe the older pins and are kept as history). Re-run `python3 -I .claude/skills/gpui-rules/check-citations.py` whenever the
 pin or a rule changes.
 
 ## Method
@@ -22,8 +24,11 @@ pin or a rule changes.
 Classes (a rule can have several):
 
 - **A**: read in the pinned GPUI source (code or its doc comment); the citation points at it.
-- **B**: shown by the probe's code or tests, which compile and pass on the pin (macOS, and Windows
-  x64 and ARM64 on CI); also read in the source where A is listed.
+- **B**: shown by the probe's code or tests, which compile and pass on the probe's own, older pin
+  (Zed `7ac54b3`; macOS, and Windows x64 and ARM64 on CI). At today's pin they are not compiled: what
+  holds the rule up today is A beside it, or P.
+- **P**: shown by the product's code or tests at today's pin (the branch that moved the product; its
+  tests were not run again for this skill).
 - **C**: rests on the probe's notes or the probe-results document (measured or reported there), not
   re-derived here. The figures are from one machine under some load.
 - **D**: guidance for this project, not a statement about GPUI.
@@ -33,21 +38,21 @@ Classes (a rule can have several):
 
 | Rule | Classes |
 |---|---|
-| T1 | A, C |
-| T2 | C, D |
-| T3 | A, C |
-| T4 | B |
-| T5 | B |
-| T6 | C |
+| T1 | A |
+| T2 | A, D |
+| T3 | A |
+| T4 | A |
+| T5 | D, P |
+| T6 | C, D |
 | S1 | A, B |
 | S2 | A, B |
 | S3 | A |
 | S4 | A, B |
-| S5 | A, B |
-| S6 | B |
+| S5 | A, P |
+| S6 | B, P |
 | S7 | A, B, E |
 | S8 | A, C, E |
-| S9 | A, D |
+| S9 | A, D, P |
 | E1 | A |
 | E2 | A |
 | E3 | A |
@@ -70,11 +75,11 @@ Classes (a rule can have several):
 | L4 | B, D |
 | L5 | A, B |
 | L6 | A, B |
-| L7 | A, C |
+| L7 | A, P |
 | L8 | A |
-| L9 | A, E |
-| L10 | A, D, E |
-| L11 | A, E |
+| L9 | A, P |
+| L10 | A, P |
+| L11 | A, P |
 | L12 | A, D, E |
 | L13 | A, E |
 | P1 | A, B |
@@ -98,58 +103,59 @@ Classes (a rule can have several):
 | K3 | A, B, E |
 | K4 | A, B |
 | K5 | A, B |
-| K6 | B |
+| K6 | B, P |
 | K7 | A |
 | M1 | A, B |
 | M2 | A, B |
-| M3 | B, C |
+| M3 | A, B, C, P |
 | M4 | A, B |
-| M5 | B |
+| M5 | A, B |
 | M6 | A, B |
 | M7 | A, B |
-| M8 | A, C |
+| M8 | A |
 | M9 | A, E |
 | M10 | A, B |
-| M11 | A, B |
-| M12 | A, B |
+| M11 | A, P |
+| M12 | A, P |
 | A1 | A |
 | A2 | A, B |
 | A3 | A, B, E |
 | A4 | A |
 | A5 | A, B |
-| A6 | A, B |
+| A6 | A |
 | A7 | A |
 | A8 | A, C |
 | A9 | A, B |
 | A10 | A, B, E |
 | A11 | A, B, C, D |
-| A12 | A, B, D |
+| A12 | A, B, D, E |
 | I1 | A, B |
 | I2 | A, B |
-| I3 | B |
-| I4 | B |
-| I5 | A, B |
+| I3 | A, P |
+| I4 | A, B |
+| I5 | A, P |
 | W1 | A, C |
 | W2 | A, C |
-| W3 | B, C |
-| W4 | B |
-| W5 | C, E |
-| W6 | B, C |
-| W7 | C |
+| W3 | P |
+| W4 | B, P |
+| W5 | A, P |
+| W6 | A, B, P |
+| W7 | A, C |
 | F1 | C |
 | F2 | C, D |
 | F3 | C, D |
 | F4 | C |
 | F5 | C, D |
 | F6 | C, D |
-| X1 | A, B |
+| X1 | A, B, P |
 | X2 | B, D |
 | X3 | A, B |
 | X4 | A |
 | X5 | A, B |
-| X6 | A, D |
+| X6 | A, D, P |
 | X7 | D |
 | X8 | A |
+| X9 | P, D |
 | O1 | A, E |
 | O2 | A |
 | O3 | A, E |
@@ -164,15 +170,17 @@ Classes (a rule can have several):
    `simulate_keystrokes` uses `parse_with_os`. (`gpui:src/platform/keystroke.rs#eq_ignore_ascii_case("secondary")`)
 2. **`debug_selector` needs `test-support` as well as debug assertions.** `NOTES` says only debug
    assertions. The source records selectors under `cfg(any(test, all(debug_assertions, feature =
-   "test-support")))`. (`gpui:src/elements/div.rs#Selectors are only recorded in debug builds`)
-3. **`docs/key_dispatch.md` is out of date** for `on_action` (closure takes the view); the method
-   signature is `Fn(&A, &mut Window, &mut App)`. (`gpui:src/elements/div.rs#pub fn on_action<A: Action>`)
+   "test-support")))`. (`gpui:src/elements/interactivity.rs#Selectors are only recorded in debug builds`)
+3. **`docs/key_dispatch.md` was out of date** for `on_action` (closure takes the view); the method
+   signature is `Fn(&A, &mut Window, &mut App)`. (`gpui:src/elements/interactivity.rs#pub fn on_action<A: Action>`)
+   The page is gone at the 2026-12-29 pin.
 4. The probe's belief that `cx.defer` callbacks run after `present()` is **confirmed for frames drawn by
    the platform's frame callback**, which wraps `draw()` and `present()` in one update whose end runs
-   the deferred effects. It does **not** hold for the first draw inside `open_window`, which has no
+   the deferred effects (since the 2026-12-29 pin presenting may be put off to a later frame on macOS,
+   so a defer can run first: A6). It does **not** hold for the first draw inside `open_window`, which has no
    `present()` (A6). The probe arms its first-rows hook after `open_window`, so its figures are not
    affected. (Reviewer's correction: the first version of this log called the belief unconfirmed.)
-5. **`prevent_default` is on `Window`**, not on `cx` as the comment in `div.rs` says (K5).
+5. **`prevent_default` is on `Window`**, not on `cx` as a comment in the source says (K5).
 
 ## Rules I considered and dropped (could not verify, or not for this product)
 
@@ -305,3 +313,40 @@ also contains #66285, which made `App::open_window` return a `Task`.
   - #67671: `App::set_restart_arguments`, new and unused here.
   - #67686: mouse presses over native views follow the usual hitbox rules. The product has no
     native views.
+
+## Pin move to 8033604 (2026-12-30, round 0.6.2)
+
+The pin moved from Zed `0b8d056` (2026-12-05) to `8033604` (2026-12-29) of GPUI's own repository. Files
+moved between crates and modules, so every rule and citation was looked up again by hand in both
+checkouts; the release notes in the new repository were used as a list of places to look, not as proof.
+Nothing was built or run for this.
+
+- **Before any edit**, the 308 citations at the old pin all resolved there; with only the crate folders
+  renamed, 66 failed at the new pin. Most had moved: `elements/div.rs` to `elements/interactivity.rs`,
+  `window.rs` to `window/focus.rs` and `window/dispatch.rs`, `path_builder.rs` to `path.rs`.
+- **Rewritten because GPUI now does something else:** T1 to T4 (repository, checkout, guide, no patches),
+  S5 (window bounds are the frame), E8 (what redraws a cached view), L9 (the wheel clamps, and is silent
+  at an end stop), L13 (why the header still clamps), K7 (the wrong page is gone), M8 (`Pages`), A5
+  (`Timer`), A6 (`DrawOutcome::Deferred`), A8 (Windows stops hidden windows too), A12 (a panic while
+  quitting), I3 (clipboard calls), X1, X5, X6 (tests deliver their frames; keys are released; the
+  pointer enters the window), O1, O2, O4.
+- **Corrected or completed without a change in GPUI:** K2 and K4 (what a key string and a context name
+  may hold), A7 (the callbacks run before the next draw, not "after the current frame"), P11 (a listener
+  lives as long as what painted it is reused, not always one frame), W1 (it said GPUI cannot name the
+  graphics device, from a doc comment that the backends' code contradicts; on Windows this was wrong at
+  the old pins too), W5 (when GPUI sets the title bar
+  again), A11 (the product does use `futures`), O3 (how shortcuts and grey items are decided), X8 (quads
+  outside the mask are not in the list).
+- **Proof replaced:** L7, L9, L10 and L11 leaned on the scrollbar of Zed's `ui` crate, which is not in the
+  new repository. The product's own scrollbar, written from those rules and tested, is the proof now.
+- **New:** X9, the window context the product's tests use. It describes a file that is still under review.
+- **Rules whose only proof was the probe** (M5, I4, K6, R8, S6, W3, W4, W6, W7) have a second proof at
+  this pin. P8, F1 to F6, X2 and X7 are measurements or guidance, not statements about GPUI's source;
+  the measurements were made on the older pins and were not repeated here.
+- **Still not verified**, as before: that macOS keeps delivering `mouseDragged:` outside the window (L11),
+  whether the folder dialog blocks the window on macOS (O1), how long a job may block a pool thread (A10),
+  the look of anything at a fractional scale (P9, P10), anything about menus run on Windows (O4).
+- **For the reader of old notes and tests.** `gpui:src/app/test_app.rs` and its `TestApp` are gone; so are
+  `TestAppContext::skip_drawing` and `on_quit`. `run_until_parked`, `tick` and `advance_clock` on an
+  executor are deprecated in favour of the context's.
+- The copied `gpui-test` skill was copied again; see `../gpui-test/PINNED-VERSION-NOTES.md`.
