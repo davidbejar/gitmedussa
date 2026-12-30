@@ -6,6 +6,15 @@
 //! count draws, so the rule is kept in this one file and what they check stays as it was. Like the
 //! old rule, it draws only: callbacks given to `Window::on_next_frame` wait until a test runs them.
 //!
+//! What it does not show, so that nobody reads more into a green test:
+//! - It draws what GPUI holds for dirty and nothing else, so a change that forgets `cx.notify()`
+//!   stays undrawn here as in the application. But it draws at once, where the application waits
+//!   for a tick of the display and may skip some (an inactive window, a busy GPU). A test about
+//!   when a frame comes holds GPUI's `TestAppContext` and delivers frames with `run_frame`.
+//! - The `simulate_*` calls are GPUI's own: they first deliver a frame the window has asked for,
+//!   `on_next_frame` callbacks included, and run all the ready tasks before this file draws. Tasks
+//!   that each redraw after an input count as one draw.
+//!
 //! Every test binary that needs it declares it at its root, as `mod visual`, and all its modules
 //! name it `crate::visual::VisualTestContext`, so there is one type per binary.
 #![allow(dead_code)]
@@ -48,30 +57,20 @@ impl VisualTestContext {
         Self(gpui::VisualTestContext::from_window(window, cx))
     }
 
-    /// Keeps the context until the application quits, which is how `#[gpui::test]` ends a test.
+    /// Keeps the context for the rest of the test binary's life, so that a test can pass it around
+    /// as a plain `&mut`.
     ///
-    /// The application must not quit before that: the returned reference would dangle. So closing
-    /// the last window does not quit it here (on Windows it would by default), and a test that
-    /// runs `App::quit` itself holds the context by value, or GPUI's own.
+    /// The memory is never freed, on purpose: that is what makes the reference sound without
+    /// `unsafe`, also in a test that quits the application itself. What the application holds does
+    /// not leak with it: `#[gpui::test]` quits the application when the test ends, and that drops
+    /// the windows and releases the entities. What is lost is GPUI's check for leaked entities,
+    /// which runs when the application is dropped, and only in a build with `GPUI_LEAK_DETECTION`.
+    ///
+    /// Closing the last window does not quit the application here. On Windows it would by default,
+    /// in the middle of a test that goes on without its window.
     pub fn into_mut(self) -> &'static mut Self {
-        let kept = Box::into_raw(Box::new(self));
-        // SAFETY: `kept` comes from a `Box` and is freed once, by the quit below.
-        let cx = unsafe { &mut *kept };
-        let mut kept = Some(kept);
-        cx.0.update(|_, app| {
-            app.set_quit_mode(QuitMode::Explicit);
-            app.on_app_quit(move |_| {
-                if let Some(kept) = kept.take() {
-                    // SAFETY: only the end of the test quits (see above), so its body, the only
-                    // user of the reference, has returned. The context holds the
-                    // application, so without this the application would never be dropped and
-                    // GPUI's check for leaked entities would never run.
-                    drop(unsafe { Box::from_raw(kept) });
-                }
-                std::future::ready(())
-            })
-            .detach();
-        });
+        let cx = Box::leak(Box::new(self));
+        cx.0.cx.update(|app| app.set_quit_mode(QuitMode::Explicit));
         draw_dirty_windows(&mut cx.0.cx);
         cx
     }
@@ -176,17 +175,15 @@ impl VisualTestContext {
     }
 }
 
-/// Draws the windows that need it, until none does. Says whether it drew any.
-fn draw_dirty_windows(cx: &mut TestAppContext) -> bool {
-    let mut drew = false;
+/// Draws the windows that need it, until none does.
+fn draw_dirty_windows(cx: &mut TestAppContext) {
     loop {
         CHECKING.with(|checking| checking.set(true));
         let dirty = cx.read(dirty_windows);
         CHECKING.with(|checking| checking.set(false));
         if dirty.is_empty() {
-            return drew;
+            return;
         }
-        drew = true;
         for window in dirty {
             // An error is a window that the draw of another one closed.
             let _ = cx.update_window(window, |_, window, app| {
@@ -204,10 +201,11 @@ pub trait RunDrawn {
 
 impl RunDrawn for TestAppContext {
     fn run_drawn(&mut self) {
-        self.run_until_parked();
-        // A draw can start tasks, and they can ask for another draw.
-        while draw_dirty_windows(self) {
-            self.run_until_parked();
+        draw_dirty_windows(self);
+        // One task at a time, with the draw after each: drained in one go, tasks that each redraw
+        // would look like one draw to a test that counts them.
+        while self.tick() {
+            draw_dirty_windows(self);
         }
     }
 }
