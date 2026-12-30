@@ -234,3 +234,7 @@ Decision of the maintainer, 2026-12-29: "Yes, measure only". Round 0.6.2 runs a 
 the GPUI pin and records the results in this note, with no patch and no upstream post
 ([ADR-0132](../decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md)). The question
 stays open.
+
+## Measured on 2026-12-30
+
+In the benchmark of round 0.6.2 with the new GPUI pin (`8033604e` of zed-industries/gpui), product commit `4fcd30bf`, every idle reading with a repository loaded held three drawables (49.9 MB of IOSurface): the idle repository, three tabs, a branch soloed, and the file history, three of three runs each. The empty window held two (33.3 MB). In the baseline on the old pin the day before, the idle repository, three tabs and soloed runs held two, and two of the three file history runs held three. The cause is not yet established; a probe follows. Figures: [Round 0.6.2](../project/iterations/round-0-6-2.md).

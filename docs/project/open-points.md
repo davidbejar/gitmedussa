@@ -135,3 +135,9 @@ Raised when round 0.6.2 was opened (2026-12-29). Neither is a decision.
 |---|---|---|
 | Which commit of zed-industries/gpui is pinned | Open; chosen in package P3 | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The baseline on the old pin already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms; 9.7 % from the unrounded values), close to the "Over 10 % worse on any" line | Open: how a result after the move is read is for the maintainer | [Round 0.6.2](iterations/round-0-6-2.md) |
+
+Raised by the benchmark after the move of round 0.6.2 (2026-12-30). Not a decision.
+
+| Point | State | Where |
+|---|---|---|
+| After the GPUI move every idle reading with a repository loaded holds a third window drawable, and idle memory reads 17 % above 0.6.1 (94.0 against 80.1 MB, worst runs). Whether decision 9's clause "The third drawable level is read apart and does not trigger this alone" covers this | Open: for the maintainer. The main agent reads the clause as covering it and continues the round | [Round 0.6.2](iterations/round-0-6-2.md) |
