@@ -91,6 +91,7 @@ Decided by the maintainer on 2026-12-13, and split into two iterations on 2026-1
 | The window's size and position remembered between launches | [DES-0146](../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
 | "Open file" and "Show in Finder" in a file's right-click menu (this amends [DES-0099](../decisions/design/0099-history-ways-in.md)) | [DES-0147](../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md) |
 | The "Uncommitted changes" row as the newest end of a multi-selection, for pairs and consecutive runs | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
+| The move of the workspace to Rust edition 2024 (decided 2026-12-30, in round 0.6.2) | [ADR-0132](../decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md) |
 
 The questions that were open about this are settled. The default window's layout ([DES-0148](../decisions/design/0148-open-default-window-layout.md)): the default panels become 210 and 330 points, which leaves a centre of 740 points, and the window stays 1,280 points wide. How many iterations there are and their versions: two, 0.6.0 and 0.7.0. The other open records of version 0.5.1 are settled too; the one that stays open is DES-0150, below.
 
