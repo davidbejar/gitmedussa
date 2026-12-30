@@ -53,9 +53,9 @@ Every idle run (empty window, with the repository, and with three tabs) held two
 
 ## Pictures (P8)
 
-Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points, 2x), with `tools/screenshots/capture.py` and the demo repository. Every picture was made twice that morning: by the rig built from tag `v0.6.1` and by the rig built from this branch (`4fcd30bf` and the rig fix below), so that neither the dates nor the folder hide or add a difference. The two were compared pixel by pixel, and the differences were looked at enlarged.
+Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points, 2x), with `tools/screenshots/capture.py` and the demo repository. Every picture was made twice that morning: by the rig built from tag `v0.6.1` and by the rig built from this branch (`4fcd30bf` and the rig fix below), so that neither the dates nor the folder hide or add a difference. The two were compared pixel by pixel, and the differences were looked at enlarged. As a control, the pictures of the `v0.6.1` rig were compared with the published ones: `blame-gutter`, `tab-bar`, `welcome` and `graph-lanes-crop` were identical to the pixel, and the others differed only in relative dates and in the box over the path.
 
-**Judged.** Noise, not retaken: text runs that stand one or two device pixels (0.5 to 1 point) further left or right, with the same text, colours and lines. A change of the look, retaken: the **Parent** (**Parents**) label of the commit details now stands level with the parent hash, 5 device pixels (2.5 points) higher than on the old GPUI. The new GPUI aligns `items_baseline` rows on the text's baseline; the old one did not.
+**Judged.** Noise, not retaken: text runs that stand one or two device pixels (0.5 to 1 point) further left or right, with the same text, colours and lines. Changes of the look, retaken: the **Parent** (**Parents**) label of the commit details now stands level with the parent hash, 5 device pixels (2.5 points) higher than on the old GPUI, because the new GPUI aligns `items_baseline` rows on the text's baseline and the old one did not; and one cut title in the file history shows one letter more, because its text now measures narrower.
 
 **Sizes.** Every still has the same size in pixels as the published one, and the same rounded corners, once the rig gave its window the content size (below).
 
@@ -74,18 +74,18 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 | `row-menu-submenu` | guide: hide and solo | yes | the Parent label; text drifts up to 1.5 points | yes |
 | `row-menu-no-branch` | guide: hide and solo | yes | the Parent label | yes |
 | `search` | README; guide: search and finder | yes | the Parent label | yes |
+| `history-blame` | README; guide and architecture: history and blame; design record 0099 | yes | one cut title in the history list shows one letter more ("mois..." is now "moist...") | yes |
 | `open-commit-diff` (GIF, WebP) | README; guide: commit details and diff | yes | the Parent label | yes |
 | `panels` (WebP) | guide: panels and layout | yes | the Parents label | yes |
 | `scroll` (WebP) | guide: graph | yes | the Parents label | yes |
-| `overview` | README; home page; architecture: overview | noise | text 1 to 2 pixels | no |
+| `overview` | README; home page; architecture: overview; design record 0010 | noise | text 1 to 2 pixels | no |
 | `overview-callouts` | guide: tour | noise | text 1 to 2 pixels | no |
 | `graph-lanes` | source of the crop | noise | text 1 pixel | no |
 | `graph-lanes-crop` | README; guide: graph | noise | text 1 pixel | no |
-| `uncommitted` | guide: graph | noise | text 1 pixel | no |
+| `uncommitted` | guide: graph; design records 0055 and 0071 | noise | text 1 pixel | no |
 | `stash-row` | guide: graph | noise | text 1 pixel | no |
 | `compare` | README; guide: graph | noise | text 1 to 2 pixels | no |
 | `hide-and-solo` | README; guide: hide and solo | noise | text 1 to 2 pixels | no |
-| `history-blame` | README; guide and architecture: history and blame | noise | text 1 to 2 pixels; one cut title in the history list shows one letter more ("mois..." is now "moist...") | no |
 | `blame-gutter` | guide: file history and blame | noise | text 1 to 2 pixels | no |
 | `command-palette` | guide: search and finder | noise | text 1 pixel | no |
 | `panels-collapsed` | guide: panels and layout | noise | text 1 pixel | no |
@@ -97,6 +97,13 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 **Not looked at.** No Windows picture of the application is published. The four captures in `docs/design/screenshots` (version 0.5.0) are on no page and were not retaken; the mockups under `docs/design` are not captures of the application.
 
 **The rig was broken by the pin move.** The new GPUI takes the bounds asked for as the window's frame, title bar included. The product allows for that (`window_frame`), the screenshot example did not, and its pictures came out 64 pixels short. The example now resizes its window to the content size once it is open (window size, under the standing test-first exception). The product itself is as it was: on the same Mac the application built from `v0.6.1` and the one built from this branch both open a window of 1280 by 832 points, which is a content of 1280 by 800 (read from the window's size alone, with a settings folder of its own).
+
+**Open for the maintainer.** None of these is decided.
+
+- The round is meant to change no behaviour, but the **Parent** label now sits 2.5 points higher. Is the new position accepted? If not, the retaken pictures go back with the code.
+- Text now measures slightly narrower: runs move by up to 1 point (up to 3 points in the diff toolbar), and a cut title can show one letter more. Is that accepted?
+- Should the screenshot rig keep resizing its window once it is open, or share the product's `make_room`? With the resize, the rig does not open its window the way the product does.
+- Did the three animations need retaking? At their smaller size the label moves by about 1 to 2.5 pixels; they were retaken to match the stills.
 
 ## Open questions
 

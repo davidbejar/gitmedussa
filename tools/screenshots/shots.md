@@ -1,6 +1,6 @@
 # The documentation's pictures: the shot list and how they are made
 
-Twenty-six stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa window (taken on 0.6.1; thirteen stills and the three animations retaken on the new GPUI of 0.6.2, see the [round's page](../../docs/project/iterations/round-0-6-2.md)) on the invented demo repository
+Twenty-six stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa window (taken on 0.6.1; fourteen stills and the three animations retaken on the new GPUI of 0.6.2, see the [round's page](../../docs/project/iterations/round-0-6-2.md)) on the invented demo repository
 `aurora-station` ([tools/demo-repo](../demo-repo/README.md)). Mac pictures only. Every picture has
 the start of the status-bar path covered by a black box. The final files go to
 `docs/assets/screens/<name>.png` (stills) and `docs/assets/screens/<name>.webp` and `.gif`
