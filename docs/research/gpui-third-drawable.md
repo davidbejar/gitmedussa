@@ -246,10 +246,10 @@ The probe the maintainer asked for ("Yes, measure only",
 GPUI, no change to the product, and nothing was posted anywhere. GPUI is `zed-industries/gpui` at
 `8033604e6b36262fd4548998ff5d0091d824ff37`; the product is commit `4fcd30bf`, a release build.
 
-In short: a window that has drawn frames in quick succession, as ours does while it loads a
-repository, usually ends at three drawables and was never seen to go back to two. Nothing in our
-code keeps redrawing. Reading GPUI, "discard" gives a drawable back to the layer but frees no
-memory, and a bare layer probe agrees.
+In short: with a repository loaded, the window usually ends at three drawables, and no window was
+seen to go back to two. No redraw loop of ours was found. In the code, GPUI's "discard" only drops
+its reference to a drawable and nothing shrinks the layer; in every measurement, of the application
+and of a bare layer, a third surface once there stayed.
 
 ### Method
 
@@ -274,23 +274,23 @@ Footprint in MB (1 MB = 1,000,000 bytes). "Drawables" is 2 (IOSurface 33.3 MB) o
 **Idle, no input, several readings** (`--bench idle --seconds 125`, read at 0.3, 0.6, 1, 1.5, 2,
 2.5, 3, 4, 5, 15, 30, 60 and 120 s after launch):
 
-| Launch | Window | Drawables at 5 s | at 120 s | Third first seen | Footprint at 30 s |
-| --- | --- | --- | --- | --- | --- |
-| 1 | empty | 2 | 2 | never | 60.9 |
-| 2 | empty | 2 | 3 | at 15 s (see below) | 78.8 |
-| 3 | empty | 2 | 2 | never | 61.0 |
-| 4 | empty | 2 | 2 | never | 61.5 |
-| 5 | empty | 2 | 2 | never | 61.4 |
-| 1 | repository | 3 | 3 | 0.6 s | 95.7 |
-| 2 | repository | 2 | 2 | never | 77.7 |
-| 3 | repository | 2 | 2 | never | 78.0 |
-| 4 | repository | 3 | 3 | 1.0 s (2 at 0.6 s) | 95.0 |
-| 5 | repository | 3 | 3 | 0.6 s (2 at 0.3 s) | 94.2 |
+| Launch | Window | Drawables at 5 s | at 120 s | Third first seen | Footprint at 30 s | Disturbance |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | empty | 2 | 2 | never | 60.9 | covered by another application's window at 60 s |
+| 2 | empty | 2 | 3 | at 15 s | 78.8 | covered by another application's window at 15 s, partly after |
+| 3 | empty | 2 | 2 | never | 61.0 | none seen |
+| 4 | empty | 2 | 2 | never | 61.5 | covered by another application's window at 15, 60 and 120 s |
+| 5 | empty | 2 | 2 | never | 61.4 | none seen |
+| 1 | repository | 3 | 3 | 0.6 s | 95.7 | partly overlapped from 1 s, not active at the end, first rows at 500 ms |
+| 2 | repository | 2 | 2 | never | 77.7 | none seen |
+| 3 | repository | 2 | 2 | never | 78.0 | none seen |
+| 4 | repository | 3 | 3 | 1.0 s (2 at 0.6 s) | 95.0 | partly overlapped from 2 to 5 s |
+| 5 | repository | 3 | 3 | 0.6 s (2 at 0.3 s) | 94.2 | load average up to 18 |
 
-Where the third came with a repository, it was there by the reading at 0.6 or 1.0 s, about when
-the history finished loading (0.69 to 1.31 s). No launch went from three back to two. Empty launch 2
-was disturbed: between its 5 s and 15 s readings another application's window covered it. It is
-recorded, not explained.
+Where the third came with a repository, it came during the load or just after it (there at 0.6 or
+1.0 s; the loads ended between 0.69 and 1.31 s). No launch went from three back to two. Empty
+launch 2 went to three when another application's window covered it; launches 1 and 4 were covered
+too and stayed at two, so covering does not by itself explain it.
 
 **Idle, one reading at 25 s**, as the benchmark reads it (`--seconds 30`):
 
@@ -299,8 +299,10 @@ recorded, not explained.
 | repository | 10 | 3 in all 10 | 93.9 to 94.8 |
 | empty | 4 | 2 in all 4 | 61.0 to 61.7 |
 
-The launches read many times kept two in two of five; those read once never did. Reading the
-process during the load may delay it; that is not established.
+With a repository, every launch first read at 2 s or later held three: 25 of 25 (these 10, the 3
+normal launches, the 9 of "After activity" and the 3 of "Covered", below). Of the five first read
+at 0.3 s, three did. Reading a process during its load may delay it; whether that is why two
+stayed at two is not established.
 
 **Normal launch**, not the benchmark mode (read at 2, 5, 15, 30, 60 and 120 s; the window is a
 little larger than the pinned one, so a drawable is 16.8 MB):
@@ -324,8 +326,8 @@ completely (occlusion is inferred from that). Readings at 25 s (before), 35, 45 
 (covered), 75 and 95 s (after). Repository: three launches, 3 in every reading. Empty: three
 launches, 2 in every reading. Covering released nothing.
 
-**The bare layer** (three runs of each, the same result every time; read 1, 10 and 30 s after the
-last frame):
+**The bare layer, long runs** (three runs of each, the same result every time; read 1, 10 and 30 s
+after the last frame):
 
 | Frames | Pace | A drawable taken ahead | Surfaces |
 | --- | --- | --- | --- |
@@ -334,6 +336,18 @@ last frame):
 | 120 | 8 ms | no | 3, still 3 after 30 s |
 | 120 | 8 ms | yes, the last one then released without being presented | 3, still 3 after 30 s |
 | 120 | 8 ms | yes, the last one kept | 3 |
+
+**The bare layer, short runs** (frames 8 ms apart, five runs of each, read 1 s after the last
+frame; "ahead" takes the next drawable as soon as one is presented):
+
+| Frames | No drawable taken ahead: runs with 3 surfaces | One taken ahead: runs with 3 surfaces |
+| --- | --- | --- |
+| 2 | 0 of 5 | 0 of 5 |
+| 3 | 2 of 5 | 5 of 5 |
+| 4 | 1 of 5 | 5 of 5 |
+| 5 | 3 of 5 | 5 of 5 |
+| 10 | 4 of 5 | 5 of 5 |
+| 20 | 5 of 5 | 5 of 5 |
 
 ### What the code does (a reading of GPUI; nothing in this part is measured)
 
@@ -388,13 +402,13 @@ neither presented nor was woken (`crates/gpui_platform_apple/src/display_link.rs
 is either consumed by a draw or discarded.
 
 **Why this can end at three surfaces (an inference, not a reading).** In a run of consecutive
-frames, the prefetch is issued just after a frame was presented. At that moment one surface is on
-the screen and one is queued behind it, so the request is likely to be answered with a third, which
-the layer then allocates. Before the pin move GPUI took a drawable only when the next frame was
-drawn, about one refresh later, when the oldest surface was more often free. An empty window draws
-once or twice and has no run of consecutive frames. What Core Animation does inside cannot be read;
-the probe of a bare layer (above) shows that frames in quick succession are enough for a third,
-with or without a request ahead, so it does not show how much of the change is the prefetch.
+frames, the prefetch is issued just after a frame was presented. At that moment one surface is
+likely on the screen and one queued behind it, so the request is answered with a third, which the
+layer then allocates. The bare layer supports this: over 3 to 10 frames, taking a drawable ahead
+gave three surfaces every time, and not taking one gave two or three by chance. Before the pin move
+GPUI took a drawable only when the next frame was drawn, and the application then held two or three
+by chance. The bare layer is paced by a timer and is not GPUI, so this makes the prefetch a likely
+cause of the change between the pins, not a shown one. An empty window draws once or twice.
 
 ### Is it GPUI, or something our code does?
 
@@ -411,9 +425,9 @@ As far as this probe can tell it is GPUI (with Core Animation), not a redraw loo
 
 What our program contributes is that it draws several frames in a row when it opens, as it shows
 rows while the history is still loading. So the answer is not "any window that has drawn more than
-a few frames": frames have to follow each other closely (the bare layer stayed at two over 60
-frames 100 ms apart), and even then it is not certain (two of the launches with a repository stayed
-at two).
+a few frames": the frames have to follow each other closely (the bare layer stayed at two over 60
+frames 100 ms apart). The two launches with a repository that stayed at two were among those read
+from 0.3 s, and may be an effect of the reading.
 
 ### Would two be enough?
 
@@ -433,19 +447,20 @@ Reading the code, with `setMaximumDrawableCount(2)`:
 - The frame timing of 2026-12-10 with two drawables was measured before the prefetch existed. It
   does not carry over.
 
-The product can reach the layer without patching GPUI: the window's raw handle gives the view
+From the code, the product could reach the layer without patching GPUI: `gpui::Window` gives a raw
+window handle (`crates/gpui/src/window.rs` line 8560), which on macOS is the view
 (`crates/gpui_platform_macos/src/window.rs` lines 2785 to 2792), and the view's layer is the
-renderer's (lines 3841 to 3845). Setting the count there would be new product code using unsafe
-Objective-C. It was not tried.
+renderer's (lines 205 and 3841 to 3845). Setting the count there would be new product code using
+unsafe Objective-C. It was not tried.
 
 ### What remains unknown
 
 - Frame timing and input latency with two drawables on this pin.
 - Whether lowering the maximum frees a surface already allocated, on this pin (one run of the old
   probe saw it).
-- Why two of the five launches read many times stayed at two, and whether reading them caused it.
-- Why one empty window went to three when another application covered it, while covering by our own
-  window did not do that.
+- Which change between the two pins causes it. No build with only the prefetch changed was made.
+- Why two of the five launches read from 0.3 s stayed at two, and whether reading them caused it.
+- Why one of the empty windows went to three.
 - Scrolling and then idle: not measured. The benchmark's scroll run ends when the scroll ends, and
   driving the scroll of a normal launch would have meant scripting the interface.
 - Minimise, hide, screen lock, display sleep, resize, full screen, 60 Hz and external displays: not
@@ -468,21 +483,23 @@ This follows zed-industries/zed discussion 68093, which I opened there before GP
 repository. I know the related issue 13 here was closed as not planned in the short term; this is
 an update with new figures.
 
-What changed since: we moved to `8033604e`, which includes #728 (drawables acquired off the main
-thread). On the same machine and window (2560 x 1600 pixels), an idle window that has loaded a
-repository now usually holds three drawables, 49.9 MB of IOSurface, where our application on the old
-GPUI usually held two, 33.3 MB. In our benchmark all 12 idle readings with a repository held three; in a
-later probe, 10 of 10 read once, and 3 of 5 read repeatedly. An empty window holds two. We saw no
-redraws of our own that would explain it, and no return to two in up to two minutes idle or when
-covered.
+What changed since: we moved from zed `0b8d056a` to gpui `8033604e`. On the same machine and window
+(2560 x 1600 pixels), an idle window that has loaded a repository now usually holds three
+drawables, 49.9 MB of IOSurface, where our application on the old revision usually held two,
+33.3 MB. In our benchmark all 12 idle readings with a repository held three; in a later probe so
+did all 25 launches first read at 2 s or later, and 3 of 5 read from 0.3 s. An empty window
+usually holds two. We found no redraws of our own that would explain it, and saw no return to two
+in up to two minutes idle or when covered.
 
-From reading the code: `discard` releases the drawable ahead, but the layer keeps the surface it
-allocated, so handing it back does not reduce memory. A small test with a plain `CAMetalLayer`
-agrees: once frames at 8 ms pace had taken it to three, it stayed there.
+From reading the code: `discard` drops the reference to the drawable ahead, and nothing shrinks the
+layer or lowers the count. We have not isolated which change between the two revisions does this.
+A test with a plain `CAMetalLayer` points at the prefetch (#728): over 3 to 10 frames 8 ms apart,
+taking a drawable ahead gave three surfaces in every run, and not taking one gave two or three.
+Once there, the third stayed.
 
 Questions:
 
 1. Would an option for `maximumDrawableCount` (2 or 3) be acceptable?
-2. Or a way to prefetch that does not allocate the third until it is needed?
+2. Or could the prefetch be held back where it would make the layer allocate a third?
 
 We can share numbers and scripts. Thank you.

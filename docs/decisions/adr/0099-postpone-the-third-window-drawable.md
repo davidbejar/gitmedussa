@@ -73,13 +73,14 @@ short term". The question stays open.
 
 As measured on the new pin (2026-12-30), with no patch and nothing posted upstream
 ([research note](../../research/gpui-third-drawable.md), "Probe of 2026-12-30"). With a repository
-loaded, an idle window held three drawables (49.9 MB of IOSurface) in all 10 launches read once, in
-3 of 5 launches read repeatedly and in all 3 normal launches; the empty window held two in every
-launch but one, which another application's window covered during it. No window went from three
-back to two, idle or covered. Read from GPUI's code at `8033604e`: handing a drawable back releases
-it to the layer and frees no surface, and a bare Metal layer behaved the same way. No redraw loop
-was found in the product. Whether two drawables would be enough is not settled: it cannot be
-measured without a change. The question stays open.
+loaded, the window held three drawables (49.9 MB of IOSurface) in all 25 launches first read at
+2 s or later and in 3 of 5 read from 0.3 s. The empty window held two in all but one launch. No
+window went from three back to two, idle or covered. In GPUI's code at `8033604e`, handing a
+drawable back drops the reference to it and nothing shrinks the layer. A bare Metal layer, without
+GPUI, kept a third surface once it had one, and reached it more surely when a drawable was taken
+ahead; which change between the pins causes the difference is not isolated. No redraw loop was
+found in the product. Whether two drawables would be enough is not settled: it cannot be measured
+without a change. The question stays open.
 
 Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
