@@ -1,7 +1,7 @@
 # Results
 
 Every figure of every committed benchmark run of gitMedussa, from iteration 0 (3 December 2026) to
-the 0.5.1 fix round (13 December 2026), as tables and charts. The two recorded-only runs of 0.3.0 are
+round 0.6.2 (30 December 2026), as tables and charts. The two recorded-only runs of 0.3.0 are
 not official runs and say so in the index. It is for a reader who wants to check a
 claim or see how a figure moved from release to release.
 
@@ -35,7 +35,8 @@ Read these first:
 - **The charts are Mermaid line charts** (`xychart-beta`, in the Mermaid 11.17.2 the site ships).
   They have no legend, so the line before each chart's caption says which line is which, in
   order. Short labels: `it1` is iteration 1; `it2 fix a1` and `a2` are the two attempts of the
-  iteration 2 fix round; `0.3.0` to `0.5.1` are versions.
+  iteration 2 fix round; `0.3.0` to `0.6.2` are versions, and `0.6.1 base` is the run of the 0.6.1
+  code made at the start of round 0.6.2.
 
 The 0.3.1 fix round has no folder here. Its close-out gate run was made with a driver that copies
 the official launch, not with the script, so it is not an official attempt; its figures are in

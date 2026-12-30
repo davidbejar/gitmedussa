@@ -11,7 +11,7 @@ light on large repositories: about 100,000 commits and hundreds of branches.
 
 The aim is that the first rows of a 100,000-commit history appear in under about a third of a
 second, that scrolling keeps up with the display's refresh rate, and that the application stays
-under about 120 MB while it sits idle. The rest of this part shows where it stood in 0.5.1, the run these tables record (the 0.6.1 figures are in the README, and every run is in [Results](results.md)), and
+under about 120 MB while it sits idle. The rest of this part shows where it stood in 0.5.1, the run these tables record (the 0.6.2 figures are in the README, and every run is in [Results](results.md)), and
 where it does not reach the aim.
 
 The claim is not left as an adjective. At the end of every iteration, one script measures the
@@ -124,7 +124,7 @@ and the figures above were what its official run recorded.
   repeat the run on your own Mac.
 - [The test repository](dataset.md): how the 100,000-commit repository is made and what it leaves
   out.
-- [Results](results.md): every figure of every committed run, from iteration 0 to 0.5.1, as tables and charts, each
+- [Results](results.md): every figure of every committed run, from iteration 0 to round 0.6.2, as tables and charts, each
   row linked to its raw summary.
 - [Lessons](lessons.md): what the measurements found, including the problems.
 

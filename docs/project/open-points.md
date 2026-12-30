@@ -133,11 +133,36 @@ Raised when round 0.6.2 was opened (2026-12-29). Neither is a decision.
 
 | Point | State | Where |
 |---|---|---|
-| Which commit of zed-industries/gpui is pinned | Open; chosen in package P3 | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Which commit of zed-industries/gpui is pinned | Settled: `8033604e6b36262fd4548998ff5d0091d824ff37`, dated 2026-12-29 (package P3) | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The baseline on the old pin already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms; 9.7 % from the unrounded values), close to the "Over 10 % worse on any" line | Open: how a result after the move is read is for the maintainer | [Round 0.6.2](iterations/round-0-6-2.md) |
 
 Raised by the benchmark after the move of round 0.6.2 (2026-12-30). Not a decision.
 
 | Point | State | Where |
 |---|---|---|
-| After the GPUI move every idle reading with a repository loaded holds a third window drawable, and idle memory reads 17 % above 0.6.1 (94.0 against 80.1 MB, worst runs). Whether decision 9's clause "The third drawable level is read apart and does not trigger this alone" covers this | Open: for the maintainer. The main agent reads the clause as covering it and continues the round | [Round 0.6.2](iterations/round-0-6-2.md) |
+| After the GPUI move every idle reading with a repository loaded holds a third window drawable, and idle memory reads 17 % above 0.6.1 (94.0 against 80.1 MB, worst runs). Whether decision 9's clause "The third drawable level is read apart and does not trigger this alone" covers this | Open: for the maintainer. The main agent reads the clause as covering it and continues the round. "lets continue" (2026-12-30) continues the round and does not answer this | [Round 0.6.2](iterations/round-0-6-2.md) |
+
+Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wording is in the open questions of the round's outcome.
+
+| Point | State | Where |
+|---|---|---|
+| Keep the third window drawable (about 94 MB idle with a repository, 17 % above 0.6.1), or try to limit it? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The upstream discussion about the third drawable: the text is ready | Owed: the maintainer posts and answers it ("I post it myself", 2026-12-30) | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Idle memory with three tabs is 121.6 to 121.8 MB against about 107 MB, above the 120 MB of the idle gate. Acceptable? | Open; recorded, not gated | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The new Parent label position and the narrower text | Accepted for now (2026-12-30); the maintainer's manual test is owed before a release | [Round 0.6.2](iterations/round-0-6-2.md) |
+| A picture from the changed screenshot rig compared with a published one | Owed | [Round 0.6.2](iterations/round-0-6-2.md) |
+| `md-5`: confirm 0.11.0 (GPUI's lock file has it only for a Linux feature that is off here), or go back to 0.10.6? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Try `windows-sys` 0.101.0 in a later round? It stays at 0.61.2 | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Shaders: keep `runtime_shaders`, or take prebuilt Metal shaders through `GPUI_SHADERS_DIR`? | Open; kept as in 0.6.1 | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The baseline on unchanged 0.6.1 code read 9.7 % above the recorded first-rows figure; the scroll figures of the two GPUI versions are not strictly comparable (deferred frames); the longest frame of the 300 s scroll is 41.6 against 37.6 ms. How are they read? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Windows was checked by CI only: the window border at 125, 150 and 175 %, Windows 10, a taskbar at the top or left (another start position than 0.6.1), small displays; keep or remove the one-time resize `keep_content_size`? | Open; not seen on a screen | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The benchmark's `window_problem` check compares in points on Windows | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The `gpui-test` skill's licence is treated as Apache-2.0 from the repository's statements | Working choice; the maintainer confirms | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Fresh releases in the shipped set (`flate2` 1.2.0, `bitflags` 2.13.3, `thiserror` 2.0.27): diffs read, judged harmless | The maintainer confirms | [Round 0.6.2](iterations/round-0-6-2.md) |
+| `unicode-properties` now also carries the Unicode-3.0 licence (not shipped) | Noted | [Round 0.6.2](iterations/round-0-6-2.md) |
+| No third-party notices file in the installers and no advisory check (`cargo deny`) in CI. A later round? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The generated benchmark tables show a bare PASS for 0.6.2 idle and the idle chart caption does not explain the rise; change the generator? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The workspace is on Rust edition 2021, GPUI on 2024 | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| `tests/diff_real.rs` line 79 may be flaky on the macOS CI | To watch | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Process: merge commits `37564a59`, `89af7747` and `1963e456` lack a `Co-Authored-By` line; test-first reported as not kept for `add_title_bar`; the test window context leaks on purpose and reads `App::debug_state()` | The maintainer decides whether these stand | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Older pages still say "not released" or "waits for the merge" for released rounds (0.5.0 to 0.6.1) | Open | [Round 0.6.2](iterations/round-0-6-2.md) |

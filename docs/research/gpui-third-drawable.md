@@ -533,7 +533,8 @@ unsafe Objective-C. It was not tried.
    entire replies to maintainers. The readers are humans, and we'd like to hear from you, not from a
    model", and asks that AI-generated context is disclosed. The text below was written by an agent,
    and says so. Whether to post it as it is or to put it in the maintainer's own words first, and
-   that the maintainer answers any reply in person, is for the maintainer. **Open.**
+   that the maintainer answers any reply in person, is for the maintainer. **Answered on
+   2026-12-30** through the question dialog: "I post it myself".
 
 ### Upstream on 2026-12-30, before posting
 

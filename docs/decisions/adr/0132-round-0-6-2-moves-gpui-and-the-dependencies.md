@@ -49,14 +49,26 @@ The packages, with their staffing, are on the page of [Round 0.6.2](../../projec
 
 ## As built
 
-Nothing yet.
+The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gpui-move` and waits for the maintainer's merge; nothing is released. The workspace version is 0.6.2.
+
+- **The pin** (`Cargo.toml`): `zed-industries/gpui` at `8033604e6b36262fd4548998ff5d0091d824ff37`, dated 2026-12-29, for `gpui` and `gpui_platform`, with GPUI's default features off.
+- **The two held dependencies:** `md-5` 0.11.0 and `windows-sys` 0.61.2.
+- **The lock file:** 634 packages before, 526 after.
+- **The program file**, release build, from `d60fe50f` (0.6.1) to the round: macOS 8,882,768 to 6,667,024 bytes, Windows x64 12,399,104 to 8,370,176, Windows ARM64 10,685,440 to 7,132,160.
+- **Added by the move:** the new GPUI takes the bounds asked for as the window's frame, so the product asks the system for the frame before the window opens (`crates/gitmedussa/src/window_frame.rs`).
+- **The benchmark** (attempt 1, official, commit `4fcd30bf`): all three gates passed (first rows worst 228 ms, idle 94.0 MB, growth -4.1 %). Idle memory is **17 % above 0.6.1** as measured (94.0 against 80.1 MB, worst runs). Read apart from the window buffers it is lower (44.1 against 46.8 MB). The rise is a third window drawable, now held in every idle reading with a repository loaded.
+- **Point 4** (the drawable): measured only, with no patch ([research note](../../research/gpui-third-drawable.md)).
+
+**Decided by the maintainer during the round, 2026-12-30**, in conversation: "lets continue, we need to relook at the extra window buffer, open again a discussion in the right forum in github. 1, new parent label accepted for now, until I see it in manual test I assume is not deal breaker. 2. same for slightly narrower text. 3. screenshots open its window the way the product does. 4. no need retaking animations due to subtle changes only". The four numbered answers are about the pictures ([Round 0.6.2](../../project/iterations/round-0-6-2.md), "Pictures"). The request for a discussion replaces "no upstream post" of point 4. The maintainer then said "i assume all is good so you post upstream"; asked through the question dialog how to post it, after GPUI's rule against model-written replies was found, the maintainer chose "I post it myself".
+
+**Still open:** whether to keep the third drawable or limit it, and whether point 9's clause "The third drawable level is read apart and does not trigger this alone" covers a drawable held on every loaded window. The main agent read it as covering it and continued; that is not a decision of the maintainer.
 
 ## Related
 
-- [ADR-0040: Pin GPUI to one Zed commit](0040-pin-gpui-to-one-zed-commit.md)
-- [ADR-0098: Move the GPUI pin past the display-sleep fix](0098-move-the-gpui-pin-past-the-display-sleep-fix.md)
+- Amends [ADR-0040: Pin GPUI to one Zed commit](0040-pin-gpui-to-one-zed-commit.md) (the pin is a commit of zed-industries/gpui)
+- Amends [ADR-0098: Move the GPUI pin past the display-sleep fix](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (the pinned commit; the asynchronous window open stands)
 - [ADR-0099: Measure the third window drawable later, and ask upstream first](0099-postpone-the-third-window-drawable.md)
 - [ADR-0130: Iteration 6's fix round is version 0.6.1](0130-fix-round-0-6-1-and-its-scope.md)
 - [Round 0.6.2](../../project/iterations/round-0-6-2.md)
 
-Source: the maintainer's answers in the question dialog and words in conversation of 2026-12-29, as the orchestrator relayed them.
+Source: the maintainer's answers in the question dialog and words in conversation of 2026-12-29, as the orchestrator relayed them; and the maintainer's words and dialog answer of 2026-12-30, relayed the same way.

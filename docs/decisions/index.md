@@ -212,7 +212,7 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0095](adr/0095-run-the-macos-ci-locally.md) | Run the macOS CI locally with a script in the repository | 2026-12-09 | Accepted | Testing |
 | [ADR-0096](adr/0096-answer-iteration-3s-open-questions.md) | Confirm or change twenty open choices of iteration 3: watcher, GPUI pin, ignored folders, stashes, notes | 2026-12-09 | Amended | Process |
 | [ADR-0097](adr/0097-count-ahead-and-behind-in-batches.md) | Count ahead and behind in batches, with a 3-second safety net and a cache | 2026-12-10 | Accepted | Performance |
-| [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) | Move the GPUI pin past the display-sleep fix | 2026-12-10 | Accepted | Technology |
+| [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) | Move the GPUI pin past the display-sleep fix | 2026-12-10 | Amended | Technology |
 | [ADR-0099](adr/0099-postpone-the-third-window-drawable.md) | Measure the third window drawable later, and ask upstream first | 2026-12-10 | Open | Performance |
 | [ADR-0100](adr/0100-lift-the-gates-to-350-ms-and-120-mb.md) | Lift the first-rows gate to 350 ms and the idle memory gate to 120 MB | 2026-12-10 | Accepted | Performance |
 | [ADR-0101](adr/0101-keep-background-tabs-loaded.md) | Keep background tabs loaded, and open one tab per repository | 2026-12-10 | Accepted | Architecture |
@@ -338,7 +338,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0067](adr/0067-pick-the-watcher-by-measurement.md): Pick the file watcher by measurement: lower idle memory wins, within 1 MB fewer dependencies (Accepted)
 - [ADR-0073](adr/0073-use-our-own-calls-to-the-os-for-file-watching.md): Use our own thin calls to the operating system for file watching, not `notify` (Accepted)
 - [ADR-0089](adr/0089-require-git-2-31-0.md): Require Git 2.31.0 or newer (Accepted)
-- [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md): Move the GPUI pin past the display-sleep fix (Accepted)
+- [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md): Move the GPUI pin past the display-sleep fix (Amended)
 - [ADR-0103](adr/0103-use-nucleo-matcher-without-rayon.md): Use `nucleo-matcher` alone, without rayon, for the finder (Accepted)
 
 ### Performance
