@@ -35,8 +35,10 @@ use gitmedussa::{
 use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
 use gpui::{point, px, size, App, Bounds, QuitMode, WindowBounds, WindowHandle};
+use std::cell::Cell;
 use std::io::BufRead;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::Duration;
 
 fn main() -> ExitCode {
@@ -95,6 +97,11 @@ fn main() -> ExitCode {
             bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
+            // GPUI takes the bounds given as the window's frame, native title bar included, and
+            // the application's sizes are those of the content. The window is therefore given its
+            // content size once it is open, or the pictures would be a title bar short.
+            let content = Rc::new(Cell::new(None));
+            let asked = Rc::clone(&content);
             let open = open_main_window_with_options(
                 start,
                 first_load,
@@ -112,9 +119,15 @@ fn main() -> ExitCode {
                             Some(WindowBounds::Windowed(Bounds::new(origin, wanted)));
                         options.is_resizable = false;
                     }
+                    if let Some(WindowBounds::Windowed(bounds)) = &options.window_bounds {
+                        content.set(Some(bounds.size));
+                    }
                 },
                 move |window, cx| {
                     let _ = window.update(cx, |main, window, cx| {
+                        if let Some(size) = asked.get() {
+                            window.resize(size);
+                        }
                         main.attach_settings(store, window, cx)
                     });
                     cx.activate(true);
