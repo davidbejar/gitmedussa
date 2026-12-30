@@ -3,47 +3,57 @@
 
 Run after the GPUI pin changes (and after editing a rule):
 
-    python3 -I .claude/skills/gpui-rules/check-citations.py [--zed DIR]
+    python3 -I .claude/skills/gpui-rules/check-citations.py [--gpui DIR] [--repo DIR]
 
 A citation is a backticked `prefix:path#symbol` in SKILL.md or reference/*.md. The symbol is a
-literal string that must occur in the file. Exit status 1 if any citation fails. The Zed checkout
-is found in cargo's git checkouts by the pinned revision unless --zed is given.
+literal string that must occur in the file. Exit status 1 if any citation fails. The GPUI checkout
+is found in cargo's git checkouts by the pinned revision unless --gpui is given. `repo:` and
+`probe:` are read from the repository this file is in unless --repo is given (for a rule that
+describes product code still on another branch).
+
+This proves that the place exists, not that the rule about it is true: read the place.
 """
+import argparse
 import glob
 import os
 import re
 import sys
 
-PIN = "0b8d056a5f11bb26f25ab3370523102612b20d84"
+PIN = "8033604e6b36262fd4548998ff5d0091d824ff37"
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+# Citation prefix -> crate folder under crates/ in the GPUI repository.
+CRATES = {
+    "gpui": "gpui",
+    "gpuiplat": "gpui_platform",
+    "gpuimacros": "gpui_macros",
+    "macos": "gpui_platform_macos",
+    "windows": "gpui_platform_windows",
+    "apple": "gpui_platform_apple",
+    "direct": "gpui_renderer_d3d11",
+    "scheduler": "gpui_scheduler",
+}
 
 
-def find_zed(argv):
-    if "--zed" in argv:
-        return argv[argv.index("--zed") + 1]
-    home = os.path.expanduser("~")
-    for pattern in (f"{home}/.cargo/git/checkouts/zed-*/{PIN[:7]}*",):
-        hits = sorted(glob.glob(pattern))
-        if hits:
-            return hits[0]
-    sys.exit(f"Zed checkout for {PIN} not found; pass --zed DIR")
+def find_gpui():
+    pattern = os.path.expanduser(f"~/.cargo/git/checkouts/gpui-*/{PIN[:7]}*")
+    hits = sorted(glob.glob(pattern))
+    if hits:
+        return hits[0]
+    sys.exit(f"GPUI checkout for {PIN} not found; pass --gpui DIR")
 
 
-def main(argv):
-    zed = find_zed(argv)
-    crates = os.path.join(zed, "crates")
-    roots = {
-        "zed": zed,
-        "gpui": os.path.join(crates, "gpui"),
-        "gpuiplat": os.path.join(crates, "gpui_platform"),
-        "gpuimacros": os.path.join(crates, "gpui_macros"),
-        "macos": os.path.join(crates, "gpui_macos"),
-        "windows": os.path.join(crates, "gpui_windows"),
-        "scheduler": os.path.join(crates, "scheduler"),
-        "probe": os.path.join(REPO, "spikes", "probe-gpui"),
-        "repo": REPO,
-    }
+def main():
+    parser = argparse.ArgumentParser(description="Re-check the citations of the gpui-rules skill.")
+    parser.add_argument("--gpui", metavar="DIR", help="a checkout of the GPUI repository at the pin")
+    parser.add_argument("--repo", metavar="DIR", default=REPO, help="a checkout of this repository")
+    args = parser.parse_args()
+    gpui = args.gpui or find_gpui()
+    repo = args.repo
+    roots = {prefix: os.path.join(gpui, "crates", crate) for prefix, crate in CRATES.items()}
+    roots["gpuirepo"] = gpui
+    roots["probe"] = os.path.join(repo, "spikes", "probe-gpui")
+    roots["repo"] = repo
     files = [os.path.join(HERE, "SKILL.md")] + sorted(
         glob.glob(os.path.join(HERE, "reference", "*.md"))
     )
@@ -82,9 +92,9 @@ def main(argv):
             bad += 1
             print(f"NO EVIDENCE ROW in verification-log.md for rule {rule}")
     print(f"{len(rules)} rules in SKILL.md")
-    print(f"{total} citations checked, {bad} failed (pin {PIN[:7]}, Zed at {zed})")
+    print(f"{total} citations checked, {bad} failed (pin {PIN[:7]}, GPUI at {gpui}, repository at {repo})")
     return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
