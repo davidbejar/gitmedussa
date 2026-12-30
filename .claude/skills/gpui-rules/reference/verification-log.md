@@ -353,6 +353,6 @@ Nothing was built or run for this.
   `TestAppContext::skip_drawing` and `on_quit`. `run_until_parked`, `tick` and `advance_clock` on an
   executor are deprecated in favour of the context's.
 - **After the edits** `check-citations.py` checks 366 citations. Against the product's branch at this pin
-  (`it62/p3-gpui-pin`, `012a80ec`) none fails. On a tree without that branch the `repo:` citations of
+  (`it62/p3-gpui-pin`, `37564a59`) none fails. On a tree without that branch the `repo:` citations of
   code that only it has fail (T1, S5, X9 and the testing pattern).
 - The copied `gpui-test` skill was copied again; see `../gpui-test/PINNED-VERSION-NOTES.md`.

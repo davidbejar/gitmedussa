@@ -94,10 +94,10 @@ Proof: `gpui:src/app/test_context.rs#Deliver one display tick to each scheduled 
 |---|---|---|
 | opening a window | draws once | draws until clean |
 | `update(..)`, `view.update(cx, ..)` | draws nothing | draws what became dirty |
-| `run_until_parked()` | runs tasks, draws nothing | runs tasks and draws, until both are done |
+| `run_until_parked()` | runs tasks, draws nothing | draws, then runs the tasks one by one and draws after each |
 | `advance_clock(d)`, `tick()` | runs tasks, draws nothing | then draws |
-| `simulate_event`, the mouse calls | first deliver a frame the window asked for, then the event, then tasks; what the event changed is not drawn | then draws |
-| `simulate_keystrokes`, `simulate_input`, `dispatch_action` | first draw a dirty window (no frame callbacks), then the key or action, then tasks | then draws |
+| `simulate_event`, the mouse calls | first deliver a frame the window asked for, then the event, then tasks; what the event changed is not drawn | the same, then draws once for all of it |
+| `simulate_keystrokes`, `simulate_input`, `dispatch_action` | first draw a dirty window (no frame callbacks), then the key or action, then tasks | the same, then draws once for all of it |
 | `run_frame()` | one tick for each window that asked: `on_next_frame` callbacks, draw, present; no tasks | the same (GPUI's own, reached through `Deref`) |
 
 Use GPUI's context with `run_frame()` for a test about frames: how many are drawn, what waits for one,

@@ -91,14 +91,16 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   display's usable area when it is larger). With the system's title bar the content is lower by the
   title bar's height, and on Windows also smaller by a 1 px border. `Window::bounds` and
   `window_bounds` are the frame too; `Window::viewport_size` is the content, and `Window::resize`
-  takes a content size. To get a content size, add the title bar to the height before the open and
-  compare `viewport_size` afterwards, as the product does. Changed at the 2026-12-29 pin on Windows,
+  takes a content size. To get a content size, ask the system before the open how much its frame adds
+  and put that into the bounds, as the product does (`NSWindow` on macOS, `AdjustWindowRectExForDpi` on
+  Windows, where it also compares `viewport_size` after the open): a resize after the open shows a frame
+  of the wrong size first. Changed at the 2026-12-29 pin on Windows,
   where these bounds were the content; on macOS the open took them as the content. Test windows have no
   frame, so no test sees the difference. Proof: `gpui:src/platform.rs#pub fn centered(display_id: Option<DisplayId>`,
   `macos:src/window.rs#contentRectForFrameRect: window_rect`, `windows:src/window.rs#fn place_requested_frame`,
   `gpui:src/window.rs#macOS: the outer frame, including a native titlebar`,
   `gpui:src/window.rs#Windows: the visible frame, including a native titlebar`,
-  `repo:crates/gitmedussa/src/lib.rs#fn add_title_bar`.
+  `repo:crates/gitmedussa/src/window_frame.rs#pub fn make_room`.
 - **S6. Release builds on Windows need `windows_subsystem = "windows"`** or a console window opens.
   Proof: `repo:crates/gitmedussa/src/main.rs#windows_subsystem`.
 - **S7. Start background work before GPUI starts with a plain `std::thread`, and hand its result over
@@ -821,11 +823,13 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   after each of its calls, windows left dirty are drawn, as GPUI's test windows did before the
   2026-12-29 pin. Open with `cx.add_visual_window(..)`, or `VisualTestContext::from_window(..).into_mut()`
   after `open_now`; on a plain `TestAppContext` call `cx.run_drawn()` instead of `run_until_parked()`. Its
-  limits: (1) it draws only: nothing is presented and `on_next_frame` callbacks do not run, so a test of
-  frames uses `cx.run_frame()` (X6); (2) only the methods it defines draw, a method reached through its
-  `Deref` to GPUI's context does not; (3) `into_mut` frees the context when the application quits, so a
-  test that calls `App::quit` keeps the context by value or uses GPUI's (closing the last window is no
-  quit, X6); (4) it finds dirty windows in
+  limits: (1) it draws at once, where the application waits for a display tick and may skip some, and it
+  does not present; `on_next_frame` callbacks wait for `cx.run_frame()` or for the frame that
+  `simulate_event` and the mouse calls deliver first, so a test about when a frame comes uses GPUI's context (X6); (2) only
+  the methods it defines draw, a method reached through its `Deref` to GPUI's context does not;
+  `run_until_parked()` draws after each task, but tasks that a `simulate_*` call sets going count as one
+  draw; (3) `into_mut` leaks the context on purpose, so GPUI's check for leaked entities
+  (`GPUI_LEAK_DETECTION`) does not run; (4) it finds dirty windows in
   `App::debug_state()`, whose shape GPUI does not promise, and panics when that changes; (5) that look
   allocates: tests that count allocations leave it out with `checking_for_dirty_windows()`. New at the
   2026-12-29 pin, and **still under review with the pin's move: read the file before you rely on a
@@ -839,8 +843,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   multiple: false, starting_directory: None, prompt: None })`, which returns at once with a oneshot
   receiver.** `starting_directory` is new at the 2026-12-29 pin; `None` keeps the system's choice.
   Await the receiver in a `cx.spawn` task. The value is
-  `Result<Result<Option<Vec<PathBuf>>>, Canceled>`: the outer error is a dropped sender, the inner error a platform failure, `None` the user cancelling, `Some(paths)` the
-  choice. Handle all four and never `unwrap`. macOS shows an `NSOpenPanel` with `canChooseDirectories`;
+  `Result<Result<Option<Vec<PathBuf>>>, Canceled>`: the outer error is a dropped sender, the inner error
+  a platform failure, `None` the user cancelling, `Some(paths)` the choice. Handle all four and never `unwrap`. macOS shows an `NSOpenPanel` with `canChooseDirectories`;
   Windows an `IFileOpenDialog` with `FOS_PICKFOLDERS` when `directories` is set, and it cannot mix files
   and folders. The result is a folder, not yet a repository: ask the Git layer. On Windows the dialog
   is owned by the window and runs on a thread of its own; whether it blocks the window on macOS was not
