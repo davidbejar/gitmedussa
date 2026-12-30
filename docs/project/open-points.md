@@ -147,7 +147,7 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | Point | State | Where |
 |---|---|---|
 | Keep the third window drawable (about 94 MB idle with a repository, 17 % above 0.6.1), or try to limit it? | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
-| The upstream discussion about the third drawable: the text is ready | Owed: the maintainer posts and answers it ("I post it myself", 2026-12-30) | [Round 0.6.2](iterations/round-0-6-2.md) |
+| The upstream discussion about the third drawable: the text is ready | Owed: the maintainer posts it ("I post it myself", 2026-12-30) | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Idle memory with three tabs is 121.6 to 121.8 MB against about 107 MB, above the 120 MB of the idle gate. Acceptable? | Open; recorded, not gated | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The new Parent label position and the narrower text | Accepted for now (2026-12-30); the maintainer's manual test is owed before a release | [Round 0.6.2](iterations/round-0-6-2.md) |
 | A picture from the changed screenshot rig compared with a published one | Owed | [Round 0.6.2](iterations/round-0-6-2.md) |

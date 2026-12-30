@@ -227,7 +227,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 
 1. **Third drawable:** keep it (about 94 MB idle with a repository, 17 % above 0.6.1), or try to limit it?
 2. **The stop rule:** is the clause "The third drawable level is read apart and does not trigger this alone" (ADR-0132, point 9) meant to cover a drawable held on every loaded window? It was held in 12 of 12 idle readings with a repository loaded.
-3. **The upstream discussion:** owed. The maintainer posts it and answers it.
+3. **The upstream discussion:** owed. The maintainer posts it ("I post it myself"). Is it posted, and what came of it?
 4. **Idle memory with three tabs:** 121.6 to 121.8 MB against about 107 MB. Recorded, not gated, and above the 120 MB of the idle gate. Is that acceptable?
 5. **The Parent label and the narrower text:** accepted for now. The maintainer's manual test is owed before a release.
 6. **The screenshot rig:** the comparison of a real picture after the rig change is owed; the commands are under "Still to come".
