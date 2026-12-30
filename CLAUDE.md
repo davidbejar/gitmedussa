@@ -33,7 +33,8 @@ Subagents writing GPUI code are pointed to the project skills in `.claude/skills
 
 The product carries versions from now on. Iteration 4 is version 0.4.0 and its fix round is 0.4.1;
 iteration 5 is version 0.5.0 (decided 2026-12-11) and its fix round is 0.5.1 (decided 2026-12-12);
-iteration 6 is version 0.6.0 and its fix round is 0.6.1 (decided 2026-12-16); the second further feature
+iteration 6 is version 0.6.0 and its fix round is 0.6.1 (decided 2026-12-16); the second round on
+iteration 6 is version 0.6.2 (decided 2026-12-29); the second further feature
 iteration is 0.7.0 (decided 2026-12-15);
 milestone 1 will be version 1.0.0. Looking
 back, iteration 3 was 0.3.0 and its fix round 0.3.1; nothing in the past is changed or re-tagged

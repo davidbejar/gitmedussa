@@ -2,10 +2,10 @@
 
 Every decision about gitMedussa, one numbered record per decision, in two collections. For engineers and designers who want to know what was decided, when, by whom and why.
 
-There are 285 records:
+There are 292 records:
 
-- 129 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
-- 156 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
+- 132 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
+- 160 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
 
 Both collections use the same status words, the same sections and the same rule for ids. The rest of this page describes the architecture and process records; the [design index](design/index.md) describes its own.
 
@@ -246,6 +246,7 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0129](adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md) | One tracked tooltip drawn by the graph, and a separate small reader for co-authors | 2026-12-15 | Accepted | Architecture |
 | [ADR-0130](adr/0130-fix-round-0-6-1-and-its-scope.md) | Iteration 6's fix round is version 0.6.1, and its scope is decided | 2026-12-21 | Accepted | Release |
 | [ADR-0131](adr/0131-benchmark-with-several-scroll-launches-and-the-median.md) | A benchmark run makes several scroll launches and reports the median | 2026-12-21 | Accepted | Performance |
+| [ADR-0132](adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md) | Round 0.6.2 moves GPUI to its new repository and upgrades the dependencies | 2026-12-29 | Accepted | Release |
 
 ## Records that do not hold as decided
 
@@ -274,7 +275,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0080](adr/0080-threat-model-for-reading-a-repository.md): Defend the user against a repository someone else made (threat model). Working choice, not confirmed (a proposal until the security pass, ADR-0075).
 - [ADR-0081](adr/0081-investigate-memory-kept-by-refresh-and-large-diffs.md): Investigate the memory kept after a refresh and a large diff, and try a separate memory zone. Superseded by ADR-0091 and ADR-0093.
 - [ADR-0087](adr/0087-count-ahead-and-behind-for-all-branches-with-a-fallback.md): Count ahead and behind for all branches, falling back after 500 ms. Superseded by ADR-0097.
-- [ADR-0099](adr/0099-postpone-the-third-window-drawable.md): Measure the third window drawable later, and ask upstream first. Open (postponed until the review iterations are planned).
+- [ADR-0099](adr/0099-postpone-the-third-window-drawable.md): Measure the third window drawable later, and ask upstream first. Open (measure only in round 0.6.2).
 - [ADR-0113](adr/0113-give-each-saved-size-exactly-one-settings-key.md): Give each saved size exactly one settings key. Working choice, not confirmed (in use).
 - [ADR-0123](adr/0123-keep-or-free-the-icon-cache.md): Open question: keep the icon cache at 256 shapes, free it after idle, or raise the bound. Open.
 - [ADR-0124](adr/0124-stacked-letters-of-the-collapsed-strips.md): Open question: draw the collapsed strips' letters with fewer elements. Open.
@@ -388,6 +389,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0126](adr/0126-number-the-first-further-feature-iteration-0-6-0.md): The first further feature iteration of milestone 1 is version 0.6.0; 1.0.0 comes after the reviews (Accepted)
 - [ADR-0127](adr/0127-number-the-second-further-feature-iteration-0-7-0.md): The second further feature iteration of milestone 1 is version 0.7.0 (Accepted)
 - [ADR-0130](adr/0130-fix-round-0-6-1-and-its-scope.md): Iteration 6's fix round is version 0.6.1, and its scope is decided (Accepted)
+- [ADR-0132](adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md): Round 0.6.2 moves GPUI to its new repository and upgrades the dependencies (Accepted)
 
 ### Security
 

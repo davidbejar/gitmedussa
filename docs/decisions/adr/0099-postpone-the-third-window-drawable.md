@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | Open (postponed until the review iterations are planned) |
+| Status | Open (measure only in round 0.6.2) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Performance |
 | Applies from | Postponed |
 
-This record leaves the third window drawable of GPUI on macOS uninvestigated in the product for now: the evidence went to the GPUI project, and the measurement was postponed twice. The question is open.
+This record leaves the third window drawable of GPUI on macOS uninvestigated in the product for now: the evidence went to the GPUI project, and the measurement was postponed twice. Round 0.6.2 measures it, without a patch. The question is open.
 
 ## Context
 
@@ -62,6 +62,15 @@ window-buffer (IOSurface) memory beside the footprint. The upstream discussion
 (zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
 [research note](../../research/gpui-third-drawable.md).
 
+On 2026-12-29, for round 0.6.2 ([ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md)).
+The chosen option was "Yes, measure only": a probe after the pin move, with the results in the
+[research note](../../research/gpui-third-drawable.md), no patch and no upstream post. The facts of
+that day: GPUI had moved to zed-industries/gpui on 2026-12-09; `setMaximumDrawableCount(3)` is still
+a literal, now in `crates/gpui_renderer_metal/src/metal_renderer.rs`; the upstream discussion
+(zed-industries/zed, discussion 68093), posted in the zed repository one day after that move, had no
+reply; gpui issue 13 (the same topic, two drawables) was closed on 2026-12-10 as "not planned in the
+short term". The question stays open.
+
 Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
@@ -76,6 +85,6 @@ Nothing is built. See [Memory](../../architecture/memory.md) and [the benchmark 
 
 ## Related
 
-- [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md), [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md).
+- [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md), [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md), [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md).
 
 Moved from the old decisions file: Decisions of 2026-12-10: the third window drawable; related answers of 2026-12-09 and 2026-12-11. The [source map](source-map.md) lists where every part of that file went.
