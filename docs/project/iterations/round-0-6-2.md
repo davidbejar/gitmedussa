@@ -51,6 +51,53 @@ Every idle run (empty window, with the repository, and with three tabs) held two
 
 **Read before comparing.** The baseline is the commit tagged `v0.6.1`. That is the code of the recorded 0.6.1 run (`a4c79f4f1f`) plus the fixes made after it. It already reads 9.5 % above 0.6.1 on the worst first-rows launch (241 against 220 ms, from the rounded figures; 9.7 % from the recorded values, 240.8 against 219.6 ms). On the same comparison the summary reads scroll-frame p95 7.7 % and p99 3.7 % higher. The load average at the start of the run was 18.7 (2.15 at the end); the script waited 253 s for its conditions. No cause of the difference is claimed.
 
+## Pictures (P8)
+
+Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points, 2x), with `tools/screenshots/capture.py` and the demo repository. Every picture was made twice that morning: by the rig built from tag `v0.6.1` and by the rig built from this branch (`4fcd30bf` and the rig fix below), so that neither the dates nor the folder hide or add a difference. The two were compared pixel by pixel, and the differences were looked at enlarged.
+
+**Judged.** Noise, not retaken: text runs that stand one or two device pixels (0.5 to 1 point) further left or right, with the same text, colours and lines. A change of the look, retaken: the **Parent** (**Parents**) label of the commit details now stands level with the parent hash, 5 device pixels (2.5 points) higher than on the old GPUI. The new GPUI aligns `items_baseline` rows on the text's baseline; the old one did not.
+
+**Sizes.** Every still has the same size in pixels as the published one, and the same rounded corners, once the rig gave its window the content size (below).
+
+| Picture | Used in | Changed | What changed | Retaken |
+| --- | --- | --- | --- | --- |
+| `context-menu` | guide: commit details and diff | yes | the Parent label | yes |
+| `details` | guide: commit details and diff | yes | the Parent label | yes |
+| `details-no-branch` | guide: hide and solo | yes | the Parent label | yes |
+| `diff-split` | guide: commit details and diff; architecture: diff | yes | the Parent label; the diff toolbar's items drift up to 2.5 points | yes |
+| `diff-inline` | guide: commit details and diff | yes | as `diff-split` | yes |
+| `diff-unified` | no page | yes | as `diff-split`, drift up to 3 points | yes |
+| `finder` | README; guide: search and finder | yes | the Parents label, behind the box | yes |
+| `left-panel` | guide: tour | yes | the Parents label | yes |
+| `one-column-labels` | guide: graph | yes | the Parent label; the diff toolbar as `diff-split` | yes |
+| `row-menu` | guide: hide and solo | yes | the Parent label; the menu is a device pixel narrower | yes |
+| `row-menu-submenu` | guide: hide and solo | yes | the Parent label; text drifts up to 1.5 points | yes |
+| `row-menu-no-branch` | guide: hide and solo | yes | the Parent label | yes |
+| `search` | README; guide: search and finder | yes | the Parent label | yes |
+| `open-commit-diff` (GIF, WebP) | README; guide: commit details and diff | yes | the Parent label | yes |
+| `panels` (WebP) | guide: panels and layout | yes | the Parents label | yes |
+| `scroll` (WebP) | guide: graph | yes | the Parents label | yes |
+| `overview` | README; home page; architecture: overview | noise | text 1 to 2 pixels | no |
+| `overview-callouts` | guide: tour | noise | text 1 to 2 pixels | no |
+| `graph-lanes` | source of the crop | noise | text 1 pixel | no |
+| `graph-lanes-crop` | README; guide: graph | noise | text 1 pixel | no |
+| `uncommitted` | guide: graph | noise | text 1 pixel | no |
+| `stash-row` | guide: graph | noise | text 1 pixel | no |
+| `compare` | README; guide: graph | noise | text 1 to 2 pixels | no |
+| `hide-and-solo` | README; guide: hide and solo | noise | text 1 to 2 pixels | no |
+| `history-blame` | README; guide and architecture: history and blame | noise | text 1 to 2 pixels; one cut title in the history list shows one letter more ("mois..." is now "moist...") | no |
+| `blame-gutter` | guide: file history and blame | noise | text 1 to 2 pixels | no |
+| `command-palette` | guide: search and finder | noise | text 1 pixel | no |
+| `panels-collapsed` | guide: panels and layout | noise | text 1 pixel | no |
+| `welcome` | guide: tour | noise | text 1 pixel | no |
+| `tab-bar` | README; guide: tabs | noise | text 1 to 2 pixels | no |
+
+**What the retaken pictures also carry.** The relative dates are those of 2026-12-30, so a retaken picture can read "3 weeks ago" where a kept one reads "2 weeks ago" or "last week". The black box over the path has another width. No text of the guide quotes either.
+
+**Not looked at.** No Windows picture of the application is published. The four captures in `docs/design/screenshots` (version 0.5.0) are on no page and were not retaken; the mockups under `docs/design` are not captures of the application.
+
+**The rig was broken by the pin move.** The new GPUI takes the bounds asked for as the window's frame, title bar included. The product allows for that (`window_frame`), the screenshot example did not, and its pictures came out 64 pixels short. The example now resizes its window to the content size once it is open (window size, under the standing test-first exception). The product itself is as it was: on the same Mac the application built from `v0.6.1` and the one built from this branch both open a window of 1280 by 832 points, which is a content of 1280 by 800 (read from the window's size alone, with a settings folder of its own).
+
 ## Open questions
 
 - Which commit of zed-industries/gpui is pinned: chosen in P3.
