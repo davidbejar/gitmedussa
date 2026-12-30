@@ -186,6 +186,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::*;
     use crate::bench::{Run, EXIT_NO_FRAME};
+    use crate::visual::RunDrawn as _;
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
     use std::path::Path;
     use std::time::{Duration, Instant};
@@ -244,15 +245,16 @@ mod tests {
     ) {
         for _ in 0..4000 {
             cx.advance_clock(Duration::from_millis(2));
-            cx.run_until_parked();
-            VisualTestContext::from_window(window.into(), cx).update(|window, app| {
-                window.draw(app);
-            });
+            cx.run_drawn();
+            // The end of a run quits the application, and its window with it.
             if done() {
                 break;
             }
+            VisualTestContext::from_window(window.into(), cx).update(|window, app| {
+                window.draw(app);
+            });
         }
-        cx.run_until_parked();
+        cx.run_drawn();
     }
 
     fn list(json: &str, key: &str) -> Vec<f64> {
@@ -268,6 +270,7 @@ mod tests {
         let out = temp_path("search-ok");
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(2_000));
+        let main = window.root(cx).unwrap();
         cx.update(|cx| search_with(run_on(&out), window, cx, exits.exit(), &TEST_PLAN));
         run_frames(cx, window, || out.exists());
         let json = read(&out);
@@ -299,9 +302,7 @@ mod tests {
                 > 0
         );
         // The window is left as it was found: no query.
-        let graph = window
-            .update(cx, |main, _, _| main.graph().unwrap())
-            .unwrap();
+        let graph = main.read_with(cx, |main, _| main.graph()).unwrap();
         assert!(!graph.read_with(cx, |graph, _| graph.search_active()));
     }
 
@@ -316,9 +317,9 @@ mod tests {
             .unwrap();
         graph.update(cx, |graph, _| graph.set_search_slice_rows(Some(0)));
         cx.update(|cx| search_with(run_on(&out), window, cx, exits.exit(), &TEST_PLAN));
-        cx.run_until_parked();
+        cx.run_drawn();
         cx.advance_clock(SEARCH_TIMEOUT + Duration::from_secs(1));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");
         assert_eq!(exits.codes(), vec![EXIT_NO_FRAME]);

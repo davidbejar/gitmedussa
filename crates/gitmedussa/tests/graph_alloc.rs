@@ -29,7 +29,9 @@ thread_local! {
 struct Counting;
 
 fn bump() {
-    COUNT.with(|count| count.set(count.get() + 1));
+    if !visual::checking_for_dirty_windows() {
+        COUNT.with(|count| count.set(count.get() + 1));
+    }
 }
 
 // SAFETY: every call is passed straight to the system allocator; only a counter is touched.

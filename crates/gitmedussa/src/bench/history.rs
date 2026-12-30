@@ -343,6 +343,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::*;
     use crate::bench::{Run, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+    use crate::visual::RunDrawn as _;
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -424,15 +425,19 @@ mod tests {
     ) {
         let started = Instant::now();
         while !done(cx) {
-            cx.run_until_parked();
+            cx.run_drawn();
             cx.advance_clock(Duration::from_millis(2));
+            // The end of a run quits the application, and its window with it.
+            if done(cx) {
+                break;
+            }
             VisualTestContext::from_window(window.into(), cx).update(|window, app| {
                 window.draw(app);
             });
             assert!(started.elapsed() < limit, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(2));
         }
-        cx.run_until_parked();
+        cx.run_drawn();
     }
 
     fn ms(json: &str, key: &str) -> f64 {
@@ -447,6 +452,7 @@ mod tests {
         let out = temp_path("history-ok");
         let exits = Exits::default();
         let window = open_real_window(&folder, cx);
+        let main = window.root(cx).unwrap();
         cx.update(|cx| history_with(run_on(&folder, FILE, &out), window, cx, exits.exit()));
         run_frames(cx, window, Duration::from_secs(60), "the result", |_| {
             out.exists()
@@ -493,14 +499,12 @@ mod tests {
         assert!(!json.contains("gitmedussa-bench-history"), "{json}");
         // The window is left as the memory figure wants it: the history open, on the File side,
         // the blame on and complete.
-        let (history, file_view) = window
-            .update(cx, |main, _, _| {
-                (
-                    main.history_view().unwrap(),
-                    main.history_file_view().unwrap(),
-                )
-            })
-            .unwrap();
+        let (history, file_view) = main.read_with(cx, |main, _| {
+            (
+                main.history_view().unwrap(),
+                main.history_file_view().unwrap(),
+            )
+        });
         assert_eq!(
             history.read_with(cx, |h, _| h.view_kind()),
             crate::history::ViewKind::File
@@ -589,7 +593,7 @@ mod tests {
             cx.update(|app| window.read(app).is_ok_and(|main| main.has_history()))
         });
         cx.advance_clock(HISTORY_TIMEOUT + Duration::from_secs(1));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");
         assert!(field(&json, "error").contains("60 s"), "{json}");

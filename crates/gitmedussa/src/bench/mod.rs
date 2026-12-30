@@ -347,6 +347,7 @@ pub fn when_first_frame_presented(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::visual::RunDrawn as _;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -572,13 +573,13 @@ mod tests {
         let out = test_support::temp_path("watchdog");
         let exits = watched(&out, false, cx);
         cx.advance_clock(Duration::from_millis(29_999));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert!(
             exits.borrow().is_empty() && !out.exists(),
             "not before the time is up"
         );
         cx.advance_clock(Duration::from_millis(2));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_eq!(*exits.borrow(), vec![EXIT_NO_FRAME]);
         let json = std::fs::read_to_string(&out).unwrap();
         assert_eq!(test_support::field(&json, "status"), "\"timeout\"");
@@ -591,7 +592,7 @@ mod tests {
         let out = test_support::temp_path("watchdog-quiet");
         let exits = watched(&out, true, cx);
         cx.advance_clock(Duration::from_secs(60));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert!(exits.borrow().is_empty() && !out.exists());
     }
 }
@@ -599,6 +600,7 @@ mod tests {
 /// Helpers for the tests of the scenarios.
 #[cfg(test)]
 pub(crate) mod test_support {
+    use crate::visual::RunDrawn as _;
     use crate::{open_main_window_with_loader, MainView, Session, StartState};
     use futures::channel::mpsc::UnboundedSender;
     use gitmedussa_core::{
@@ -839,12 +841,12 @@ pub(crate) mod test_support {
     ) {
         let started = std::time::Instant::now();
         while !done() {
-            cx.run_until_parked();
+            cx.run_drawn();
             cx.advance_clock(std::time::Duration::from_millis(2));
             assert!(started.elapsed() < limit, "timed out waiting for {what}");
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        cx.run_until_parked();
+        cx.run_drawn();
     }
 
     /// A result path no other test uses.

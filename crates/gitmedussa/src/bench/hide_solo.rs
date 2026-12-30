@@ -321,6 +321,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::*;
     use crate::bench::{Run, EXIT_LOAD_FAILED};
+    use crate::visual::RunDrawn as _;
     use gitmedussa_core::{
         CommitBatch, CommitBatchBuilder, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
     };
@@ -426,15 +427,16 @@ mod tests {
     ) {
         for _ in 0..6000 {
             cx.advance_clock(Duration::from_millis(2));
-            cx.run_until_parked();
-            VisualTestContext::from_window(window.into(), cx).update(|window, app| {
-                window.draw(app);
-            });
+            cx.run_drawn();
+            // The end of a run quits the application, and its window with it.
             if done() {
                 break;
             }
+            VisualTestContext::from_window(window.into(), cx).update(|window, app| {
+                window.draw(app);
+            });
         }
-        cx.run_until_parked();
+        cx.run_drawn();
     }
 
     fn list(json: &str, key: &str) -> Vec<f64> {
@@ -453,20 +455,21 @@ mod tests {
         cx: &mut TestAppContext,
         events: Vec<LoadEvent<CommitBatch>>,
         name: &str,
-    ) -> (String, Exits, WindowHandle<crate::MainView>) {
+    ) -> (String, Exits, gpui::Entity<crate::MainView>) {
         let out = temp_path(name);
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, events);
+        let main = window.root(cx).unwrap();
         cx.update(|cx| hide_solo_with(run_on(&out), window, cx, exits.exit(), &TEST_PLAN));
         run_frames(cx, window, || out.exists());
-        (read(&out), exits, window)
+        (read(&out), exits, main)
     }
 
     #[gpui::test]
     fn the_branch_whose_hide_removes_the_most_rows_is_hidden_soloed_and_shown_again_and_timed(
         cx: &mut TestAppContext,
     ) {
-        let (json, exits, window) = run_to_result(cx, forked(false), "hide-ok");
+        let (json, exits, main) = run_to_result(cx, forked(false), "hide-ok");
         assert!(exits.codes().is_empty(), "{:?}", exits.codes());
         assert_eq!(field(&json, "scenario"), "\"hide-solo\"");
         assert_eq!(field(&json, "status"), "\"ok\"");
@@ -499,9 +502,7 @@ mod tests {
         assert!(field(&json, "hide_idle_started_ms").parse::<f64>().unwrap() > 0.0);
         assert_eq!(field(&json, "idle_seconds"), "1");
         // The window is left with every branch shown.
-        let graph = window
-            .update(cx, |main, _, _| main.graph().unwrap())
-            .unwrap();
+        let graph = main.read_with(cx, |main, _| main.graph().unwrap());
         assert_eq!(graph.read_with(cx, |g, _| g.hidden_count()), 0);
         assert_eq!(graph.read_with(cx, |g, _| g.row_count()), 26);
     }
@@ -523,7 +524,7 @@ mod tests {
         });
         assert!(!out.exists());
         cx.advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert!(!out.exists(), "the deadline ended the idle stretch");
         assert!(exits.codes().is_empty(), "{:?}", exits.codes());
         cx.advance_clock(Duration::from_secs(60));
@@ -546,7 +547,7 @@ mod tests {
         run_frames(cx, window, || out.exists());
         assert!(!out.exists());
         cx.advance_clock(HIDE_TIMEOUT + Duration::from_secs(1));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"timeout\"");
         assert!(field(&json, "error").contains("90 s"), "{json}");

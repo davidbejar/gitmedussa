@@ -106,6 +106,8 @@ fn open_and_arm(cx: &mut TestAppContext) -> Armed {
             window_free.set(window.update(cx, |_, _, _| ()).is_ok());
         });
     });
+    assert_eq!(runs.get(), 0, "it waits for the frame");
+    assert!(cx.run_frame(), "arming asks for a frame");
     Armed {
         window,
         runs,
@@ -113,9 +115,9 @@ fn open_and_arm(cx: &mut TestAppContext) -> Armed {
     }
 }
 
-// GPUI's test platform draws a dirty window at the end of every update and never presents, so these
-// tests prove the order (armed after the open, run once, after the draw has finished) and not
-// the presentation. That the platform really presented the frame can only be seen on a real screen.
+// These tests deliver the frames themselves (`run_frame`), and nothing reaches a screen: they prove
+// the order (armed after the open, run once, after the draw has finished) and not the
+// presentation. That the platform really presented the frame can only be seen on a real screen.
 
 #[gpui::test]
 fn arming_the_callback_makes_the_window_draw_again(cx: &mut TestAppContext) {
@@ -157,5 +159,6 @@ fn two_frame_callbacks_both_run_once(cx: &mut TestAppContext) {
             gitmedussa::on_first_frame_presented(window, cx, move |_| runs.set(runs.get() + 1));
         }
     });
+    assert!(cx.run_frame(), "arming asks for a frame");
     assert_eq!(runs.get(), 2);
 }

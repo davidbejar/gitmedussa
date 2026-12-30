@@ -1788,7 +1788,9 @@ pub(crate) fn when_opened(
 /// the window draw once more, so the next frame renders the view and `render` can ask GPUI to run
 /// the callback at the end of that frame. GPUI's frame callback draws and presents inside one
 /// update, and effects deferred during it run when that update ends, after `present()` returned
-/// (on macOS: the Metal command buffer is committed, the frame is not yet on the glass).
+/// (on macOS: the Metal command buffer is committed, the frame is not yet on the glass; when no
+/// drawable was free within 2 ms, GPUI presents that frame at a later tick of the display, and the
+/// callback has run before it).
 pub fn on_first_frame_presented(
     window: WindowHandle<MainView>,
     cx: &mut App,

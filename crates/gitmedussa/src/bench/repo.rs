@@ -576,6 +576,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::*;
     use crate::bench::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+    use crate::visual::RunDrawn as _;
     use crate::{open_main_window_with_loader, Session, StartState};
     use gitmedussa_core::{Error, LoadEvent};
     use gpui::TestAppContext;
@@ -611,7 +612,7 @@ mod tests {
 
     fn advance(cx: &mut TestAppContext, ms: u64) {
         cx.advance_clock(Duration::from_millis(ms));
-        cx.run_until_parked();
+        cx.run_drawn();
     }
 
     // ---- first-rows ------------------------------------------------------------------------
@@ -622,7 +623,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(2_000));
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = read(&out);
         assert!(exits.codes().is_empty());
         assert_eq!(field(&json, "scenario"), "\"first-rows\"");
@@ -658,13 +659,13 @@ mod tests {
         let exits = Exits::default();
         let (window, tx) = open_repo_window(cx, load_events(0, 100, 100, 500, false));
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert!(
             !out.exists(),
             "the rows are drawn, the load is not finished"
         );
         send_all(&tx, load_events(100, 500, 100, 500, true));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = read(&out);
         assert_eq!(field(&json, "status"), "\"ok\"");
         assert_eq!(field(&json, "commits"), "500");
@@ -697,7 +698,7 @@ mod tests {
         }));
         let (window, _tx) = open_repo_window(cx, events);
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = read(&out);
         assert_failed(&json, "load-failed");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
@@ -714,10 +715,10 @@ mod tests {
         let exits = Exits::default();
         let (window, tx) = open_repo_window(cx, load_events(0, 100, 100, 500, false));
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert!(!out.exists());
         drop(tx);
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_failed(&read(&out), "load-failed");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
     }
@@ -728,7 +729,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, load_events(0, 0, 1, 0, true));
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_failed(&read(&out), "load-failed");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
     }
@@ -739,7 +740,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, load_events(0, 100, 100, 500, false));
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         advance(cx, 40_000);
         assert!(exits.codes().is_empty() && !out.exists(), "not yet");
         advance(cx, 10_000);
@@ -763,7 +764,7 @@ mod tests {
             )
         });
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_failed(&read(&out), "repository-not-open");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
     }
@@ -778,7 +779,7 @@ mod tests {
             ..repo_run("first-rows", None, &out)
         };
         cx.update(|cx| first_rows(run, window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_failed(&read(&out), "repository-not-open");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
     }
@@ -794,7 +795,7 @@ mod tests {
         });
         let (window, _tx) = open_repo_window(cx, events);
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_failed(&read(&out), "load-failed");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
     }
@@ -805,7 +806,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(300));
         cx.update(|cx| idle(repo_run("idle", Some(30), &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         advance(cx, 10_000);
         window
             .update(cx, |main, _, cx| {
@@ -872,7 +873,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(100));
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         assert_eq!(field(&read(&out), "window_problem"), "null");
     }
 
@@ -884,14 +885,14 @@ mod tests {
         let exits = Exits::default();
         let (window, tx) = open_repo_window(cx, load_events(0, 20, 20, 50, false));
         cx.update(|cx| idle(repo_run("idle", Some(30), &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         advance(cx, 31_000);
         assert!(
             !out.exists(),
             "the load is not finished: the idle time has not begun"
         );
         send_all(&tx, load_events(20, 50, 30, 50, true));
-        cx.run_until_parked();
+        cx.run_drawn();
         advance(cx, 29_900);
         assert!(!out.exists(), "still idle");
         advance(cx, 200);
@@ -921,10 +922,9 @@ mod tests {
         let mut highest = 0.0f32;
         for _ in 0..count {
             cx.advance_clock(Duration::from_millis(ms));
-            window
-                .update(cx, |_, window, cx| window.run_next_frame_callbacks(cx))
-                .unwrap();
-            cx.run_until_parked();
+            // The end of a run quits the application: from then on there is no window to drive.
+            let _ = window.update(cx, |_, window, cx| window.run_next_frame_callbacks(cx));
+            cx.run_drawn();
             highest = highest.max(graph.read_with(cx, |graph, _| graph.scroll_top()));
         }
         highest
@@ -936,7 +936,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(5_000));
         cx.update(|cx| scroll(repo_run("scroll", Some(3), &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         let highest = frames(cx, window, 300, 8);
         assert!(!out.exists(), "2.4 s of 3 s");
         let highest = highest.max(frames(cx, window, 100, 8));
@@ -976,7 +976,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(5_000));
         cx.update(|cx| scroll(repo_run("scroll", Some(30), &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         let highest = frames(cx, window, 960, 33);
         assert!(
             highest > 20_000.0,
@@ -991,7 +991,7 @@ mod tests {
         let exits = Exits::default();
         let (window, _tx) = open_repo_window(cx, whole_load(500));
         cx.update(|cx| scroll(repo_run("scroll", Some(10), &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         advance(cx, 39_000);
         assert!(
             exits.codes().is_empty() && !out.exists(),
@@ -1008,11 +1008,11 @@ mod tests {
         let exits = Exits::default();
         let (window, tx) = open_repo_window(cx, load_events(0, 100, 100, 500, false));
         cx.update(|cx| scroll(repo_run("scroll", Some(2), &out), window, cx, exits.exit()));
-        cx.run_until_parked();
+        cx.run_drawn();
         let highest = frames(cx, window, 400, 8);
         assert_eq!(highest, 0.0, "nothing scrolls while the load runs");
         send_all(&tx, load_events(100, 500, 100, 500, true));
-        cx.run_until_parked();
+        cx.run_drawn();
         let highest = frames(cx, window, 300, 8);
         assert!(highest > 0.0);
         assert_eq!(field(&read(&out), "commits"), "500");

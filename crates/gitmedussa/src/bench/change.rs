@@ -266,6 +266,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::*;
     use crate::bench::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+    use crate::visual::RunDrawn as _;
     use gpui::TestAppContext;
     use std::time::Instant;
 
@@ -350,7 +351,7 @@ mod tests {
         let helper = driver(sync.clone(), folder.clone(), publish);
         cx.update(|cx| change(run_on(&folder, &out), window, cx, exits.exit(), plan));
         pump(cx, window, &out);
-        cx.run_until_parked();
+        cx.run_drawn();
         assert!(out.exists(), "the scenario did not finish");
         // Let the stand-in stop, then read what it did.
         std::fs::write(sync.join("done"), "").ok();
@@ -376,7 +377,7 @@ mod tests {
     /// Lets the window draw and its threads work until the result is written (or about 20 s).
     fn pump(cx: &mut TestAppContext, window: WindowHandle<MainView>, out: &Path) {
         for _ in 0..10_000 {
-            cx.run_until_parked();
+            cx.run_drawn();
             window.update(cx, |_, window, _| window.refresh()).unwrap();
             cx.advance_clock(Duration::from_millis(1));
             if out.exists() {

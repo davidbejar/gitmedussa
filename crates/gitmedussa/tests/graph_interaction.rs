@@ -630,8 +630,8 @@ fn the_first_rows_hook_waits_for_the_first_commit_row(cx: &mut TestAppContext) {
     assert_eq!(fired.get(), 1);
 }
 
-// GPUI's test platform draws a dirty window at the end of every update and never presents (the
-// same limit as the tests of `on_first_frame_presented`): these tests prove the order, that arming
+// These tests deliver the frame themselves and nothing reaches a screen (the same limit as the
+// tests of `on_first_frame_presented`): they prove the order, that arming
 // after the window's open has run makes the window draw again and runs the callback once, after
 // that draw has finished. That the frame was really presented can only be seen on a real screen.
 #[gpui::test]
@@ -663,6 +663,7 @@ fn arming_right_after_the_open_runs_the_hook_once_after_the_next_draw(cx: &mut T
             })
         });
     });
+    assert!(cx.run_frame(), "arming asks for a frame");
     assert_eq!(
         runs.get(),
         1,
@@ -720,6 +721,7 @@ fn arming_from_the_wiring_inside_the_open_runs_the_hook_once_after_the_next_draw
             cx,
         )
     });
+    assert!(cx.run_frame(), "the wiring asked for a frame");
     assert_eq!(
         runs.get(),
         1,

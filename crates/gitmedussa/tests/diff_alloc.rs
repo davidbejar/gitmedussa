@@ -25,7 +25,9 @@ thread_local! {
 struct Counting;
 
 fn bump() {
-    COUNT.with(|count| count.set(count.get() + 1));
+    if !visual::checking_for_dirty_windows() {
+        COUNT.with(|count| count.set(count.get() + 1));
+    }
 }
 
 // SAFETY: every call is passed straight to the system allocator; only a counter is touched.
@@ -59,23 +61,6 @@ fn allocations(f: impl FnOnce()) -> u64 {
 fn redraw(view: &Entity<gitmedussa::DiffView>, cx: &mut VisualTestContext) {
     view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
-}
-
-/// The allocations of the draw alone, without those of the test context around it (which grow with
-/// the number of windows of the test).
-fn allocations_of_a_redraw(
-    view: &Entity<gitmedussa::DiffView>,
-    cx: &mut VisualTestContext,
-) -> u64 {
-    let cx: &mut gpui::VisualTestContext = cx;
-    view.update(cx, |_, cx| cx.notify());
-    let counted = cx.update(|window, app| {
-        allocations(|| {
-            window.draw(app);
-        })
-    });
-    cx.run_until_parked();
-    counted
 }
 
 /// A diff with a changed line every other line: every visible row is a changed one.
@@ -126,10 +111,10 @@ fn marks_on_a_frame_that_hits_the_caches_cost_no_allocation_in_unified_and_split
         };
         assert!(marks > 20, "{mode:?}: the visible rows have marks");
         warm(&view, cx);
-        let with_marks = allocations_of_a_redraw(&view, cx);
+        let with_marks = allocations(|| redraw(&view, cx));
         view.update(cx, |v, cx| v.set_word_diff(false, cx));
         warm(&view, cx);
-        let without = allocations_of_a_redraw(&view, cx);
+        let without = allocations(|| redraw(&view, cx));
         eprintln!("ALLOC {mode:?}: {with_marks} with marks, {without} without ({marks} marks)");
         assert_eq!(
             with_marks, without,
@@ -167,7 +152,7 @@ fn a_frame_of_the_inline_layout_does_not_allocate_for_each_merged_row(cx: &mut T
         let (view, cx) = open_with(cx, inline, document(&old, &new, whole_file()));
         view.update(cx, |v, _| v.record_painted(false));
         warm(&view, cx);
-        counts.push(allocations_of_a_redraw(&view, cx));
+        counts.push(allocations(|| redraw(&view, cx)));
     }
     eprintln!("ALLOC inline by density: {counts:?}");
     assert!(

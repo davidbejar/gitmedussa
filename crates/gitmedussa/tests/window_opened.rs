@@ -89,8 +89,8 @@ fn a_frame_callback_armed_by_the_wiring_runs_once_after_that_frame_is_drawn(
             cx,
         )
     });
-    // The test platform draws a dirty window when an update's effects are flushed, so the frame
-    // the wiring asked for is drawn inside the open's task.
+    assert_eq!(runs.get(), 0, "it waits for the frame");
+    assert!(cx.run_frame(), "the wiring asked for a frame");
     assert_eq!(runs.get(), 1, "the callback ran after the next draw");
     assert!(window_free.get(), "after that draw had finished");
     cx.run_until_parked();

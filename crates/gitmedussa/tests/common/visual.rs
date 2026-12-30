@@ -14,8 +14,19 @@ use gpui::{
     Action, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, InputEvent, Modifiers,
     MouseButton, Pixels, Point, Render, TestAppContext, Window, WindowContext,
 };
+use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
+
+thread_local! {
+    static CHECKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether this thread is asking GPUI which windows are dirty. That allocates and is not the
+/// product's work: the tests that count allocations leave it out.
+pub fn checking_for_dirty_windows() -> bool {
+    CHECKING.with(Cell::get)
+}
 
 pub struct VisualTestContext(gpui::VisualTestContext);
 
@@ -55,50 +66,28 @@ impl VisualTestContext {
             })
             .detach();
         });
-        cx.draw_dirty_windows();
+        draw_dirty_windows(&mut cx.0.cx);
         cx
-    }
-
-    /// Draws the windows that need it, until none does. Says whether it drew any.
-    fn draw_dirty_windows(&mut self) -> bool {
-        let mut drew = false;
-        loop {
-            let dirty = self.0.cx.read(dirty_windows);
-            if dirty.is_empty() {
-                return drew;
-            }
-            drew = true;
-            for window in dirty {
-                // An error is a window that the draw of another one closed.
-                let _ = self.0.cx.update_window(window, |_, window, app| {
-                    window.draw(app);
-                });
-            }
-        }
     }
 
     pub fn update<R>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> R) -> R {
         let result = self.0.update(f);
-        self.draw_dirty_windows();
+        draw_dirty_windows(&mut self.0.cx);
         result
     }
 
     pub fn run_until_parked(&mut self) {
-        self.0.run_until_parked();
-        // A draw can start tasks, and they can ask for another draw.
-        while self.draw_dirty_windows() {
-            self.0.run_until_parked();
-        }
+        self.0.cx.run_drawn();
     }
 
     pub fn advance_clock(&mut self, by: Duration) {
         self.0.advance_clock(by);
-        self.draw_dirty_windows();
+        draw_dirty_windows(&mut self.0.cx);
     }
 
     pub fn tick(&mut self) -> bool {
         let ran = self.0.tick();
-        self.draw_dirty_windows();
+        draw_dirty_windows(&mut self.0.cx);
         ran
     }
 
@@ -168,7 +157,7 @@ impl VisualTestContext {
     #[track_caller]
     pub fn simulate_resize(&mut self, size: gpui::Size<Pixels>) {
         self.0.simulate_resize(size);
-        self.draw_dirty_windows();
+        draw_dirty_windows(&mut self.0.cx);
     }
 
     pub fn deactivate_window(&mut self) {
@@ -178,6 +167,42 @@ impl VisualTestContext {
 
     pub fn debug_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
         self.0.debug_bounds(selector)
+    }
+}
+
+/// Draws the windows that need it, until none does. Says whether it drew any.
+fn draw_dirty_windows(cx: &mut TestAppContext) -> bool {
+    let mut drew = false;
+    loop {
+        CHECKING.with(|checking| checking.set(true));
+        let dirty = cx.read(dirty_windows);
+        CHECKING.with(|checking| checking.set(false));
+        if dirty.is_empty() {
+            return drew;
+        }
+        drew = true;
+        for window in dirty {
+            // An error is a window that the draw of another one closed.
+            let _ = cx.update_window(window, |_, window, app| {
+                window.draw(app);
+            });
+        }
+    }
+}
+
+pub trait RunDrawn {
+    /// `run_until_parked` with this file's rule, for a test that holds the application's context
+    /// and not a window's.
+    fn run_drawn(&mut self);
+}
+
+impl RunDrawn for TestAppContext {
+    fn run_drawn(&mut self) {
+        self.run_until_parked();
+        // A draw can start tasks, and they can ask for another draw.
+        while draw_dirty_windows(self) {
+            self.run_until_parked();
+        }
     }
 }
 
@@ -205,7 +230,7 @@ impl AppContext for VisualTestContext {
 
     fn update_app<R>(&mut self, update: impl FnOnce(&mut App) -> R) -> R {
         let result = self.0.update_app(update);
-        self.draw_dirty_windows();
+        draw_dirty_windows(&mut self.0.cx);
         result
     }
 }
@@ -227,7 +252,7 @@ impl WindowContext for VisualTestContext {
         update: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> R,
     ) -> R {
         let result = self.0.update_window_entity(view, update);
-        self.draw_dirty_windows();
+        draw_dirty_windows(&mut self.0.cx);
         result
     }
 }
