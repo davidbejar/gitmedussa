@@ -126,7 +126,7 @@ Every feature, shortcut and limit is in the
 
 gitMedussa is built in four milestones. The first is this read-only viewer. A few more read-only
 features come first, from version 0.6.0; it becomes version 1.0.0 once its code review and
-documentation are finished. The current version is 0.6.1.
+documentation are finished. The current version is 0.6.2.
 
 - **Milestone 2:** stage, commit, create and switch branches, fetch, pull and push.
 - **Milestones 3 and 4:** merge, rebase, cherry-pick, reset, stash and tags from right-click menus
@@ -159,9 +159,11 @@ had less use by hand there than on the Mac, and its speed has been measured only
 ## Speed and memory
 
 Speed and low memory come first in this project, ahead of every feature. Each release is measured
-once on a generated repository of 100,000 commits and about 400 branches. For 0.6.1, on a MacBook
+once on a generated repository of 100,000 commits and about 400 branches. For 0.6.2, on a MacBook
 Pro with an M1 Pro chip: the first rows in a median of 197 ms over ten launches after two warm-up
-launches, and at most 80.1 MB of memory at rest, about 106 MB after five minutes of scrolling. That is one run on one Mac.
+launches, and at most 94.0 MB of memory at rest, about 103 MB after five minutes of scrolling. The
+memory at rest is 17 % higher than in 0.6.1 (80.1 MB), because the window now usually keeps a third
+drawing buffer. That is one run on one Mac.
 [Performance](https://davidbejar.github.io/gitmedussa/performance/overview/) has the method, the
 limits, every result and the cases that use more memory.
 
