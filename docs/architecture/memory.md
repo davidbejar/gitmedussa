@@ -8,9 +8,9 @@ Every result over time is in the [Performance](../performance/overview.md) part.
 
 The project measures the **physical footprint**, as macOS's `/usr/bin/footprint` reports it: the
 memory that counts against the process, including GPU surfaces the window owns. It is not the
-resident size that `ps` shows; that is recorded too, but not gated. All figures here are from the
-official 0.5.1 benchmark run on the reference machine, with the 100,000-commit synthetic
-repository, in megabytes of 1,000,000 bytes. There are no Windows figures.
+resident size that `ps` shows; that is recorded too, but not gated. Unless a figure names
+another version, all figures here are from the official 0.5.1 benchmark run on the reference
+machine, with the 100,000-commit synthetic repository, in megabytes of 1,000,000 bytes. There are no Windows figures.
 
 Two words matter for reading the figures. A **drawable** is one of the GPU surfaces a macOS window
 draws into and shows; a GPUI window holds two or three. Their memory is of the kind macOS calls
@@ -31,13 +31,21 @@ draws into and shows; a GPUI window holds two or three. Their memory is of the k
 
 Read these with four cautions:
 
-- **The window's own buffers are a large, variable share.** A launch sometimes ends up with three
-  drawables, and any scrolling takes it to three, where it stays. So two runs can differ by one
-  drawable with no change in the program. The idle-repository runs above were all at two
-  drawables. Earlier official runs measured the same idle case at about 95 MB when the window held
-  a third, and the scroll run's 107 MB is at that higher level. The cause is in GPUI (it sets
-  `setMaximumDrawableCount(3)`), as the [research note on the third drawable](../research/gpui-third-drawable.md)
-  explains, and the question was raised upstream as Zed discussion 68093.
+- **The window's own buffers are a large share, and it has changed since.** On the GPUI of 0.5.1 a
+  launch sometimes ended up with three drawables, and any scrolling took it to three, where it stayed.
+  So two runs could differ by one drawable with no change in the program. The idle-repository runs
+  above were all at two; earlier official runs measured the same case at about 95 MB with a third, and
+  the scroll run's 107 MB is at that higher level.
+  With the GPUI of round 0.6.2, a window with a repository open **usually holds three drawables,
+  without any scrolling**: in all 12 idle readings of that round's benchmark with a repository loaded.
+  An empty window usually holds two. Idle with the 100,000-commit repository then reads 93.9 MB
+  (max 94.0), against 79.8 MB (max 80.1) in 0.6.1: one more drawable (16.6 MB), and about 2.7 MB less
+  of everything else (worst runs compared). No window was seen to go back to two by itself.
+  GPUI allows three (`setMaximumDrawableCount(3)`) and nothing in it gives the third's memory back;
+  which change made it usual is not established. See the
+  [research note on the third drawable](../research/gpui-third-drawable.md) and
+  [Round 0.6.2](../project/iterations/round-0-6-2.md). The question was raised upstream as Zed
+  discussion 68093.
 - **The three-tab case is a worst case**: three distinct, fully loaded 100,000-commit histories,
   not what three ordinary repositories cost.
 - **The scroll gate rests on one run.** The benchmark makes one five-minute scroll per official
@@ -46,7 +54,7 @@ Read these with four cautions:
   is loaded, what the allocator kept), so subtracting one from another does not give the cost of a
   component.
 
-How the third drawable is handled, and that nothing is built for it yet, is in [ADR-0099](../decisions/adr/0099-postpone-the-third-window-drawable.md) (status: open, to be measured only, in round 0.6.2).
+How the third drawable is handled, and that nothing is built for it yet, is in [ADR-0099](../decisions/adr/0099-postpone-the-third-window-drawable.md) (status: open; measured in round 0.6.2, and whether to limit it is for the maintainer).
 
 ## What is known about where it goes
 
