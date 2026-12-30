@@ -6,6 +6,9 @@
 //! application's public API, as a person's click or key would: no `src/` item was made public
 //! for it. Nothing here is part of the released application.
 //!
+//! Beside the commands it has the two other parts of the example that hold logic: the reading of
+//! its arguments (`parse_args`) and what the window of `--size` asks for (`ask_size`).
+//!
 //! A command is one line: a word and its arguments, separated by spaces. The example reads one
 //! command per line from its standard input and answers with one line, `OK ...` or `ERR ...`.
 //!
@@ -38,8 +41,9 @@ use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selecti
 use gitmedussa_core::{ObjectId, RefKind};
 use gpui::AppContext as _;
 use gpui::{
-    point, px, App, AsyncApp, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PlatformInput, TextRun, WindowHandle,
+    point, px, App, AsyncApp, Bounds, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, TextRun, WindowBounds, WindowHandle,
+    WindowOptions,
 };
 use std::time::Duration;
 
@@ -130,6 +134,18 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
         }
     }
     Ok(out)
+}
+
+/// Asks for the window of `--size`: the size of `centred` (the content's, centred on the display)
+/// at a whole-point origin, so that no fractional position changes the layout, and not to be
+/// resized. The caller then makes room for the system's frame (`gitmedussa::make_room`).
+pub fn ask_size(options: &mut WindowOptions, centred: Bounds<Pixels>) {
+    let origin = point(
+        px(f32::from(centred.origin.x).round()),
+        px(f32::from(centred.origin.y).round()),
+    );
+    options.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin, centred.size)));
+    options.is_resizable = false;
 }
 
 /// What a line of standard input asks for.

@@ -20,8 +20,10 @@
 //! this: `main` (the program entry, the settings guard, the window size and placement, the choice
 //! of the start state), the standard-input reader thread, and `drive` (the wait for the first load
 //! and the loop that prints `READY` and the answers). Everything with logic is in `scenes.rs` and
-//! tested in `tests/screenshot_scenes.rs`: the argument parser (`parse_args`), the sorting of a
-//! line (`classify`) and every command (`parse`, `apply`).
+//! tested in `tests/screenshot_scenes.rs`: the argument parser (`parse_args`), what the window of
+//! `--size` asks for (`ask_size`), the sorting of a line (`classify`) and every command (`parse`,
+//! `apply`). Of the window, `main` keeps the centring of that size on the display and the call
+//! that makes room for the system's frame (`gitmedussa::make_room`).
 
 mod scenes;
 
@@ -29,16 +31,14 @@ use futures::channel::mpsc;
 use futures::StreamExt;
 use gitmedussa::{
     bind_diff_keys, bind_file_view_keys, bind_filter_keys, bind_graph_keys, bind_history_keys,
-    bind_main_keys, install_app_menus, open_main_window_with_options, real_loader, real_watch,
-    MainView, Remembered, Session, StartState,
+    bind_main_keys, install_app_menus, make_room, open_main_window_with_options, real_loader,
+    real_watch, MainView, Remembered, Session, StartState,
 };
 use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
-use gpui::{point, px, size, App, Bounds, QuitMode, WindowBounds, WindowHandle};
-use std::cell::Cell;
+use gpui::{px, size, App, Bounds, QuitMode, WindowHandle};
 use std::io::BufRead;
 use std::process::ExitCode;
-use std::rc::Rc;
 use std::time::Duration;
 
 fn main() -> ExitCode {
@@ -97,11 +97,8 @@ fn main() -> ExitCode {
             bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
-            // GPUI takes the bounds given as the window's frame, native title bar included, and
-            // the application's sizes are those of the content. The window is therefore given its
-            // content size once it is open, or the pictures would be a title bar short.
-            let content = Rc::new(Cell::new(None));
-            let asked = Rc::clone(&content);
+            // The window is opened as the application opens it: room for the system's frame is
+            // made before it exists, so its content has the size asked for from the first draw.
             let open = open_main_window_with_options(
                 start,
                 first_load,
@@ -109,25 +106,12 @@ fn main() -> ExitCode {
                 move |options, cx| {
                     if let Some((width, height)) = window_size {
                         let wanted = size(px(width), px(height));
-                        let centred = Bounds::centered(None, wanted, cx);
-                        // Whole points, so that no fractional position changes the layout.
-                        let origin = point(
-                            px(f32::from(centred.origin.x).round()),
-                            px(f32::from(centred.origin.y).round()),
-                        );
-                        options.window_bounds =
-                            Some(WindowBounds::Windowed(Bounds::new(origin, wanted)));
-                        options.is_resizable = false;
+                        scenes::ask_size(options, Bounds::centered(None, wanted, cx));
                     }
-                    if let Some(WindowBounds::Windowed(bounds)) = &options.window_bounds {
-                        content.set(Some(bounds.size));
-                    }
+                    make_room(options);
                 },
                 move |window, cx| {
                     let _ = window.update(cx, |main, window, cx| {
-                        if let Some(size) = asked.get() {
-                            window.resize(size);
-                        }
                         main.attach_settings(store, window, cx)
                     });
                     cx.activate(true);

@@ -128,6 +128,8 @@ pub use shell::uncommitted::{
     Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
     UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
 };
+// For the documentation's picture rig, which opens its window the way `run` does.
+pub use window_frame::make_room;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
