@@ -6,6 +6,9 @@
 //! application's public API, as a person's click or key would: no `src/` item was made public
 //! for it. Nothing here is part of the released application.
 //!
+//! Beside the commands it has the two other parts of the example that hold logic: the reading of
+//! its arguments (`parse_args`) and what the window of `--size` asks for (`ask_size`).
+//!
 //! A command is one line: a word and its arguments, separated by spaces. The example reads one
 //! command per line from its standard input and answers with one line, `OK ...` or `ERR ...`.
 //!

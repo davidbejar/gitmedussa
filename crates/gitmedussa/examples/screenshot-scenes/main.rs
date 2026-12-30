@@ -20,8 +20,10 @@
 //! this: `main` (the program entry, the settings guard, the window size and placement, the choice
 //! of the start state), the standard-input reader thread, and `drive` (the wait for the first load
 //! and the loop that prints `READY` and the answers). Everything with logic is in `scenes.rs` and
-//! tested in `tests/screenshot_scenes.rs`: the argument parser (`parse_args`), the sorting of a
-//! line (`classify`) and every command (`parse`, `apply`).
+//! tested in `tests/screenshot_scenes.rs`: the argument parser (`parse_args`), what the window of
+//! `--size` asks for (`ask_size`), the sorting of a line (`classify`) and every command (`parse`,
+//! `apply`). Of the window, `main` keeps the centring of that size on the display and the call
+//! that makes room for the system's frame (`gitmedussa::make_room`).
 
 mod scenes;
 

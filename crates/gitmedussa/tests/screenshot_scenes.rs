@@ -1,7 +1,9 @@
 //! The commands of the documentation's picture rig (`examples/screenshot-scenes`), run against a
 //! real repository in the window on GPUI's test platform: what each command does to the window,
-//! and that a wrong command is an error and not a panic. The example's own entry point (its
-//! window size, its reader of standard input) is not covered here: it is program entry.
+//! and that a wrong command is an error and not a panic. Also what the window of `--size` asks
+//! for (`ask_size`) and that the product's `make_room` takes it. The example's own entry point
+//! (the centring of that window on the display, its reader of standard input) is not covered
+//! here: it is program entry.
 //!
 //! Debug builds only. The tests find the drawn rows by `debug_selector`, which GPUI records only
 //! when `debug_assertions` is on (gpui-rules X4); in a release build `debug_bounds` is `None`, so

@@ -125,7 +125,7 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 **Not looked at.** No Windows picture of the application is published. The four captures in `docs/design/screenshots` (version 0.5.0) are on no page and were not retaken; the mockups under `docs/design` are not captures of the application.
 
-**The rig was broken by the pin move.** The new GPUI takes the bounds asked for as the window's frame, title bar included. The product allows for that (`window_frame`), the screenshot example did not, and its pictures came out 64 pixels short. The fix at first resized the window to the content size once it was open. Since the maintainer's decision below, the example opens its window the way the product does: it makes room for the system's frame (`make_room` in `window_frame`) before the window exists, and resizes nothing (window size, under the standing test-first exception). The product itself is as it was: on the same Mac the application built from `v0.6.1` and the one built from this branch both open a window of 1280 by 832 points, which is a content of 1280 by 800 (read from the window's size alone, with a settings folder of its own).
+**The rig was broken by the pin move.** The new GPUI takes the bounds asked for as the window's frame, title bar included. The product allows for that (`window_frame`), the screenshot example did not, and its pictures came out 64 pixels short. The fix at first resized the window to the content size once it was open. Since the maintainer's decision below, the example opens its window the way the product does: it makes room for the system's frame (`make_room` in `window_frame`) before the window exists, and resizes nothing. What it asks for with `--size` (`ask_size`: whole-point origin, not resizable) is tested; the configure closure in the example's `main`, which centres the size (`Bounds::centered(..)`) and makes the room (`make_room(options)`), is written without a test under the standing test-first exception (window size and placement). The product itself is as it was: on the same Mac the application built from `v0.6.1` and the one built from this branch both open a window of 1280 by 832 points, which is a content of 1280 by 800 (read from the window's size alone, with a settings folder of its own).
 
 **Decided by the maintainer on 2026-12-30.** Four questions were put to them: the new position of the **Parent** label; the slightly narrower text (runs move by up to 1 point, up to 3 points in the diff toolbar, and a cut title can show one letter more); how the screenshot rig opens its window; and whether the three animations needed retaking. Their words: "1, new parent label accepted for now, until I see it in manual test I assume is not deal breaker. 2. same for slightly narrower text. 3. screenshots open its window the way the product does. 4. no need retaking animations due to subtle changes only".
 
@@ -137,7 +137,6 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 **Still to come.**
 
 - The maintainer looks at the label and the text in a manual test; both acceptances stand until then.
-- Done: the rig no longer resizes its window after opening it; it sizes the frame before, as the product does (`make_room` in `window_frame`).
 
 ## Open questions
 
