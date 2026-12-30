@@ -32,12 +32,14 @@ flowchart LR
     nucleo["nucleo-matcher 0.3.1"]
     winsys["windows-sys 0.61.2 (Windows only)"]
     rwh["raw-window-handle 0.6 (Windows only)"]
+    objc["objc2-app-kit and objc2-foundation 0.3.2 (macOS only)"]
     embed["embed-resource 3 (build, Windows resources)"]
     app --> core
     app --> gpui
     app --> futures
     app --> winsys
     app --> rwh
+    app --> objc
     core --> imara
     core --> md5
     core --> nucleo
@@ -98,8 +100,9 @@ file arrives through GPUI.
 | `gix-imara-diff` 0.3.4 | core | The line diff (histogram, Myers above 100,000 lines). gitoxide's maintained copy of `imara-diff`, chosen because `imara-diff` 0.2.0 takes quadratic time on repeated lines |
 | `md-5` 0.10.6 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5" |
 | `nucleo-matcher` 0.3.1 | core | Fuzzy scoring for the finder: the scoring part of the Helix editor's matcher, without the high-level `nucleo` crate and without a rayon thread pool |
-| `windows-sys` 0.61.2 | core and application, Windows only | Declarations for the file watcher (`ReadDirectoryChangesW` and its overlapped I/O) and for `DwmSetWindowAttribute`, the dark title bar call |
+| `windows-sys` 0.61.2 | core and application, Windows only | Declarations for the file watcher (`ReadDirectoryChangesW` and its overlapped I/O) for `DwmSetWindowAttribute`, the dark title bar call, and for the size of the window's frame (`AdjustWindowRectExForDpi`, `GetDpiForMonitor`, `RtlGetVersion`) |
 | `raw-window-handle` 0.6 | application, Windows only | To get the window's `HWND` from GPUI for the title bar call |
+| `objc2-app-kit`, `objc2-foundation` 0.3.2 | application, macOS only | To ask AppKit how high the native title bar is (`NSWindow frameRectForContentRect:styleMask:`), so that the window opens with its content at the right size. The versions are those GPUI brings |
 | `embed-resource` 3 | application, build time | Embeds the icon and version information in the Windows executable |
 
 The reasons for the diff library and the matcher are recorded as decisions: [ADR-0044](../decisions/adr/0044-compute-line-diffs-in-rust.md) (line diffs computed in Rust), [ADR-0053](../decisions/adr/0053-use-gix-imara-diff.md) (the diff crates; a working choice, not confirmed) and [ADR-0103](../decisions/adr/0103-use-nucleo-matcher-without-rayon.md) (the finder's matcher).

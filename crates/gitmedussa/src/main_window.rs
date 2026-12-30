@@ -1735,7 +1735,7 @@ impl Render for MainView {
 }
 
 /// How the main window is opened: titled with the product name, in the native title bar. The size
-/// is the one of the content; `launch` makes room for the title bar.
+/// is the one of the content; `launch` makes room for the frame.
 pub fn main_window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
     WindowOptions {
@@ -1789,8 +1789,8 @@ pub(crate) fn when_opened(
 /// the callback at the end of that frame. GPUI's frame callback draws and presents inside one
 /// update, and effects deferred during it run when that update ends, after `present()` returned
 /// (on macOS: the Metal command buffer is committed, the frame is not yet on the glass; when no
-/// drawable was free within 2 ms, GPUI presents that frame at a later tick of the display, and the
-/// callback has run before it).
+/// drawable is ready, after a wait of at most 2 ms and only when the window was idle, GPUI presents
+/// that frame at a later tick of the display, and the callback has run before it).
 pub fn on_first_frame_presented(
     window: WindowHandle<MainView>,
     cx: &mut App,

@@ -46,9 +46,13 @@ before that, the pin was a commit of the Zed repository, where GPUI lived until 
 
 Two things in the product come from how GPUI behaves at these commits. `App::open_window` returns a
 `Task`, so the product's `open_main_window*` functions return one too. And the window size given to
-GPUI is that of the frame, title bar included, so `launch` asks for a window higher by the title bar
-to keep the content at 1280 by 800, and corrects it after the open where the title bar has another
-height.
+GPUI is that of the visible frame, title bar included, while the product's sizes are those of the
+content. So before the window exists,
+[`window_frame.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/window_frame.rs)
+asks the system what its frame adds, and `launch` gives GPUI the frame around a content of 1280 by
+800: the window opens at its final size, with no resize after it. On Windows the thickness of the
+thin visible border cannot be asked before the window exists and is taken by rule, so there `launch`
+also checks the content's size after the open and corrects it if the rule was wrong.
 
 The first pins are recorded in [ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), moved by [ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md) (accepted, with parts that are working choices). Moving the pin is a deliberate act, because GPUI's interface changes between commits.
 
