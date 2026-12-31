@@ -49,7 +49,7 @@ The packages, with their staffing, are on the page of [Round 0.6.2](../../projec
 
 ## As built
 
-The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gpui-move` and waits for the maintainer's merge; nothing is released. The workspace version is 0.6.2.
+The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gpui-move` and was merged into `main` by the maintainer on 2026-12-31 as pull request 39 (`99a1b986`). 0.6.2 was released the same day, tag `v0.6.2`. The workspace version is 0.6.2.
 
 - **The pin** (`Cargo.toml`): `zed-industries/gpui` at `8033604e6b36262fd4548998ff5d0091d824ff37`, dated 2026-12-29, for `gpui` and `gpui_platform`, with GPUI's default features off.
 - **The two held dependencies:** `md-5` 0.11.0 and `windows-sys` 0.61.2.

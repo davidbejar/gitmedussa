@@ -1,6 +1,6 @@
 # Round 0.6.2
 
-Round 0.6.2 (report of 2026-12-30) is **built and benchmarked, and waits for the maintainer's merge**. It is not released. It is the second round on iteration 6. It was decided on 2026-12-29 and the maintainer gave the go that day. It moves the product from its GPUI pin to a pinned commit of the new GPUI repository and upgrades the other dependencies. This page holds its scope, its packages and, at the close, its outcome report.
+Round 0.6.2 (report of 2026-12-30) is **built, benchmarked, merged and released**: the maintainer merged pull request 39 on 2026-12-31 (`main` `99a1b986`), and 0.6.2 was released that day (tag `v0.6.2`). It is the second round on iteration 6. It was decided on 2026-12-29 and the maintainer gave the go that day. It moves the product from its GPUI pin to a pinned commit of the new GPUI repository and upgrades the other dependencies. This page holds its scope, its packages and, at the close, its outcome report.
 
 *Section names in this text, such as "Iteration 6", refer to other pages of the project documentation: find them through the [list of iterations](index.md), [how an iteration runs](../iteration-process.md) and the [source map](../roadmap-source-map.md).*
 
@@ -149,6 +149,8 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 Written on 2026-12-30. The round is built and benchmarked and waits for the maintainer's merge; the pull request that ends the round is for the maintainer to merge. **Nothing is merged into `main`, tagged or released**: the maintainer does that, and only on their word. The work ran on the branch `iteration/6.2-gpui-move`, cut from `main` after the merge of pull request 38, and was built on small branches `it62/<name>`. Version 0.6.2 is in the workspace `Cargo.toml`. The tip before this close-out is `d7fec94f`.
 
+**Since then (recorded on 2026-12-31):** the maintainer merged pull request 39 on 2026-12-31 (`main` `99a1b986`) and asked for the release. Tag `v0.6.2` was pushed on that commit, and 0.6.2 was published the same day as a pre-release with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report below is as written on 2026-12-30.
+
 ### What was built
 
 The writer and reviewer of each package are those of the plan, with the efforts as planned. The models were checked against the `Co-Authored-By` lines of the commits; the efforts cannot be read from them.
@@ -219,7 +221,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 - The upstream discussion is not posted by Claude.
 - A picture taken with the changed screenshot rig is not yet compared with a published one ("Still to come" above).
 - Nothing new from GPUI is adopted.
-- No release.
+- No release. (So on 2026-12-30. 0.6.2 was released on 2026-12-31.)
 
 ### Assumptions and open questions for the maintainer
 
