@@ -48,7 +48,14 @@ NAMES = {
     "iteration-6-fixes": ("0.6.1 (iteration 6 fix round)", "0.6.1"),
     "iteration-6.2-baseline": ("0.6.1, baseline of round 0.6.2", "0.6.1 base"),
     "iteration-6.2": ("0.6.2", "0.6.2"),
+    "shaders-runtime": ("0.6.2, shaders compiled at run time (comparison)", "shaders rt"),
+    "shaders-aot": ("Shaders compiled ahead of time (comparison)", "shaders aot"),
 }
+
+# Labels of runs made to compare two builds, not to record a version's result: they stay in the index
+# (kind "comparison") and are in no table or chart. The shaders comparison of 2026-12-31
+# (docs/benchmarks/shaders-comparison.md).
+COMPARISONS = ("shaders-runtime", "shaders-aot")
 
 
 # A label with several official runs: the folder that is its recorded result. The other runs of the label
@@ -129,6 +136,9 @@ def load_runs(root, pinned=None):
         pin = pinned.get(r["label"])
         if pin and r["kind"] == "gated" and r["id"] != pin and any(o["id"] == pin for o in runs):
             r["kind"] = "extra"
+    for r in runs:
+        if r["label"] in COMPARISONS:
+            r["kind"] = "comparison"
     for r in runs:
         if r["label"] not in NAMES:
             raise UnknownLabel("the results folder %s has the label %r, which NAMES in tools/bench/results_tables.py "
@@ -286,6 +296,7 @@ def index_table(runs):
         kind = {"gated": "gates, 100,000-commit data set", "empty-window": "empty window (no repository yet)",
                 "refs": "refs data set, recorded not gated", "recorded-only": "recorded measurements only",
                 "unofficial": "not an official run (left out of the tables below)",
+                "comparison": "official run of a comparison of two builds, not a version's result (left out of the tables below)",
                 "extra": "gates, 100,000-commit data set; official run of the same label, not the recorded result (left out of the tables below)"}[r["kind"]]
         if r["kind"] == "recorded-only" and r["dataset"] == "synthetic-100k-refs":
             kind = "recorded measurements only, refs data set"
@@ -734,6 +745,14 @@ def extra_note(runs):
             "[the outcome of iteration 6](../project/iterations/iteration-6.md).")
 
 
+def comparison_note(runs):
+    if not any(r["kind"] == "comparison" for r in runs):
+        return ""
+    return (" A run marked \"official run of a comparison of two builds\" was made to compare two builds, is no version's "
+            "result and is left out of every table and chart below; see "
+            "[the shaders comparison](../benchmarks/shaders-comparison.md).")
+
+
 def render_page(runs):
     c = charts(runs)
     n_first = launch_count(runs, first_rows_stat)
@@ -751,7 +770,7 @@ def render_page(runs):
             "besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. "
             "Only the runs marked \"gates, 100,000-commit data set\" (and iteration 0) are gate runs; they are the rows of the "
             "gate tables below. A run marked \"no\" under Official is not an official run: the two recorded-only runs of "
-            "0.3.0 are of that kind.%s" % (len(runs), extra_note(runs)),
+            "0.3.0 are of that kind.%s%s" % (len(runs), extra_note(runs), comparison_note(runs)),
             index_table(runs))
     section("Gate 1: first rows drawn, warm start",
             "Launcher's clock to the end of the first frame that shows commit rows, on the 100,000-commit data set. The gate "

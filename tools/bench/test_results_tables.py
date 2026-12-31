@@ -526,6 +526,40 @@ class MedianOfFiveFrames(Rig):
         self.assertIn("90 s", page)
 
 
+class ComparisonRuns(Rig):
+    """A comparison of two builds (the shaders, 2026-12-31) is committed and indexed, but is no version's result."""
+
+    def make(self):
+        write_run(self.root, "iteration-6.2", 1, "20261230T052105Z", "2026-12-30T05:21:05Z")
+        a = write_run(self.root, "shaders-runtime", 1, "20261231T141935Z", "2026-12-31T14:19:35Z")
+        b = write_run(self.root, "shaders-aot", 1, "20261231T144909Z", "2026-12-31T14:49:09Z")
+        return a, b
+
+    def test_a_comparison_run_is_in_the_index_and_says_what_it_is(self):
+        a, b = self.make()
+        runs = rt.load_runs(self.root)
+        self.assertEqual([r["kind"] for r in runs], ["gated", "comparison", "comparison"])
+        index = rt.index_table(runs)
+        self.assertIn(a + "/summary.md", index)
+        self.assertIn(b + "/summary.md", index)
+        self.assertIn("comparison of two builds", index)
+
+    def test_a_comparison_run_is_in_no_table_and_the_latest_version_stays_the_latest_result(self):
+        a, b = self.make()
+        runs = rt.load_runs(self.root)
+        self.assertEqual(rt.gated(runs)[-1]["label"], "iteration-6.2")
+        for table in (rt.first_rows_table, rt.idle_table, rt.growth_table, rt.gate_history_table, rt.startup_table):
+            self.assertNotIn("shaders", table(runs))
+        for block in rt.charts(runs).values():
+            self.assertNotIn("shaders", block)
+
+    def test_the_page_says_that_comparison_runs_are_left_out_only_when_there_are_some(self):
+        write_run(self.root, "iteration-6.2", 1, "20261230T052105Z", "2026-12-30T05:21:05Z")
+        self.assertNotIn("shaders-comparison", rt.render_page(rt.load_runs(self.root)))
+        write_run(self.root, "shaders-aot", 1, "20261231T144909Z", "2026-12-31T14:49:09Z")
+        self.assertIn("../benchmarks/shaders-comparison.md", rt.render_page(rt.load_runs(self.root)))
+
+
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
 class CommittedResults(unittest.TestCase):
     """The tables are only worth having if they agree with the files they are made from."""
@@ -544,6 +578,11 @@ class CommittedResults(unittest.TestCase):
         runs = [r for r in rt.load_runs(REAL_ROOT) if r["label"] == "iteration-6"]
         self.assertEqual(sorted(r["kind"] for r in runs).count("gated"), 1)
         self.assertEqual(len([r for r in runs if r["kind"] == "extra"]), len(runs) - 1)
+
+    def test_the_shaders_comparison_does_not_displace_the_latest_version(self):
+        runs = rt.load_runs(REAL_ROOT)
+        self.assertEqual(sorted(r["label"] for r in runs if r["kind"] == "comparison"), ["shaders-aot", "shaders-runtime"])
+        self.assertEqual(rt.gated(runs)[-1]["label"], "iteration-6.2")
 
     def test_the_page_can_be_generated_in_full(self):
         text = rt.render_page(rt.load_runs(REAL_ROOT))

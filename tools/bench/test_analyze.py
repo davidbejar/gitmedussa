@@ -11,6 +11,7 @@ from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analyze  # noqa: E402
+import results_tables  # noqa: E402
 
 NOT_YET = "NOT MEASURED"
 DATASET = "synthetic-100k"
@@ -486,6 +487,13 @@ class Comparison(unittest.TestCase):
         self.assertEqual((row["previous"], row["current"]), (200.0, 220.0))
         self.assertAlmostEqual(row["delta"], 20.0)
         self.assertAlmostEqual(row["delta_pct"], 10.0)
+
+    def test_a_comparison_run_is_never_the_previous_one(self):
+        self.done(label="iteration-1", stamp="20261201T100000Z")
+        for hour, label in enumerate(results_tables.COMPARISONS, 10):
+            self.done(label=label, stamp="20261202T%d0000Z" % hour)
+        current = self.done(label="iteration-2", stamp="20261203T100000Z")
+        self.assertEqual(current["comparison"]["previous"]["label"], "iteration-1")
 
     def test_a_later_result_is_never_the_previous_one(self):
         self.done(label="iteration-1", stamp="20261205T100000Z")

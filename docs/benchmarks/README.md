@@ -739,7 +739,8 @@ docs/benchmarks/<label>/attempt-<n>-<UTC timestamp>/
 A result counts as **official** when it is not quick, not forced, complete (every planned launch
 valid) and made with a clean working tree. **Compared with the previous result**: the latest
 earlier official result of the same machine (same model identifier, chip and memory), of any label
-or attempt. Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
+or attempt except the labels of a comparison of two builds (`COMPARISONS` in
+`tools/bench/results_tables.py`, such as [the shaders comparison](shaders-comparison.md)). Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
 dataset (`startup`, `idle`, `first-rows@synthetic-100k`, `scroll@synthetic-100k`). A figure is
 compared only with the same group of the previous result, so a run on a dataset is never compared
 with an empty-window run, and results without a dataset (iteration 0) stay comparable with each
@@ -853,4 +854,6 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-6-fixes/attempt-1-20261221T165842Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | iteration-6-fixes | 1 | 2026-12-21T16:58:42Z | official | PASS | 160.7 | 61.4 |
 | [iteration-6.2-baseline/attempt-1-20261229T225425Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | iteration-6.2-baseline | 1 | 2026-12-29T22:54:25Z | official | PASS | 173.2 | 61.9 |
 | [iteration-6.2/attempt-1-20261230T052105Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | iteration-6.2 | 1 | 2026-12-30T05:21:05Z | official | PASS | 165.9 | 61.1 |
+| [shaders-runtime/attempt-1-20261231T141935Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/shaders-runtime/attempt-1-20261231T141935Z/summary.md) | shaders-runtime | 1 | 2026-12-31T14:19:35Z | official | PASS | 162.5 | 60.0 |
+| [shaders-aot/attempt-1-20261231T144909Z](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/shaders-aot/attempt-1-20261231T144909Z/summary.md) | shaders-aot | 1 | 2026-12-31T14:49:09Z | official | PASS | 164.7 | 60.0 |
 <!-- results-index:end -->

@@ -19,6 +19,8 @@ import math
 import os
 import sys
 
+from results_tables import COMPARISONS
+
 SCHEMA_VERSION = 1
 
 # The gates (docs/project/iteration-process.md, "Speed gates and the benchmark"). They apply only to results measured
@@ -1519,7 +1521,8 @@ def compared_figures(summary):
 
 
 def find_previous(summary, results_root):
-    """The latest earlier official result of the same machine, from the committed summary.json files."""
+    """The latest earlier official result of the same machine, from the committed summary.json files.
+    A run of a comparison of two builds (`COMPARISONS`) is no version's result and is never taken."""
     best = None
     pattern = os.path.join(results_root, "*", "attempt-*", "summary.json")
     for path in glob.glob(pattern):
@@ -1528,6 +1531,8 @@ def find_previous(summary, results_root):
         except (OSError, ValueError):
             continue
         if other.get("id") == summary["id"] or not other.get("official"):
+            continue
+        if other.get("label") in COMPARISONS:
             continue
         if machine_key(other.get("machine") or {}) != machine_key(summary["machine"]):
             continue
