@@ -210,7 +210,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 
 - The benchmark ran on the real window, and the pictures were compared on it: the **Parent** label stands 2.5 points higher, and text runs up to 1 point narrower (up to 3 in the diff toolbar).
 - The product built from `v0.6.1` and from this branch both open a window of 1280 by 832 points (a content of 1280 by 800).
-- The maintainer has not tried this build by hand. (So on 2026-12-30. The released 0.6.2 was tested by hand on 2026-12-31: question 5 below.)
+- The maintainer has not tried this build by hand. (So on 2026-12-30. A manual test of 0.6.2 passed on 2026-12-31: question 5 below.)
 - Windows was checked by CI only and was not seen on a screen.
 
 ### Not done
@@ -229,7 +229,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 2. **The stop rule: answered on 2026-12-30**, by the same answer, "1. is fine.", to the question quoted under 1. The main agent's reading that the stop rule did not fire is accepted for this round. The clause "The third drawable level is read apart and does not trigger this alone" (ADR-0132, point 9) is not reworded.
 3. **The upstream discussion:** owed. The maintainer posts it ("I post it myself"). Is it posted, and what came of it?
 4. **Idle memory with three tabs: answered on 2026-12-30.** Put to the maintainer as: "Three tabs idle: 121.7 MB against about 107 MB. It is not gated, but it is above the gate's 120 MB figure." Their answer: "2. it is fine."
-5. **The Parent label and the narrower text: settled on 2026-12-31.** They were accepted for now on 2026-12-30, with the maintainer's manual test owed before a release. On 2026-12-31 the maintainer tested the released 0.6.2 (tag `v0.6.2`) by hand: "Manual tests passed, I didn't notice anything out of ordinary." The words name neither the label nor the text. That both points are thereby settled is the main agent's reading.
+5. **The Parent label and the narrower text: settled on 2026-12-31.** They were accepted for now on 2026-12-30, with the maintainer's manual test owed before a release. On 2026-12-31, after 0.6.2 was released, the maintainer reported on the manual test: "Manual tests passed, I didn't notice anything out of ordinary." The words name neither the label nor the text. That both points are thereby settled is the main agent's reading.
 6. **The screenshot rig:** the comparison of a real picture after the rig change is owed; the commands are under "Still to come".
 7. **`md-5`: answered on 2026-12-30; closed.** Put to the maintainer as: "`md-5` 0.11.0: it is both GPUI's version and the latest; confirm it or go back to 0.10.6." Their answer: "5. I don't understand why this is even a question. What am I missing ? it meets the criteria we set at the start, right?" It does: "upgrade all" and "match GPUI" both give 0.11.0, so `md-5` 0.11.0 stands. The question arose because the main agent's brief was narrower than the maintainer's decision, not from any doubt about the result.
 8. **`windows-sys`: answered on 2026-12-30; closed.** Their words: "windows-sys again not sure why this is a question, we agreed to keep gpui dependencies as they are, and only challenging up those that are not from gpui." So it stays at 0.61.2, the version GPUI uses. The question arose because the main agent listed it, not from any doubt. For information: a second `windows-sys`, 0.101.0, is in the Windows test build only.
