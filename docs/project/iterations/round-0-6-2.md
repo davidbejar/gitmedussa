@@ -80,7 +80,7 @@ Every idle reading with a repository loaded now holds three drawables (49.9 MB o
 
 - As measured, idle memory is 17 % worse than 0.6.1 (worst run).
 - Read apart from the window buffers, none of decision 9's figures is more than 10 % worse. First rows are 3.6 % higher on the worst launch (228 against 220 ms; 3.9 % from the recorded values, 228.2 against 219.6 ms). Idle memory without the buffers is lower. Scroll-frame p95 and p99 are lower.
-- **The main agent's reading of the clause:** the stop rule did not fire, and the round continues. This is not a decision of the maintainer. The clause was written when the drawable level varied by chance between runs; see the open question below. (Accepted later on 2026-12-30: outcome, questions 1 and 2.)
+- **The main agent's reading of the clause:** the stop rule did not fire, and the round continues. This is not a decision of the maintainer. The clause was written when the drawable level varied by chance between runs; see question 2 of the outcome below. (Accepted later on 2026-12-30: outcome, questions 1 and 2.)
 
 **Scroll frames are not strictly comparable.** The new GPUI can put off presenting a frame on macOS (`DrawOutcome::Deferred`, when no drawable is ready yet; rule A6 of the `gpui-rules` skill). So the figures of the two GPUI versions may not measure quite the same thing.
 
