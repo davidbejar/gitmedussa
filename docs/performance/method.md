@@ -161,7 +161,8 @@ tells a frame that shows a result from a frame that is merely queued.
 A result is **official** when it is not a quick test run, was not forced past a failed condition
 (`--force`), has every planned launch valid, and was made with a clean working tree. Only official
 runs are compared with each other and used on [Results](results.md). The previous result for a
-comparison is the latest earlier official result of the same machine model, chip and memory.
+comparison is the latest earlier official result of the same machine model, chip and memory. A run made
+to compare two builds is never taken ([the shaders comparison](../benchmarks/shaders-comparison.md)).
 
 Other runs exist and say so in their summary: a `--quick` run (one or two launches of each, to test
 the script, never a result); a `--recorded-only` run (no gate launches, only the recorded

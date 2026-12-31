@@ -48,7 +48,7 @@ All gates passed in both runs.
 - **Only warm starts are measured.** The benchmark discards a warm-up launch. macOS appears to cache shaders compiled at run time: files under the user cache's `com.apple.metal` folder changed around the launches, and which process wrote them was not confirmed. **A cold first launch, after an install or an update, was not measured.**
 - One run of each build. The worst first-rows launch has varied from run to run by nearly 10 % before.
 - Whether the CI image `xcode-27` has the `metal` compiler is not verified; on the maintainer's Mac it came as a separate download. Tests and clippy would need it too.
-- By the rule of `tools/bench/analyze.py`, the next official run on this Mac compares itself with the latest earlier one of any label, which is the ahead-of-time run of this page, not a released build.
+- Neither run is taken as the previous result of a later benchmark: `tools/bench/analyze.py` skips the runs of a comparison of two builds (changed on 2026-12-31). The summary of each of these two runs compares itself with the 0.6.2 run.
 
 ## Decision
 

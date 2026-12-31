@@ -739,7 +739,8 @@ docs/benchmarks/<label>/attempt-<n>-<UTC timestamp>/
 A result counts as **official** when it is not quick, not forced, complete (every planned launch
 valid) and made with a clean working tree. **Compared with the previous result**: the latest
 earlier official result of the same machine (same model identifier, chip and memory), of any label
-or attempt. Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
+or attempt except the labels of a comparison of two builds (`COMPARISONS` in
+`tools/bench/results_tables.py`, such as [the shaders comparison](shaders-comparison.md)). Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
 dataset (`startup`, `idle`, `first-rows@synthetic-100k`, `scroll@synthetic-100k`). A figure is
 compared only with the same group of the previous result, so a run on a dataset is never compared
 with an empty-window run, and results without a dataset (iteration 0) stay comparable with each
