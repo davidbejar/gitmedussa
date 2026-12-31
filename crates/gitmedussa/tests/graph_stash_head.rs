@@ -5,6 +5,8 @@
 //! are.
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use diff_wiring_common::*;
 use gitmedussa_core::LoadEvent;

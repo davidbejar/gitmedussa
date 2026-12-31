@@ -5,13 +5,16 @@
 mod history_common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{RealWorkTree, StartWorkTree, UncommittedList as List, ViewKind, WorkTreePort};
 use gitmedussa_core::{
     changed_files_from_output, CommitBatch, DetailsReply, FileListing, LoadEvent, Result, Stash,
     StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{point, px, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, Modifiers, TestAppContext};
 use history_common::*;
 use std::rc::Rc;
 use std::sync::Arc;

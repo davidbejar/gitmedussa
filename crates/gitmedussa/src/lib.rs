@@ -17,14 +17,22 @@ mod shell;
 mod theme;
 pub mod title_bar;
 pub mod version;
+mod window_frame;
+
+/// The window context of the interface tests, shared with `tests/`.
+#[cfg(test)]
+#[path = "../tests/common/visual.rs"]
+mod visual;
 
 use cli::Command;
 use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
-use gpui::{App, AppContext as _, QuitMode};
+use gpui::{App, AppContext as _, Pixels, QuitMode, Size};
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::Instant;
 
 pub use about::{AboutCard, REPOSITORY_URL};
@@ -120,6 +128,8 @@ pub use shell::uncommitted::{
     Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
     UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
 };
+// For the documentation's picture rig, which opens its window the way `run` does.
+pub use window_frame::make_room;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
@@ -197,6 +207,8 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
             // run opens the window exactly as before. GPUI opens it in a task of its own, on the
             // next turn of the main thread's queue; the wiring runs inside that open, right after
             // the window's first draw (GPUI rules S9).
+            let content = Rc::new(Cell::new(None));
+            let wanted = Rc::clone(&content);
             let open = open_main_window_with_options(
                 start,
                 first_load,
@@ -205,8 +217,14 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
                     if is_bench {
                         bench::pin_window(options, cx);
                     }
+                    content.set(window_frame::make_room(options));
                 },
-                move |window, cx| wire(window, bench, t0, store, cx),
+                move |window, cx| {
+                    if let Some(size) = wanted.get() {
+                        keep_content_size(window, size, cx);
+                    }
+                    wire(window, bench, t0, store, cx)
+                },
                 cx,
             );
             // Holding the task keeps the open from being cancelled. A window that cannot be opened
@@ -216,6 +234,22 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
             })
             .detach();
         });
+}
+
+/// Resizes the window when its content did not come out at `content`, the size asked for. On
+/// Windows only, as a safety net: the visible border of a window that does not exist yet is known
+/// by rule and not from the system (see [`window_frame`]). On macOS the size is the system's own
+/// answer, and a window that it made smaller to fit the screen is to stay so. Not covered by a
+/// test (window size): the test platform's windows have no frame.
+fn keep_content_size(window: gpui::WindowHandle<MainView>, content: Size<Pixels>, cx: &mut App) {
+    if !cfg!(windows) {
+        return;
+    }
+    let _ = window.update(cx, |_, window, _| {
+        if window_frame::content_is_off(window.viewport_size(), content, window.scale_factor()) {
+            window.resize(content);
+        }
+    });
 }
 
 /// The settings store of this run: none in a bench mode (nothing is read and nothing is ever

@@ -3,10 +3,13 @@
 //! diff is asked for. The rows are sent by the test, so any shape of batch is a test away.
 
 mod history_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{HistoryMessage, HistorySide, HistorySides, HistoryStatus, HistoryView, ViewKind};
 use gitmedussa_core::{FileLogStatus, ObjectId};
-use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, TestAppContext};
 use history_common::*;
 
 fn rows_in(history: &Entity<HistoryView>, cx: &mut VisualTestContext) -> usize {

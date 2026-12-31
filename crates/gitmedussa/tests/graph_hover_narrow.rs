@@ -4,10 +4,13 @@
 
 mod diff_wiring_common;
 mod peek_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa_core::{GitRef, LoadEvent};
-use gpui::{point, px, Modifiers, MouseButton, Pixels, Point, VisualTestContext};
+use gpui::{point, px, Modifiers, MouseButton, Pixels, Point};
 use peek_common::peek;
 use std::time::Duration;
 
@@ -39,7 +42,7 @@ fn move_to(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 fn wait(cx: &mut VisualTestContext) {
-    cx.executor().advance_clock(DELAY);
+    cx.advance_clock(DELAY);
     cx.run_until_parked();
 }
 

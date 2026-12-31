@@ -7,6 +7,8 @@
 //! is in flight, and then look for a beating process.
 
 mod history_window;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::CloseTab;
 use gpui::{Modifiers, TestAppContext};

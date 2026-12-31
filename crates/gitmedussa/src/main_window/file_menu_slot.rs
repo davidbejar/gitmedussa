@@ -21,7 +21,9 @@ use crate::shell::file_menu::{
     FileMenuAction, FileMenuRequested, FileMenuTarget, RowMark, ACTIONS,
 };
 use gitmedussa_core::GitRef;
-use gpui::{AppContext as _, ClipboardItem, Context, Entity, Focusable, Subscription, Window};
+use gpui::{
+    AppContext as _, ClipboardItem, ClipboardKind, Context, Entity, Focusable, Subscription, Window,
+};
 
 /// What the window keeps for the file menu.
 pub(super) struct FileMenuSlot {
@@ -307,7 +309,10 @@ impl MainView {
             }
             FileMenuAction::CopyPath => {
                 if let Some(text) = target.copy_text() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+                    cx.write_clipboard(
+                        ClipboardKind::Standard,
+                        ClipboardItem::new_string(text.to_owned()),
+                    );
                 }
             }
         }

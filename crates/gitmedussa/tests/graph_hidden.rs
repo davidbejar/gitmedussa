@@ -8,7 +8,10 @@
 //! rows: commit `k` of main is then at row `k / 2` below 40 and at row `k - 20` from 40 on.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -19,7 +22,7 @@ use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
     RowIndex,
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -180,7 +183,7 @@ impl Shown<'_> {
             self.cx.run_until_parked();
             if self
                 .cx
-                .update(|window, app| window.simulate_next_frame(app))
+                .update(|window, app| window.run_next_frame_callbacks(app))
                 == 0
             {
                 return;

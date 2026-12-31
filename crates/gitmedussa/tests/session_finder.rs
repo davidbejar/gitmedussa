@@ -4,6 +4,8 @@
 mod common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use gitmedussa::{FinderView, Remembered, StartState};
 use gpui::{Entity, TestAppContext};

@@ -8,6 +8,8 @@
 //! ```
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use std::time::{Duration, Instant};
 

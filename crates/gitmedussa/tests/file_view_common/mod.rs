@@ -7,6 +7,7 @@
 #[path = "../history_common/mod.rs"]
 mod history_common;
 
+use crate::visual::VisualTestContext;
 pub use gitmedussa::HistoryMessage;
 use gitmedussa::{
     BlameJob, FileContent, FileIndexed, FileLoaded, FileMessage, FileSender, FileSource, FileView,
@@ -16,7 +17,7 @@ use gitmedussa_core::blame::{
     Attribution, Author, BlameBatch, BlameFile, CommitInfo, Entry, FileText, Origin,
 };
 use gitmedussa_core::ObjectId;
-use gpui::{Entity, VisualTestContext};
+use gpui::Entity;
 pub use history_common::*;
 use std::cell::RefCell;
 use std::path::Path;
@@ -150,7 +151,7 @@ pub fn answer_other(calls: &Rc<RefCell<FileCalls>>, cx: &mut VisualTestContext, 
 
 /// Lets the settle time of the blame pass.
 pub fn settle(cx: &mut VisualTestContext, by: std::time::Duration) {
-    cx.executor().advance_clock(by);
+    cx.advance_clock(by);
     cx.run_until_parked();
 }
 

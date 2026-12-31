@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | Open (postponed until the review iterations are planned) |
+| Status | Open (measure only in round 0.6.2) |
 | Date | 2026-12-10 |
 | Decided by | The maintainer |
 | Area | Performance |
 | Applies from | Postponed |
 
-This record leaves the third window drawable of GPUI on macOS uninvestigated in the product for now: the evidence went to the GPUI project, and the measurement was postponed twice. The question is open.
+This record leaves GPUI's third window drawable on macOS as it is in the product for now: the evidence went to the GPUI project, the measurement was postponed twice, and round 0.6.2 measured it without a patch. The question is open.
 
 ## Context
 
@@ -62,6 +62,32 @@ window-buffer (IOSurface) memory beside the footprint. The upstream discussion
 (zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
 [research note](../../research/gpui-third-drawable.md).
 
+On 2026-12-29, for round 0.6.2 ([ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md)).
+The chosen option was "Yes, measure only": a probe after the pin move, with the results in the
+[research note](../../research/gpui-third-drawable.md), no patch and no upstream post. The facts of
+that day: GPUI had moved to zed-industries/gpui on 2026-12-09; `setMaximumDrawableCount(3)` is still
+a literal, now in `crates/gpui_renderer_metal/src/metal_renderer.rs`; the upstream discussion
+(zed-industries/zed, discussion 68093), posted in the zed repository one day after that move, had no
+reply; gpui issue 13 (the same topic, two drawables) was closed on 2026-12-10 as "not planned in the
+short term". The question stays open.
+
+As measured on the new pin (2026-12-30), with no patch
+([research note](../../research/gpui-third-drawable.md), "Probe of 2026-12-30"). With a repository
+loaded, the window held three drawables (49.9 MB of IOSurface) in all 25 launches first read at
+2 s or later and in 3 of 5 read from 0.3 s. The empty window held two in all but one launch. No
+window went from three back to two, idle or covered. In GPUI's code at `8033604e`, handing a
+drawable back drops the reference to it and nothing shrinks the layer. A bare Metal layer, without
+GPUI, kept a third surface once it had one, and over 3 to 5 frames reached it more surely when a
+drawable was taken ahead. That makes GPUI's new prefetch a possible cause, not a shown one. No redraw loop was
+found in the product. Whether two drawables would be enough is not settled: it cannot be measured
+without a change. The question stays open.
+
+On 2026-12-30 the maintainer asked for a new upstream post: "lets continue, we need to relook at the
+extra window buffer, open again a discussion in the right forum in github", and later "i assume all is
+good so you post upstream". The text is at the end of the research note. Asked through the question dialog how to post it, after GPUI's
+`CONTRIBUTING.md` rule against model-written replies was found, the maintainer chose "I post it myself". Whether to keep the third
+drawable or limit it in the product was not decided and stays open. Later on 2026-12-30, to that question, the maintainer answered "1. is fine.": the drawable is accepted as it is for round 0.6.2. That is not a decision never to limit it; "we need to relook at the extra window buffer" and the upstream discussion still stand.
+
 Where the quoted text says "above" or "below", it means the old decisions file. The [source map](source-map.md) shows where each of its sections went, and Related below links the records it points to.
 
 ## Consequences
@@ -76,6 +102,6 @@ Nothing is built. See [Memory](../../architecture/memory.md) and [the benchmark 
 
 ## Related
 
-- [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md), [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md).
+- [ADR-0094](0094-close-iteration-3-and-plan-a-fix-round.md), [ADR-0100](0100-lift-the-gates-to-350-ms-and-120-mb.md), [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md).
 
 Moved from the old decisions file: Decisions of 2026-12-10: the third window drawable; related answers of 2026-12-09 and 2026-12-11. The [source map](source-map.md) lists where every part of that file went.

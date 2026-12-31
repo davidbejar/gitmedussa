@@ -3,16 +3,16 @@
 //! settled. The view is built only from what the module's documentation shows.
 
 mod divider_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use divider_common::*;
 use gitmedussa::divider::Side;
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
 use gpui::{point, px, size, TestAppContext};
 
-fn wanted(
-    sizes: &gpui::Entity<gitmedussa::divider::Sizes>,
-    cx: &mut gpui::VisualTestContext,
-) -> f32 {
+fn wanted(sizes: &gpui::Entity<gitmedussa::divider::Sizes>, cx: &mut VisualTestContext) -> f32 {
     sizes.read_with(cx, |sizes, _| sizes.wanted(&SPEC))
 }
 
@@ -360,7 +360,7 @@ fn a_single_click_on_the_strip_changes_nothing_and_settles_nothing(cx: &mut Test
 mod look {
     use super::*;
     use gitmedussa::divider::{held_line, hover_line, HANDLE_WIDTH, LINE_WIDTH};
-    use gpui::{Hsla, Modifiers, Pixels, VisualTestContext};
+    use gpui::{Hsla, Modifiers, Pixels};
 
     /// The painted quads of the last frame that are `colour` and lie inside the strip of the
     /// divider, as `(left, width)` in logical pixels.

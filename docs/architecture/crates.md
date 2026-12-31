@@ -28,16 +28,18 @@ flowchart LR
     gpui["gpui and gpui_platform (Zed, pinned commit)"]
     futures["futures 0.3"]
     imara["gix-imara-diff 0.3.4"]
-    md5["md-5 0.10.6"]
+    md5["md-5 0.11.0"]
     nucleo["nucleo-matcher 0.3.1"]
     winsys["windows-sys 0.61.2 (Windows only)"]
     rwh["raw-window-handle 0.6 (Windows only)"]
+    objc["objc2-app-kit and objc2-foundation 0.3.2 (macOS only)"]
     embed["embed-resource 3 (build, Windows resources)"]
     app --> core
     app --> gpui
     app --> futures
     app --> winsys
     app --> rwh
+    app --> objc
     core --> imara
     core --> md5
     core --> nucleo
@@ -51,7 +53,7 @@ The arrows are direct dependencies from the crate manifests ([`crates/gitmedussa
 [`crates/gitmedussa-core/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/Cargo.toml),
 [`crates/gitmedussa-testrepo/Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-testrepo/Cargo.toml)).
 Dashed arrows are test-only or build-time. Features the tests turn on are not drawn. The lock file
-holds 634 packages in all, almost all of them brought in by GPUI.
+holds 526 packages in all, almost all of them brought in by GPUI.
 
 ## Why three crates
 
@@ -93,13 +95,14 @@ file arrives through GPUI.
 
 | Crate | Used by | Why |
 |---|---|---|
-| `gpui`, `gpui_platform` | application | Zed's GPU-drawn interface library, chosen by the maintainer after a probe comparison with Slint in which neither toolkit passed every mark (see [Interface layer](ui-gpui.md)). `gpui_platform` is built with the `font-kit` feature everywhere and `runtime_shaders` on macOS |
+| `gpui`, `gpui_platform` | application | Zed's GPU-drawn interface library, chosen by the maintainer after a probe comparison with Slint in which neither toolkit passed every mark (see [Interface layer](ui-gpui.md)). Both are built without their default features; `gpui_platform` has the `font-kit` feature everywhere and `runtime_shaders` on macOS |
 | `futures` 0.3 | application | The unbounded and bounded channels that carry results from worker threads to the main thread, and `StreamExt`. The drain tasks use `std::future::poll_fn` |
 | `gix-imara-diff` 0.3.4 | core | The line diff (histogram, Myers above 100,000 lines). gitoxide's maintained copy of `imara-diff`, chosen because `imara-diff` 0.2.0 takes quadratic time on repeated lines |
-| `md-5` 0.10.6 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5" |
+| `md-5` 0.11.0 | core | The MD5 of a binary file, computed only when the user clicks "Compute MD5". The version is the one in GPUI's own lock file; GPUI uses it for a feature that is off here, so in this build only the core uses it |
 | `nucleo-matcher` 0.3.1 | core | Fuzzy scoring for the finder: the scoring part of the Helix editor's matcher, without the high-level `nucleo` crate and without a rayon thread pool |
-| `windows-sys` 0.61.2 | core and application, Windows only | Declarations for the file watcher (`ReadDirectoryChangesW` and its overlapped I/O) and for `DwmSetWindowAttribute`, the dark title bar call |
+| `windows-sys` 0.61.2 | core and application, Windows only | Declarations for the file watcher (`ReadDirectoryChangesW` and its overlapped I/O), for `DwmSetWindowAttribute`, the dark title bar call, and for the size of the window's frame (`AdjustWindowRectExForDpi`, `GetDpiForMonitor`, `RtlGetVersion`). Held at 0.61.2 to match GPUI, not at the latest version. GPUI's own lock file has both 0.61.2 and 0.101.0, and so has this one: only the Windows test build compiles 0.101.0 (through `env_logger`, which GPUI's test support brings); no shipped program does |
 | `raw-window-handle` 0.6 | application, Windows only | To get the window's `HWND` from GPUI for the title bar call |
+| `objc2-app-kit`, `objc2-foundation` 0.3.2 | application, macOS only | To ask AppKit how high the native title bar is (`NSWindow frameRectForContentRect:styleMask:`), so that the window opens with its content at the right size. The versions are those GPUI brings |
 | `embed-resource` 3 | application, build time | Embeds the icon and version information in the Windows executable |
 
 The reasons for the diff library and the matcher are recorded as decisions: [ADR-0044](../decisions/adr/0044-compute-line-diffs-in-rust.md) (line diffs computed in Rust), [ADR-0053](../decisions/adr/0053-use-gix-imara-diff.md) (the diff crates; a working choice, not confirmed) and [ADR-0103](../decisions/adr/0103-use-nucleo-matcher-without-rayon.md) (the finder's matcher).
@@ -113,17 +116,18 @@ appears in four product files: `title_bar.rs`, `watch/macos.rs`, `watch/windows.
 
 ## The pinned GPUI revision
 
-GPUI is not published as a crate the project can use; it is a Git dependency on the Zed
-repository, at one commit:
+GPUI is a Git dependency on its own repository, `zed-industries/gpui`, with both crates at one
+commit (before version 0.6.2 the pin was a commit of the Zed repository, where GPUI lived then):
 
 ```toml
-gpui = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84", features = ["font-kit"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "8033604e6b36262fd4548998ff5d0091d824ff37", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "8033604e6b36262fd4548998ff5d0091d824ff37", default-features = false, features = ["font-kit"] }
 ```
 
-A Git dependency does not inherit the `[patch.crates-io]` entries of the Zed workspace, so the root
-manifest repeats the two that GPUI's dependency graph needs (`async-task` and `calloop`, each from
-a Git commit). What the pin means in practice, and why it moved on 2026-12-10, is on the
+The default features are off because they bring code the product does not use: raster images, and
+the parts for Linux and the web. The root manifest needs no `[patch.crates-io]` entries: GPUI names
+the fork of `async-task` it uses as a dependency of its own, and the patch of `calloop` in its
+workspace concerns Linux only. What the pin means in practice, and when it moved, is on the
 [Interface layer](ui-gpui.md#the-pin) page.
 
 ## Building for release
@@ -146,11 +150,10 @@ real Git cannot produce on demand) and in `crates/gitmedussa/tests/` (GPUI's tes
 ## Limits and open questions
 
 - **Windows.** See the [overview's limits](overview.md#limits-and-open-questions) for what has been tried on Windows. Specific here: the C runtime import check runs in CI only.
-- **GPUI's weight.** Almost all of the 634 packages in the lock file come with GPUI. The build time
+- **GPUI's weight.** Almost all of the 526 packages in the lock file come with GPUI. The build time
   and binary size this costs are not recorded on these pages.
-- **The pin.** GPUI is a library its authors publish for their own editor, with no promise of a
-  stable interface. Every move of the pin is a piece of work, and the project depends on the Zed
-  repository staying available.
+- **The pin.** GPUI's interface still changes between commits. Every move of the pin is a piece of
+  work, and the project depends on the `zed-industries/gpui` repository staying available.
 - **Licences** of the dependencies against the product's `GPL-3.0-only` were not examined for this
   page; the Security part's page for dependencies is
   [releases and supply chain](../security/releases-and-supply-chain.md).

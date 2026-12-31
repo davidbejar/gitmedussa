@@ -3,10 +3,13 @@
 //! no Git are needed.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{open_main_window, MainView, StartState, REFRESH_STOPPED_NOTE};
 use gitmedussa_core::{SilenceAnswer, SilenceEvent};
-use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{TestAppContext, WindowHandle};
 use std::cell::RefCell;
 use std::rc::Rc;
 

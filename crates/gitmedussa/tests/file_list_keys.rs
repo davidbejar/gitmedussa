@@ -3,9 +3,12 @@
 //! them to the diff, Left hands them back, and Escape and Left leave the list for the graph.
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
-use gpui::{TestAppContext, VisualTestContext, Window};
+use gpui::{TestAppContext, Window};
 
 fn list_has_keys(rig: &Rig, cx: &mut VisualTestContext) -> bool {
     let handle = rig.panel.read_with(cx, |p, _| p.files_focus().clone());

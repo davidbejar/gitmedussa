@@ -8,8 +8,9 @@
 
 use crate::theme;
 use gpui::{
-    div, px, App, ClipboardItem, Context, ElementId, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window,
+    div, px, App, ClipboardItem, ClipboardKind, Context, ElementId, InteractiveElement,
+    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task,
+    Window,
 };
 use std::time::Duration;
 
@@ -91,7 +92,10 @@ impl RenderOnce for CopyButton {
             .cursor_pointer()
             .hover(|style| style.bg(theme::chip()))
             .on_click(move |_, _, cx: &mut App| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                cx.write_clipboard(
+                    ClipboardKind::Standard,
+                    ClipboardItem::new_string(text.to_string()),
+                );
                 state.update(cx, |state, cx| state.start(text.clone(), cx));
             })
             .child(if copied {
@@ -107,6 +111,8 @@ impl RenderOnce for CopyButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::visual::{AddVisualWindow as _, VisualTestContext};
+    use gpui::Platform as _;
     use gpui::{Context, Modifiers, Render, TestAppContext, Window};
     use std::time::Duration;
 
@@ -124,39 +130,45 @@ mod tests {
 
     #[gpui::test]
     fn each_button_copies_its_own_text(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Two);
+        let (_, cx) = cx.add_visual_window(|_, _| Two);
         for (selector, expected) in [("copy-a", "alpha"), ("copy-b", "beta 2")] {
             let at = cx.debug_bounds(selector).expect("drawn").center();
             cx.simulate_click(at, Modifiers::none());
             cx.run_until_parked();
-            let copied = cx.read_from_clipboard().and_then(|item| item.text());
+            let copied = cx
+                .platform()
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text());
             assert_eq!(copied.as_deref(), Some(expected));
         }
     }
 
-    fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
+    fn click(cx: &mut VisualTestContext, selector: &'static str) {
         let at = cx.debug_bounds(selector).expect("drawn").center();
         cx.simulate_click(at, Modifiers::none());
         cx.run_until_parked();
     }
 
-    fn wait(cx: &mut gpui::VisualTestContext, ms: u64) {
-        cx.executor().advance_clock(Duration::from_millis(ms));
+    fn wait(cx: &mut VisualTestContext, ms: u64) {
+        cx.advance_clock(Duration::from_millis(ms));
         cx.run_until_parked();
     }
 
     /// Whether the button `selector` shows its "Copied" state: the tick has the selector
     /// `<id>-copied`, so the caller passes that name.
-    fn shows_copied(cx: &mut gpui::VisualTestContext, copied_selector: &'static str) -> bool {
+    fn shows_copied(cx: &mut VisualTestContext, copied_selector: &'static str) -> bool {
         cx.debug_bounds(copied_selector).is_some()
     }
 
     #[gpui::test]
     fn a_click_shows_copied_for_one_and_a_half_seconds_then_reverts(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Two);
+        let (_, cx) = cx.add_visual_window(|_, _| Two);
         assert!(!shows_copied(cx, "copy-a-copied"));
         click(cx, "copy-a");
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let copied = cx
+            .platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("alpha"));
         assert!(shows_copied(cx, "copy-a-copied"));
         assert!(!shows_copied(cx, "copy-b-copied"));
@@ -170,11 +182,14 @@ mod tests {
     fn a_second_click_restarts_the_period_and_the_first_timer_does_not_revert_it(
         cx: &mut TestAppContext,
     ) {
-        let (_, cx) = cx.add_window_view(|_, _| Two);
+        let (_, cx) = cx.add_visual_window(|_, _| Two);
         click(cx, "copy-a");
         wait(cx, 1_000);
         click(cx, "copy-a");
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let copied = cx
+            .platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("alpha"));
         // 2.0 s after the first click, 1.0 s after the second: the first timer has fired.
         wait(cx, 1_000);
@@ -196,7 +211,7 @@ mod tests {
 
     #[gpui::test]
     fn copied_shows_only_for_the_text_that_was_copied(cx: &mut TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        let (view, cx) = cx.add_visual_window(|_, _| Swap("alpha"));
         click(cx, "copy-s");
         assert!(shows_copied(cx, "copy-s-copied"));
         // The same id now stands for other text: it was not copied, so the button says "Copy".
@@ -220,7 +235,7 @@ mod tests {
 
     #[gpui::test]
     fn copying_the_new_text_after_a_change_shows_copied_for_a_full_period(cx: &mut TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        let (view, cx) = cx.add_visual_window(|_, _| Swap("alpha"));
         click(cx, "copy-s");
         wait(cx, 1_000);
         view.update(cx, |view, cx| {
@@ -229,7 +244,10 @@ mod tests {
         });
         wait(cx, 10);
         click(cx, "copy-s");
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let copied = cx
+            .platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("beta"));
         wait(cx, 1_400);
         assert!(shows_copied(cx, "copy-s-copied"));

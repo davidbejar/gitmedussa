@@ -1,14 +1,28 @@
 ---
 name: gpui-test
 description: >-
-  Use when writing, debugging, or reproducing GPUI tests in Zed, including
-  gpui::test arguments, TestAppContext parameters, scheduler seeds,
-  ITERATIONS/SEED reproduction, parking failures, and pending task traces.
+  Use when writing, debugging, or reproducing tests of GPUI code, in an
+  application or library built on GPUI or in GPUI itself, including gpui::test
+  arguments, TestAppContext parameters, scheduler seeds, ITERATIONS/SEED
+  reproduction, parking failures, leak checks, and pending task traces.
 ---
 
 # GPUI Test Debugging
 
 Use this skill when the user asks about `#[gpui::test]`, GPUI test seeds or iterations, deterministic scheduler failures, parking/pending task failures, or how to reproduce a flaky GPUI test.
+
+## Setup
+
+Enable `test-support` on a `gpui` **dev-dependency**, using the same GPUI source and version as the regular dependency:
+
+```toml
+[dev-dependencies]
+gpui = { version = "...", features = ["test-support"] }
+```
+
+Keep `test-support` out of `[dependencies]`: it adds test doubles and hooks that production builds should not carry. Tests run on GPUI's test platform, so they need no `gpui_platform` dependency or display.
+
+Inside the GPUI repository the crates already enable it for their own tests; run them with `cargo test -p <crate>`.
 
 ## What `#[gpui::test]` does
 
@@ -52,23 +66,19 @@ Use these forms on `#[gpui::test(arguments)]`:
 - `ITERATIONS=<usize>` — overrides the `iterations = ...` value at runtime. Use to sweep many seeds without editing the test.
 - `PENDING_TRACES=1` or `PENDING_TRACES=true` — captures and prints pending task traces when the test scheduler panics with `Parking forbidden`. Use this when `run_until_parked()` or teardown reports pending work.
 - `GPUI_RUN_UNTIL_PARKED_LOG=1` — logs when `allow_parking()` is enabled. Use to find tests that explicitly permit parking/pending work.
-- `DEBUG_SCHEDULER=1` — prints scheduler clock/timer debugging from `scheduler::TestScheduler`.
-
-### Lower-level scheduler tests
-
-- `SCHEDULER_NONINTERACTIVE=1` — suppresses interactive seed progress output in `scheduler::TestScheduler::many`. This does not affect the `#[gpui::test]` harness path.
+- `DEBUG_SCHEDULER=1` — prints scheduler clock/timer debugging from `gpui_scheduler::TestScheduler`.
 
 ### General Rust test debugging vars often useful with GPUI tests
 
 - `RUST_BACKTRACE=1` or `RUST_BACKTRACE=full` — show panic backtraces.
 - `RUST_LOG=<filter>` — enable logs when the test initializes logging.
-- `ZED_HEADLESS=1` — forces GPUI platform guessing toward headless mode; useful for tests that otherwise interact with platform/window setup.
+- `GPUI_HEADLESS=1` — on Linux, starts the headless platform instead of connecting to a display server; useful for tests that otherwise interact with platform/window setup.
 
 Prefer env vars over editing the test when narrowing a reproduction.
 
 ## Reproducing a specific GPUI test
 
-1. Identify the crate/package and test name.
+1. Identify the package and test name. In a single-package app, drop `-p <crate-name>` from the commands below.
 
 2. Run the narrowest test filter first, skip to 3. if a failing seed is known.
 
@@ -110,7 +120,7 @@ Prefer env vars over editing the test when narrowing a reproduction.
    cx.background_executor().timer(duration).await;
    ```
 
-   Avoid `smol::Timer::after(...)` in GPUI tests that rely on `run_until_parked()`, because GPUI's scheduler may not track it.
+   Avoid real-time timers (`async_io::Timer`, `std::thread::sleep`, or any timer driven by the wall clock instead of GPUI's scheduler) in GPUI tests that rely on `run_until_parked()`, because the scheduler can neither see nor advance them.
 
 7. Minimize the reproduction.
    - Keep the failing `SEED` fixed.
@@ -153,8 +163,11 @@ Use the failing seed from sweep output. Avoid assuming test order unless the run
 
 ## Writing GPUI tests
 
+- When fixing a bug, write the regression test first and confirm it fails, then make the fix and confirm the test passes. Drive the real event sequence rather than calling the fixed function directly.
 - Prefer `#[gpui::test]` for tests that need `TestAppContext`, deterministic executors, fake time, or scheduler interleaving coverage.
 - Add `iterations = N` when the test is intentionally checking interleavings.
 - Use `StdRng` as a test argument when randomized test data should follow the same seed as the scheduler.
 - Use `cx.background_executor().timer(duration).await` for delays/timeouts in GPUI tests.
+- If code under test must behave differently in tests, branch on `cx.is_test()` at runtime rather than on a cargo feature, so production builds keep the same code path.
+- To check that work releases its entities, use `leak_detector_snapshot` and `assert_no_new_leaks`, or `WeakEntity::assert_released`. They only check anything when leak detection is compiled in, which `test-support` does not do. Enable gpui's `leak-detection` feature on the dev-dependency, or build with `GPUI_LEAK_DETECTION=1` (for example in CI; changing it rebuilds gpui). Add `LEAK_BACKTRACE=1` to see where each leaked handle was created.
 - Do not add or increase `retries` while fixing a test unless the user explicitly asks or the test already documents why probabilistic tolerance is intentional. Retries can mask the failure instead of fixing it.

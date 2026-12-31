@@ -4,14 +4,14 @@
 
 #[path = "file_view_common/mod.rs"]
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{ChangeStatus, CommitDetailsPanel, ContextMenu, HistoryView, MenuEvent, ViewKind};
 use gitmedussa_core::{changed_files_from_output, DetailsReply, FileListing};
-use gpui::{
-    point, px, Entity, Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext,
-    VisualTestContext,
-};
+use gpui::{point, px, Entity, Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -72,7 +72,10 @@ fn choose(cx: &mut VisualTestContext, n: usize) {
 }
 
 fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
-    cx.update(|_, app| app.read_from_clipboard().and_then(|item| item.text()))
+    cx.update(|_, app| {
+        app.read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text())
+    })
 }
 
 fn mark(rig: &Rig, cx: &mut VisualTestContext) -> Option<usize> {

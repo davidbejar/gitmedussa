@@ -225,8 +225,8 @@ moved; "by tag" means fixed to a name that its owner can point at new code.
 | Part | How it is fixed | Pinned? |
 | --- | --- | --- |
 | Rust libraries (crates) | [`Cargo.lock`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.lock) is committed and every build uses `--locked` | Yes, by version and checksum for crates from crates.io, by commit for those from Git |
-| GPUI (the user-interface library) and the other Zed crates | A Git dependency on one commit of the Zed repository, `0b8d056a5f11bb26f25ab3370523102612b20d84` ([`Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.toml)) | Yes, by commit |
-| Patched crates `async-task` and `calloop` | `[patch.crates-io]` entries from Git, each on one commit (`Cargo.toml`) | Yes, by commit |
+| GPUI (the user-interface library) | A Git dependency on one commit of the `zed-industries/gpui` repository, `8033604e6b36262fd4548998ff5d0091d824ff37` ([`Cargo.toml`](https://github.com/davidbejar/gitmedussa/blob/main/Cargo.toml)) | Yes, by commit |
+| `async-task` and `font-kit`, forks that GPUI depends on | Git dependencies of GPUI, each on one commit (`Cargo.lock`) | Yes, by commit |
 | Rust toolchain | `RUST_TOOLCHAIN: "1.100.1"` in the workflow files, installed with `rustup`; there is no `rust-toolchain.toml` (the workflow comment explains why) | By version. How `rustup` verifies the download was not examined |
 | Windows C runtime | Linked statically ([`.cargo/config.toml`](https://github.com/davidbejar/gitmedussa/blob/main/.cargo/config.toml)); CI checks the program imports no Visual C++ runtime | Part of the build, not a separate download |
 | Build machines | GitHub-hosted images `xcode-27`, `windows-latest`, `windows-11-arm`, `ubuntu-latest` | No: images change when GitHub updates them |

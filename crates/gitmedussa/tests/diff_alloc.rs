@@ -8,10 +8,13 @@
 //! can disturb it).
 
 mod diff_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_common::*;
 use gitmedussa::{DiffChoices, DiffMode};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -22,7 +25,9 @@ thread_local! {
 struct Counting;
 
 fn bump() {
-    COUNT.with(|count| count.set(count.get() + 1));
+    if !visual::checking_for_dirty_windows() {
+        COUNT.with(|count| count.set(count.get() + 1));
+    }
 }
 
 // SAFETY: every call is passed straight to the system allocator; only a counter is touched.

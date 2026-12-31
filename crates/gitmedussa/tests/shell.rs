@@ -3,13 +3,18 @@
 //! which exist only in debug builds, so these tests run with plain `cargo test`.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::VisualTestContext;
+use gpui::Platform as _;
 
 use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
 use gitmedussa_core::Error;
 use gpui::{
     div, point, px, rgb, AnyView, App, AppContext, Bounds, Context, Entity, Hsla,
     InteractiveElement, IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Render, Styled,
-    Subscription, TestAppContext, VisualTestContext, Window,
+    Subscription, TestAppContext, Window,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -698,12 +703,12 @@ fn the_staging_form_is_painted_dimmed_and_a_working_part_is_not(cx: &mut TestApp
 fn the_welcome_button_asks_for_one_folder_and_opens_the_choice(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, StartState::Welcome);
     let (requests, _subscription) = watch_requests(cx, &view);
-    assert!(!cx.did_prompt_for_paths());
+    assert!(!cx.platform().did_prompt_for_paths());
     click(cx, "open-repository");
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
     let chosen = repo();
     let answer = chosen.clone();
-    cx.simulate_path_prompt_response(move |options| {
+    cx.platform().simulate_path_prompt_response(move |options| {
         assert!(options.directories && !options.files && !options.multiple);
         Some(vec![answer.clone()])
     });
@@ -720,8 +725,8 @@ fn cancelling_the_picker_does_nothing(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, StartState::Welcome);
     let (requests, _subscription) = watch_requests(cx, &view);
     click(cx, "open-repository");
-    assert!(cx.did_prompt_for_paths());
-    cx.simulate_path_prompt_response(|_| None);
+    assert!(cx.platform().did_prompt_for_paths());
+    cx.platform().simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
     assert!(requests.borrow().is_empty());
     assert!(present(cx, "welcome"));
@@ -733,11 +738,12 @@ fn the_picker_can_be_used_again_after_cancelling(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, StartState::Welcome);
     let (requests, _subscription) = watch_requests(cx, &view);
     click(cx, "open-repository");
-    cx.simulate_path_prompt_response(|_| None);
+    cx.platform().simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
     click(cx, "open-repository");
-    assert!(cx.did_prompt_for_paths());
-    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("a")]));
+    assert!(cx.platform().did_prompt_for_paths());
+    cx.platform()
+        .simulate_path_prompt_response(|_| Some(vec![PathBuf::from("a")]));
     cx.run_until_parked();
     assert_eq!(*requests.borrow(), vec![PathBuf::from("a")]);
 }
@@ -747,12 +753,13 @@ fn a_second_click_while_the_picker_is_open_does_not_open_another(cx: &mut TestAp
     let (view, cx) = open(cx, StartState::Welcome);
     let (requests, _subscription) = watch_requests(cx, &view);
     click(cx, "open-repository");
-    assert!(cx.did_prompt_for_paths());
+    assert!(cx.platform().did_prompt_for_paths());
     click(cx, "open-repository");
-    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("a")]));
+    cx.platform()
+        .simulate_path_prompt_response(|_| Some(vec![PathBuf::from("a")]));
     cx.run_until_parked();
     // Answering once is enough: there was one prompt, so there is no second one to answer.
-    assert!(!cx.did_prompt_for_paths());
+    assert!(!cx.platform().did_prompt_for_paths());
     assert_eq!(*requests.borrow(), vec![PathBuf::from("a")]);
 }
 
@@ -765,8 +772,9 @@ fn open_another_folder_in_an_error_asks_for_a_folder_too(cx: &mut TestAppContext
     cx.run_until_parked();
     let (requests, _subscription) = watch_requests(cx, &view);
     click(cx, "open-another-folder");
-    assert!(cx.did_prompt_for_paths());
-    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("b")]));
+    assert!(cx.platform().did_prompt_for_paths());
+    cx.platform()
+        .simulate_path_prompt_response(|_| Some(vec![PathBuf::from("b")]));
     cx.run_until_parked();
     assert_eq!(*requests.borrow(), vec![PathBuf::from("b")]);
     assert!(!present(cx, "error-message"), "the old error is gone");
@@ -796,7 +804,7 @@ fn disabled_controls_do_nothing_when_clicked(cx: &mut TestAppContext) {
     for selector in DISABLED {
         click(cx, selector);
     }
-    assert!(!cx.did_prompt_for_paths());
+    assert!(!cx.platform().did_prompt_for_paths());
     assert!(requests.borrow().is_empty());
     view.read_with(cx, |view, _| {
         assert_eq!(view.repository_path(), Some(repo().as_path()));
@@ -869,7 +877,7 @@ fn the_view_menu_has_the_refresh_item(cx: &mut TestAppContext) {
         .find(|menu| menu.name.as_ref() == "View")
         .expect("a View menu");
     let found = view.items.iter().any(|item| match item {
-        gpui::OwnedMenuItem::Action { name, action, .. } => {
+        gpui::MenuItem::Action { name, action, .. } => {
             name == "Refresh" && action.partial_eq(&Refresh)
         }
         _ => false,
@@ -933,7 +941,10 @@ fn the_copy_button_on_the_hint_copies_exactly_the_command_and_keeps_the_hint(
     cx.run_until_parked();
     assert!(present(cx, "commit-graph-hint-copy"));
     click(cx, "commit-graph-hint-copy");
-    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    let copied = cx
+        .platform()
+        .read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|item| item.text());
     assert_eq!(
         copied.as_deref(),
         Some("git commit-graph write --reachable")

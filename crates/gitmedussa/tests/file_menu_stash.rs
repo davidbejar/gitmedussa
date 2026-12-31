@@ -2,13 +2,16 @@
 
 #[path = "history_common/mod.rs"]
 mod history_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{StartWorkTree, StashPanel, WorkTreePort};
 use gitmedussa_core::{
     changed_files_from_output, ChangedFiles, CommitBatch, LoadEvent, Result, Stash, StashFiles,
     UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
-use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, TestAppContext};
 use history_common::*;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -97,7 +100,10 @@ fn items(rig: &Rig, cx: &mut VisualTestContext) -> Vec<(String, bool)> {
 }
 
 fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
-    cx.update(|_, app| app.read_from_clipboard().and_then(|item| item.text()))
+    cx.update(|_, app| {
+        app.read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text())
+    })
 }
 
 fn panel(rig: &Rig, cx: &mut VisualTestContext) -> Entity<StashPanel> {

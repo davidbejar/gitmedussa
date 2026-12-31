@@ -161,8 +161,9 @@ fn paint_listeners(
     }
     {
         let (handle, state) = (handle.clone(), Rc::clone(&state));
-        // A drag listens in the capture phase only and stops the event there, so that nothing
-        // under the pointer reacts (rule L11).
+        // A drag listens in the capture phase only, whether or not the pointer is over the
+        // scrollbar. It does not stop the moves, so other listeners still get them; the press and
+        // the release it uses are stopped (rule L11).
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
             if phase != DispatchPhase::Capture {
                 return;

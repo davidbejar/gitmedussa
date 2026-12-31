@@ -671,9 +671,11 @@ mod tests {
     use super::*;
     use crate::bench::test_support::{field, open_now, temp_path, Exits};
     use crate::bench::{Run, EXIT_LOAD_FAILED};
+    use crate::visual::RunDrawn as _;
     use crate::{open_main_window_with_options, real_loader, Session, StartState};
     use gitmedussa_testrepo::{DiffFixtures, Options};
     use gpui::TestAppContext;
+    use gpui::TestBackgroundExecutorExt as _;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
@@ -799,15 +801,15 @@ mod tests {
         cx.update(|cx| diff(run, window, cx, exit, Plan::test()));
         let started = Instant::now();
         while !out.exists() {
-            cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_millis(2));
+            cx.run_drawn();
+            cx.advance_clock(Duration::from_millis(2));
             assert!(
                 started.elapsed() < Duration::from_secs(120),
                 "the scenario did not finish"
             );
             std::thread::sleep(Duration::from_millis(2));
         }
-        cx.run_until_parked();
+        cx.run_drawn();
         let json = std::fs::read_to_string(&out).unwrap();
         std::fs::remove_file(&out).unwrap();
         (json, exits.codes())

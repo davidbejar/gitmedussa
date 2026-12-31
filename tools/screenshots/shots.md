@@ -1,6 +1,6 @@
 # The documentation's pictures: the shot list and how they are made
 
-Twenty-six stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa 0.6.1 window on the invented demo repository
+Twenty-six stills and three animations (and spare stills, `about` and `history-diff`, made only when named) of the gitMedussa window (taken on 0.6.1; fourteen stills retaken on the new GPUI of 0.6.2, see the [round's page](../../docs/project/iterations/round-0-6-2.md)) on the invented demo repository
 `aurora-station` ([tools/demo-repo](../demo-repo/README.md)). Mac pictures only. Every picture has
 the start of the status-bar path covered by a black box. The final files go to
 `docs/assets/screens/<name>.png` (stills) and `docs/assets/screens/<name>.webp` and `.gif`
@@ -14,7 +14,9 @@ the start of the status-bar path covered by a black box. The final files go to
    (`row 3`, `commit <id>`, `file 0`, `finder`, `type mesh`, `left off`, `scroll 300`, `pick 3 9`, `hide feature/a feature/b`, `narrow-edge 300` ...; the full
    list is the table at the top of `examples/screenshot-scenes/scenes.rs`) and does what a person
    would do, through the application's public API and GPUI's own in-window events. It never moves the
-   real pointer and needs no Accessibility permission. It refuses to start unless
+   real pointer and needs no Accessibility permission. GPUI takes the bounds a window is asked for as its
+   frame, native title bar included, so the example, like the application, makes room for the frame before
+   the window exists (`make_room` in `window_frame`): the size asked for is that of the content. It refuses to start unless
    `GITMEDUSSA_SETTINGS_DIR` is set, so it can never touch the settings of the person who runs it.
 2. **The capture.** `tools/screenshots/capture.py` starts that program once per picture with a fresh
    settings folder, finds the window of THAT process by its process id (Quartz `CGWindowListCopyWindowInfo`,

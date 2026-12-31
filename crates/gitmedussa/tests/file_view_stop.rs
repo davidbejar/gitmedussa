@@ -8,9 +8,12 @@
 //! the gutter.
 
 mod history_window;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{bind_file_view_keys, file_source_with_git, BlameStatus, FileShown, ViewKind};
-use gpui::{Modifiers, VisualTestContext};
+use gpui::Modifiers;
 use history_window::*;
 
 fn open_files<'a>(
@@ -147,7 +150,7 @@ fn showing_the_diff_side_turning_blame_off_and_stop_each_kill_the_run(
     history.update(cx, |h, cx| h.set_view_kind(ViewKind::File, cx));
     wait_for_text(&world, cx);
     // The window's clock is a fake one: the settle time passes when it is told to.
-    cx.executor().advance_clock(gitmedussa::SELECTION_SETTLE);
+    cx.advance_clock(gitmedussa::SELECTION_SETTLE);
     wait_for(cx, "a second blame run", || {
         beat_files(&world.dir, "blame").len() >= 2
     });

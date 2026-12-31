@@ -4,6 +4,8 @@
 mod common;
 #[path = "uncommitted_common/mod.rs"]
 mod uncommitted_common;
+#[path = "common/visual.rs"]
+mod visual;
 
 use common::*;
 use gitmedussa::{LoadStatus, Session};

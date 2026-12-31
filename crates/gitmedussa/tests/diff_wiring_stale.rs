@@ -4,11 +4,14 @@
 //! marked size with its own allocator.
 
 mod diff_wiring_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::MainView;
 use gitmedussa_core::{DiffOutcome, FileDiff, FileEvent, FileReply, TextDiff};
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -6,11 +6,14 @@ mod common;
 mod divider_common;
 mod session_common;
 mod tabs_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use divider_common::{double_click, press_and_move, release, single_click};
 use gitmedussa::{Remembered, StartState, SAVE_PAUSE};
 use gitmedussa_core::settings::{LayoutKey, Settings, SettingsStore};
-use gpui::{point, px, size, Pixels, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Pixels, TestAppContext};
 use session_common::*;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
@@ -37,9 +40,7 @@ fn open_the_panel(rig: &mut Rig<'_>) {
 }
 
 fn pass_the_pause(rig: &mut Rig<'_>) {
-    rig.cx
-        .executor()
-        .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+    rig.cx.advance_clock(SAVE_PAUSE + Duration::from_millis(1));
     rig.cx.run_until_parked();
 }
 

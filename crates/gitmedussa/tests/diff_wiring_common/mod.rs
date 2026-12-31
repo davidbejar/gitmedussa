@@ -7,6 +7,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+use crate::visual::VisualTestContext;
 pub use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -18,7 +19,7 @@ use gitmedussa_core::{
     DetailsEvent, DetailsReply, DetailsRequest, DiffOptions, DiffOutcome, FileDiff, FileEvent,
     FileListing, FileReply, FileRequest, Generation, LoadEvent, ObjectId,
 };
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;

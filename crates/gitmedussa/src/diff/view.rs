@@ -33,9 +33,9 @@ use crate::shell::dimmed;
 use crate::theme;
 use gitmedussa_core::diff::{Context as DiffContext, DEFAULT_CONTEXT_LINES};
 use gpui::{
-    actions, div, prelude::*, px, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, SharedString,
-    Window,
+    actions, div, prelude::*, px, size, App, ClickEvent, Context, EventEmitter, FocusHandle,
+    Focusable, FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
+    SharedString, Window,
 };
 use std::cell::Ref;
 use std::rc::Rc;
@@ -507,7 +507,10 @@ impl DiffView {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(LINE_H as f32));
+        let (width, height) = self.body.scroll.viewport();
+        let delta = event
+            .delta
+            .pixel_delta(px(LINE_H as f32), size(px(width), px(height)));
         let (mut dx, mut dy) = (f64::from(f32::from(delta.x)), f64::from(f32::from(delta.y)));
         if event.modifiers.shift && dx == 0. {
             (dx, dy) = (dy, 0.);

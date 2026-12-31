@@ -8,13 +8,18 @@
 //! it one is generated in the temporary folder (a few minutes).
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
+
+use crate::visual::VisualTestContext;
+use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
     open_main_window_with_options, real_loader, Counts, Files, GraphView, LoadStatus, MainView,
     Part, Session, StartState,
 };
 use gitmedussa_core::{changed_files_from_output, FileListing, LoadOptions};
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

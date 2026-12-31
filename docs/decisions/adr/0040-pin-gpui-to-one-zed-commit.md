@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) |
+| Status | Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) and [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md) |
 | Date | 2026-12-04 |
 | Decided by | The maintainer |
 | Area | Technology |
@@ -34,6 +34,6 @@ That later section is [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-f
 
 ## Related
 
-- Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md); [ADR-0039](0039-build-the-ui-parts-ourselves-on-gpui.md).
+- Amended by [ADR-0098](0098-move-the-gpui-pin-past-the-display-sleep-fix.md) and [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md) (the pin is now a commit of zed-industries/gpui); [ADR-0039](0039-build-the-ui-parts-ourselves-on-gpui.md).
 
 Moved from the old decisions file: Decided table, row "GPUI pin". The [source map](source-map.md) lists where every part of that file went.

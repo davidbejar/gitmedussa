@@ -4,7 +4,10 @@
 //! history load is a session fed by the test, and the watcher is a hand that never signals.
 
 mod common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
@@ -18,7 +21,7 @@ use gitmedussa_core::{
     RefKind, Result, RunOrigin, WatchRoots, WatchSignal, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeStatus,
 };
-use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext};
 use std::any::Any;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

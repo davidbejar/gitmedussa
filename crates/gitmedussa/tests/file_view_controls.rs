@@ -2,14 +2,17 @@
 //! sign and the Stop button.
 
 mod file_view_common;
+#[path = "common/visual.rs"]
+mod visual;
 
+use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::HistoryChunk;
 use gitmedussa::{BlameStatus, ViewKind, SELECTION_SETTLE};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::blame::BlameOptions;
 use gitmedussa_core::FileLogStatus;
-use gpui::{Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{Focusable as _, TestAppContext};
 
 /// Clicks the label end of the control: the right edge of its one hit area, away from the box.
 fn click_label(cx: &mut VisualTestContext, selector: &'static str) {

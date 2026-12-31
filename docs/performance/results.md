@@ -1,7 +1,7 @@
 # Results
 
 Every figure of every committed benchmark run of gitMedussa, from iteration 0 (3 December 2026) to
-the 0.5.1 fix round (13 December 2026), as tables and charts. The two recorded-only runs of 0.3.0 are
+round 0.6.2 (30 December 2026), as tables and charts. The two recorded-only runs of 0.3.0 are
 not official runs and say so in the index. It is for a reader who wants to check a
 claim or see how a figure moved from release to release.
 
@@ -35,7 +35,8 @@ Read these first:
 - **The charts are Mermaid line charts** (`xychart-beta`, in the Mermaid 11.17.2 the site ships).
   They have no legend, so the line before each chart's caption says which line is which, in
   order. Short labels: `it1` is iteration 1; `it2 fix a1` and `a2` are the two attempts of the
-  iteration 2 fix round; `0.3.0` to `0.5.1` are versions.
+  iteration 2 fix round; `0.3.0` to `0.6.2` are versions, and `0.6.1 base` is the run of the 0.6.1
+  code made at the start of round 0.6.2.
 
 The 0.3.1 fix round has no folder here. Its close-out gate run was made with a driver that copies
 the official launch, not with the script, so it is not an official attempt; its figures are in
@@ -44,7 +45,7 @@ the [gate history](gates.md#the-history-of-the-gate-runs).
 <!-- results-tables:start -->
 ## Index of the results folders
 
-All 17 results folders under `docs/benchmarks/`, oldest first. The Run column links to the run's `summary.md` on GitHub; the last column links to its `summary.json`. Iteration 3 has three more folders besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. Only the runs marked "gates, 100,000-commit data set" (and iteration 0) are gate runs; they are the rows of the gate tables below. A run marked "no" under Official is not an official run: the two recorded-only runs of 0.3.0 are of that kind. A run marked "official run of the same label, not the recorded result" is an official run that is listed here and left out of every table and chart below, because the label has one recorded result, fixed in `PINNED` in `tools/bench/results_tables.py`. For 0.6.0 (iteration 6) that is the first run, of 2026-12-15. The two later runs of 2026-12-16 were made on a build with the left panel cache, which was reverted; see [the outcome of iteration 6](../project/iterations/iteration-6.md).
+All 19 results folders under `docs/benchmarks/`, oldest first. The Run column links to the run's `summary.md` on GitHub; the last column links to its `summary.json`. Iteration 3 has three more folders besides its gate run: two with recorded measurements only (no gate launches), and one on the refs data set. Only the runs marked "gates, 100,000-commit data set" (and iteration 0) are gate runs; they are the rows of the gate tables below. A run marked "no" under Official is not an official run: the two recorded-only runs of 0.3.0 are of that kind. A run marked "official run of the same label, not the recorded result" is an official run that is listed here and left out of every table and chart below, because the label has one recorded result, fixed in `PINNED` in `tools/bench/results_tables.py`. For 0.6.0 (iteration 6) that is the first run, of 2026-12-15. The two later runs of 2026-12-16 were made on a build with the left panel cache, which was reverted; see [the outcome of iteration 6](../project/iterations/iteration-6.md).
 
 | Run (summary) | Date (UTC) | Commit | What it is | Official | Load average at start (1 min) | Verdict | Raw data |
 |---|---|---|---|---|---|---|---|
@@ -65,6 +66,8 @@ All 17 results folders under `docs/benchmarks/`, oldest first. The Run column li
 | [0.6.0 (iteration 6), extra run of 2026-12-16](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261216T052439Z/summary.md) | 2026-12-16 | `72f0b25` | gates, 100,000-commit data set; official run of the same label, not the recorded result (left out of the tables below) | yes | 5.85 | PASS | [summary.json](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261216T052439Z/summary.json) |
 | [0.6.0 (iteration 6), extra run of 2026-12-16](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261216T062240Z/summary.md) | 2026-12-16 | `ad09fde` | gates, 100,000-commit data set; official run of the same label, not the recorded result (left out of the tables below) | yes | 3.81 | PASS | [summary.json](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261216T062240Z/summary.json) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | `a4c79f4` | gates, 100,000-commit data set | yes | 9.89 | PASS | [summary.json](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.json) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | `d60fe50` | gates, 100,000-commit data set | yes | 18.70 | PASS | [summary.json](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.json) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | `4fcd30b` | gates, 100,000-commit data set | yes | 5.54 | PASS | [summary.json](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.json) |
 
 ## Gate 1: first rows drawn, warm start
 
@@ -83,15 +86,17 @@ Launcher's clock to the end of the first frame that shows commit rows, on the 10
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | under 350 ms | 217 | 242 | PASS |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | under 350 ms | 229 | 273 | PASS |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | under 350 ms | 197 | 220 | PASS |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | under 350 ms | 205 | 241 | PASS |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | under 350 ms | 197 | 228 | PASS |
 
 ```mermaid
 xychart-beta
     title "First rows drawn, warm start (ms)"
-    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1"]
+    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1", "0.6.1 base", "0.6.2"]
     y-axis "ms" 0 --> 374
-    line [213.0, 223.4, 229.4, 207.7, 236.5, 210.6, 250.2, 250.9, 217.5, 229.2, 196.6]
-    line [238.4, 228.7, 265.6, 219.5, 243.9, 224.6, 279.1, 262.7, 242.3, 272.6, 219.6]
-    line [300.0, 300.0, 300.0, 300.0, 300.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0]
+    line [213.0, 223.4, 229.4, 207.7, 236.5, 210.6, 250.2, 250.9, 217.5, 229.2, 196.6, 204.6, 197.2]
+    line [238.4, 228.7, 265.6, 219.5, 243.9, 224.6, 279.1, 262.7, 242.3, 272.6, 219.6, 240.8, 228.2]
+    line [300.0, 300.0, 300.0, 300.0, 300.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0, 350.0]
 ```
 
 Lines in the chart, in order: median, worst of 10, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
@@ -113,15 +118,17 @@ Physical footprint from `/usr/bin/footprint`, read 25 s after launch, 3 launches
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | under 120 MB | 78.4 | 79.2 | low | PASS |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | under 120 MB | 79.3 | 79.4 | low | PASS |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | under 120 MB | 79.8 | 80.1 | low | PASS |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | under 120 MB | 79.1 | 79.7 | low | PASS |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | under 120 MB | 93.9 | 94.0 | high | PASS |
 
 ```mermaid
 xychart-beta
     title "Idle memory with the repository open (MB)"
-    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1"]
+    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1", "0.6.1 base", "0.6.2"]
     y-axis "MB" 0 --> 127
-    line [74.4, 75.8, 76.9, 77.1, 80.2, 78.5, 94.5, 80.8, 78.4, 79.3, 79.8]
-    line [74.9, 76.0, 93.5, 93.8, 80.5, 79.2, 94.8, 81.4, 79.2, 79.4, 80.1]
-    line [100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0, 120.0, 120.0, 120.0]
+    line [74.4, 75.8, 76.9, 77.1, 80.2, 78.5, 94.5, 80.8, 78.4, 79.3, 79.8, 79.1, 93.9]
+    line [74.9, 76.0, 93.5, 93.8, 80.5, 79.2, 94.8, 81.4, 79.2, 79.4, 80.1, 79.7, 94.0]
+    line [100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0, 120.0, 120.0, 120.0, 120.0, 120.0]
 ```
 
 Lines in the chart, in order: median, worst of 3, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The 0.4.1 median and the two iteration 2 fix round worst launches sit about 16.6 MB higher, which fits a third drawing buffer. Before 0.5.0 the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement.
@@ -143,14 +150,16 @@ Footprint at 15 s and at 285 s of one 300 s scroll; growth is the difference as 
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 107.0 | 107.8 | 0.8 % | under 10 % | PASS |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 104.6 | 105.7 | 1.0 % | under 10 % | PASS |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 111.6 | 106.2 | -4.9 % | under 10 % | PASS |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 107.4 | 110.5 | 3.0 % | under 10 % | PASS |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 107.8 | 103.4 | -4.1 % | under 10 % | PASS |
 
 ```mermaid
 xychart-beta
     title "Memory growth during five minutes of scrolling (%)"
-    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1"]
+    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1", "0.6.1 base", "0.6.2"]
     y-axis "%" -8 --> 13
-    line [-0.8, -0.3, 5.0, -2.9, -4.1, 0.1, 2.5, -0.2, 0.8, 1.0, -4.9]
-    line [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+    line [-0.8, -0.3, 5.0, -2.9, -4.1, 0.1, 2.5, -0.2, 0.8, 1.0, -4.9, 3.0, -4.1]
+    line [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
 ```
 
 Lines in the chart, in order: growth, limit (10 %). Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The vertical axis of this chart does not start at zero.
@@ -173,6 +182,8 @@ Not a gate. The window with no repository: time to the first frame and idle foot
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 200.4 (177.8 to 211.9) | 61.3 (61.3 to 61.7) |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 208.5 (188.9 to 243.4) | 61.4 (61.1 to 61.5) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 160.7 (145.9 to 169.7) | 61.4 (61.4 to 61.9) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 173.2 (162.7 to 202.8) | 61.9 (61.5 to 61.9) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 165.9 (146.0 to 198.6) | 61.1 (60.9 to 61.2) |
 
 The empty-window figures are medians of the launches of each run. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much.
 
@@ -193,15 +204,17 @@ Recorded and never gated. Every frame interval of the 300 s scroll, pooled; perc
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 35,849 | 8.3 | 8.5 | 10.8 | 47.4 | 52 (0.1 %) |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 35,456 | 8.3 | 10.6 | 14.6 | 33.2 | 126 (0.4 %) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 35,495 | 8.3 | 9.4 | 14.7 | 37.6 | 168 (0.5 %) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 35,357 | 8.3 | 10.0 | 15.3 | 38.3 | 191 (0.5 %) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 35,863 | 8.3 | 9.1 | 11.7 | 41.6 | 69 (0.2 %) |
 
 ```mermaid
 xychart-beta
     title "Frame time while scrolling (ms)"
-    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1"]
+    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1", "0.6.1 base", "0.6.2"]
     y-axis "ms" 6 --> 21
-    line [8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3]
-    line [13.7, 9.7, 8.4, 8.8, 10.0, 8.6, 10.6, 12.5, 8.5, 10.6, 9.4]
-    line [18.5, 15.8, 8.8, 11.5, 13.3, 10.8, 15.5, 16.6, 10.8, 14.6, 14.7]
+    line [8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3, 8.3]
+    line [13.7, 9.7, 8.4, 8.8, 10.0, 8.6, 10.6, 12.5, 8.5, 10.6, 9.4, 10.0, 9.1]
+    line [18.5, 15.8, 8.8, 11.5, 13.3, 10.8, 15.5, 16.6, 10.8, 14.6, 14.7, 15.3, 11.7]
 ```
 
 Lines in the chart, in order: median, p95, p99. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The vertical axis of this chart does not start at zero.
@@ -211,6 +224,8 @@ From 0.6.1 a run also makes five scroll launches of 90 s, for the frame timing, 
 | Run | Date | Launches that count | Median (ms) | p95 (ms) | p99 (ms) | Longest (ms) | Over 8.33 ms (%) | Over 16.67 ms (%) |
 |---|---|---|---|---|---|---|---|---|
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 5 of 5 | 8.3 (8.3 to 8.3) | 10.1 (9.9 to 10.3) | 15.5 (14.9 to 15.7) | 26.7 (24.8 to 104.3) | 53.8 (53.3 to 54.3) | 0.6 (0.5 to 0.7) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 5 of 5 | 8.3 (8.3 to 8.3) | 10.9 (10.6 to 11.2) | 16.1 (15.9 to 16.7) | 34.9 (26.2 to 53.5) | 53.5 (52.9 to 54.6) | 0.7 (0.7 to 1.0) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 5 of 5 | 8.3 (8.3 to 8.3) | 9.3 (9.2 to 9.4) | 13.1 (12.6 to 13.4) | 33.3 (24.8 to 36.7) | 53.4 (53.1 to 54.0) | 0.3 (0.3 to 0.3) |
 
 ## Diff
 
@@ -229,6 +244,8 @@ Recorded and never gated. Data set `synthetic-100k-diff`; five repetitions after
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 14.5 | 77.2 | 2.1 | 31.3 | 43.2 | 28.3 | 73.5 |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 14.6 | 77.1 | 2.1 | 29.5 | 43.8 | 27.1 | 71.2 |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 14.5 | 75.1 | 2.1 | 29.4 | 44.3 | 26.5 | 67.3 |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 14.7 | 77.6 | 2.1 | 28.0 | 44.4 | 25.6 | 65.8 |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 14.6 | 75.7 | 2.1 | 29.4 | 43.7 | 25.0 | 64.9 |
 
 Memory around a large diff (200,000 lines a side opened and closed five times; `footprint` read after a 2 s rest). On this macOS the allocator does not return freed buffers, so the footprint after closing stays near the footprint with the diff open; see [Lessons](lessons.md).
 
@@ -245,6 +262,8 @@ Memory around a large diff (200,000 lines a side opened and closed five times; `
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 80.2 | 136.0 to 144.9 | 136.0 to 144.9 | +6.5 % | +80.5 % |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 82.2 | 121.4 to 141.2 | 121.4 to 141.2 | +16.3 % | +71.8 % |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 81.9 | 137.9 to 144.0 | 137.9 to 144.0 | +4.5 % | +75.9 % |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 98.4 | 138.0 to 141.1 | 137.9 to 141.1 | +2.3 % | +43.4 % |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 96.5 | 135.5 to 142.8 | 135.5 to 142.8 | +5.4 % | +47.9 % |
 
 ## Automatic refresh
 
@@ -264,6 +283,8 @@ Recorded and never gated. Iteration 3 ran these in a separate recorded-only run 
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 316.0 (298.1 to 326.4) | 308.5 | 0.00 |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 347.2 (297.4 to 357.1) | 338.1 | 0.02 |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 335.0 (331.4 to 340.0) | 328.2 | 0.00 |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 344.6 (316.0 to 349.1) | 335.9 | 0.00 |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 342.9 (312.0 to 355.9) | 335.2 | 0.00 |
 
 The ahead and behind counts (not applicable on the plain data set, which has no upstream branches) are in the refs data set table below.
 
@@ -284,6 +305,8 @@ Recorded and never gated; from iteration 4. Search time is paced by the frames (
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 161.2 (120.5 to 221.1) | 28,825 | 33.2 | 18 |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 202.2 (153.2 to 232.7) | 28,825 | 36.7 | 24 |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 199.0 (165.1 to 230.8) | 28,825 | 41.6 | 20 |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 205.7 (163.9 to 251.6) | 28,825 | 41.0 | 21 |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 185.5 (132.2 to 208.7) | 28,825 | 34.3 | 22 |
 
 | Run | Date | Three tabs idle: median (MB) | Worst of 3 (MB) | Opening the two other tabs, median (ms) | First rows with three restored tabs: median (min to max), ms |
 |---|---|---|---|---|---|
@@ -298,6 +321,8 @@ Recorded and never gated; from iteration 4. Search time is paced by the frames (
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 120.5 | 120.9 | 1898.7 | 229.9 (190.6 to 246.4) |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 106.8 | 122.9 | 1775.4 | 238.7 (204.3 to 251.6) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 107.0 | 107.5 | 1726.4 | 200.1 (194.1 to 210.6) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 107.1 | 107.2 | 1733.1 | 197.6 (179.9 to 229.3) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 121.7 | 121.8 | 1354.7 | 194.0 (186.1 to 227.3) |
 
 ## File history and blame
 
@@ -316,6 +341,8 @@ Recorded and never gated; from iteration 5. The long file `src/graph/layout.rs` 
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 52.1 | 388.2 | 51.6 | 322.9 | 1223.4 | 100.5 (100.3 to 103.7) | - |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 49.5 | 388.4 | 51.7 | 342.7 | 1242.6 | 100.3 (100.3 to 100.8) | 9.2 (5.6 to 10.8) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 46.2 | 375.3 | 51.7 | 309.1 | 1207.6 | 100.6 (100.4 to 101.0) | 8.8 (7.8 to 9.3) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 48.4 | 385.5 | 51.8 | 317.4 | 1217.6 | 100.5 (83.8 to 100.7) | 9.8 (5.8 to 10.0) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 48.8 | 381.5 | 51.4 | 317.1 | 1208.8 | 98.3 (98.3 to 98.5) | 9.2 (6.0 to 9.4) |
 
 ## Hide, solo and show all
 
@@ -334,6 +361,8 @@ Recorded and never gated; from iteration 6. One local branch of the 100,000-comm
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | - | - | - | - |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 37.6 (32.9 to 45.9) | 39.6 (21.2 to 53.2) | 11.5 (4.5 to 18.6) | 22.4 (7.2 to 33.0) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 37.8 (24.6 to 42.2) | 39.5 (28.1 to 50.9) | 12.1 (4.2 to 15.5) | 17.3 (7.0 to 28.5) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 36.3 (27.7 to 45.2) | 41.8 (24.7 to 48.6) | 13.4 (9.1 to 16.8) | 22.6 (11.8 to 25.5) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 37.0 (23.9 to 45.3) | 39.3 (25.9 to 48.7) | 11.4 (4.6 to 14.9) | 18.8 (11.4 to 25.3) |
 
 | Run | Date | Branch | Rows removed by its hide | Rows shown, a branch soloed | Rows in all | Idle with a branch soloed: median (min to max), MB |
 |---|---|---|---|---|---|---|
@@ -348,6 +377,8 @@ Recorded and never gated; from iteration 6. One local branch of the 100,000-comm
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | - | - | - | - | - |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | `feature/gm-13670-palette` | 35 | 99,087 | 100,000 | 82.2 (81.9 to 82.3) |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | `feature/gm-13670-palette` | 35 | 99,087 | 100,000 | 82.5 (82.2 to 82.5) |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | `feature/gm-13670-palette` | 35 | 99,087 | 100,000 | 82.0 (81.9 to 82.2) |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | `feature/gm-13670-palette` | 35 | 99,087 | 100,000 | 97.0 (97.0 to 97.1) |
 
 ## Window buffers
 
@@ -373,6 +404,16 @@ Recorded and never gated; from iteration 5. IOSurface is the part of the footpri
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | Idle, three tabs | 107.0 | 33.3 | 2 | low |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | Idle, history and blame open | 100.6 | 49.9 | 3 | high |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | Idle, a branch soloed | 82.5 | 33.3 | 2 | low |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | Idle, empty window | 61.9 | 33.3 | 2 | low |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | Idle, 100,000-commit repository (the memory gate) | 79.1 | 33.3 | 2 | low |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | Idle, three tabs | 107.1 | 33.3 | 2 | low |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | Idle, history and blame open | 100.5 | 33.3/49.9 | 2/3 | high/low |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | Idle, a branch soloed | 82.0 | 33.3 | 2 | low |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | Idle, empty window | 61.1 | 33.3 | 2 | low |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | Idle, 100,000-commit repository (the memory gate) | 93.9 | 49.9 | 3 | high |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | Idle, three tabs | 121.7 | 49.9 | 3 | high |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | Idle, history and blame open | 98.3 | 49.9 | 3 | high |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | Idle, a branch soloed | 97.0 | 49.9 | 3 | high |
 
 ## The refs data set (recorded, not gated)
 

@@ -107,6 +107,8 @@ run on one machine.
 | [0.5.1 (iteration 5 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-5-fixes/attempt-1-20261213T000406Z/summary.md) | 2026-12-13 | 1 | PASS: worst 242 ms of under 350 ms | PASS: worst 79.2 MB of under 120 MB | PASS: 0.8 % of under 10 % | PASS |
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | 1 | PASS: worst 273 ms of under 350 ms | PASS: worst 79.4 MB of under 120 MB | PASS: 1.0 % of under 10 % | PASS |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | 1 | PASS: worst 220 ms of under 350 ms | PASS: worst 80.1 MB of under 120 MB | PASS: -4.9 % of under 10 % | PASS |
+| [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | 1 | PASS: worst 241 ms of under 350 ms | PASS: worst 79.7 MB of under 120 MB | PASS: 3.0 % of under 10 % | PASS |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | 1 | PASS: worst 228 ms of under 350 ms | PASS: worst 94.0 MB of under 120 MB | PASS: -4.1 % of under 10 % | PASS |
 <!-- gate-history:end -->
 
 What the history shows, and does not:

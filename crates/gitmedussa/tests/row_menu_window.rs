@@ -2,14 +2,17 @@
 //! offers in each shape, what its choices do, and what it leaves alone (the label's own menu, the
 //! selection, the keyboard). In the main window, on GPUI's test platform.
 
+#[path = "common/visual.rs"]
+mod visual;
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
+use crate::visual::VisualTestContext;
 use gitmedussa::{RowMenuRequested, Session};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
 use gpui::{
     point, px, size, Focusable, Modifiers, MouseButton, Point, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext,
+    TestAppContext,
 };
 use std::cell::Cell;
 use std::rc::Rc;
