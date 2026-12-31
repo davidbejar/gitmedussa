@@ -149,7 +149,7 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 Written on 2026-12-30. The round is built and benchmarked and waits for the maintainer's merge; the pull request that ends the round is for the maintainer to merge. **Nothing is merged into `main`, tagged or released**: the maintainer does that, and only on their word. The work ran on the branch `iteration/6.2-gpui-move`, cut from `main` after the merge of pull request 38, and was built on small branches `it62/<name>`. Version 0.6.2 is in the workspace `Cargo.toml`. The tip before this close-out is `d7fec94f`.
 
-**Since then (recorded on 2026-12-31):** the maintainer merged pull request 39 on 2026-12-31 (`main` `99a1b986`) and asked for the release. Tag `v0.6.2` was pushed on that commit, and 0.6.2 was published the same day as a pre-release with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report below is as written on 2026-12-30.
+**Since then (recorded on 2026-12-31):** the maintainer merged pull request 39 on 2026-12-31 (`main` `99a1b986`) and asked for the release. Tag `v0.6.2` was pushed on that commit, and 0.6.2 was published the same day as a pre-release with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report below is as written on 2026-12-30, except where a later date is given.
 
 ### What was built
 
