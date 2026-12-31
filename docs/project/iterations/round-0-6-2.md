@@ -142,7 +142,7 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 **Still to come.**
 
-- The maintainer looks at the label and the text in a manual test; both acceptances stand until then.
+- The maintainer looks at the label and the text in a manual test; both acceptances stand until then. (Done on 2026-12-31: outcome, question 5.)
 - A picture taken with the changed rig has not yet been compared with a published one: the pointer guard of `capture.py` refused every capture tried on 2026-12-30. The comparison: build the rig (`cargo build --release -p gitmedussa --example screenshot-scenes`), make the demo repository (`python3 tools/demo-repo/make-demo-repo.py <work>/aurora-station`), run `capture.py run --binary target/release/examples/screenshot-scenes --repo <work>/aurora-station --out <out> --only details` with the pointer clear of the window, and compare `<out>/details.png` with `docs/assets/screens/details.png`: 2560 by 1664 pixels, and the same pixels above the bottom 52 except the relative dates. The new picture is not committed.
 
 ## Round 0.6.2 outcome
@@ -210,7 +210,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 
 - The benchmark ran on the real window, and the pictures were compared on it: the **Parent** label stands 2.5 points higher, and text runs up to 1 point narrower (up to 3 in the diff toolbar).
 - The product built from `v0.6.1` and from this branch both open a window of 1280 by 832 points (a content of 1280 by 800).
-- The maintainer has not tried this build by hand.
+- The maintainer has not tried this build by hand. (So on 2026-12-30. The released 0.6.2 was tested by hand on 2026-12-31: question 5 below.)
 - Windows was checked by CI only and was not seen on a screen.
 
 ### Not done
@@ -223,17 +223,17 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 
 ### Assumptions and open questions for the maintainer
 
-**Questions 1, 2, 4, 7, 8 and 19 were answered on 2026-12-30, after the pull request was opened; the others remain open. Nobody but the maintainer decides them.** The numbers inside the quoted answers are those of the list put to the maintainer in conversation, not of this list.
+**Questions 1, 2, 4, 7, 8 and 19 were answered on 2026-12-30, after the pull request was opened. Question 9 was answered on 2026-12-31, and question 5 is settled by the main agent's reading of the maintainer's manual test of that day. The others remain open. Nobody but the maintainer decides them.** The numbers inside the quoted answers are those of the list put to the maintainer in conversation, not of this list.
 
 1. **Third drawable: answered on 2026-12-30.** Put to the maintainer as: "Third drawable: keep it at about 94 MB idle, or try to limit it in the product. You said to continue and look at it again, so I continued on my reading of your stop rule; that reading is yours to confirm." Their answer: "1. is fine." This accepts the third drawable as it is for this round, and the main agent's reading that the stop rule did not fire. It is not a decision never to limit the drawable: their words "we need to relook at the extra window buffer" and the upstream discussion, which they post themselves, still stand.
 2. **The stop rule: answered on 2026-12-30**, by the same answer, "1. is fine.", to the question quoted under 1. The main agent's reading that the stop rule did not fire is accepted for this round. The clause "The third drawable level is read apart and does not trigger this alone" (ADR-0132, point 9) is not reworded.
 3. **The upstream discussion:** owed. The maintainer posts it ("I post it myself"). Is it posted, and what came of it?
 4. **Idle memory with three tabs: answered on 2026-12-30.** Put to the maintainer as: "Three tabs idle: 121.7 MB against about 107 MB. It is not gated, but it is above the gate's 120 MB figure." Their answer: "2. it is fine."
-5. **The Parent label and the narrower text:** accepted for now. The maintainer's manual test is owed before a release.
+5. **The Parent label and the narrower text: settled on 2026-12-31.** They were accepted for now on 2026-12-30, with the maintainer's manual test owed before a release. On 2026-12-31 the maintainer tested the released 0.6.2 (tag `v0.6.2`) by hand: "Manual tests passed, I didn't notice anything out of ordinary." The words name neither the label nor the text. That both points are thereby settled is the main agent's reading.
 6. **The screenshot rig:** the comparison of a real picture after the rig change is owed; the commands are under "Still to come".
 7. **`md-5`: answered on 2026-12-30; closed.** Put to the maintainer as: "`md-5` 0.11.0: it is both GPUI's version and the latest; confirm it or go back to 0.10.6." Their answer: "5. I don't understand why this is even a question. What am I missing ? it meets the criteria we set at the start, right?" It does: "upgrade all" and "match GPUI" both give 0.11.0, so `md-5` 0.11.0 stands. The question arose because the main agent's brief was narrower than the maintainer's decision, not from any doubt about the result.
 8. **`windows-sys`: answered on 2026-12-30; closed.** Their words: "windows-sys again not sure why this is a question, we agreed to keep gpui dependencies as they are, and only challenging up those that are not from gpui." So it stays at 0.61.2, the version GPUI uses. The question arose because the main agent listed it, not from any doubt. For information: a second `windows-sys`, 0.101.0, is in the Windows test build only.
-9. **Shaders:** `runtime_shaders` is kept, as in 0.6.1. GPUI can now take prebuilt Metal shaders through `GPUI_SHADERS_DIR`. Keep, or change?
+9. **Shaders: answered on 2026-12-31; closed.** The question was: `runtime_shaders` is kept, as in 0.6.1; GPUI can now take prebuilt Metal shaders through `GPUI_SHADERS_DIR`; keep, or change? After a [comparison of both builds](../../benchmarks/shaders-comparison.md), and asked "Keep runtime shaders and close the open point, or measure the cold start first?", the maintainer answered: "1. keep runtime shaders and close open point. I don't see it worth." So `runtime_shaders` stays and the cold start is not measured.
 10. **Baseline noise:** the baseline, on unchanged 0.6.1 code, already read 9.7 % above the recorded 0.6.1 first-rows figure. How should a result after the move be read in that light?
 11. **Scroll frames:** the figures of the two GPUI versions are not strictly comparable, because the new GPUI can defer a frame on macOS. The longest single frame of the 300 s scroll is 41.6 ms against 37.6 ms in 0.6.1 (38.3 ms in the baseline).
 12. **Windows, never seen on a screen this round:** the window border at 125, 150 and 175 % scaling; Windows 10; a taskbar at the top or left, which changes where the window starts against 0.6.1; small displays. Keep or remove the one-time safety-net resize (`keep_content_size`)?

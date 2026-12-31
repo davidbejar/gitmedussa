@@ -517,6 +517,7 @@ nav:
       - Mockups for iteration 6: design/mockup-iteration-6/README.md
       - Benchmarks: benchmarks/README.md
       - Left panel cache comparison (iteration 6): benchmarks/iteration-6/left-panel-cache-comparison.md
+      - Shaders comparison (round 0.6.2): benchmarks/shaders-comparison.md
       - Research:
           - research/desktop-git-client-stack-options.md
           - research/early-gitkraken-features-and-design.md

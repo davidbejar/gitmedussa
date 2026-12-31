@@ -71,6 +71,10 @@ The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gp
 
 **Still open:** whether to limit the third drawable later. "1. is fine." does not decide that it is never limited; the maintainer's words "we need to relook at the extra window buffer" and the upstream discussion, which they post themselves, still stand.
 
+## Later: the shaders (2026-12-31)
+
+The round kept `runtime_shaders` on macOS and left open whether to take shaders compiled ahead of time. On 2026-12-31 both builds were [compared](../../benchmarks/shaders-comparison.md), and the maintainer answered: "1. keep runtime shaders and close open point. I don't see it worth." So `runtime_shaders` stays; the cold start was not measured.
+
 ## Related
 
 - Amends [ADR-0040: Pin GPUI to one Zed commit](0040-pin-gpui-to-one-zed-commit.md) (the pin is a commit of zed-industries/gpui)
@@ -79,4 +83,4 @@ The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gp
 - [ADR-0130: Iteration 6's fix round is version 0.6.1](0130-fix-round-0-6-1-and-its-scope.md)
 - [Round 0.6.2](../../project/iterations/round-0-6-2.md)
 
-Source: the maintainer's answers in the question dialog and words in conversation of 2026-12-29, as the orchestrator relayed them; and the maintainer's words and dialog answer of 2026-12-30, relayed the same way.
+Source: the maintainer's answers in the question dialog and words in conversation of 2026-12-29, as the orchestrator relayed them; and the maintainer's words and dialog answer of 2026-12-30, relayed the same way. The maintainer's words of 2026-12-31 on the shaders, relayed the same way.

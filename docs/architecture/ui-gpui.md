@@ -60,7 +60,8 @@ The project keeps its own rule book for this exact GPUI, with each rule citing t
 [`.claude/skills/gpui-rules/SKILL.md`](https://github.com/davidbejar/gitmedussa/blob/main/.claude/skills/gpui-rules/SKILL.md).
 Some facts on this page come from it and are marked so. Per that rule book, GPUI renders with Metal
 on macOS and with DirectX 11 on Windows. On macOS the product builds GPUI with `runtime_shaders`, so
-shaders are compiled at run time and the build needs no Xcode `metal` compiler.
+shaders are compiled at run time and the build needs no Xcode `metal` compiler. Compiling them ahead of
+time was [compared and not taken up](../benchmarks/shaders-comparison.md) (2026-12-31).
 
 ## Start-up
 

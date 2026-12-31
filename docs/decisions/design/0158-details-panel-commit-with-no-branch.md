@@ -26,6 +26,10 @@ For a commit with no branch, a dimmed eye and a dimmed viewfinder stay where the
 
 On the real window the two dimmed icons stood alone and read as stray icons. The question dialog offered three options: add the words "No branch" (recommended by the main agent), brighter icons with no text, and leave it as it is. The maintainer chose to add the words. The row now reads "No branch" in muted text, then the two dimmed icons. The tooltip stays.
 
+## The maintainer on the row as built (2026-12-21, recorded on 2026-12-31)
+
+After opening the picture `details-no-branch.png`, the maintainer said: "no branch looks good". The main agent's reading: the row as built is accepted, including the words at the row's left edge. The maintainer said nothing about the three tooltip targets (the words and each icon), which stay open ([fix round 0.6.1](../../project/iterations/fix-round-0-6-1.md), open question 15).
+
 ## Consequences
 
 The panel keeps the same shape for every commit, and the user sees why Hide and Solo are not available.
@@ -47,4 +51,4 @@ Built in fix round 0.6.1 (package P2), in `crates/gitmedussa/src/shell/commit_de
 - [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md)
 - [ADR-0130: Iteration 6's fix round is version 0.6.1, and its scope is decided](../adr/0130-fix-round-0-6-1-and-its-scope.md)
 
-Source: the maintainer's answer of 2026-12-16 in the question dialog, as the orchestrator relayed it.
+Source: the maintainer's answer of 2026-12-16 in the question dialog, as the orchestrator relayed it; and the maintainer's words of 2026-12-21 on the picture, relayed the same way.

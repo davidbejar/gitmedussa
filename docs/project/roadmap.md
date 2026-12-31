@@ -94,6 +94,8 @@ Decided by the maintainer on 2026-12-13, and split into two iterations on 2026-1
 
 Version 0.7.0 also owes the move of the workspace to Rust edition 2024, which is not a feature (decided on 2026-12-30, in round 0.6.2; [ADR-0132](../decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md)).
 
+Asked whether a subagent should record the matters of 2026-12-31 on a documentation branch and open one pull request, the maintainer answered that day: "2. yes, let's put this as part of 0.7.0 scope, so basically this is advanced work for 0.7.0". The main agent's reading: those records (the [shaders comparison](../benchmarks/shaders-comparison.md) and its decision, the manual test of 0.6.2, and the maintainer's words on the "No branch" row) count as work of iteration 0.7.0 done ahead of it. No version changes (`main` stays at 0.6.2), and 0.7.0 itself has not been interviewed or started.
+
 The questions that were open about this are settled. The default window's layout ([DES-0148](../decisions/design/0148-open-default-window-layout.md)): the default panels become 210 and 330 points, which leaves a centre of 740 points, and the window stays 1,280 points wide. How many iterations there are and their versions: two, 0.6.0 and 0.7.0. The other open records of version 0.5.1 are settled too; the one that stays open is DES-0150, below.
 
 ## Read-only features placed after milestone 1
