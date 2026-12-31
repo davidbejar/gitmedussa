@@ -41,7 +41,7 @@ All gates passed in both runs.
 - One of the three idle runs with the repository in the run-time build held two window drawables, not three, and read 76.6 MB. The other five such runs held three ([Idle memory is bimodal](README.md#idle-memory-is-bimodal)).
 - The program file built ahead of time is 82,688 bytes larger (1.24 %). The release profile strips symbols.
 
-**The main agent's reading:** these runs show no gain from building the shaders ahead of time in any figure that they measure.
+**The main agent's reading:** the differences are small and go both ways, and one run of each cannot tell the two builds apart.
 
 ## Limits
 

@@ -142,7 +142,7 @@ Compared and retaken on 2026-12-30, on the maintainer's Mac (1512 by 982 points,
 
 **Still to come.**
 
-- The maintainer looks at the label and the text in a manual test; both acceptances stand until then. (Done on 2026-12-31: outcome, question 5.)
+- The maintainer looks at the label and the text in a manual test; both acceptances stand until then. (A manual test was made on 2026-12-31; what it settles is under outcome, question 5.)
 - A picture taken with the changed rig has not yet been compared with a published one: the pointer guard of `capture.py` refused every capture tried on 2026-12-30. The comparison: build the rig (`cargo build --release -p gitmedussa --example screenshot-scenes`), make the demo repository (`python3 tools/demo-repo/make-demo-repo.py <work>/aurora-station`), run `capture.py run --binary target/release/examples/screenshot-scenes --repo <work>/aurora-station --out <out> --only details` with the pointer clear of the window, and compare `<out>/details.png` with `docs/assets/screens/details.png`: 2560 by 1664 pixels, and the same pixels above the bottom 52 except the relative dates. The new picture is not committed.
 
 ## Round 0.6.2 outcome
