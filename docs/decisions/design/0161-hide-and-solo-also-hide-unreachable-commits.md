@@ -24,7 +24,7 @@ The maintainer chose "Hide unreachable commits too": Hide and Solo also hide the
 
 ## Consequences
 
-The graph can show fewer commits than 0.6.2 does with the same branches hidden. The status bar's count stays as it is ([DES-0168](0168-parked-points-kept-as-built.md)).
+The graph can show fewer commits than 0.6.2 does with the same branches hidden. The status bar's count keeps its form ([DES-0168](0168-parked-points-kept-as-built.md)).
 
 ## As built
 

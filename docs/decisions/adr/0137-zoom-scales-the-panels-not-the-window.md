@@ -28,7 +28,7 @@ A saved panel width means the same at every zoom level. A higher zoom leaves les
 
 ## As built
 
-Not built.
+Not built. How zoom is to be built is an [open question](../../project/iterations/iteration-7.md#open-questions-for-the-maintainer), raised on 2027-01-01 after a probe of the pinned GPUI.
 
 ## Related
 

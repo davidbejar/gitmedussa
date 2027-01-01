@@ -176,3 +176,15 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | Process: merge commits `37564a59`, `89af7747` and `1963e456` lack a `Co-Authored-By` line; test-first reported as not kept for `add_title_bar` | The maintainer decides whether these stand | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The test window context leaks on purpose and reads `App::debug_state()` | Answered 2027-01-01: "Accept, recheck at each pin move" | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Older pages still say "not released" or "waits for the merge" for released rounds (0.5.0 to 0.6.1) | Settled: "Yes, 3 and 4 should be fixed, before we do 0.7.0"; corrected on 2027-01-01 | [Round 0.6.2](iterations/round-0-6-2.md) |
+
+Raised during iteration 7 (2027-01-01). None is a decision.
+
+| Point | State | Where |
+|---|---|---|
+| Zoom: which route (a factor in the product or a patch to GPUI), when it is built, and what happens when the panels no longer fit | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| What "Long names cut in the middle" changes in the row menu, which has cut at 40 characters since 0.6.1 | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| How "unreachable" treats stashes and `HEAD`, and whether Solo of a branch hides tags | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| What a right-click does on a label, on several selected rows, on the "Uncommitted changes" row and on a stash | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| Whether a Shift range still skips the "Uncommitted changes" row | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| What the list of files that may run holds, and whether "Show in Finder" also asks | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| Where zoom appears on Windows, which has no menu bar | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |

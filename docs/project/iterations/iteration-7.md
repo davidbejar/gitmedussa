@@ -86,10 +86,12 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 | P13 | "Open file" and "Show in Finder" | Opus, high | Opus, high |
 | P14 | Menus and tag controls | Sonnet, high | Sonnet, high |
 | P15 | The six interface faults | Sonnet, medium | Sonnet, medium |
-| P16 | The guide | not recorded | not recorded |
-| P17 | The pictures | not recorded | not recorded |
-| P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | not recorded |
-| P19 | The close: version 0.7.0 and the pull request into `main` | not recorded | not recorded |
+| P16 | The guide | Sonnet, medium | Sonnet, medium |
+| P17 | The pictures | Sonnet, high | Sonnet, medium |
+| P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | none |
+| P19 | The close: version 0.7.0 and the pull request into `main` | Sonnet, medium | Sonnet, medium |
+
+Recorded on 2027-01-01: the avatar tooltip fault at fractional display scaling (125 % and 175 %) belongs to P6, zoom.
 
 P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move".
 
@@ -104,6 +106,24 @@ P0, then P1, then P2, each alone. Then three lanes, each strictly one package at
 | Files | P3, P10, P13 |
 
 P8 and P9 run whenever a slot is free. The About link of P8 waits until the settings and text lane is idle.
+
+## Changes to the order (2027-01-01)
+
+- **Two builds at once.** [ADR-0034](../../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md) allows at most two builds or test runs at once, and three lanes would break it. Until the maintainer says otherwise, at most two lanes build at once. This is the main agent's conservative choice, not a decision of the maintainer.
+- **Zoom is parked.** On 2027-01-01 a read-only probe found that the pinned GPUI has no zoom of the interface: its rem size scales only lengths given in rems, and the product gives its sizes in fixed pixels (about 774 literals in 54 files). There are two routes: a zoom factor in the product, or a patch to GPUI. The minimum widths of the panels total 820 points, so at the smallest window open panels stop fitting above about 120 %. The route, when zoom is built and what happens when the panels no longer fit were put to the maintainer and are **open**. Meanwhile P6 is parked, and the settings and text lane runs P7, P11 and P12 without it; the zoom cases of the crossing test suites wait for zoom.
+- **Drag selection in tests.** The same probe found that GPUI's test platform gives every character the same width. Tests of selection by dragging are therefore predictable, and real glyph widths are left to the manual test.
+
+## Open questions for the maintainer
+
+None of these is answered.
+
+1. **Zoom.** Which route, when it is built, and what happens when the panels no longer fit.
+2. **Long names in the row menu.** What "Long names cut in the middle" changes, given that the row menu has cut names at 40 characters since 0.6.1 ([DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md)).
+3. **Unreachable commits and tags.** How "unreachable" treats stashes and `HEAD`, and whether Solo of a branch hides tags ([DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md), [DES-0162](../../decisions/design/0162-hide-and-solo-for-tags.md)).
+4. **Right-click and selection.** What a right-click does on a label, on a selection of several rows, on the "Uncommitted changes" row and on a stash ([DES-0163](../../decisions/design/0163-right-click-selects-the-row.md)).
+5. **Shift ranges.** Whether a Shift range still skips the "Uncommitted changes" row ([DES-0156](../../decisions/design/0156-multi-selection-and-comparison.md)).
+6. **Files that may run.** What the fixed list holds, and whether "Show in Finder" also asks ([DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md)).
+7. **Zoom on Windows.** Where it appears, since Windows has no menu bar ([ADR-0062](../../decisions/adr/0062-use-the-native-menu-bar-on-macos-only.md)).
 
 ## Safeguards
 
