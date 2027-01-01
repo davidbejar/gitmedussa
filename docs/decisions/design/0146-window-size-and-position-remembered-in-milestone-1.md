@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2027-01-01) |
+| Decided by | The maintainer (the design: interview for iteration 7, 2027-01-01) |
 | Area | Layout |
 | Applies from | The second further feature iteration (version 0.7.0, [ADR-0127](../adr/0127-number-the-second-further-feature-iteration-0-7-0.md)) |
 
@@ -26,7 +26,7 @@ The maintainer chose "Size only, always centred", which was not the recommended 
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+The design was decided in the interview of 2027-01-01 and is stated under the later decision above. It is planned for [iteration 7](../../project/iterations/iteration-7.md).
 
 ## As built
 

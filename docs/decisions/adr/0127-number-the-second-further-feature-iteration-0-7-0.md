@@ -32,7 +32,7 @@ The workspace version is 0.6.0; see [the versions section of CLAUDE.md](https://
 
 ## Later: the scope of 0.7.0 (2027-01-01)
 
-The interview for iteration 7 widened the scope listed above. The "Uncommitted changes" end of a multi-selection allows gaps, not only pairs and consecutive runs ([DES-0137](../design/0137-multi-commit-diff-in-milestone-1.md)), and the window's size is remembered but not its position ([DES-0146](../design/0146-window-size-and-position-remembered-in-milestone-1.md)). The whole scope is on the page of [Iteration 7](../../project/iterations/iteration-7.md).
+The interview for iteration 7 changed the scope listed above. The "Uncommitted changes" end of a multi-selection allows gaps, not only pairs and consecutive runs ([DES-0137](../design/0137-multi-commit-diff-in-milestone-1.md)), and the window's size is remembered but not its position ([DES-0146](../design/0146-window-size-and-position-remembered-in-milestone-1.md)). The whole scope is on the page of [Iteration 7](../../project/iterations/iteration-7.md).
 
 ## Related
 

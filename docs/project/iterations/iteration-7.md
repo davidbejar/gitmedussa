@@ -91,7 +91,7 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 | P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | none |
 | P19 | The close: version 0.7.0 and the pull request into `main` | Sonnet, medium | Sonnet, medium |
 
-Recorded on 2027-01-01: the avatar tooltip fault at fractional display scaling (125 % and 175 %) belongs to P6, zoom.
+Recorded on 2027-01-01: the models of P16, P17 and P19 are as in the table, and P18 is run by the main agent alone, with no reviewer. The avatar tooltip fault at fractional display scaling (125 % and 175 %) belongs to P6, zoom.
 
 P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move".
 
@@ -110,7 +110,7 @@ P8 and P9 run whenever a slot is free. The About link of P8 waits until the sett
 ## Changes to the order (2027-01-01)
 
 - **Two builds at once.** [ADR-0034](../../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md) allows at most two builds or test runs at once, and three lanes would break it. Until the maintainer says otherwise, at most two lanes build at once. This is the main agent's conservative choice, not a decision of the maintainer.
-- **Zoom is parked.** On 2027-01-01 a read-only probe found that the pinned GPUI has no zoom of the interface: its rem size scales only lengths given in rems, and the product gives its sizes in fixed pixels (about 774 literals in 54 files). There are two routes: a zoom factor in the product, or a patch to GPUI. The minimum widths of the panels total 820 points, so at the smallest window open panels stop fitting above about 120 %. The route, when zoom is built and what happens when the panels no longer fit were put to the maintainer and are **open**. Meanwhile P6 is parked, and the settings and text lane runs P7, P11 and P12 without it; the zoom cases of the crossing test suites wait for zoom.
+- **Zoom is parked.** On 2027-01-01 a read-only probe found that the pinned GPUI has no zoom of the interface: its rem size scales only lengths given in rems, and the product gives its sizes in fixed pixels (about 774 literals in 54 files). There are two routes: a zoom factor in the product, or a patch to GPUI. The minimum widths of the panels total 820 points, so at the smallest window open panels stop fitting above about 120 %. The route, when zoom is built and what happens when the panels no longer fit were put to the maintainer and are **open**. Meanwhile P6 is parked, and the settings and text lane runs P7, P11 and P12 without it.
 - **Drag selection in tests.** The same probe found that GPUI's test platform gives every character the same width. Tests of selection by dragging are therefore predictable, and real glyph widths are left to the manual test.
 
 ## Open questions for the maintainer
