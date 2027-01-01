@@ -261,7 +261,8 @@ make a release, only the job that **publishes** pins its actions by commit.
 
 Dependency changes follow the project's rules for every change: they are made on a branch,
 reviewed by an independent agent and reach `main` through a pull request that the maintainer
-merges. The GPUI pin is a recorded maintainer decision
+merges. From 2027-01-01 (the maintainer's decision), a fresh release of a dependency is taken only after a subagent has read
+its diff and the review confirms it. The GPUI pin is a recorded maintainer decision
 ([ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), "Pin GPUI to one Zed commit"),
 and so is its move
 ([ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md)). No tool checks the dependencies for known
@@ -303,7 +304,10 @@ build instead of the published one.
 
 ## Options that would raise assurance
 
-None of these is decided. They are listed for the maintainer to weigh; each has a cost.
+None of these was decided when this list was written. They are listed for the maintainer to weigh; each has a cost. Since then, on
+2027-01-01, the maintainer decided that 0.7.0 adds a `cargo deny` job (advisories and licences) to CI, and a third-party notices file
+to the installers ([Round 0.6.2](../project/iterations/round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer), question
+17). Neither is built yet. Dependabot version updates are not decided.
 
 - **Sign and notarise the Mac app** with a Developer ID, and **sign the Windows program and
   installer** with a code-signing certificate. Needs paid developer accounts and secrets in CI. The

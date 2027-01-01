@@ -164,6 +164,13 @@ runs are compared with each other and used on [Results](results.md). The previou
 comparison is the latest earlier official result of the same machine model, chip and memory. A run made
 to compare two builds is never taken ([the shaders comparison](../benchmarks/shaders-comparison.md)).
 
+From 2027-01-01, by the maintainer's decision ("Same-day baseline, medians"), a round that could change performance also runs a
+baseline of the previous version on the same day and compares the medians of the two. The gates do not change: first rows and idle
+memory are still read on the worst run ([how an iteration runs](../project/iteration-process.md#speed-gates-and-the-benchmark)).
+
+**Scroll frames start a new series at 0.6.2** (the maintainer's decision of 2027-01-01). The GPUI of 0.6.2 can put off presenting a
+frame on macOS, so the scroll-frame figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later.
+
 Other runs exist and say so in their summary: a `--quick` run (one or two launches of each, to test
 the script, never a result); a `--recorded-only` run (no gate launches, only the recorded
 measurements, with the verdict "RECORDED MEASUREMENTS ONLY"); a run on the refs data set (its gates
@@ -220,7 +227,9 @@ they are out of date).
 - **The macOS allocator.** Freed memory is not always returned, so a footprint after a large diff
   stays high. Compare cycles against each other, not "closed against before".
 - **Test data.** Generated files whose lines are all alike. See [The test repository](dataset.md).
-- **One run.** There is one official run per release. No figure on these pages has a repeat.
+- **One run.** A release's recorded figures come from one official run. The baseline of round 0.6.2 ran the code of tag `v0.6.1`
+  again and has rows of its own in the tables. From 2027-01-01 a round that could change performance also runs a same-day baseline
+  of the previous version (above).
 - **The frame marks.** The share of frames "over 8.33 ms" counts a perfect 120 Hz frame (8.333 ms
   once printed with three decimals) as over, so about half of all frames are "over". Read the
   percentiles and the count over 16.67 ms instead. The benchmark document lists the choice of the

@@ -14,6 +14,9 @@ Read these first:
   -2.9 %. A difference between two neighbouring versions is not a proven change: the same build run
   twice can differ by as much, and the machine was not always quiet (the load average at the start
   of each run is in the index below).
+- **Scroll frames start a new series at 0.6.2.** The GPUI of 0.6.2 can put off presenting a frame on macOS, so the scroll-frame
+  figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later, even where a table or chart shows them side by side
+  (the maintainer's decision of 2027-01-01).
 - **The limits changed once.** The first-rows limit was 300 ms and the idle-memory limit 100 MB
   until 10 December 2026; they are 350 ms and 120 MB since. Each table shows the limit of its own
   summary, and the charts draw it point by point.

@@ -100,7 +100,9 @@ redo everything below before UI work starts.** When the pin changes:
    commit) and re-check `PINNED-VERSION-NOTES.md` item by item. If the file moved or its licence
    marking changed, redo the licence reading in `NOTICE.md` first.
 5. Run the probe-style test pattern once (`reference/testing-pattern.md`) against the new pin; a
-   compile error in the recipes means a rule is stale.
+   compile error in the recipes means a rule is stale. Recheck the interface tests' window context
+   (`crates/gitmedussa/tests/common/visual.rs`) too, at every pin move: it reads GPUI's diagnostic `App::debug_state()` and leaks its
+   context on purpose, which the maintainer accepted on that condition (2027-01-01).
 6. Record the date and the new commit in the verification log.
 
 ## The vendored GPUI skill and its licence

@@ -53,6 +53,11 @@ nothing is tagged or published. **Nothing of this round was seen on a screen**: 
 checked from code and headless tests, and the checklist at the end of this outcome says what to look
 at.
 
+**Since then (recorded on 2027-01-01):** pull request 28 was merged into `main` on 2026-12-13
+(`45fa4897`). Tag `v0.5.1` is on that commit, and 0.5.1 was published on 2026-12-13 as a pre-release
+with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report
+below is as written on 2026-12-13, except where a later date is given.
+
 **What was built.** The merges, in order. The "as built" notes are in the
 [design decisions](../../decisions/design/index.md) and the [architecture decisions](../../architecture/notes/index.md).
 
@@ -155,7 +160,8 @@ dark Windows title bar of 0.5.0 on 2026-12-12 and said it looks good.) That incl
 at 100 %, the dividers, the strips, the glyph and Ctrl+Alt+B with an AltGr keyboard.
 
 **Release.** 0.5.1 is released by the maintainer's word after the merge, by pushing the tag (see
-"How an iteration runs"). Nothing is tagged.
+"How an iteration runs"). Nothing is tagged. (So on 2026-12-13. 0.5.1 was
+released that day, tag `v0.5.1`.)
 
 ### Open points for the maintainer (fix round 0.5.1)
 

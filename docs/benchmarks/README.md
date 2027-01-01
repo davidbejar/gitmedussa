@@ -493,7 +493,7 @@ p95 and p99 when the previous result has them.
 
 **The 300 s launch's own frame figures** stay where they were (`figures` and `frame_timing` in `summary.json`, the row
 `scroll@synthetic-100k` of the frame timing table): every frame of that one launch, pooled. Older and newer runs can still be
-compared like for like on that row. **The first median of five has no such baseline:** 0.6.0's official frame figures come from
+compared like for like on that row, except across the GPUI move: the scroll-frame series starts again at 0.6.2, and earlier figures are not comparable with it (the maintainer's decision of 2027-01-01). **The first median of five has no such baseline:** 0.6.0's official frame figures come from
 one 300 s launch, so the five 90 s launches of 0.6.1 can only be read against that launch's row, not against an earlier median.
 
 **A launch that is missing.** Frame timing is not a gate. A launch that was discarded or never ran, whose window had a problem (the

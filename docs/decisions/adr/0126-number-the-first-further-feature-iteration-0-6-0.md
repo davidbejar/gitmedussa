@@ -30,7 +30,7 @@ The version lives in the workspace `Cargo.toml`, as before. A release is made on
 
 ## As built
 
-Not yet in force: the product is at version 0.5.1.
+In force since iteration 6: 0.6.0 was released on 2026-12-16 (tag `v0.6.0`).
 
 ## Related
 

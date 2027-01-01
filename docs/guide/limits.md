@@ -98,6 +98,9 @@ written in MB, as the project's measurements record it.
   Windows ARM64, and its welcome screen, its folder picker and its "Git was not found" message
   worked; on 2026-12-10 gitMedussa opened a repository of 1,334 commits; on 2026-12-11 the search
   and the tab names of 0.4.1 worked; on 2026-12-12 the dark title bar of 0.5.0 was seen.
+- **The 0.6.2 window on Windows has not been seen on a screen.** Not looked at: the window's border at 125, 150 and 175 % display
+  scaling, Windows 10, a taskbar at the top or left of the screen (the window can start in another place than in 0.6.1), and small
+  displays.
 - **The Windows title bar.** On Windows 10 before build 18985 the title bar may stay light.
 - **Measurements.** The speed and memory figures were measured on a Mac only.
 - **Git is not included.** You need Git 2.31.0 or newer installed.

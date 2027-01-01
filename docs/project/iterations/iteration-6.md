@@ -49,6 +49,8 @@ Iteration 6 (the first further feature iteration of milestone 1; version 0.6.0) 
 
 Written on 2026-12-16. The iteration is built and waits for the maintainer's merge; the pull request is not opened by this page. The work ran on the branch `iteration/6-selection-hide-solo`, cut from `main` at `ce21d58`, and was built on small branches `it6/<name>`, each reviewed by a second subagent and merged into the iteration branch by a Haiku subagent. The tip at the first benchmark run is `0db89f31`; the merge commits below are the first-parent merges of the branch up to it, read from `git log --first-parent ce21d58..0db89f31`. Later work on the branch: the file-list page keys, the guide's pictures, and a left panel cache that was built, measured and reverted (see "The left panel cache" below). Version 0.6.0 is in the workspace `Cargo.toml`. Nothing is merged into `main`, tagged or released: the maintainer does that, and only on his word. The guide's pictures were taken on 2026-12-16 and are merged (see "The guide's pictures"). **One flag for the maintainer:** the scroll frame times of the first run are worse than in 0.5.1; a later comparison suggests part of that is run-to-run variation, and part is probably real (see "Frame timing" below). Another: the pictures show some interface faults (see "Seen on the real window").
 
+**Since then (recorded on 2027-01-01):** pull request 34 was merged into `main` on 2026-12-16 (`20ca6ac2`). Tag `v0.6.0` is on that commit, and 0.6.0 was published on 2026-12-16 as a pre-release with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report below is as written on 2026-12-16, except where a later date is given.
+
 **What was built.** The packages, in the order they were merged. "Author / reviewer" is the model of each, from the commits' `Co-Authored-By` lines and the packages' reports.
 
 | Package | What it was | Author / reviewer | Merge |
@@ -248,7 +250,7 @@ After the release, the version mentions that had been left at 0.5.1 (the README'
 
 ### Decided on 2026-12-21: fix round 0.6.1
 
-On 2026-12-21 the maintainer decided the scope of the fix round of this iteration, version 0.6.1. It is decided and **not started**. The full list is on the page [Fix round 0.6.1](fix-round-0-6-1.md) and in [ADR-0130](../../decisions/adr/0130-fix-round-0-6-1-and-its-scope.md). In short:
+On 2026-12-21 the maintainer decided the scope of the fix round of this iteration, version 0.6.1. It is decided and **not started**. (So when this was written. The round was built on 2026-12-21, and 0.6.1 was released on 2026-12-29, tag `v0.6.1`.) The full list is on the page [Fix round 0.6.1](fix-round-0-6-1.md) and in [ADR-0130](../../decisions/adr/0130-fix-round-0-6-1-and-its-scope.md). In short:
 
 - Moved into 0.6.1: the status bar's commit count while branches are hidden (shown of total, [DES-0160](../../decisions/design/0160-status-bar-count-shown-of-total.md)); measuring the scroll figures with several launches per run, with the median ([ADR-0131](../../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)); the fault (c), the older faults (d) and (e) above, and the two tool findings (the rig's `narrow-edge` command, and a short, bounded look at the `screenshot_scenes` failure in release builds); and the retake of the guide pictures.
 - Not investigated unless it is seen again: the idle memory that is about 2.5 MB higher.

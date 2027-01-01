@@ -1,6 +1,6 @@
 # Fix round 0.6.1
 
-The fix round of iteration 6 (version 0.6.1, report of 2026-12-21) is **built and benchmarked, and waits for the maintainer's merge**. It is not released. This page holds its scope as the maintainer decided it, what each item became, and its outcome report.
+The fix round of iteration 6 (version 0.6.1, report of 2026-12-21) is **built, benchmarked, merged and released**: pull request 38 was merged into `main` on 2026-12-29 (`d60fe50f`), and 0.6.1 was released that day (tag `v0.6.1`). This page holds its scope as the maintainer decided it, what each item became, and its outcome report.
 
 *Section names in this text, such as "Iteration 6", refer to other pages of the project documentation: find them through the [list of iterations](index.md), [how an iteration runs](../iteration-process.md) and the [source map](../roadmap-source-map.md).*
 
@@ -8,7 +8,7 @@ The fix round of iteration 6 (version 0.6.1, report of 2026-12-21) is **built an
 
 **Decisions of 2026-12-16 and 2026-12-21.** The maintainer decided these in conversation and in the question dialog. The full record is in [ADR-0130](../../decisions/adr/0130-fix-round-0-6-1-and-its-scope.md) and the records it links. After each item: what it became (the "as built" notes are in the records named).
 
-- Version: this round is 0.6.1 (decided 2026-12-16). Nothing is released until the maintainer says so. **Built:** the workspace version is 0.6.1.
+- Version: this round is 0.6.1 (decided 2026-12-16). Nothing is released until the maintainer says so. **Built:** the workspace version is 0.6.1. **Released:** on 2026-12-29, tag `v0.6.1`.
 - **A right-click menu on a commit row** with Hide and Solo for the branches at that commit (2026-12-16: "ok, put this then into 0.6.1 fixes round"; [DES-0157](../../decisions/design/0157-right-click-menu-on-a-commit-row.md)). With several branches on the commit: a flat list, one `Hide <branch>` and one `Solo <branch>` line per branch, for up to four branches; with five or more, one line per branch that opens a submenu with Hide and Solo. Then "Show all". On a row with no branch the menu opens with the same shape: Hide and Solo greyed out, the line "This commit has no branch", and "Show all" active only when something is hidden. **Built** (package P1, [DES-0157](../../decisions/design/0157-right-click-menu-on-a-commit-row.md) "As built"), as decided: flat up to four branches, a submenu per branch from five, on every commit row of the three graph layouts.
 - **Details panel, commit with no branch:** a dimmed eye and viewfinder stay where the label chips normally are, with the tooltip "This commit has no branch" ([DES-0158](../../decisions/design/0158-details-panel-commit-with-no-branch.md)). **Built** (P2). The "Co-authors" label below was fixed in the same package.
 - **Two faults new in 0.6.0, fixed in 0.6.1:** the column line drawn through the summary ("1 unstaged") of the "Uncommitted changes" row in the wide layout, and the faint closed-eye icon on a hidden branch's row in the branches panel. **Both fixed:** the column lines leave a gap in front of the summary of that row (P3); the closed eye takes the text colour and the hidden row's selection and hover are full strength (P4).
@@ -25,6 +25,8 @@ The fix round of iteration 6 (version 0.6.1, report of 2026-12-21) is **built an
 ## Fix round 0.6.1 outcome
 
 Written on 2026-12-21. The round is built and benchmarked and waits for the maintainer's merge; the pull request that ends the round is for the maintainer to merge. **Nothing is merged into `main`, tagged or released**: the maintainer does that, and only on his word. The work ran on the branch `iteration/6.1-fixes`, cut from `main` after the merge of pull requests 36 and 37, and was built on small branches `it61/<name>`, each reviewed by a second subagent that did not write it and merged into the iteration branch. The tip before this close-out is `a4c79f4f`. Version 0.6.1 is in the workspace `Cargo.toml`. The scope was recorded before the round in pull requests 36 and 37 (merged by the maintainer on 2026-12-21).
+
+**Since then (recorded on 2027-01-01):** pull request 38 was merged into `main` on 2026-12-29 (`d60fe50f`). Tag `v0.6.1` is on that commit, and 0.6.1 was published on 2026-12-29 as a pre-release with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report below is as written on 2026-12-21, except where a later date is given.
 
 ### What was built
 
