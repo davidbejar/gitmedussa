@@ -23,7 +23,7 @@ The quoted words below are the labels of the options the maintainer chose. They 
 | "View all files": a switch above the file list, folders read one by one on click, for past commits and stashes; a click on an unchanged file shows it as it was | [DES-0142](../../decisions/design/0142-view-all-files-in-milestone-1.md) |
 | Tab width 2, 4 or 8 (default 4), from the diff option bar and the command palette, for diffs, the File view and blame | [DES-0143](../../decisions/design/0143-diff-tab-width-in-milestone-1.md) |
 | Text selected by mouse drag and copied, in the File view, blame and diffs, without line numbers, gutter or +/- marks | [DES-0144](../../decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md) |
-| Zoom in 10 % steps from 70 to 200 %, remembered; the panels scale, the window does not | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
+| Zoom in 10 % steps up to 200 %, capped where the open panels fit, and from 70 % if feasible, else 100 % (the lower limit is the main agent's reading of the maintainer's sentence); remembered; the panels scale, the window does not | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
 | The window's size remembered; the window is always centred and its position is not remembered | [DES-0146](../../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
 | "Open file" and "Show in Finder" (on Windows "Show in Explorer"), on the working-copy file, disabled if absent | [DES-0147](../../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md) |
 | Asking before a file that may run is opened | [DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md) |
@@ -31,7 +31,6 @@ The quoted words below are the labels of the options the maintainer chose. They 
 | Hide and Solo also hide the commits that nothing shown reaches | [DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md) |
 | Hide and Solo for tags | [DES-0162](../../decisions/design/0162-hide-and-solo-for-tags.md) |
 | A right-click on a commit row also selects it | [DES-0163](../../decisions/design/0163-right-click-selects-the-row.md) |
-| Long names in the row menu cut in the middle (how this differs from the cut built in 0.6.1 is not recorded) | [DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md) |
 | A tooltip with the whole name on a cut label | [DES-0165](../../decisions/design/0165-tooltip-on-a-cut-label.md) |
 | The Solo icon tinted green in menus | [DES-0166](../../decisions/design/0166-solo-icon-tinted-green-in-menus.md) |
 
@@ -62,6 +61,7 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 ### What is left out
 
 - The points the maintainer left as built ([DES-0168](../../decisions/design/0168-parked-points-kept-as-built.md)).
+- "Long names cut in the middle" in the row menu: closed as already built in 0.6.1 ([DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md)).
 - The two faults offered and not chosen, which stay known issues: no snake head on the "Uncommitted changes" row in the narrow graph, and 1-point lines at Windows 125 % and 150 %.
 - The technical points not chosen: a purpose field for the silent reads, and the benchmark's retry of a stalled launch and the order of its launches.
 - The older open rows of iterations 2 to 5 in the [open points](../open-points.md): "In a fix round 0.7.1". They are asked then.
@@ -85,45 +85,52 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 | P12 | Selecting and copying text | Opus, high | Sonnet, high |
 | P13 | "Open file" and "Show in Finder" | Opus, high | Opus, high |
 | P14 | Menus and tag controls | Sonnet, high | Sonnet, high |
-| P15 | The six interface faults | Sonnet, medium | Sonnet, medium |
+| P15 | The six interface faults and the avatar tooltip fault | Sonnet, medium | Sonnet, medium |
 | P16 | The guide | Sonnet, medium | Sonnet, medium |
 | P17 | The pictures | Sonnet, high | Sonnet, medium |
 | P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | none |
 | P19 | The close: version 0.7.0 and the pull request into `main` | Sonnet, medium | Sonnet, medium |
 
-Recorded on 2027-01-01: the models of P16, P17 and P19 are as in the table, and P18 is run by the main agent alone, with no reviewer. The avatar tooltip fault at fractional display scaling (125 % and 175 %) belongs to P6, zoom.
+Recorded on 2027-01-01: the models of P16, P17 and P19 are as in the table, and P18 is run by the main agent alone, with no reviewer. The avatar tooltip fault at fractional display scaling (125 % and 175 %) was first put in P6, zoom; by the main agent's arrangement it moved to P15, because it does not depend on zoom.
 
 P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move".
 
 ## Order
 
-P0, then P1, then P2, each alone. Then three lanes, each strictly one package at a time, with at most three writers at once:
+P0, then P1, then P2, each alone. Then three lanes, each strictly one package at a time, with at most three writers at once. P6, zoom, runs alone after the lanes:
 
 | Lane | Order |
 |---|---|
 | Graph | P5, P4, P14, P15 |
-| Settings and text | P7, P6, P11, P12 |
+| Settings and text | P7, P11, P12 |
 | Files | P3, P10, P13 |
 
 P8 and P9 run whenever a slot is free. The About link of P8 waits until the settings and text lane is idle.
 
 ## Changes to the order (2027-01-01)
 
-- **Two builds at once.** [ADR-0034](../../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md) allows at most two builds or test runs at once, and three lanes would break it. Until the maintainer says otherwise, at most two lanes build at once. This is the main agent's conservative choice, not a decision of the maintainer.
-- **Zoom is parked.** On 2027-01-01 a read-only probe found that the pinned GPUI has no zoom of the interface: its rem size scales only lengths given in rems, and the product gives its sizes in fixed pixels (about 774 literals in 54 files). There are two routes: a zoom factor in the product, or a patch to GPUI. The minimum widths of the panels total 820 points, so at the smallest window open panels stop fitting above about 120 %. The route, when zoom is built and what happens when the panels no longer fit were put to the maintainer and are **open**. Meanwhile P6 is parked, and the settings and text lane runs P7, P11 and P12 without it.
+- **Two builds at once.** Two builds or test runs at once is the rule, and three only when the main agent is certain that the packages share no code. This is the maintainer's amendment of 2027-01-01 to [ADR-0034](../../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md#later-decision-2027-01-01), in their own words: "two builds at once when is safe, up to three if it is without any doubt and shade of risk that there won't be changes to the same code / methods / class/ etc... fable is the best to judge that."
+- **Zoom.** On 2027-01-01 a read-only probe found that the pinned GPUI has no zoom of the interface: its rem size scales only lengths given in rems, and the product gives its sizes in fixed pixels (about 774 literals in 54 files). The minimum widths of the panels total 820 points, so at the smallest window open panels stop fitting above about 120 %. Later the same day the maintainer decided: a zoom factor in the product, no patch to GPUI, zoom stays in 0.7.0, capped where the open panels fit ([DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01)). P6 runs alone after the other feature lanes.
 - **Drag selection in tests.** The same probe found that GPUI's test platform gives every character the same width. Tests of selection by dragging are therefore predictable, and real glyph widths are left to the manual test.
 
 ## Open questions for the maintainer
 
-None of these is answered.
+The seven questions raised during the iteration on 2027-01-01 were answered on 2027-01-01, the first as text and the others in the question dialog. Each answer is in its record:
 
-1. **Zoom.** Which route, when it is built, and what happens when the panels no longer fit.
-2. **Long names in the row menu.** What "Long names cut in the middle" changes, given that the row menu has cut names at 40 characters since 0.6.1 ([DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md)).
-3. **Unreachable commits and tags.** How "unreachable" treats stashes and `HEAD`, and whether Solo of a branch hides tags ([DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md), [DES-0162](../../decisions/design/0162-hide-and-solo-for-tags.md)).
-4. **Right-click and selection.** What a right-click does on a label, on a selection of several rows, on the "Uncommitted changes" row and on a stash ([DES-0163](../../decisions/design/0163-right-click-selects-the-row.md)).
-5. **Shift ranges.** Whether a Shift range still skips the "Uncommitted changes" row ([DES-0156](../../decisions/design/0156-multi-selection-and-comparison.md)).
-6. **Files that may run.** What the fixed list holds, and whether "Show in Finder" also asks ([DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md)).
-7. **Zoom on Windows.** Where it appears, since Windows has no menu bar ([ADR-0062](../../decisions/adr/0062-use-the-native-menu-bar-on-macos-only.md)).
+| Question | Where the answer is |
+|---|---|
+| Zoom: the route, and what happens when the panels no longer fit | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01) |
+| Long names in the row menu | [DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md#later-decision-2027-01-01) |
+| Unreachable commits, stashes, `HEAD` and tags | [DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md#later-decision-2027-01-01), [DES-0162](../../decisions/design/0162-hide-and-solo-for-tags.md#later-decision-2027-01-01) |
+| Right-click and selection | [DES-0163](../../decisions/design/0163-right-click-selects-the-row.md#later-decision-2027-01-01) |
+| Shift ranges and the "Uncommitted changes" row | [DES-0156](../../decisions/design/0156-multi-selection-and-comparison.md#later-decision-2027-01-01) |
+| Files that may run, and "Show in Finder" | [DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md#later-decision-2027-01-01) |
+| Zoom controls, also on Windows | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01) |
+
+Two other questions are open:
+
+1. **The zoom level on a change.** Whether the level is still shown briefly when it changes, now that the status bar is to show it ([DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01)).
+2. **Version 0.7.1 in `CLAUDE.md`.** Its Versions section does not name 0.7.1 as the fix round after 0.7.0. Whether to add it is the maintainer's to say.
 
 ## Safeguards
 
@@ -133,4 +140,4 @@ The maintainer asked for less parallelism than first explained, for a check that
 - A package is cut from the iteration branch only after the previous one in its lane is merged.
 - **Merge check.** After every merge that touched a file another package had already changed, a third subagent, neither the writer nor the reviewer (Sonnet at medium effort; Opus at high effort for P1, P13 and the graph lane), compares the merge with both parents, explains every lost line by a commit, compares the test names before and after, and runs the full suite. With an unexplained loss the merge is not pushed and goes back to the writer.
 - **End check.** Before the pull request, one Opus subagent at high effort confirms that the behaviour of each package is still on the iteration branch.
-- **Crossing test suites.** In P12: selection at 70, 100, 150 and 200 % zoom and at tab widths 2, 4 and 8, in the File view, blame and diffs, and a zoom step with a selection held; pure position arithmetic and window tests, in a file of their own. In P6: zoom with panel widths. In P4: hidden or soloed tags with the "Uncommitted changes" end.
+- **Crossing test suites.** In P12: selection at tab widths 2, 4 and 8, in the File view, blame and diffs; pure position arithmetic and window tests, in a file of their own. P6 adds the zoom cases to that suite: selection at 70 % (if that level is built), 100, 150 and 200 % zoom, and a zoom step with a selection held. In P6: zoom with panel widths. In P4: hidden or soloed tags with the "Uncommitted changes" end.

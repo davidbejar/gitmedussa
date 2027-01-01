@@ -72,7 +72,7 @@ flowchart LR
 - The main checkout stays on the iteration branch and stays clean. Nobody edits there; it is used only to create worktrees and to merge reviewed work.
 - A subagent checks `git branch --show-current` before every commit and push, and stops if it does not print its own work branch.
 - A branch is a property of a checkout, so two actors in one checkout cannot both be on the branch they think they are on. The convention exists because of this: on 2026-12-01 two actors shared one checkout and a commit landed on the wrong branch ([parallel work](../development/parallel-work.md#why)).
-- At most two subagents build at the same time on the maintainer's Mac. A clean GPUI release build used about 1.3 GB of memory and all 10 cores in the measurement on that page, and two at once gained nothing over one after the other.
+- As the rule, at most two subagents build at the same time on the maintainer's Mac; three only when the main agent is certain that the packages share no code, by the maintainer's decision of 2027-01-01 ([ADR-0034](../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md#later-decision-2027-01-01)). A clean GPUI release build used about 1.3 GB of memory and all 10 cores in the measurement on that page, and two at once gained nothing over one after the other.
 - A benchmark needs the machine to itself: no other build or test run, mains power, the screen awake, and no `osascript` (it raises permission dialogs). Those are the conditions in [how an iteration runs](../project/iteration-process.md#conditions-for-a-run).
 
 ## Rules that came from something that went wrong

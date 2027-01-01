@@ -126,7 +126,9 @@ once took 99 s instead of 52 s, so running two clean builds at once gains nothin
 them one after the other (104 s) and uses 2.6 GB. The first build in a new worktree is the costly
 one; later incremental builds take a few seconds and 0.3 GB.
 
-- At most two subagents build at the same time. A third waits.
+- Two builds or test runs at once is the rule, and a third waits. Three are allowed only when the
+  main agent is certain that the packages share no code, by the maintainer's decision of 2027-01-01
+  ([ADR-0034](../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md#later-decision-2027-01-01)).
 - Any number of subagents can edit, read and run git at once; only builds and test runs count.
 - Each worktree costs about 0.9 GB of disk once built (for this load), plus the source, which is
   small. Remove worktrees when their work is merged.

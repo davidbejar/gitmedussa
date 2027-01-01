@@ -26,6 +26,7 @@ The "Uncommitted changes" row can be the newest end of a multi-selection from ve
 
 - The maintainer chose "From the oldest commit to the working folder": one diff from the oldest selected commit to the working folder, staged and unstaged changes together, untracked files listed as added, refreshed when the working folder changes.
 - Asked which selections may include the row, the maintainer chose "Like any row: gaps allowed". This widens "pairs and consecutive runs" above.
+- Asked about Shift-click, the maintainer chose "Still skipped by Shift": a Shift range never includes the row, which joins a selection only by Cmd/Ctrl-click ([DES-0156](0156-multi-selection-and-comparison.md#later-decision-2027-01-01)).
 
 ## Consequences
 

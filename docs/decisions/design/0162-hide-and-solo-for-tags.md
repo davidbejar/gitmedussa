@@ -24,6 +24,10 @@ The maintainer chose "Hide and Solo for tags" and, asked how, "Same rule and sam
 
 On the row menu the maintainer added, in their own words: "We decided that hide and solo apply to tags, so right-click on a tag label has options". The tag label's menu offers Hide and Solo for the tag.
 
+## Later decision (2027-01-01)
+
+The maintainer chose "HEAD and stashes always show; tags follow Solo": soloing a branch hides the other branches and all tags as sources, and a tag's label still shows on a commit that stays visible. The rows that are never hidden are listed in [DES-0161](0161-hide-and-solo-also-hide-unreachable-commits.md#later-decision-2027-01-01).
+
 ## Consequences
 
 A hidden tag no longer keeps its commits shown by itself. A tag label gets a menu of its own, where today a right-click on it opens the row's menu. Stashes are not part of this decision.
@@ -39,3 +43,5 @@ Not built. In 0.6.2 tags have no Hide or Solo control.
 - [Iteration 7](../../project/iterations/iteration-7.md)
 
 Source: the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.
+
+The later decision is from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.
