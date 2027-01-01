@@ -10,7 +10,7 @@ use std::io::{self, Write};
 use std::process::Stdio;
 
 use crate::data::PEOPLE;
-use crate::{DiffFixtures, Error, Git, FIXTURE_FORCED, FIXTURE_NEAR_LIMIT, FIXTURE_TYPICAL};
+use crate::{DiffFixtures, Error, FIXTURE_FORCED, FIXTURE_NEAR_LIMIT, FIXTURE_TYPICAL, Git};
 
 /// 2030-03-17 17:46:40 UTC: after any commit of the history.
 const ADDED_AT: i64 = 1_900_000_000;

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::classify::{Classifier, IgnoredDirs};
 use super::coalesce::Coalescer;
-use super::{CannotWatch, Changes, WatchSignal, MAX_WAIT, QUIET};
+use super::{CannotWatch, Changes, MAX_WAIT, QUIET, WatchSignal};
 
 thread_local! {
     /// The hub whose callback this thread is running, as an address; 0 for none.

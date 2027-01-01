@@ -11,8 +11,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, Comparison, GraphView, MainView, Selection, SelectionChanged,
-    Session, StartState,
+    Comparison, GraphView, MainView, Selection, SelectionChanged, Session, StartState,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{

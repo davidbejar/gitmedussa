@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use gitmedussa_core::*;
 
-use crate::load_support::{load, Load};
+use crate::load_support::{Load, load};
 use crate::support::*;
 
 /// The commit dates of the fixtures: every `git` run of this module has its own, 100 seconds
@@ -872,11 +872,13 @@ pub fn fifo(dir: &TempDir) -> PathBuf {
     let root = one_stash(dir);
     let file = root.join(".git/logs/refs/stash");
     std::fs::remove_file(&file).unwrap();
-    assert!(Command::new("mkfifo")
-        .arg(&file)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        Command::new("mkfifo")
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success()
+    );
     root
 }
 

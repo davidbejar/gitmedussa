@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::git::stream::GitStream;
 use crate::git::Git;
+use crate::git::stream::GitStream;
 
 /// Whether the repository has a commit-graph file, which makes the date-ordered history walk
 /// start streaming at once (about 60 to 95 ms to the first commit at 100,000 commits, against
@@ -169,7 +169,7 @@ fn finish_open(git: &Git, folder: &Path, mut stream: GitStream) -> Result<Reposi
             return Err(Error::malformed_output(
                 label,
                 format_args!("expected 6 lines, found {n}"),
-            ))
+            ));
         }
         (_, false) => {
             let text = String::from_utf8_lossy(&stderr);
@@ -187,7 +187,7 @@ fn finish_open(git: &Git, folder: &Path, mut stream: GitStream) -> Result<Reposi
         b"sha256" => {
             return Err(Error::UnsupportedRepository(
                 crate::error::UnsupportedReason::Sha256,
-            ))
+            ));
         }
         other => {
             return Err(Error::malformed_output(
@@ -196,7 +196,7 @@ fn finish_open(git: &Git, folder: &Path, mut stream: GitStream) -> Result<Reposi
                     "unknown object format \"{}\"",
                     String::from_utf8_lossy(other)
                 ),
-            ))
+            ));
         }
     }
     let is_bare = match lines[2] {
@@ -209,7 +209,7 @@ fn finish_open(git: &Git, folder: &Path, mut stream: GitStream) -> Result<Reposi
                     "expected true or false for a bare repository, found \"{}\"",
                     String::from_utf8_lossy(other)
                 ),
-            ))
+            ));
         }
     };
     let objects_info = native_path(lines[4]);
@@ -269,7 +269,7 @@ fn claims(top: &Path, git_dir: &Path) -> bool {
 /// check after it guard only against a swap between that check and the open, which only a
 /// race reaches, so no test covers it.
 fn gitfile_target(path: &Path) -> Option<PathBuf> {
-    use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
+    use crate::work_tree::disk::{Bounded, open_regular, read_bounded};
     let file = open_regular(path).ok()?;
     let Bounded::Data(data) = read_bounded(file, 4096).ok()? else {
         return None;

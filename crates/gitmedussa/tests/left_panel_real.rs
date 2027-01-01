@@ -11,8 +11,8 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_options, real_loader, MainView, PanelBackend, PanelView, RealBackend,
-    StartState,
+    MainView, PanelBackend, PanelView, RealBackend, StartState, open_main_window_with_options,
+    real_loader,
 };
 use gitmedussa_core::panel::TrackingPolicy;
 use gpui::{Entity, TestAppContext};

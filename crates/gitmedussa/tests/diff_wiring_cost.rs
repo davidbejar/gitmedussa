@@ -142,7 +142,11 @@ fn ui_thread_time_of_a_text_reply(cx: &mut TestAppContext) {
                 bytes as f64 / 1e6,
                 ms(computed),
                 ms(spent),
-                if in_background { "in the background" } else { "built at once" }
+                if in_background {
+                    "in the background"
+                } else {
+                    "built at once"
+                }
             );
             samples.push(ms(spent));
         }

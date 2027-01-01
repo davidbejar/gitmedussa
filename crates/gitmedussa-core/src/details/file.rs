@@ -6,8 +6,8 @@ use std::io::{self, Read};
 
 use crate::changes::{ChangeStatus, ChangedFile, LineCounts};
 use crate::diff::{
-    count_lines, is_binary, md5_of_reader, DiffOptions, FileDiff, Md5Digest, SizeCheck, SizeLimit,
-    BINARY_SNIFF_LEN, MAX_SIDE_BYTES,
+    BINARY_SNIFF_LEN, DiffOptions, FileDiff, MAX_SIDE_BYTES, Md5Digest, SizeCheck, SizeLimit,
+    count_lines, is_binary, md5_of_reader,
 };
 use crate::error::{Error, Result};
 use crate::git::{CancelTicket, ObjectKind, ObjectReader};
@@ -16,7 +16,7 @@ use crate::oid::ObjectId;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 
-use super::{FileJob, Generation, RepoSource, Shared, SharedFileSink, OPEN_COMMAND};
+use super::{FileJob, Generation, OPEN_COMMAND, RepoSource, Shared, SharedFileSink};
 
 /// The mode of a submodule entry (a "gitlink").
 pub const MODE_SUBMODULE: u32 = 0o160000;
@@ -346,7 +346,7 @@ fn load_inner(
                 return Ok(Some(Loaded::Done(DiffOutcome::Binary {
                     old_size,
                     new_size,
-                })))
+                })));
             }
             Side::Data(data) => *slot = Some(data),
         }

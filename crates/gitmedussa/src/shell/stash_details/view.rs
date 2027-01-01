@@ -3,17 +3,17 @@
 
 use super::model::{Part, Row};
 use super::{Files, StashPanel, StashPressed};
+use crate::shell::commit_details::FileLayout;
 use crate::shell::commit_details::glyph::{folder_icon, status_glyph};
 use crate::shell::commit_details::tooltip::text_tip;
-use crate::shell::commit_details::FileLayout;
 use crate::shell::file_list;
 use crate::shell::file_menu::target_row;
 use crate::theme;
 use gitmedussa_core::{folder_of, split_path};
 use gpui::{
-    div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, Context, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px, relative, uniform_list,
 };
 use std::ops::Range;
 

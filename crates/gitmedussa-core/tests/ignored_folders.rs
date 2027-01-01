@@ -6,7 +6,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use gitmedussa_core::{
-    ignored_folders, read_status, Git, IgnoredFolders, Repository, MAX_IGNORED_FOLDERS,
+    Git, IgnoredFolders, MAX_IGNORED_FOLDERS, Repository, ignored_folders, read_status,
 };
 use support::*;
 

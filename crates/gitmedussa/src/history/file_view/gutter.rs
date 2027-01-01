@@ -5,7 +5,7 @@
 //! [`CODE_MIN`] when the File view's width allows it.
 
 use super::body::{NUM_W, TEXT_PAD_L};
-use crate::shell::divider::{model, Limits, Pane, Spec};
+use crate::shell::divider::{Limits, Pane, Spec, model};
 use gitmedussa_core::settings::LayoutKey;
 
 /// The gutter's divider: default 248 (it was 216 until 0.6.0), between 140 and 400. Working

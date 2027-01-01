@@ -13,8 +13,8 @@ pub mod base;
 pub use base::*;
 
 use gitmedussa::{
-    open_main_window_with_work_tree, source_with_git, HistoryView, MainView, RealWorkTree, Session,
-    StartLoad, StartState, StartWorkTree, UncommittedPanel, WorkTreePort,
+    HistoryView, MainView, RealWorkTree, Session, StartLoad, StartState, StartWorkTree,
+    UncommittedPanel, WorkTreePort, open_main_window_with_work_tree, source_with_git,
 };
 use gitmedussa_core::{
     CommitBatchBuilder, CommitGraph, LoadEvent, Result, RunOrigin, UntrackedFolder, WorkTreeDiff,

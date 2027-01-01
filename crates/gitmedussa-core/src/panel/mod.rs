@@ -32,16 +32,16 @@ mod tracking;
 mod version;
 
 pub use collate::cmp_names;
-pub use filter::{filter_model, FilterResult};
+pub use filter::{FilterResult, filter_model};
 pub use fold::{FoldKey, FoldState};
 pub use model::{
     Folder, Node, NodeKind, PanelCounts, PanelEntry, PanelModel, RemoteGroup, Section, Tree,
 };
 pub use remotes::list_remotes;
-pub use rows::{flatten, flatten_into, PanelRow, RowKind};
+pub use rows::{PanelRow, RowKind, flatten, flatten_into};
 pub use tracking::{
-    compute_tracking, compute_tracking_in, start_tracking, AheadBehind, Tracking, TrackingHandle,
-    TrackingMode, TrackingPolicy, TrackingSession, TrackingStop, UpstreamState, BATCH_BRANCHES,
-    BATCH_PROCESSES,
+    AheadBehind, BATCH_BRANCHES, BATCH_PROCESSES, Tracking, TrackingHandle, TrackingMode,
+    TrackingPolicy, TrackingSession, TrackingStop, UpstreamState, compute_tracking,
+    compute_tracking_in, start_tracking,
 };
 pub use version::tag_order;

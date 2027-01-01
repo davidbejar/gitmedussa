@@ -22,14 +22,14 @@ use super::index::Indexed;
 use crate::history::source::Stop;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa_core::blame::{
-    blame_file_at, blame_file_on_disk, BlameBatch, BlameFile, BlameOptions, BlameRun, BlameSource,
-    FileText,
+    BlameBatch, BlameFile, BlameOptions, BlameRun, BlameSource, FileText, blame_file_at,
+    blame_file_on_disk,
 };
 use gitmedussa_core::{Error, Git, ObjectCancel, ObjectId, ObjectReader, Repository, Result};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 /// What a source sends to the view.
 #[derive(Debug)]

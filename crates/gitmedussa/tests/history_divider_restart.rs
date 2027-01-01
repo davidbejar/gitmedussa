@@ -13,11 +13,11 @@ mod tabs_common;
 mod visual;
 
 use divider_common::{press_and_move, release};
-use file_view_common::{answer, numbered_text, open_file_side, send_blame, Feed};
-use gitmedussa::{Remembered, StartState, SAVE_PAUSE};
+use file_view_common::{Feed, answer, numbered_text, open_file_side, send_blame};
+use gitmedussa::{Remembered, SAVE_PAUSE, StartState};
 use gitmedussa_core::settings::{LayoutKey, SettingsStore};
-use gpui::{point, px, TestAppContext};
-use session_common::{counting_writer, TempDir};
+use gpui::{TestAppContext, point, px};
+use session_common::{TempDir, counting_writer};
 use std::time::Duration;
 use tabs_common::open_start;
 

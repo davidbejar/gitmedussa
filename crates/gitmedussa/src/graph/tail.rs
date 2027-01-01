@@ -8,11 +8,11 @@
 //! so each row paints its own piece without knowing the others, and the bands meet across row
 //! boundaries. Lengths are logical pixels.
 
-use super::geometry::{Rect, NODE, ROW_H};
+use super::geometry::{NODE, ROW_H, Rect};
 use gitmedussa_core::RowIndex;
 use gpui::{
-    canvas, div, fill, point, px, size, Bounds, Div, InteractiveElement, ParentElement, Pixels,
-    Rgba, Styled,
+    Bounds, Div, InteractiveElement, ParentElement, Pixels, Rgba, Styled, canvas, div, fill, point,
+    px, size,
 };
 
 /// The width of the tail at the head: as wide as the flat bottom of the head.

@@ -11,9 +11,9 @@
 use super::geometry::Rect;
 use crate::theme;
 use gpui::{
-    canvas, div, point, px, quad, size, BorderStyle, Bounds, Corners, Div, InteractiveElement,
-    LineCap, LineJoin, ParentElement, PathBuilder, PathStyle, Pixels, Rgba, StrokeOptions, Styled,
-    Window,
+    BorderStyle, Bounds, Corners, Div, InteractiveElement, LineCap, LineJoin, ParentElement,
+    PathBuilder, PathStyle, Pixels, Rgba, StrokeOptions, Styled, Window, canvas, div, point, px,
+    quad, size,
 };
 
 /// One quadratic curve of the outline: a control point and an end point. A straight side is a
@@ -113,7 +113,7 @@ pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
         to: shifted(q.to),
     });
     let tongue_top = top + PRONG.1 - TONGUE_W / 2.;
-    let half = RIGHT[1].0 .0;
+    let half = RIGHT[1].0.0;
     SnakeHead {
         bounds: Rect {
             x: centre_x - half,
@@ -218,7 +218,7 @@ fn paint_snake(head: &SnakeHead, cell: Bounds<Pixels>, color: Rgba, window: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::geometry::{lane_center, NODE, ROW_H};
+    use crate::graph::geometry::{NODE, ROW_H, lane_center};
     use crate::graph::tail::TAIL_W;
 
     /// The scales the graph is drawn at: a standard display, the two usual Windows scalings, and

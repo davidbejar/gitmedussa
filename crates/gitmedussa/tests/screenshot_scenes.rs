@@ -23,9 +23,9 @@ use gpui::TestBackgroundExecutorExt as _;
 mod scenes;
 
 use gitmedussa::{
-    make_room, open_main_window_with_options, real_loader, MainView, Session, StartState,
+    MainView, Session, StartState, make_room, open_main_window_with_options, real_loader,
 };
-use gpui::{point, px, size, Bounds, TestAppContext, WindowBounds, WindowHandle, WindowOptions};
+use gpui::{Bounds, TestAppContext, WindowBounds, WindowHandle, WindowOptions, point, px, size};
 use scenes::{apply, parse};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -236,9 +236,11 @@ fn selecting_a_row_shows_the_details_and_a_file_opens_its_diff(cx: &mut TestAppC
         })
     });
     assert!(run(cx, window, "file 0").is_ok());
-    assert!(run(cx, window, "file 99")
-        .unwrap_err()
-        .contains("changed-file list"));
+    assert!(
+        run(cx, window, "file 99")
+            .unwrap_err()
+            .contains("changed-file list")
+    );
     poll(cx, "the diff", |cx| main.read_with(cx, |m, _| m.has_diff()));
     assert!(run(cx, window, "close-diff").is_ok());
     assert!(!main.read_with(cx, |m, _| m.has_diff()));
@@ -302,12 +304,9 @@ fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
     let (window, main, cx) = open(cx, &folder);
     assert!(run(cx, window, "search commit").is_ok());
     // nothing is selected before the step, so the first step makes the first match current
-    assert!(main.read_with(cx, |m, cx| m
-        .graph()
-        .unwrap()
-        .read(cx)
-        .selected_commit_id()
-        .is_none()));
+    assert!(main.read_with(cx, |m, cx| {
+        m.graph().unwrap().read(cx).selected_commit_id().is_none()
+    }));
     let count = |cx: &mut VisualTestContext| {
         main.update(cx, |m, cx| {
             m.graph().unwrap().update(cx, |g, _| g.search_count_text())
@@ -316,9 +315,10 @@ fn a_search_step_makes_a_match_current(cx: &mut TestAppContext) {
         .unwrap_or_default()
     };
     assert!(run(cx, window, "search-step").is_ok());
-    assert!(main
-        .read_with(cx, |m, cx| m.graph().unwrap().read(cx).selected_commit_id())
-        .is_some());
+    assert!(
+        main.read_with(cx, |m, cx| m.graph().unwrap().read(cx).selected_commit_id())
+            .is_some()
+    );
     let one = count(cx);
     assert!(
         one.starts_with("1 of") || one.starts_with("1/"),
@@ -456,15 +456,19 @@ fn the_report_commands_answer_and_pointer_events_are_accepted(cx: &mut TestAppCo
 fn a_command_that_cannot_work_is_an_error_not_a_panic(cx: &mut TestAppContext) {
     let folder = repository("errors");
     let (window, _main, cx) = open(cx, &folder);
-    assert!(run(cx, window, "row 99999")
-        .unwrap_err()
-        .contains("not loaded"));
-    assert!(run(
-        cx,
-        window,
-        "commit 0000000000000000000000000000000000000001"
-    )
-    .is_err());
+    assert!(
+        run(cx, window, "row 99999")
+            .unwrap_err()
+            .contains("not loaded")
+    );
+    assert!(
+        run(
+            cx,
+            window,
+            "commit 0000000000000000000000000000000000000001"
+        )
+        .is_err()
+    );
     assert!(run(cx, window, "commit nothex").is_err());
     assert!(run(cx, window, "tab 7").is_err());
     assert!(run(cx, window, "key not-a-key-at-all-").is_err());
@@ -487,9 +491,11 @@ fn rows_can_be_picked_for_a_comparison_with_modified_clicks(cx: &mut TestAppCont
     });
     assert!(run(cx, window, "pick 0").unwrap_err().contains("two"));
     assert!(run(cx, window, "pick 0 99").is_err());
-    assert!(run(cx, window, "state")
-        .unwrap()
-        .contains("picked=0 hidden=0 narrow=false"));
+    assert!(
+        run(cx, window, "state")
+            .unwrap()
+            .contains("picked=0 hidden=0 narrow=false")
+    );
     assert!(run(cx, window, "pick 0 2").is_ok());
     assert!(run(cx, window, "state").unwrap().contains("picked=2 "));
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
@@ -733,9 +739,11 @@ fn the_state_says_where_the_selected_row_is_drawn(cx: &mut TestAppContext) {
     );
     assert!(state.contains(&want), "{state} does not say {want}");
     assert!(run(cx, window, "wip").is_ok());
-    assert!(run(cx, window, "state")
-        .unwrap()
-        .contains("selected_row=-1 row_y=-1 row_x=-1"));
+    assert!(
+        run(cx, window, "state")
+            .unwrap()
+            .contains("selected_row=-1 row_y=-1 row_x=-1")
+    );
     let _ = std::fs::remove_dir_all(&folder);
 }
 

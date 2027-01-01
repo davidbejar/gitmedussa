@@ -40,7 +40,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use crate::commit_object::{CoAuthors, CommitObject};
-use crate::details::{read_commit, Generation, STALLED_READ_AFTER};
+use crate::details::{Generation, STALLED_READ_AFTER, read_commit};
 use crate::error::{Error, Result};
 use crate::git::{ObjectCancel, ObjectReader, Repository, RunOrigin};
 use crate::oid::ObjectId;
@@ -447,10 +447,10 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Git;
     use crate::commit_object::CoAuthor;
     use crate::git::RunOrigin;
-    use crate::test_support::{git, make_repo, TempDir};
-    use crate::Git;
+    use crate::test_support::{TempDir, git, make_repo};
     use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::time::Duration;

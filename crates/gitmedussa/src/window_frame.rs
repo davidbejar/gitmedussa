@@ -9,7 +9,7 @@
 //! The arithmetic builds and is tested on every platform. The questions to the system are in the
 //! two platform parts further down.
 
-use gpui::{point, px, Bounds, Pixels, Point, Size, WindowBounds, WindowOptions};
+use gpui::{Bounds, Pixels, Point, Size, WindowBounds, WindowOptions, point, px};
 
 /// How the visible frame of a window differs from the bounds asked for its content.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -119,7 +119,7 @@ fn system_surround(options: &WindowOptions) -> Option<Surround> {
 #[cfg(windows)]
 fn system_surround(options: &WindowOptions) -> Option<Surround> {
     use windows_sys::Win32::Foundation::{POINT, RECT};
-    use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
     use windows_sys::Win32::UI::HiDpi::{
         AdjustWindowRectExForDpi, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
     };

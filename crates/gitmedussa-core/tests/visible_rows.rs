@@ -6,11 +6,11 @@ mod common;
 mod counting;
 
 use common::hidden::{hide_some, oracle, table_of, tip_refs};
-use common::{generate, Rng, Shape};
+use common::{Rng, Shape, generate};
 use counting::allocations;
 use gitmedussa_core::{
-    check_layout, CommitBatchBuilder, CommitRows, CommitStore, CommitTable, CommitView,
-    GraphLayout, LaneLayout, RowIndex, ShownRows, VisibleRows,
+    CommitBatchBuilder, CommitRows, CommitStore, CommitTable, CommitView, GraphLayout, LaneLayout,
+    RowIndex, ShownRows, VisibleRows, check_layout,
 };
 use std::collections::HashSet;
 
@@ -117,7 +117,9 @@ fn build_allocations(commits: usize) -> (usize, usize) {
 fn making_the_index_allocates_with_the_refs_not_the_rows() {
     let (few, refs_few) = build_allocations(10_000);
     let (many, refs_many) = build_allocations(40_000);
-    eprintln!("allocations: {few} for 10,000 commits ({refs_few} refs), {many} for 40,000 ({refs_many} refs)");
+    eprintln!(
+        "allocations: {few} for 10,000 commits ({refs_few} refs), {many} for 40,000 ({refs_many} refs)"
+    );
     // One copy of the name of every label kept, a few dozen growths of the arrays and of the set
     // of open lines; never one per row.
     assert!(few < refs_few + 64, "{few} allocations");

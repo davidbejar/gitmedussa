@@ -3,12 +3,12 @@
 //! [`super::scrollbar`]; this reads GPUI's scroll state fresh in each frame's prepaint (after the
 //! list has laid out) and registers the mouse listeners in paint.
 
-use super::scrollbar::{offset_for_pointer, thumb, Thumb};
+use super::scrollbar::{Thumb, offset_for_pointer, thumb};
 use crate::theme;
 use gpui::{
-    canvas, div, point, prelude::*, px, quad, size, BorderStyle, Bounds, Corners, DispatchPhase,
-    HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    UniformListScrollHandle,
+    BorderStyle, Bounds, Corners, DispatchPhase, HitboxBehavior, Hsla, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, UniformListScrollHandle, canvas, div, point, prelude::*,
+    px, quad, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;

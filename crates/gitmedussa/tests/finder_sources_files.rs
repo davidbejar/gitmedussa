@@ -12,11 +12,11 @@ mod visual;
 use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{
-    PanelEvent, RealWorkTree, Selection, StartWorkTree, WorkTreePort, STASH_UNPLACED_NOTE,
+    PanelEvent, RealWorkTree, STASH_UNPLACED_NOTE, Selection, StartWorkTree, WorkTreePort,
 };
 use gitmedussa_core::{
-    changed_files_from_output, CommitBatch, DetailsReply, FileListing, GitRef, LoadEvent, RefKind,
-    Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    CommitBatch, DetailsReply, FileListing, GitRef, LoadEvent, RefKind, Result, Stash, StashFiles,
+    UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus, changed_files_from_output,
 };
 use gpui::{Entity, TestAppContext};
 use std::rc::Rc;

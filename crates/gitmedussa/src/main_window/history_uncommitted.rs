@@ -17,9 +17,9 @@
 //!   file in the graph.
 
 use super::MainView;
-use crate::diff::{status_of, work_tree_document, DiffDocument, DiffEvent, DiffHeader, Md5State};
+use crate::diff::{DiffDocument, DiffEvent, DiffHeader, Md5State, status_of, work_tree_document};
 use crate::graph::wip_diff::same_document;
-use crate::history::uncommitted::{file_of, UncommittedFile};
+use crate::history::uncommitted::{UncommittedFile, file_of};
 use crate::history::{HistoryEvent, HistorySelection, HistoryView, Stop};
 use crate::page::PageId;
 use crate::shell::uncommitted::{StatusApplied, UncommittedPanel, WorkTreePort};

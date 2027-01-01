@@ -7,13 +7,13 @@ use super::session::{LoadStatus, Session};
 use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
-    unix_now, ColumnsSettled, Comparison, DiffCloseRequested, GraphEvent, GraphView, PeekWanted,
-    RefreshEvent, Selection, SelectionChanged, VisibilityChanged,
+    ColumnsSettled, Comparison, DiffCloseRequested, GraphEvent, GraphView, PeekWanted,
+    RefreshEvent, Selection, SelectionChanged, VisibilityChanged, unix_now,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::history::ViewKind;
 use crate::main_window::file_list_keys;
-use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
+use crate::main_window::{MainView, OpenRequested, StartState, main_window_options, when_opened};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
 use crate::shell::branch_visibility::BranchCommand;
@@ -26,11 +26,11 @@ use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use crate::shell::stash_details::{StashFileChosen, StashPressed};
 use crate::shell::uncommitted::{
-    real_work_tree, FileChosen, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort,
+    FileChosen, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel, UncommittedPressed,
+    WorkFileHistoryRequested, WorkTreePort, real_work_tree,
 };
-use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
+use futures::channel::mpsc::UnboundedSender;
 use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
     CompareRequest, DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest,

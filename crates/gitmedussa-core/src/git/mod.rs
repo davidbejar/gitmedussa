@@ -47,21 +47,21 @@ use std::path::{Path, PathBuf};
 pub use locate::find_git;
 pub use object::{ObjectInfo, ObjectKind};
 pub use object_reader::{
-    CancelTicket, ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT,
+    CancelTicket, DRAIN_LIMIT, ObjectCancel, ObjectRead, ObjectReader, ObjectStream,
 };
 pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
 pub(crate) use run::{
-    blame_path_refusal, Attribute, BlameTarget, LaterStarts, Run, TreeDiffOutput, BATCH_BYTES,
-    BATCH_REFS,
+    Attribute, BATCH_BYTES, BATCH_REFS, BlameTarget, LaterStarts, Run, TreeDiffOutput,
+    blame_path_refusal,
 };
 #[cfg(test)]
 pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
 #[cfg(feature = "test-support")]
 pub use silence::set_test_silence_limits;
 pub use silence::{
-    answer_silence, set_silence_listener, RunOrigin, SilenceAnswer, SilenceEvent, REFRESH_SILENCE,
-    USER_SILENCE,
+    REFRESH_SILENCE, RunOrigin, SilenceAnswer, SilenceEvent, USER_SILENCE, answer_silence,
+    set_silence_listener,
 };
 pub use stream::{GitCancel, GitStream};
 pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
@@ -103,7 +103,7 @@ impl Git {
         let output = match run::version(&program) {
             Ok(output) => output,
             Err(Error::GitFailed { stderr, .. }) if is_apple_stub_without_tools(&stderr) => {
-                return Err(Error::GitNotFound)
+                return Err(Error::GitNotFound);
             }
             Err(e) => return Err(e),
         };

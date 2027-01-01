@@ -1,7 +1,7 @@
 //! The command line: `--version` and the bench modes. Pure, so it is tested without GPUI.
 
-use crate::bench::{RepoUse, ScenarioDef, REPO_SCENARIOS_READY, SCENARIOS};
 use crate::StartState;
+use crate::bench::{REPO_SCENARIOS_READY, RepoUse, SCENARIOS, ScenarioDef};
 use gitmedussa_core::{PRODUCT_NAME, VERSION};
 use std::ffi::OsString;
 use std::fmt;
@@ -228,7 +228,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             _ => {
                 return Err(CliError::UnknownArgument(
                     arg.to_string_lossy().into_owned(),
-                ))
+                ));
             }
         };
         let value = rest.next().ok_or(CliError::MissingValue(flag))?;
@@ -285,7 +285,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     match (scenario.repo, repo.is_some()) {
         (RepoUse::Never, true) => return Err(CliError::RepoNotAllowed(scenario.name)),
         (RepoUse::Required | RepoUse::Tabs | RepoUse::File, false) => {
-            return Err(CliError::RepoRequired(scenario.name))
+            return Err(CliError::RepoRequired(scenario.name));
         }
         _ => {}
     }
@@ -849,18 +849,20 @@ mod tests {
                 CliError::FileNotAllowed(name)
             );
         }
-        assert!(ready_bench(&[
-            "--bench",
-            "first-rows",
-            "--out",
-            "r",
-            "--repo",
-            "x",
-            "--dataset",
-            "d"
-        ])
-        .file
-        .is_none());
+        assert!(
+            ready_bench(&[
+                "--bench",
+                "first-rows",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--dataset",
+                "d"
+            ])
+            .file
+            .is_none()
+        );
     }
 
     #[test]
@@ -1042,13 +1044,15 @@ mod tests {
         let message = refused.to_string();
         assert!(!message.contains("some/folder"), "{message}");
         // The welcome-frame runs are not affected.
-        assert!(parse_inner(
-            ["--bench", "startup", "--out", "r.json"]
-                .iter()
-                .map(OsString::from),
-            false
-        )
-        .is_ok());
+        assert!(
+            parse_inner(
+                ["--bench", "startup", "--out", "r.json"]
+                    .iter()
+                    .map(OsString::from),
+                false
+            )
+            .is_ok()
+        );
     }
 
     #[test]

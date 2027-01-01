@@ -585,9 +585,11 @@ fn odd_queries_and_candidates_do_not_panic() {
     assert!(matcher.is_empty_query());
     assert_eq!(matcher.top(&c, 100).len(), list.len());
     matcher.set_query("a");
-    assert!(matcher
-        .score(&Candidate::new("", MatchKind::Name))
-        .is_none());
+    assert!(
+        matcher
+            .score(&Candidate::new("", MatchKind::Name))
+            .is_none()
+    );
 }
 
 #[test]
@@ -647,9 +649,10 @@ fn the_top_n_equals_the_head_of_the_full_sort_on_random_input() {
             assert_eq!(g.total, expect);
         }
         // Tier beats score, and the same input gives the same output.
-        assert!(full
-            .windows(2)
-            .all(|w| candidates[w[0].index].tier <= candidates[w[1].index].tier));
+        assert!(
+            full.windows(2)
+                .all(|w| candidates[w[0].index].tier <= candidates[w[1].index].tier)
+        );
         assert_eq!(matcher.top(&candidates, usize::MAX), full);
     }
 }

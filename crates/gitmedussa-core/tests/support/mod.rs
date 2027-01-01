@@ -42,11 +42,7 @@ impl Drop for TempDir {
 
 /// The file name of `git` on this system.
 pub fn git_file_name() -> &'static str {
-    if cfg!(windows) {
-        "git.exe"
-    } else {
-        "git"
-    }
+    if cfg!(windows) { "git.exe" } else { "git" }
 }
 
 /// The fake `git` built from `tests/support/fake_git.rs` (an example target, which `cargo test`

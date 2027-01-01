@@ -9,12 +9,12 @@ mod visual;
 use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
+    GraphView, MainView, Selection, Session, StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{
-    point, px, size, Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
-    TestAppContext,
+    Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
+    point, px, size,
 };
 use std::path::PathBuf;
 use std::rc::Rc;

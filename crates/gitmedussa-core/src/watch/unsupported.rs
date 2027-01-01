@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::hub::Hub;
 use super::CannotWatch;
+use super::hub::Hub;
 
 /// Never built.
 pub(super) struct Backend;

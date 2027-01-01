@@ -10,11 +10,11 @@ use gpui::TestBackgroundExecutorExt as _;
 mod session_common;
 
 use gitmedussa::{
-    open_main_window_with_options, real_loader, MainView, Remembered, Session, StartState,
+    MainView, Remembered, Session, StartState, open_main_window_with_options, real_loader,
 };
 use gitmedussa_core::LoadOptions;
 use gpui::{Entity, TestAppContext};
-use session_common::{settings, TempDir};
+use session_common::{TempDir, settings};
 use std::time::{Duration, Instant};
 
 fn poll(

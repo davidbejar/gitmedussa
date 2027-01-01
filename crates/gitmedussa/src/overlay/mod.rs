@@ -28,8 +28,8 @@ pub mod menu_view;
 use crate::theme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    actions, deferred, div, AnyElement, App, FocusHandle, InteractiveElement, IntoElement,
-    KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce, Styled, WeakFocusHandle, Window,
+    AnyElement, App, FocusHandle, InteractiveElement, IntoElement, KeyBinding, MouseButton,
+    ParentElement, Pixels, RenderOnce, Styled, WeakFocusHandle, Window, actions, deferred, div,
 };
 use std::rc::Rc;
 

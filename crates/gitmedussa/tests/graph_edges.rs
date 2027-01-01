@@ -11,19 +11,19 @@ mod session_common;
 use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState, SAVE_PAUSE,
+    GraphView, MainView, SAVE_PAUSE, Selection, Session, StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::settings::ColumnWidths;
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{
-    point, px, size, Bounds, Entity, Hsla, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
+    Bounds, Entity, Hsla, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, TestAppContext, point, px, size,
 };
 use session_common::*;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 const WIDE: (f32, f32) = (1800., 900.);

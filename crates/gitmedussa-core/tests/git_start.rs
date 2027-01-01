@@ -1,7 +1,7 @@
 //! The start-up check: find `git`, run `git --version`, compare with the minimum.
 mod support;
 
-use gitmedussa_core::{find_git, Error, Git, GitVersion, MINIMUM_GIT_VERSION};
+use gitmedussa_core::{Error, Git, GitVersion, MINIMUM_GIT_VERSION, find_git};
 use support::*;
 
 #[test]

@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::commit::RowIndex;
-use crate::graph::{Edge, EdgeKind, GraphLayout, RowWindow, MAX_LANE};
+use crate::graph::{Edge, EdgeKind, GraphLayout, MAX_LANE, RowWindow};
 
 /// A broken invariant of the [`GraphLayout`] contract, found by [`check_window`] or
 /// [`check_layout`]. Rows are numbered in the whole graph, not in the window.

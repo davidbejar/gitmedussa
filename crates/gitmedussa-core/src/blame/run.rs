@@ -1,8 +1,8 @@
 //! The started blame run: reading it, and stopping it.
 
 use std::io::{self, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::error::{Error, Result};
 use crate::git::{BlameTarget, ConversionConfig, GitCancel, GitStream, Repository, Run};

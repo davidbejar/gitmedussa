@@ -1,7 +1,7 @@
 //! The inline layout: a removed line and the added line it is compared with share one row.
 
 use super::file::{FileDiff, Kind};
-use super::pairing::{steps, LinePair, Step};
+use super::pairing::{LinePair, Step, steps};
 
 /// A row of the inline layout. Line indices are 0-based.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

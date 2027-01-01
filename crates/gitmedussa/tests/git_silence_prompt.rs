@@ -7,7 +7,7 @@ mod common;
 mod visual;
 
 use crate::visual::VisualTestContext;
-use gitmedussa::{open_main_window, MainView, StartState, REFRESH_STOPPED_NOTE};
+use gitmedussa::{MainView, REFRESH_STOPPED_NOTE, StartState, open_main_window};
 use gitmedussa_core::{SilenceAnswer, SilenceEvent};
 use gpui::{TestAppContext, WindowHandle};
 use std::cell::RefCell;

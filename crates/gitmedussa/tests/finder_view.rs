@@ -8,11 +8,11 @@ mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{
-    bind_finder_keys, bind_overlay_keys, bind_text_input_keys, Entry, EntryId, FinderEvent,
-    FinderMode, FinderView, Group,
+    Entry, EntryId, FinderEvent, FinderMode, FinderView, Group, bind_finder_keys,
+    bind_overlay_keys, bind_text_input_keys,
 };
 use gitmedussa_core::fuzzy::MatchKind;
-use gpui::{point, Entity, Modifiers, TestAppContext};
+use gpui::{Entity, Modifiers, TestAppContext, point};
 use std::cell::RefCell;
 use std::rc::Rc;
 

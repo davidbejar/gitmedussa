@@ -8,7 +8,7 @@ mod support;
 
 use std::path::Path;
 
-use gitmedussa_core::{ignored_folders, Git};
+use gitmedussa_core::{Git, ignored_folders};
 use support::*;
 
 /// Whether the read of `root` reported no folder: the guard fired.

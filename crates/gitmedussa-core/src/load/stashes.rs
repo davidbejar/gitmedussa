@@ -64,8 +64,8 @@ use std::time::{Duration, Instant};
 
 use super::record::RawCommit;
 use crate::oid::ObjectId;
-use crate::stash::{branch_of, stash_number, Stash};
-use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
+use crate::stash::{Stash, branch_of, stash_number};
+use crate::work_tree::disk::{Bounded, open_regular, read_bounded};
 
 /// One entry of the stash reflog.
 #[derive(Clone, Debug, PartialEq, Eq)]

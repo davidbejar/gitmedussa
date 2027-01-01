@@ -2,9 +2,9 @@
 //! of a file at a commit and on disk, its lines indexed, the blame run streaming into a model, and
 //! what a stop does. No window: the source is plain threads and a channel.
 
-use futures::channel::mpsc::{unbounded, UnboundedReceiver};
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gitmedussa::{
-    file_source_with_git, BlameJob, FileContent, FileMessage, FileSource, FileWanted, TextJob,
+    BlameJob, FileContent, FileMessage, FileSource, FileWanted, TextJob, file_source_with_git,
 };
 use gitmedussa_core::blame::{Attribution, BlameFile, BlameModel, BlameOptions, BlameSource};
 use gitmedussa_core::{Error, ObjectId};

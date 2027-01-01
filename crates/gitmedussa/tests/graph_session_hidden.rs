@@ -8,8 +8,8 @@ mod visual;
 use common::*;
 use gitmedussa::Session;
 use gitmedussa_core::{
-    check_layout, CommitBatch, CommitBatchBuilder, CommitRows, CommitView, GitRef, GraphLayout,
-    HiddenRefs, LoadEvent, ObjectId,
+    CommitBatch, CommitBatchBuilder, CommitRows, CommitView, GitRef, GraphLayout, HiddenRefs,
+    LoadEvent, ObjectId, check_layout,
 };
 
 /// A feature branch beside main:

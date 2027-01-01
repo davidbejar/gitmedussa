@@ -307,9 +307,10 @@ fn the_status_bar_says_how_many_branches_are_hidden_while_some_are(cx: &mut Test
     let feature = git_ref(RefKind::LocalBranch, "feature/a", 5, false);
     rig.graph.update(cx, |g, cx| g.hide(&feature, cx));
     cx.run_until_parked();
-    assert!(cx
-        .debug_bounds("status-hidden-text:1 branch hidden")
-        .is_some());
+    assert!(
+        cx.debug_bounds("status-hidden-text:1 branch hidden")
+            .is_some()
+    );
     let commits = bounds(cx, "status-commits".into());
     let note = bounds(cx, "status-hidden".into());
     assert!(note.left() >= commits.right(), "after the commit count");
@@ -318,9 +319,10 @@ fn the_status_bar_says_how_many_branches_are_hidden_while_some_are(cx: &mut Test
     let remote = git_ref(RefKind::RemoteBranch, "origin/main", 2, false);
     rig.graph.update(cx, |g, cx| g.hide(&remote, cx));
     cx.run_until_parked();
-    assert!(cx
-        .debug_bounds("status-hidden-text:2 branches hidden")
-        .is_some());
+    assert!(
+        cx.debug_bounds("status-hidden-text:2 branches hidden")
+            .is_some()
+    );
     rig.graph.update(cx, |g, cx| g.show_all(cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("status-hidden").is_none());
@@ -479,10 +481,11 @@ fn a_jump_to_a_shown_commit_opens_no_dialog(cx: &mut TestAppContext) {
     hide_feature(&rig, cx);
     jump_by_finder(cx, "main");
     assert_eq!(dialog(&rig, cx), None);
-    assert!(rig
-        .graph
-        .read_with(cx, |g, _| g.selected_commit_id())
-        .is_some());
+    assert!(
+        rig.graph
+            .read_with(cx, |g, _| g.selected_commit_id())
+            .is_some()
+    );
 }
 
 #[gpui::test]
@@ -668,9 +671,10 @@ fn the_row_of_a_commit_with_no_branch_starts_with_the_words_no_branch(cx: &mut T
         cx.simulate_mouse_move(text.center(), None, Modifiers::none());
         cx.advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
-        assert!(cx
-            .debug_bounds("text-tip: This commit has no branch")
-            .is_some());
+        assert!(
+            cx.debug_bounds("text-tip: This commit has no branch")
+                .is_some()
+        );
     }
     select(&rig, cx, 2);
     assert!(

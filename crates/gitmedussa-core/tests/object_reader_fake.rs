@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::{
-    Error, Git, ObjectId, ObjectKind, ObjectRead, ObjectReader, Repository, DRAIN_LIMIT,
+    DRAIN_LIMIT, Error, Git, ObjectId, ObjectKind, ObjectRead, ObjectReader, Repository,
 };
 use load_support::install_fake;
 use support::*;

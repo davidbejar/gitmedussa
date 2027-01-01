@@ -1178,8 +1178,8 @@ mod tests {
     }
 
     #[test]
-    fn a_step_over_hostile_long_authors_does_a_bounded_number_of_comparisons_and_the_search_completes(
-    ) {
+    fn a_step_over_hostile_long_authors_does_a_bounded_number_of_comparisons_and_the_search_completes()
+     {
         let mut builder = CommitBatchBuilder::new();
         let mut table = CommitTable::new();
         for i in 0..2000u32 {

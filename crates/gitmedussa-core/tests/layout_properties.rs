@@ -3,8 +3,8 @@
 //! from the start, and rows never change as more commits arrive. Bad input included.
 mod common;
 
-use common::{generate, oracle, push_all, spoil, Commit, Rng, Shape};
-use gitmedussa_core::{check_layout, Edge, GraphLayout, LaneLayout, RowWindow};
+use common::{Commit, Rng, Shape, generate, oracle, push_all, spoil};
+use gitmedussa_core::{Edge, GraphLayout, LaneLayout, RowWindow, check_layout};
 
 type OwnedRow = (u16, u8, bool, Vec<Edge>);
 

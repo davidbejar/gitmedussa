@@ -3,8 +3,8 @@
 
 use super::format;
 use super::model::{Files, Part};
-use crate::graph::text::{author_label, avatar_color, initials, relative_date};
 use crate::graph::CommitSummary;
+use crate::graph::text::{author_label, avatar_color, initials, relative_date};
 use gitmedussa_core::{CommitObject, MessageEncoding};
 use gpui::SharedString;
 
@@ -170,7 +170,7 @@ pub fn message_note(commit: &Part<Box<CommitObject>>) -> Option<SharedString> {
 mod tests {
     use super::super::model::Counts;
     use super::*;
-    use gitmedussa_core::{changed_files_from_output, FileListing, ObjectId};
+    use gitmedussa_core::{FileListing, ObjectId, changed_files_from_output};
 
     fn summary(parents: usize, is_stash: bool) -> CommitSummary {
         CommitSummary {

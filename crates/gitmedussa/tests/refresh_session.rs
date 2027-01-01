@@ -184,9 +184,11 @@ fn a_stash_list_announced_before_the_rows_is_kept_in_the_new_graph() {
     ));
     check.drain_now();
     assert_eq!(check.stashes().len(), 1);
-    assert!(check
-        .store()
-        .labels(0)
-        .iter()
-        .any(|l| l.kind == gitmedussa_core::RefKind::Stash));
+    assert!(
+        check
+            .store()
+            .labels(0)
+            .iter()
+            .any(|l| l.kind == gitmedussa_core::RefKind::Stash)
+    );
 }

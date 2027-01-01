@@ -12,7 +12,7 @@
 use super::repo::{finish_ok, gateway, ready_report};
 use super::{Exit, RepoUse, Run, ScenarioDef};
 use crate::{MainView, Remembered, StartState};
-use gitmedussa_core::settings::{lexical_id, Settings, TabSet};
+use gitmedussa_core::settings::{Settings, TabSet, lexical_id};
 use gpui::{App, WindowHandle};
 use std::path::{Path, PathBuf};
 
@@ -74,9 +74,9 @@ pub(crate) fn first_rows_restored(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench::test_support::*;
     use crate::bench::Run;
-    use crate::{open_main_window_with_options, Session};
+    use crate::bench::test_support::*;
+    use crate::{Session, open_main_window_with_options};
     use gpui::TestAppContext;
     use gpui::TestBackgroundExecutorExt as _;
     use std::path::{Path, PathBuf};

@@ -26,9 +26,9 @@ mod pairing;
 mod tokens;
 mod words;
 
-pub use binary::{is_binary, BINARY_SNIFF_LEN};
-pub use limit::{Exceeded, SizeCheck, SizeLimit, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES};
-pub use md5::{md5_of_reader, Md5Digest, MD5_CHUNK_BYTES};
+pub use binary::{BINARY_SNIFF_LEN, is_binary};
+pub use limit::{DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, Exceeded, SizeCheck, SizeLimit};
+pub use md5::{MD5_CHUNK_BYTES, Md5Digest, md5_of_reader};
 
 pub use aligned::{AlignedSplitLayout, AlignedSplitRow};
 pub use inline::{InlineLayout, InlineRow};
@@ -36,10 +36,10 @@ pub use pairing::{
     BlockPairs, LinePair, MAX_PAIRING_BLOCK_LINES, MIN_PAIR_SIMILARITY_PERMILLE, PAIRING_WINDOW,
 };
 pub use words::{
-    word_diff, SegmentKind, WordDiff, WordSegment, MAX_WORD_LINE_BYTES, MAX_WORD_TOKENS,
+    MAX_WORD_LINE_BYTES, MAX_WORD_TOKENS, SegmentKind, WordDiff, WordSegment, word_diff,
 };
 
-pub use lines::{count_lines, Line, LineEnding, LineIndex, MAX_SIDE_BYTES};
+pub use lines::{Line, LineEnding, LineIndex, MAX_SIDE_BYTES, count_lines};
 
 use std::fmt;
 
@@ -67,8 +67,8 @@ impl fmt::Display for DiffError {
 impl std::error::Error for DiffError {}
 
 pub use file::{
-    ChangeBlock, Context, DiffAlgorithm, DiffOptions, DiffStats, FileDiff, FileStatus, Hunk,
-    HunkHeader, SplitRow, UnifiedRow, DEFAULT_CONTEXT_LINES, HISTOGRAM_MAX_LINES,
+    ChangeBlock, Context, DEFAULT_CONTEXT_LINES, DiffAlgorithm, DiffOptions, DiffStats, FileDiff,
+    FileStatus, HISTOGRAM_MAX_LINES, Hunk, HunkHeader, SplitRow, UnifiedRow,
 };
 
 #[cfg(test)]

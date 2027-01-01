@@ -16,8 +16,8 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_loader, CloseTab, MainView, OpenRepository, Session, StartLoad,
-    StartState,
+    CloseTab, MainView, OpenRepository, Session, StartLoad, StartState,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::LoadOptions;
 use gpui::{Entity, TestAppContext};

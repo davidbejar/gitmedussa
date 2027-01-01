@@ -7,9 +7,8 @@
 
 use crate::theme;
 use gpui::{
-    canvas, div, point, px, AnyElement, App, Bounds, ClickEvent, ElementId, InteractiveElement,
-    IntoElement, ParentElement, PathBuilder, Pixels, Rgba, StatefulInteractiveElement, Styled,
-    Window,
+    AnyElement, App, Bounds, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
+    PathBuilder, Pixels, Rgba, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
 };
 
 /// The history icon of a file row: a small bordered square at the right end of the row, with the

@@ -1,13 +1,13 @@
 //! One load, as one struct: the loader's handle, the receiving end of its channel, the commit
 //! store and the lane layout. A new load is a new `Session`; the old one is dropped as a whole.
 
-use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use gitmedussa_core::refresh::{HistoryCheck, Step};
 use gitmedussa_core::{
-    start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
-    HiddenRefs, LaneLayout, LoadEvent, LoadHandle, LoadOptions, ObjectId, RefKind, RepositoryInfo,
-    ShownRows, Stash, VisibleRows,
+    CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout, HiddenRefs,
+    LaneLayout, LoadEvent, LoadHandle, LoadOptions, ObjectId, RefKind, RepositoryInfo, ShownRows,
+    Stash, VisibleRows, start_load,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -635,7 +635,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::{CommitBatchBuilder, CommitView, ObjectId, COMPARE_BATCH};
+    use gitmedussa_core::{COMPARE_BATCH, CommitBatchBuilder, CommitView, ObjectId};
 
     /// A session fed by hand that also has a loader's handle, for a repository that is not there:
     /// the loader ends by itself and its events go nowhere.

@@ -20,13 +20,13 @@ mod view;
 #[cfg(test)]
 pub use model::UntrackedItem;
 pub use model::{
-    build_rows, FolderState, Folders, List, Mark, Row, Snapshot, TrackedEntry, LIST_LIMIT,
+    FolderState, Folders, LIST_LIMIT, List, Mark, Row, Snapshot, TrackedEntry, build_rows,
 };
-pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
+pub use port::{RealWorkTree, StartWorkTree, WorkTreePort, real_work_tree};
 
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
-use crate::shell::file_list::{next_file_row, FileList, FileListUsed};
+use crate::shell::file_list::{FileList, FileListUsed, next_file_row};
 use crate::shell::file_menu::FileMenuRequested;
 use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
 use gpui::{Context, EventEmitter, FocusHandle, ScrollStrategy, Task, UniformListScrollHandle};

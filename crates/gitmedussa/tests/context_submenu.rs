@@ -6,11 +6,11 @@
 mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
-use gitmedussa::{bind_menu_keys, ContextMenu, Icon, MenuEvent, MenuItem};
+use gitmedussa::{ContextMenu, Icon, MenuEvent, MenuItem, bind_menu_keys};
 use gpui::{
-    div, point, px, size, AppContext as _, Bounds, Context, Entity, Focusable, InteractiveElement,
-    IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Point, Render,
-    StatefulInteractiveElement, Styled, Subscription, TestAppContext, Window,
+    AppContext as _, Bounds, Context, Entity, Focusable, InteractiveElement, IntoElement,
+    Modifiers, MouseButton, ParentElement, Pixels, Point, Render, StatefulInteractiveElement,
+    Styled, Subscription, TestAppContext, Window, div, point, px, size,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

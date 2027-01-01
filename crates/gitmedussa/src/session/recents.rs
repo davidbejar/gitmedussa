@@ -2,7 +2,7 @@
 
 use crate::main_window::{TabEvent, TabInfo};
 use crate::page::PageId;
-use gitmedussa_core::settings::{lexical_id, TabSet, MAX_RECENTS};
+use gitmedussa_core::settings::{MAX_RECENTS, TabSet, lexical_id};
 use std::path::{Path, PathBuf};
 
 /// One tab as the session sees it: what [`MainView::tabs`](crate::MainView::tabs) says, less
@@ -144,7 +144,7 @@ impl Recents {
 mod tests {
     use super::*;
     use crate::main_window::ClosedTab;
-    use gitmedussa_core::settings::{lexical_id, MAX_RECENTS};
+    use gitmedussa_core::settings::{MAX_RECENTS, lexical_id};
     use std::path::Path;
 
     fn p(name: &str) -> PathBuf {

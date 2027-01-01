@@ -9,12 +9,12 @@
 //! without a window. x is relative to the axis of the head (the middle of the lane line), y is
 //! row-local. The shape depends only on the scale factor.
 
-use super::geometry::{device, LINE_W, ROW_H};
-use super::snake::{shield_curves, Quad, HEAD_H, PRONG, RIGHT, STEM, TONGUE_W};
+use super::geometry::{LINE_W, ROW_H, device};
+use super::snake::{HEAD_H, PRONG, Quad, RIGHT, STEM, TONGUE_W, shield_curves};
 use crate::theme;
 use gpui::{
-    point, px, quad, size, BorderStyle, Bounds, Corners, LineCap, LineJoin, PathBuilder, PathStyle,
-    Pixels, Rgba, StrokeOptions, Window,
+    BorderStyle, Bounds, Corners, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Rgba,
+    StrokeOptions, Window, point, px, quad, size,
 };
 
 /// A point.
@@ -196,7 +196,7 @@ pub fn build_shape(scale: f32) -> StashShape {
         (shift - prong.0, top + prong.1),
         (shift + prong.0, top + prong.1),
     ];
-    let half_w = RIGHT[1].0 .0 * k + stroke_w / 2.;
+    let half_w = RIGHT[1].0.0 * k + stroke_w / 2.;
     StashShape {
         stroke_w,
         fill,

@@ -16,7 +16,7 @@ mod visual;
 use crate::visual::VisualTestContext;
 use common::open_now;
 use gitmedussa::{
-    open_main_window, Entry, EntryId, FinderMode, FinderSource, Group, MainView, StartState,
+    Entry, EntryId, FinderMode, FinderSource, Group, MainView, StartState, open_main_window,
 };
 use gitmedussa_core::fuzzy::MatchKind;
 use gpui::{Context, Entity, TestAppContext, Window};

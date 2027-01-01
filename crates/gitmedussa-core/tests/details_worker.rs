@@ -4,14 +4,14 @@ mod load_support;
 mod support;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::{
     ChangeStatus, DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, Error, FileListing,
-    Generation, Git, LineCounts, MessageEncoding, ObjectId, Repository, MAX_MESSAGE_BYTES,
+    Generation, Git, LineCounts, MAX_MESSAGE_BYTES, MessageEncoding, ObjectId, Repository,
 };
 use support::*;
 
@@ -236,10 +236,11 @@ fn a_root_commit_is_compared_with_the_empty_tree() {
         panic!("{events:?}")
     };
     assert_eq!(paths(list), ["a.txt", "dir/b.txt"]);
-    assert!(list
-        .files()
-        .iter()
-        .all(|f| f.status() == ChangeStatus::Added));
+    assert!(
+        list.files()
+            .iter()
+            .all(|f| f.status() == ChangeStatus::Added)
+    );
 }
 
 #[test]
@@ -509,9 +510,11 @@ fn a_newer_request_cancels_the_run_in_progress_and_its_results_never_arrive() {
     // The first request's object may have been sent before the second came; nothing else of it.
     let (old_events, new_events): (Vec<_>, Vec<_>) =
         events.into_iter().partition(|e| e.generation == old);
-    assert!(old_events
-        .iter()
-        .all(|e| matches!(e.reply, DetailsReply::Commit(_))));
+    assert!(
+        old_events
+            .iter()
+            .all(|e| matches!(e.reply, DetailsReply::Commit(_)))
+    );
     assert_eq!(kinds(&new_events), ["commit", "files", "final"]);
     assert!(w.quiet_for(300), "nothing is left to arrive");
     assert!(

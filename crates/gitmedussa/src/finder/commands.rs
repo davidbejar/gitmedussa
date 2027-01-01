@@ -4,8 +4,8 @@
 use super::source::{Entry, EntryIcon, Group};
 use crate::diff::{DiffChoices, DiffMode};
 use crate::main_window::{
-    refresh_keys, CLOSE_TAB_KEY, FOCUS_SEARCH_KEY, NEXT_TAB_KEY, OPEN_KEY, PREVIOUS_TAB_KEY,
-    QUIT_KEY, TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY,
+    CLOSE_TAB_KEY, FOCUS_SEARCH_KEY, NEXT_TAB_KEY, OPEN_KEY, PREVIOUS_TAB_KEY, QUIT_KEY,
+    TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY, refresh_keys,
 };
 use crate::shell::commit_details::FileLayout;
 use crate::shell::left_panel::icons::Icon;

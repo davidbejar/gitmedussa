@@ -12,9 +12,9 @@
 //! makes: they must be different folders, or the "already open" rule would make no tab.
 
 use super::repo::{
-    fail, finish_ok, gateway, load_state, poll_until, ready_report, Failure, LoadState,
+    Failure, LoadState, fail, finish_ok, gateway, load_state, poll_until, ready_report,
 };
-use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME, Exit, RepoUse, Run, ScenarioDef, deadline};
 use crate::MainView;
 use gpui::{App, AsyncApp, WindowHandle};
 use std::cell::Cell;
@@ -160,7 +160,7 @@ pub(crate) fn idle_tabs(run: Run, window: WindowHandle<MainView>, cx: &mut App, 
 mod tests {
     use super::*;
     use crate::bench::test_support::*;
-    use crate::bench::{Run, EXIT_LOAD_FAILED};
+    use crate::bench::{EXIT_LOAD_FAILED, Run};
     use gpui::TestAppContext;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};

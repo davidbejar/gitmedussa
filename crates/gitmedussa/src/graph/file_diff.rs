@@ -10,13 +10,13 @@
 use super::wip_diff;
 use super::wiring::DetailsScope;
 use crate::diff::{
-    document_for, header_for, md5_not_queued, md5_state, DiffBody, DiffDocument, DiffEvent,
-    DiffHeader, DiffView, Md5State, Side, TextDiff, FOREGROUND_BUILD_LINES,
+    DiffBody, DiffDocument, DiffEvent, DiffHeader, DiffView, FOREGROUND_BUILD_LINES, Md5State,
+    Side, TextDiff, document_for, header_for, md5_not_queued, md5_state,
 };
 use crate::main_window::MainView;
 use crate::page::PageId;
-use crate::shell::commit_details::model::Files;
 use crate::shell::commit_details::FileSelected;
+use crate::shell::commit_details::model::Files;
 use gitmedussa_core::diff::FileDiff;
 use gitmedussa_core::{DiffOutcome, FileEvent, FileReply, FileRequest, Generation, ObjectId};
 use gpui::{App, AppContext, Context, Entity, Subscription, Window};

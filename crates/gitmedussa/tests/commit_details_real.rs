@@ -9,7 +9,7 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_options, real_loader, Counts, Files, MainView, Part, StartState,
+    Counts, Files, MainView, Part, StartState, open_main_window_with_options, real_loader,
 };
 use gpui::{Modifiers, TestAppContext};
 use std::path::{Path, PathBuf};

@@ -7,13 +7,13 @@
 
 use super::MainView;
 use crate::finder::panel_shadows;
-use crate::overlay::{keep_focus, Layer, Restore};
+use crate::overlay::{Layer, Restore, keep_focus};
 use crate::page::PageId;
 use crate::theme;
 use gitmedussa_core::ObjectId;
 use gpui::{
-    div, prelude::FluentBuilder as _, px, Context, FocusHandle, FontWeight, InteractiveElement,
-    ParentElement, StatefulInteractiveElement, Styled, Window,
+    Context, FocusHandle, FontWeight, InteractiveElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
 /// What the window keeps for the dialog.

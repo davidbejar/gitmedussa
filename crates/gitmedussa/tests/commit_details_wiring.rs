@@ -14,8 +14,8 @@ use gitmedussa::{
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, GraphView, MainView, Selection,
 };
 use gitmedussa_core::{
-    changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, CommitObject,
-    DetailsEvent, DetailsReply, FileListing, LoadEvent,
+    CommitBatch, CommitBatchBuilder, CommitGraph, CommitObject, DetailsEvent, DetailsReply,
+    FileListing, LoadEvent, changed_files_from_output,
 };
 use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;

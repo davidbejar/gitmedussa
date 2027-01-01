@@ -350,10 +350,12 @@ mod tests {
         let names: Vec<&[u8]> = config.drivers.iter().map(|d| d.name.as_slice()).collect();
         assert_eq!(names, [&b"lfs"[..], b"Odd=na.me", b"only", b"off", b"flag"]);
         assert!(config.driver(b"lfs").unwrap().converts_on_the_way_in());
-        assert!(config
-            .driver(b"Odd=na.me")
-            .unwrap()
-            .converts_on_the_way_in());
+        assert!(
+            config
+                .driver(b"Odd=na.me")
+                .unwrap()
+                .converts_on_the_way_in()
+        );
         assert!(!config.driver(b"only").unwrap().converts_on_the_way_in());
         assert!(!config.driver(b"off").unwrap().converts_on_the_way_in());
         assert!(config.driver(b"missing").is_none());

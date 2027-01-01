@@ -12,8 +12,8 @@
 use super::file_diff::{free_in_background, hold_large_text};
 use super::wiring::WorkTreeScope;
 use crate::diff::{
-    status_of, work_tree_document, DiffBody, DiffDocument, DiffEvent, DiffHeader, DiffView,
-    Md5State,
+    DiffBody, DiffDocument, DiffEvent, DiffHeader, DiffView, Md5State, status_of,
+    work_tree_document,
 };
 use crate::main_window::MainView;
 use crate::page::PageId;

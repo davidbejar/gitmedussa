@@ -3,7 +3,7 @@
 //! [`crate::shell::file_menu`]).
 
 use super::CommitDetailsPanel;
-use crate::shell::file_menu::{target_row, FileMenuRequested, FileMenuTarget, RowMark};
+use crate::shell::file_menu::{FileMenuRequested, FileMenuTarget, RowMark, target_row};
 use gpui::{
     Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
     Stateful, Window,

@@ -12,8 +12,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, FileLayout, MainView, PanelBackend, Session, StartLoad,
-    StartState, TrackingSink,
+    FileLayout, MainView, PanelBackend, Session, StartLoad, StartState, TrackingSink,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{

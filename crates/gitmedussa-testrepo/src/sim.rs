@@ -9,7 +9,7 @@
 use std::io::{self, Write};
 
 use crate::data::{
-    Person, ACTIONS, AREAS, KINDS, OBJECTS, PEOPLE, QUALIFIERS, TERSE, TOPIC_PREFIXES,
+    ACTIONS, AREAS, KINDS, OBJECTS, PEOPLE, Person, QUALIFIERS, TERSE, TOPIC_PREFIXES,
 };
 use crate::longfile::{LongFileState, LongFileSummary};
 use crate::rng::Pcg32;

@@ -13,7 +13,7 @@ use std::process::{ChildStdin, ExitStatus};
 use std::time::Duration;
 
 use crate::error::{Error, Result};
-use crate::git::object::{parse_header, Header, HeaderError, MAX_HEADER_LEN};
+use crate::git::object::{Header, HeaderError, MAX_HEADER_LEN, parse_header};
 use crate::git::stream::GitStream;
 use crate::git::{GitCancel, Repository, Run, RunOrigin};
 use crate::oid::ObjectId;

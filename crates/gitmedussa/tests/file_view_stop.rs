@@ -12,7 +12,7 @@ mod history_window;
 mod visual;
 
 use crate::visual::VisualTestContext;
-use gitmedussa::{bind_file_view_keys, file_source_with_git, BlameStatus, FileShown, ViewKind};
+use gitmedussa::{BlameStatus, FileShown, ViewKind, bind_file_view_keys, file_source_with_git};
 use gpui::Modifiers;
 use history_window::*;
 

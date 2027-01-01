@@ -15,11 +15,11 @@ mod peek_common;
 use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
-    open_main_window_with_peek, About, GraphView, MainView, PeekWanted, Session, StartState,
+    About, GraphView, MainView, PeekWanted, Session, StartState, open_main_window_with_peek,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, ObjectId, PeekAnswer};
-use gpui::{point, px, Entity, Modifiers, Pixels, Point, TestAppContext};
-use peek_common::{co_authors, peek, Peek};
+use gpui::{Entity, Modifiers, Pixels, Point, TestAppContext, point, px};
+use peek_common::{Peek, co_authors, peek};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -13,7 +13,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::hidden::{hide_some, table_of, tip_refs};
-use common::{generate, Rng, Shape};
+use common::{Rng, Shape, generate};
 use gitmedussa_core::{
     CommitRows, CommitStore, GraphLayout, HiddenRefs, LaneLayout, ShownRows, VisibleRows,
 };

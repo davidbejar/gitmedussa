@@ -121,12 +121,12 @@ mod handle;
 pub mod model;
 mod sizes;
 
-pub use handle::{held_line, hover_line, rest_line, Divider, HANDLE_WIDTH, LINE_WIDTH, REST_WIDTH};
+pub use handle::{Divider, HANDLE_WIDTH, LINE_WIDTH, REST_WIDTH, held_line, hover_line, rest_line};
 pub use model::{Limits, Pane};
 pub use sizes::{Settled, Sizes};
 
 use gitmedussa_core::settings::LayoutKey;
-use gpui::{px, Bounds, Pixels};
+use gpui::{Bounds, Pixels, px};
 
 /// Which side of its divider the pane lies on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

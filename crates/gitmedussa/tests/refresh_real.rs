@@ -12,9 +12,8 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_refresh, real_watch, GraphView, MainView, PanelView, RealWorkTree,
-    RefreshReason, Session, StartLoad, StartState, StartWatch, StartWorkTree, WatchPort,
-    WorkTreePort,
+    GraphView, MainView, PanelView, RealWorkTree, RefreshReason, Session, StartLoad, StartState,
+    StartWatch, StartWorkTree, WatchPort, WorkTreePort, open_main_window_with_refresh, real_watch,
 };
 use gitmedussa_core::{
     Changes, GitRef, LoadOptions, ObjectId, Result, Stash, StashFiles, UntrackedFolder,

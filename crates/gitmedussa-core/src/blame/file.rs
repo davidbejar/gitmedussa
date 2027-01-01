@@ -8,18 +8,18 @@
 use std::io;
 
 use crate::commit_object::CommitObject;
-use crate::details::{read_commit, read_side, Side, MAX_FORCED_LINES};
+use crate::details::{MAX_FORCED_LINES, Side, read_commit, read_side};
 use crate::diff::{
-    count_lines, is_binary, SizeCheck, SizeLimit, DEFAULT_MAX_BYTES, MAX_SIDE_BYTES,
+    DEFAULT_MAX_BYTES, MAX_SIDE_BYTES, SizeCheck, SizeLimit, count_lines, is_binary,
 };
 use crate::error::{Error, Result};
 use crate::git::{
-    blame_path_refusal, Attribute, ConversionConfig, ObjectKind, ObjectRead, ObjectReader,
-    Repository, Run,
+    Attribute, ConversionConfig, ObjectKind, ObjectRead, ObjectReader, Repository, Run,
+    blame_path_refusal,
 };
-use crate::oid::{ObjectId, OBJECT_ID_LEN};
+use crate::oid::{OBJECT_ID_LEN, ObjectId};
 use crate::work_tree::attrs::check_attrs;
-use crate::work_tree::disk::{link_target, look, open_regular, read_bounded, Bounded, OnDisk};
+use crate::work_tree::disk::{Bounded, OnDisk, link_target, look, open_regular, read_bounded};
 use crate::work_tree::uses_encoding;
 
 const COMMAND: &str = "git cat-file --batch";
@@ -164,13 +164,13 @@ pub fn path_at(reader: &mut ObjectReader, commit: ObjectId, path: &[u8]) -> Resu
                 return Err(malformed(format!(
                     "{} is a {kind}, not a tree",
                     tree.short_hex(7)
-                )))
+                )));
             }
             ObjectRead::Missing => {
                 return Err(malformed(format!(
                     "the repository has no tree {}",
                     tree.short_hex(7)
-                )))
+                )));
             }
             ObjectRead::TooLarge(_) => return Err(malformed("a folder listing that is too large")),
         };
@@ -383,7 +383,7 @@ pub fn blame_file_on_disk(repo: &Repository, path: &[u8], force: bool) -> Result
                         io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
                     ) =>
                 {
-                    return Ok(BlameFile::NotOnDisk)
+                    return Ok(BlameFile::NotOnDisk);
                 }
                 Err(e) => return Err(io_error(e)),
             };

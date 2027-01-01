@@ -4,7 +4,7 @@
 
 use super::view::FileView;
 use crate::diff::checkbox;
-use gpui::{div, prelude::*, Context, Entity, Render, Subscription, Window};
+use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*};
 
 /// The header's extra controls of the File view.
 pub struct BlameControls {

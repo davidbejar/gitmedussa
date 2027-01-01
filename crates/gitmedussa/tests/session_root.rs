@@ -9,17 +9,17 @@ mod tabs_common;
 #[path = "common/visual.rs"]
 mod visual;
 
-use gitmedussa::{Remembered, StartState, SAVE_PAUSE};
+use gitmedussa::{Remembered, SAVE_PAUSE, StartState};
 use gitmedussa_core::panel::{FoldKey, Section};
-use gitmedussa_core::settings::{lexical_id, Settings, SettingsStore};
+use gitmedussa_core::settings::{Settings, SettingsStore, lexical_id};
 use gitmedussa_core::{CommitGraph, LoadEvent, RepositoryInfo};
 use gpui::TestAppContext;
 use session_common::*;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
-use tabs_common::{history, open_start, Rig};
+use tabs_common::{Rig, history, open_start};
 
 fn tags() -> Vec<(FoldKey, bool)> {
     vec![(FoldKey::Section(Section::Tags), true)]

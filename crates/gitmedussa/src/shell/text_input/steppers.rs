@@ -6,11 +6,11 @@
 //! chosen are.
 
 use super::{TextInput, TextInputEvent};
-use crate::shell::left_panel::icons::{icon, Icon};
+use crate::shell::left_panel::icons::{Icon, icon};
 use crate::theme;
 use gpui::{
-    div, px, Context, Div, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled,
+    Context, Div, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, px,
 };
 
 /// The width of one arrow button.

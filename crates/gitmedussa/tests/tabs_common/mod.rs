@@ -6,8 +6,8 @@ use super::common::{self, branch, chain_batch};
 use crate::visual::VisualTestContext;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, DetailsPort, MainView, PageId, Session, StartState, StartWatch,
-    StartWorkTree, StartWorker, WatchPort, WatchSink, WorkTreePort,
+    DetailsPort, MainView, PageId, Session, StartState, StartWatch, StartWorkTree, StartWorker,
+    WatchPort, WatchSink, WorkTreePort, open_main_window_with_refresh,
 };
 use gitmedussa_core::{
     Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, ObjectId,

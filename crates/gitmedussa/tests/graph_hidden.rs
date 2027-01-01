@@ -15,8 +15,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, RefreshEvent, RowMark, Selection,
-    SelectionChanged, Session, StartState, VisibilityChanged,
+    GraphView, MainView, RefreshEvent, RowMark, Selection, SelectionChanged, Session, StartState,
+    VisibilityChanged, open_main_window_with_loader,
 };
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
@@ -228,11 +228,7 @@ impl Shown<'_> {
 /// The row commit `k` of main has once the feature is hidden.
 fn shown_row(k: u32) -> RowIndex {
     assert!(!is_feature(k));
-    if k < 40 {
-        k / 2
-    } else {
-        k - HIDDEN_ROWS
-    }
+    if k < 40 { k / 2 } else { k - HIDDEN_ROWS }
 }
 
 #[gpui::test]
@@ -553,14 +549,14 @@ fn the_one_column_graph_draws_the_rows_shown(cx: &mut TestAppContext) {
     // in the whole history.
     t.scroll_to(shown_row(150) - 2);
     let at = shown_row(150);
-    assert!(t
-        .cx
-        .debug_bounds(leak(format!("narrow-row-{at}-merge")))
-        .is_some());
-    assert!(t
-        .cx
-        .debug_bounds(leak(format!("narrow-row-{}-merge", at + 1)))
-        .is_none());
+    assert!(
+        t.cx.debug_bounds(leak(format!("narrow-row-{at}-merge")))
+            .is_some()
+    );
+    assert!(
+        t.cx.debug_bounds(leak(format!("narrow-row-{}-merge", at + 1)))
+            .is_none()
+    );
 }
 
 fn refresh_with(t: &mut Shown<'_>, refs: Vec<GitRef>) {

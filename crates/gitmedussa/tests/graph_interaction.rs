@@ -11,10 +11,10 @@ use gpui::TestBackgroundExecutorExt as _;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
+    GraphView, MainView, Selection, Session, StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{point, px, Bounds, Entity, Hsla, Modifiers, MouseButton, Pixels, TestAppContext};
+use gpui::{Bounds, Entity, Hsla, Modifiers, MouseButton, Pixels, TestAppContext, point, px};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -10,8 +10,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, Selection, SelectionChanged, Session,
-    StartState, UncommittedSummary,
+    GraphView, MainView, Selection, SelectionChanged, Session, StartState, UncommittedSummary,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Operation};
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext};

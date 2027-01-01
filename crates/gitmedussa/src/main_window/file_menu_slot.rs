@@ -11,14 +11,14 @@ use super::MainView;
 use crate::history::ViewKind;
 use crate::overlay::menu::MenuItem;
 use crate::overlay::menu_view::{ContextMenu, MenuEvent};
-use crate::overlay::{keep_focus, Restore};
+use crate::overlay::{Restore, keep_focus};
 use crate::page::{PageId, PagePanels};
 use crate::shell::branch_visibility::{
-    self, menu_command, menu_items, row_menu, BranchMenuRequested, RowMenuCommands,
-    RowMenuRequested,
+    self, BranchMenuRequested, RowMenuCommands, RowMenuRequested, menu_command, menu_items,
+    row_menu,
 };
 use crate::shell::file_menu::{
-    FileMenuAction, FileMenuRequested, FileMenuTarget, RowMark, ACTIONS,
+    ACTIONS, FileMenuAction, FileMenuRequested, FileMenuTarget, RowMark,
 };
 use gitmedussa_core::GitRef;
 use gpui::{

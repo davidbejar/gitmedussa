@@ -5,9 +5,9 @@ mod common;
 mod visual;
 
 use gitmedussa::{
-    open_main_window_with_loader, open_main_window_with_options, Session, StartState,
+    Session, StartState, open_main_window_with_loader, open_main_window_with_options,
 };
-use gpui::{point, px, size, Bounds, TestAppContext, WindowBounds};
+use gpui::{Bounds, TestAppContext, WindowBounds, point, px, size};
 use std::rc::Rc;
 
 fn loader() -> gitmedussa::StartLoad {

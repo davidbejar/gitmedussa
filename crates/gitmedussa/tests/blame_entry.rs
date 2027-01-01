@@ -24,10 +24,10 @@ use gpui::TestBackgroundExecutorExt as _;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use uncommitted_common::{base, Repo};
+use uncommitted_common::{Repo, base};
 
 /// The real port that has no status to give until the test lets it.
 struct Gated {
@@ -281,11 +281,13 @@ fn rows_that_arrive_after_the_answer_do_not_take_the_selection(cx: &mut TestAppC
     send_log(&calls, cx, HistoryMessage::Rows(rows(0, 1)));
     settle(cx, gitmedussa::SELECTION_SETTLE);
     assert_eq!(history.read_with(cx, |h, _| h.selected_commit()), None);
-    assert!(files
-        .borrow()
-        .loads
-        .iter()
-        .all(|(job, _)| job.wanted == FileWanted::WorkTree));
+    assert!(
+        files
+            .borrow()
+            .loads
+            .iter()
+            .all(|(job, _)| job.wanted == FileWanted::WorkTree)
+    );
 }
 
 /// While the answer is awaited, the user picks a row: the answer adds the row and leaves the
@@ -321,10 +323,12 @@ fn assert_the_pick_stays(
     assert!(!files.loads.is_empty());
     // A row passed on the way may have been read; the file on disk never is, and the last read
     // is the picked row's.
-    assert!(files
-        .loads
-        .iter()
-        .all(|(job, _)| job.wanted != FileWanted::WorkTree));
+    assert!(
+        files
+            .loads
+            .iter()
+            .all(|(job, _)| job.wanted != FileWanted::WorkTree)
+    );
     assert_eq!(
         files.loads.last().map(|(job, _)| job.wanted),
         Some(FileWanted::Commit(picked))

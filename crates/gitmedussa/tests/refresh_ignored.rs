@@ -14,9 +14,9 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Session,
-    StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink, WorkTreePort,
-    REFRESH_STOPPED_NOTE, STOPPED_RETRY_AFTER,
+    DetailsPort, GraphView, MainView, REFRESH_STOPPED_NOTE, RefreshReason, STOPPED_RETRY_AFTER,
+    Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
+    WorkTreePort, open_main_window_with_refresh,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,

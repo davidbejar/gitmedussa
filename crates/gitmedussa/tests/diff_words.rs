@@ -9,16 +9,15 @@ mod visual;
 use crate::visual::VisualTestContext;
 use diff_common::*;
 use gitmedussa::{
-    DiffChoices, DiffEvent, DiffMode, DiffView, MarkKind, PaintedKind, PaintedRow, MAX_LINE_BYTES,
+    DiffChoices, DiffEvent, DiffMode, DiffView, MAX_LINE_BYTES, MarkKind, PaintedKind, PaintedRow,
 };
-use gpui::{rgb, Entity, Hsla, TestAppContext};
+use gpui::{Entity, Hsla, TestAppContext, rgb};
 
 /// The third block of the mockup: a comment added, a line changed (compared with the second added
 /// line), a line removed.
 fn mockup_pair() -> (String, String) {
     let old = "a\nconst delay = RECONNECT * (this.retries + 1);\nthis.retries += 1;\nz\n";
-    let new =
-        "a\n// jitter keeps clients apart\nconst delay = nextDelay(this.retries++, this.backoff);\nz\n";
+    let new = "a\n// jitter keeps clients apart\nconst delay = nextDelay(this.retries++, this.backoff);\nz\n";
     (old.to_string(), new.to_string())
 }
 
@@ -87,9 +86,11 @@ fn lines_that_are_not_alike_stay_on_two_rows_in_the_split_layout(cx: &mut TestAp
     let old = numbered(10);
     let new = old.replace("line 5\n", "five\n");
     let (view, cx) = open_with(cx, mode(DiffMode::Split), document(&old, &new, hunks()));
-    assert!(rows(&view, cx)
-        .iter()
-        .all(|r| r.kind != PaintedKind::Paired));
+    assert!(
+        rows(&view, cx)
+            .iter()
+            .all(|r| r.kind != PaintedKind::Paired)
+    );
 }
 
 // ---- Word marks -----------------------------------------------------------------------------------
@@ -107,12 +108,16 @@ fn the_unified_layout_marks_the_changed_words_of_a_compared_pair(cx: &mut TestAp
         .iter()
         .find(|r| r.kind == PaintedKind::Added && r.new == Some(3))
         .unwrap();
-    assert!(marked(removed, 0, MarkKind::Removed)
-        .iter()
-        .any(|w| w.contains("RECONNECT")));
-    assert!(marked(added, 0, MarkKind::Added)
-        .iter()
-        .any(|w| w.contains("nextDelay")));
+    assert!(
+        marked(removed, 0, MarkKind::Removed)
+            .iter()
+            .any(|w| w.contains("RECONNECT"))
+    );
+    assert!(
+        marked(added, 0, MarkKind::Added)
+            .iter()
+            .any(|w| w.contains("nextDelay"))
+    );
     // A line that has no partner has no marks: the comment, and the removed line below the pair.
     for row in &shown {
         if row.old == Some(3) || row.new == Some(2) {
@@ -167,12 +172,16 @@ fn the_split_layout_marks_both_halves_of_a_pair(cx: &mut TestAppContext) {
         .iter()
         .find(|r| r.kind == PaintedKind::Paired)
         .unwrap();
-    assert!(marked(pair, 0, MarkKind::Removed)
-        .iter()
-        .any(|w| w.contains("RECONNECT")));
-    assert!(marked(pair, 1, MarkKind::Added)
-        .iter()
-        .any(|w| w.contains("nextDelay")));
+    assert!(
+        marked(pair, 0, MarkKind::Removed)
+            .iter()
+            .any(|w| w.contains("RECONNECT"))
+    );
+    assert!(
+        marked(pair, 1, MarkKind::Added)
+            .iter()
+            .any(|w| w.contains("nextDelay"))
+    );
     assert!(marked(pair, 0, MarkKind::Added).is_empty());
     click(cx, "diff-word-diff");
     assert!(rows(&view, cx).iter().all(|r| r.marks.is_empty()));
@@ -190,10 +199,12 @@ fn marks_land_on_the_right_characters_after_tabs_and_wide_characters(cx: &mut Te
         .unwrap();
     let added = shown.iter().find(|r| r.kind == PaintedKind::Added).unwrap();
     // The tab is four spaces in the text that was shaped; the marked words are still "1" and "2".
-    assert!(removed.texts[0]
-        .as_deref()
-        .unwrap()
-        .starts_with("    value"));
+    assert!(
+        removed.texts[0]
+            .as_deref()
+            .unwrap()
+            .starts_with("    value")
+    );
     assert_eq!(marked(removed, 0, MarkKind::Removed), ["1"]);
     assert_eq!(marked(added, 0, MarkKind::Added), ["2"]);
 }
@@ -223,12 +234,16 @@ fn the_inline_layout_merges_a_pair_into_one_row_with_both_kinds_of_marks(cx: &mu
     // The removed words and the added words are both in the row, and nothing is in it twice.
     assert!(text.contains("RECONNECT") && text.contains("nextDelay"));
     assert_eq!(text.matches("const delay = ").count(), 1);
-    assert!(marked(merged, 0, MarkKind::Removed)
-        .iter()
-        .any(|w| w.contains("RECONNECT")));
-    assert!(marked(merged, 0, MarkKind::Added)
-        .iter()
-        .any(|w| w.contains("nextDelay")));
+    assert!(
+        marked(merged, 0, MarkKind::Removed)
+            .iter()
+            .any(|w| w.contains("RECONNECT"))
+    );
+    assert!(
+        marked(merged, 0, MarkKind::Added)
+            .iter()
+            .any(|w| w.contains("nextDelay"))
+    );
     // The mockup's inline colours: the changed row and its gutter.
     assert!(has_quad(cx, 0x1e2129));
     assert!(has_quad(cx, 0x242833));

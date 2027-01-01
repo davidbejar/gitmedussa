@@ -16,7 +16,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gitmedussa_core::{read_status, CannotWatch, Changes, Git, WatchRoots, Watcher};
+use gitmedussa_core::{CannotWatch, Changes, Git, WatchRoots, Watcher, read_status};
 use support::*;
 use watching::*;
 

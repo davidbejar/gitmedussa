@@ -24,18 +24,18 @@ use super::points::{FilePoint, FileSink};
 use super::source::{
     BlameJob, FileContent, FileMessage, FileSender, FileSource, Loaded, TextJob, Wanted,
 };
-use super::words::{self, effective, Notice};
-use crate::diff::{ScrollState, LINE_H};
+use super::words::{self, Notice, effective};
+use crate::diff::{LINE_H, ScrollState};
 use crate::history::model::Selected;
 use crate::history::{HistoryEvent, HistorySelection, HistoryView, ViewKind};
 use crate::shell::messages::error_text;
-use futures::channel::mpsc::unbounded;
 use futures::StreamExt as _;
+use futures::channel::mpsc::unbounded;
 use gitmedussa_core::blame::{BlameModel, BlameOptions, BlameSource};
 use gitmedussa_core::{Error, FileLogStatus, ObjectId};
 use gpui::{
-    actions, px, size, Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point,
-    ScrollEvent, SharedString, Subscription, Task, WeakEntity,
+    Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point, ScrollEvent, SharedString,
+    Subscription, Task, WeakEntity, actions, px, size,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;

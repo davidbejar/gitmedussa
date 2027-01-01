@@ -4,12 +4,12 @@
 
 use super::MainView;
 use crate::graph::{GraphEvent, GraphView, VisibilityChanged};
+use crate::history::HistoryView;
 use crate::history::file_view::attach;
 use crate::history::file_view::lanes::LaneLookup;
 use crate::history::file_view::points::FileSink;
-use crate::history::file_view::source::{real_file_source, StartFileView};
-use crate::history::file_view::view::{real_clock, Clock, FileView, FileViewEnv};
-use crate::history::HistoryView;
+use crate::history::file_view::source::{StartFileView, real_file_source};
+use crate::history::file_view::view::{Clock, FileView, FileViewEnv, real_clock};
 use crate::page::PageId;
 use crate::shell::uncommitted::{StatusApplied, UncommittedPanel};
 use gpui::{Context, Entity, Subscription, WeakEntity};

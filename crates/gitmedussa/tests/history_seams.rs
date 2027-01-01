@@ -14,8 +14,8 @@ use gitmedussa::{
 use gitmedussa_core::diff::{Exceeded, SizeLimit};
 use gitmedussa_core::{DiffOutcome, FileLogStatus, FileRequest, ObjectId};
 use gpui::{
-    actions, div, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyBinding, Render, Styled, TestAppContext, Window,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, KeyBinding, Render, Styled, TestAppContext, Window, actions, div,
 };
 use history_common::*;
 use std::cell::{Cell, RefCell};
@@ -185,9 +185,10 @@ fn the_controls_of_the_owners_document_go_to_the_owner_not_to_the_worker(cx: &mu
     let files_before = rig.log().file_count();
     history.update(cx, |h, cx| h.show_extra_document(too_large_document(), cx));
     click(cx, "diff-load-anyway");
-    assert!(seen
-        .borrow()
-        .contains(&HistoryEvent::ExtraDiff(DiffEvent::LoadAnyway)));
+    assert!(
+        seen.borrow()
+            .contains(&HistoryEvent::ExtraDiff(DiffEvent::LoadAnyway))
+    );
     assert_eq!(
         rig.log().file_count(),
         files_before,
@@ -230,10 +231,12 @@ fn after_the_selection_moved_the_controls_go_to_the_screen_again(cx: &mut TestAp
         rig.log().last_file().1.force,
         "the screen answered for its commit"
     );
-    assert!(!seen
-        .borrow()
-        .iter()
-        .any(|event| matches!(event, HistoryEvent::ExtraDiff(_))));
+    assert!(
+        !seen
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, HistoryEvent::ExtraDiff(_)))
+    );
 }
 
 fn extra_request() -> (DiffHeader, FileRequest) {

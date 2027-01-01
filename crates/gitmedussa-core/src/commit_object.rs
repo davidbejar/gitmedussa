@@ -370,11 +370,7 @@ fn final_trailer_block<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
         }
     };
     let is_block = (recognized && trailers * 3 >= others) || (trailers > 0 && others == 0);
-    if is_block {
-        &lines[start..end]
-    } else {
-        &[]
-    }
+    if is_block { &lines[start..end] } else { &[] }
 }
 
 /// The values of the trailers keyed `key` (in any case) in the final trailer block of `body`,
@@ -858,7 +854,9 @@ mod tests {
     #[test]
     fn a_body_of_trailers_names_its_co_authors_in_order() {
         assert_eq!(
-            known("Co-authored-by: Ada Lovelace <ada@example.org>\nCo-authored-by: Grace Hopper <grace@example.org>"),
+            known(
+                "Co-authored-by: Ada Lovelace <ada@example.org>\nCo-authored-by: Grace Hopper <grace@example.org>"
+            ),
             [
                 person("Ada Lovelace", Some("ada@example.org")),
                 person("Grace Hopper", Some("grace@example.org")),
@@ -869,7 +867,9 @@ mod tests {
     #[test]
     fn the_key_is_read_without_regard_to_case_or_space_before_the_colon() {
         assert_eq!(
-            known("co-authored-by: A <a@x>\nCO-AUTHORED-BY: B <b@x>\nCo-Authored-By : C <c@x>\nCo-authored-by:D <d@x>"),
+            known(
+                "co-authored-by: A <a@x>\nCO-AUTHORED-BY: B <b@x>\nCo-Authored-By : C <c@x>\nCo-authored-by:D <d@x>"
+            ),
             [
                 person("A", Some("a@x")),
                 person("B", Some("b@x")),
@@ -998,7 +998,7 @@ mod tests {
     /// commit object.
     #[test]
     fn the_trailer_block_is_the_one_git_finds() {
-        use crate::test_support::{git, TempDir};
+        use crate::test_support::{TempDir, git};
         let dir = TempDir::new("co-authors-git");
         let root = dir.path().join("r");
         std::fs::create_dir_all(&root).unwrap();

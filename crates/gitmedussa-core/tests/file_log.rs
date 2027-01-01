@@ -4,14 +4,14 @@
 mod support;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gitmedussa_core::{
     Error, FileLogBatch, FileLogRequest, FileLogRun, FileLogStatus, Git, LaterCommitsRequest,
     ObjectId, Repository,
 };
-use gitmedussa_testrepo::{Script, ScriptCommit, BASE_TIME};
+use gitmedussa_testrepo::{BASE_TIME, Script, ScriptCommit};
 use support::*;
 
 // ---- fixtures ------------------------------------------------------------------------------

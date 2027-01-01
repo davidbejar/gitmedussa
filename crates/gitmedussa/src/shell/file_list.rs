@@ -13,9 +13,9 @@
 //! A panel implements [`FileList`] (what a move and an open are for its rows) and calls
 //! [`attach`] on the element of its list.
 
-use crate::diff::{Scroll, KEY_CONTEXT as DIFF_CONTEXT};
+use crate::diff::{KEY_CONTEXT as DIFF_CONTEXT, Scroll};
 use gpui::{
-    actions, App, Context, EventEmitter, FocusHandle, InteractiveElement, KeyBinding, Window,
+    App, Context, EventEmitter, FocusHandle, InteractiveElement, KeyBinding, Window, actions,
 };
 
 actions!(

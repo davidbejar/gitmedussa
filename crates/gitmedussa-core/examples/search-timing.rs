@@ -23,8 +23,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::{
-    start_load, CommitBatchBuilder, CommitRows, CommitSearch, CommitStore, CommitTable, CommitView,
-    LoadEvent, LoadOptions, ObjectId,
+    CommitBatchBuilder, CommitRows, CommitSearch, CommitStore, CommitTable, CommitView, LoadEvent,
+    LoadOptions, ObjectId, start_load,
 };
 
 const WORDS: [&str; 24] = [

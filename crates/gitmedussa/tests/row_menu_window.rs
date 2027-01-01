@@ -11,8 +11,8 @@ use crate::visual::VisualTestContext;
 use gitmedussa::{RowMenuRequested, Session};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
 use gpui::{
-    point, px, size, Focusable, Modifiers, MouseButton, Point, ScrollDelta, ScrollEvent,
-    TestAppContext,
+    Focusable, Modifiers, MouseButton, Point, ScrollDelta, ScrollEvent, TestAppContext, point, px,
+    size,
 };
 use std::cell::Cell;
 use std::rc::Rc;

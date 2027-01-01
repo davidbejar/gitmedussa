@@ -8,25 +8,25 @@
 //! drawn. A row is as high as a row of the full graph, so one scroll position serves both.
 
 use super::{
-    initials_disc, labels_cell, searched, selected_background, CloseOpenDiff, DiffCloseRequested,
-    GraphView, Selection, KEY_CONTEXT,
+    CloseOpenDiff, DiffCloseRequested, GraphView, KEY_CONTEXT, Selection, initials_disc,
+    labels_cell, searched, selected_background,
 };
 use crate::graph::columns::{drag_narrow, narrow_shown, reset_narrow};
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::search::RowMark;
 use crate::graph::snake::{bottom_y, snake_head, snake_marker};
-use crate::graph::stash_snake::{clearance, tiny_box, tiny_for, tiny_marker, Side};
-use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len, width_at, SOLID};
+use crate::graph::stash_snake::{Side, clearance, tiny_box, tiny_for, tiny_marker};
+use crate::graph::tail::{SOLID, down_piece, head_distance, row_distance, taper_len, width_at};
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::shell::divider::{
-    held_line, hover_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
+    HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W, held_line, hover_line,
 };
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
 use gpui::{
-    canvas, div, prelude::*, px, uniform_list, AnyElement, Context, DragMoveEvent, EmptyView, Hsla,
-    MouseButton, MouseDownEvent, MouseUpEvent, Window,
+    AnyElement, Context, DragMoveEvent, EmptyView, Hsla, MouseButton, MouseDownEvent, MouseUpEvent,
+    Window, canvas, div, prelude::*, px, uniform_list,
 };
 use std::ops::Range;
 use std::rc::Rc;

@@ -10,7 +10,7 @@ use crate::visual::VisualTestContext;
 use divider_common::*;
 use gitmedussa::divider::Side;
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
-use gpui::{point, px, size, TestAppContext};
+use gpui::{TestAppContext, point, px, size};
 
 fn wanted(sizes: &gpui::Entity<gitmedussa::divider::Sizes>, cx: &mut VisualTestContext) -> f32 {
     sizes.read_with(cx, |sizes, _| sizes.wanted(&SPEC))
@@ -359,7 +359,7 @@ fn a_single_click_on_the_strip_changes_nothing_and_settles_nothing(cx: &mut Test
 
 mod look {
     use super::*;
-    use gitmedussa::divider::{held_line, hover_line, HANDLE_WIDTH, LINE_WIDTH};
+    use gitmedussa::divider::{HANDLE_WIDTH, LINE_WIDTH, held_line, hover_line};
     use gpui::{Hsla, Modifiers, Pixels};
 
     /// The painted quads of the last frame that are `colour` and lie inside the strip of the

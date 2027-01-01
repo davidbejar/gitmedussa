@@ -7,7 +7,7 @@
 //! without an end counts, an empty file has none. The blame model of the file is made with the
 //! same number, so a line of the blame is a line shown.
 
-use crate::diff::{truncation_marker, MAX_LINE_BYTES, TAB_WIDTH};
+use crate::diff::{MAX_LINE_BYTES, TAB_WIDTH, truncation_marker};
 use gitmedussa_core::diff::LineIndex;
 
 /// The lines of one file text.

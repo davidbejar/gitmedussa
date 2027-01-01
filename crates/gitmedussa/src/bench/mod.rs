@@ -20,9 +20,9 @@ mod startup;
 mod tabs;
 
 use crate::cli::BenchArgs;
-use crate::{on_first_frame_presented, MainView};
+use crate::{MainView, on_first_frame_presented};
 use gitmedussa_core::VERSION;
-use gpui::{point, px, size, App, Bounds, WindowBounds, WindowHandle, WindowOptions};
+use gpui::{App, Bounds, WindowBounds, WindowHandle, WindowOptions, point, px, size};
 use report::Report;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -601,7 +601,7 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod test_support {
     use crate::visual::RunDrawn as _;
-    use crate::{open_main_window_with_loader, MainView, Session, StartState};
+    use crate::{MainView, Session, StartState, open_main_window_with_loader};
     use futures::channel::mpsc::UnboundedSender;
     use gitmedussa_core::{
         CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId,

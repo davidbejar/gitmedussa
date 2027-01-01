@@ -5,7 +5,7 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Range;
 
 use crate::commit::RowIndex;
-use crate::graph::{ColorIndex, Edge, GraphLayout, RowWindow, MAX_LANE};
+use crate::graph::{ColorIndex, Edge, GraphLayout, MAX_LANE, RowWindow};
 use crate::oid::ObjectId;
 
 /// The number of colour indices the layout uses: it emits `0..LANE_COLORS`. The mockup's palette
@@ -1298,9 +1298,11 @@ pub(crate) mod tests {
             check_layout(&mut layout).expect("the rows keep the contract");
             let mut window = RowWindow::new();
             layout.fill_window(2990..3010, &mut window);
-            assert!(window
-                .iter()
-                .all(|row| row.edges.iter().all(|e| e.to_lane <= max_lane)));
+            assert!(
+                window
+                    .iter()
+                    .all(|row| row.edges.iter().all(|e| e.to_lane <= max_lane))
+            );
         }
     }
 

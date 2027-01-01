@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use gitmedussa_core::{ignored_folders, Changes, Git, WatchRoots, WatchSignal, Watcher};
+use gitmedussa_core::{Changes, Git, WatchRoots, WatchSignal, Watcher, ignored_folders};
 use support::*;
 
 const TIMEOUT: Duration = Duration::from_secs(30);

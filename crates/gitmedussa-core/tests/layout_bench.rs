@@ -12,9 +12,9 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{generate, max_and_mean, naive_widths, open_lines, oracle, push_all, Commit, Rng};
-use common::{widths, Shape};
-use gitmedussa_core::{check_layout, EdgeKind, GraphLayout, LaneLayout, RowWindow};
+use common::{Commit, Rng, generate, max_and_mean, naive_widths, open_lines, oracle, push_all};
+use common::{Shape, widths};
+use gitmedussa_core::{EdgeKind, GraphLayout, LaneLayout, RowWindow, check_layout};
 
 const RUNS: usize = 7;
 const WINDOW: u32 = 60;
@@ -142,7 +142,9 @@ fn report(name: &str, history: &[Commit]) {
     drop(all);
     println!("check_layout and the oracle: pass");
 
-    println!("interval | jump mean / worst (us) | scroll by row / page (us) | checkpoints KB | persistent KB | heap KB");
+    println!(
+        "interval | jump mean / worst (us) | scroll by row / page (us) | checkpoints KB | persistent KB | heap KB"
+    );
     for interval in [64, 128, 256, 512, 1024] {
         let mut layout = layout_of(history, interval);
         let (jump, worst, row, page) = fill_times(&mut layout);

@@ -75,7 +75,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
 fn beside(name: &str) -> PathBuf {

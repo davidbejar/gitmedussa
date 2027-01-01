@@ -11,7 +11,7 @@ use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{DiffBody, Selection};
 use gitmedussa_core::{
-    changed_files_from_output, DetailsReply, FileListing, FileReply, GitRef, LoadEvent, RefKind,
+    DetailsReply, FileListing, FileReply, GitRef, LoadEvent, RefKind, changed_files_from_output,
 };
 use gpui::TestAppContext;
 
@@ -567,7 +567,7 @@ fn closing_the_repository_and_opening_one_again_gets_the_full_graph(cx: &mut Tes
 
 // ---- the edge that reveals the labels column --------------------------------------------------
 
-use gpui::{point, px, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point};
+use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, point, px};
 
 /// The widest the column can be dragged: the strip and a labels column 300 points wide.
 const NARROW_MAX: f32 = 344.;

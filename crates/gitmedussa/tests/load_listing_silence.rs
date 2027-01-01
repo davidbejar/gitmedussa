@@ -9,10 +9,10 @@
 //! and the watchdog belong to the process. Unix only: the stand-in is a shell script.
 #![cfg(unix)]
 
-use gitmedussa_core::{start_load, LoadEvent, LoadOptions, RunOrigin, SilenceAnswer, SilenceEvent};
+use gitmedussa_core::{LoadEvent, LoadOptions, RunOrigin, SilenceAnswer, SilenceEvent, start_load};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 /// The user's period of this process (the product's is 30 s).

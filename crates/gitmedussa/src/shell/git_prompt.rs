@@ -10,8 +10,8 @@ use super::messages::git_command_words;
 use crate::theme;
 use gitmedussa_core::SilenceEvent;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window,
+    App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// The question the strip asks.

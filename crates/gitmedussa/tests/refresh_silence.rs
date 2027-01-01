@@ -22,8 +22,8 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_refresh, real_loader, real_watch, real_work_tree, GraphView, MainView,
-    RefreshReason, Session, StartState, REFRESH_STOPPED_NOTE,
+    GraphView, MainView, REFRESH_STOPPED_NOTE, RefreshReason, Session, StartState,
+    open_main_window_with_refresh, real_loader, real_watch, real_work_tree,
 };
 use gitmedussa_core::SilenceEvent;
 use gitmedussa_core::{LoadOptions, SilenceAnswer};

@@ -4,10 +4,10 @@
 #![allow(dead_code)]
 
 use gitmedussa::SaveWriter;
-use gitmedussa_core::settings::{lexical_id, PendingSave, Settings, SettingsStore, TabSet};
+use gitmedussa_core::settings::{PendingSave, Settings, SettingsStore, TabSet, lexical_id};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A folder that is removed when the value is dropped.
 pub struct TempDir(PathBuf);

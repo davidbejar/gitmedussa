@@ -2,16 +2,16 @@
 
 use crate::changes::{ChangeStatus, LineCounts};
 use crate::details::{
-    compute, decide_from_lines, decide_from_sizes, diff_blobs, ComputeJob, DiffOutcome,
-    FileRequest, UnchangedReason, MODE_SUBMODULE,
+    ComputeJob, DiffOutcome, FileRequest, MODE_SUBMODULE, UnchangedReason, compute,
+    decide_from_lines, decide_from_sizes, diff_blobs,
 };
-use crate::diff::{count_lines, is_binary, DEFAULT_MAX_BYTES, MAX_SIDE_BYTES};
+use crate::diff::{DEFAULT_MAX_BYTES, MAX_SIDE_BYTES, count_lines, is_binary};
 use crate::error::{Error, Result};
 use crate::git::{Attribute, ConversionConfig, ObjectKind, ObjectRead, ObjectReader, Repository};
 use crate::oid::ObjectId;
 
-use super::attrs::{check_attrs, AttrValue};
-use super::disk::{link_target, look, open_regular, read_bounded, Bounded, OnDisk};
+use super::attrs::{AttrValue, check_attrs};
+use super::disk::{Bounded, OnDisk, link_target, look, open_regular, read_bounded};
 use super::eol::{conversion, to_git};
 use super::status::StatusEntry;
 
@@ -254,7 +254,7 @@ fn on_disk(
                 return Err(Error::malformed_output(
                     "git cat-file --batch",
                     format!("{} is a {}, not a blob", id.short_hex(7), info.kind),
-                ))
+                ));
             }
             Ok(Some(info)) => Some(info.size),
             Err(e) => return Err(e),
@@ -290,7 +290,7 @@ fn on_disk(
                 return Err(Error::malformed_output(
                     "git cat-file --batch",
                     "the blob grew between two reads",
-                ))
+                ));
             }
         },
     };
@@ -310,7 +310,7 @@ fn on_disk(
                     new_size,
                     lines: None,
                     forcible: !request.force,
-                }))
+                }));
             }
             // Gone, or no longer a regular file, between the look and the open.
             None => return Ok(WorkTreeDiff::NotOnDisk),
@@ -375,7 +375,7 @@ fn read_file(path: &std::path::Path, cap: u64) -> Result<Option<Bounded>> {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput
             ) =>
         {
-            return Ok(None)
+            return Ok(None);
         }
         Err(e) => return Err(Error::git_io(COMMAND, &e)),
     };

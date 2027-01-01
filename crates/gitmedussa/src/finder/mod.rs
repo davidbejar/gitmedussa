@@ -11,8 +11,8 @@ mod sources;
 mod view;
 
 pub use real::RealSource;
-pub use source::{platform_keys, Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group};
+pub use source::{Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group, platform_keys};
 pub(crate) use view::panel_shadows;
 pub use view::{
-    bind_finder_keys, FinderEvent, FinderView, OpenFinder, OpenFinderCommands, PANEL_TOP,
+    FinderEvent, FinderView, OpenFinder, OpenFinderCommands, PANEL_TOP, bind_finder_keys,
 };

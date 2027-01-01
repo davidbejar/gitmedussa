@@ -8,12 +8,13 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Mutex};
+use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::panel::{
-    compute_tracking, compute_tracking_in, start_tracking, AheadBehind, Tracking, TrackingMode,
-    TrackingPolicy, TrackingSession, TrackingStop, UpstreamState, BATCH_BRANCHES, BATCH_PROCESSES,
+    AheadBehind, BATCH_BRANCHES, BATCH_PROCESSES, Tracking, TrackingMode, TrackingPolicy,
+    TrackingSession, TrackingStop, UpstreamState, compute_tracking, compute_tracking_in,
+    start_tracking,
 };
 use gitmedussa_core::{Git, Repository};
 use support::*;

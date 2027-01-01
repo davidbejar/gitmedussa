@@ -12,19 +12,19 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, PanelBackend, PanelView, Selection, Session,
-    StartState, TrackingSink,
+    GraphView, MainView, PanelBackend, PanelView, Selection, Session, StartState, TrackingSink,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,
 };
-use gpui::{px, Entity, Focusable, Modifiers, TestAppContext};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext, px};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Default)]
 struct Fake {
@@ -627,13 +627,17 @@ fn refs_that_change_while_the_panel_is_collapsed_are_right_on_the_first_frame_af
     });
     assert_eq!(
         rows,
-        ["LOCAL", "feature", "main", "old", "REMOTE", "STASHES", "TAGS"],
+        [
+            "LOCAL", "feature", "main", "old", "REMOTE", "STASHES", "TAGS"
+        ],
         "the first frame after the panel opens shows the new refs"
     );
     assert_eq!(ticks, ["feature"], "the tick is on the new branch");
     cx.run_until_parked();
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "main", "old", "REMOTE", "STASHES", "TAGS"]
+        [
+            "LOCAL", "feature", "main", "old", "REMOTE", "STASHES", "TAGS"
+        ]
     );
 }

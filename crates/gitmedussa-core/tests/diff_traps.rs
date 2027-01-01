@@ -10,7 +10,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use gitmedussa_core::{changed_files, list_stashes, Git, ObjectId, Repository};
+use gitmedussa_core::{Git, ObjectId, Repository, changed_files, list_stashes};
 use support::*;
 
 struct Trap {

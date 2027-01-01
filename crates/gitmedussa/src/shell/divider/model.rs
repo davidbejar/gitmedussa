@@ -86,11 +86,7 @@ pub fn shown<const N: usize>(panes: &[Pane; N], available: f32, flexible_min: f3
 /// What the flexible pane gets: the row less the `shown` sizes, never under zero.
 pub fn flexible(available: f32, shown: &[f32]) -> f32 {
     let rest = available - shown.iter().sum::<f32>();
-    if rest > 0. {
-        rest
-    } else {
-        0.
-    }
+    if rest > 0. { rest } else { 0. }
 }
 
 /// The most one pane may take in a drag: the row less the flexible minimum less what the other

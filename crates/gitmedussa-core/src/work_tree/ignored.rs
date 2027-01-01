@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn the_answer_is_the_installed_gits_for_every_form() {
         use crate::git::Git;
-        use crate::test_support::{git, git_lenient, TempDir};
+        use crate::test_support::{TempDir, git, git_lenient};
         let dir = TempDir::new("ignore-case-against-git");
         let root = dir.path().join("r");
         std::fs::create_dir_all(&root).unwrap();

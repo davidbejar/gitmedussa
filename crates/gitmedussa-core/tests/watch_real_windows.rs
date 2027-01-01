@@ -113,9 +113,9 @@ fn short_path(path: &Path) -> Option<PathBuf> {
 /// folder at `path`, with the volume serial number.
 fn folder_ids(path: &Path) -> Option<(u32, u64, [u8; 16])> {
     use windows_sys::Win32::Storage::FileSystem::{
-        FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_SHARE_DELETE,
-        FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdInfo, GetFileInformationByHandle,
+        GetFileInformationByHandleEx,
     };
     let folder = std::fs::OpenOptions::new()
         .access_mode(0)

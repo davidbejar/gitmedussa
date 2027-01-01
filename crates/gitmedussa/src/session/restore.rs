@@ -1,7 +1,7 @@
 //! What the window starts with: the saved tabs, the saved view choices and folds, and the folder
 //! given on the command line.
 
-use gitmedussa_core::settings::{lexical_id, RepoFolds, Settings, TabSet, ViewSettings};
+use gitmedussa_core::settings::{RepoFolds, Settings, TabSet, ViewSettings, lexical_id};
 use std::path::{Path, PathBuf};
 
 /// What a start of the application restores. Plain data: [`StartState::Restored`](crate::StartState)

@@ -36,21 +36,21 @@
 //! never indexed; null pointers and counts are checked before slices are made; time arithmetic
 //! saturates or is checked. The sink is the owner's code and must not panic either.
 
-use std::ffi::{c_char, c_void, CStr, OsStr};
+use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
-use super::budget::{reserve, Reservation, STREAM_BUDGET};
+use super::budget::{Reservation, STREAM_BUDGET, reserve};
 use super::fsevents_flags::event_changes;
-use super::hub::{in_callback_of, CallbackScope, Hub};
-use super::{check_dir, CannotWatch, Changes, FSEVENTS_LATENCY};
+use super::hub::{CallbackScope, Hub, in_callback_of};
+use super::{CannotWatch, Changes, FSEVENTS_LATENCY, check_dir};
 
 /// Live streams of the process (see `budget.rs`).
 static LIVE_STREAMS: AtomicUsize = AtomicUsize::new(0);

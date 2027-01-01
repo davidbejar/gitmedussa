@@ -210,7 +210,9 @@ mod tests {
     fn directories_come_in_byte_order_and_files_keep_their_order() {
         assert_eq!(
             shown(&["a-x/f", "a/b/g", "a/f", "b/f"]),
-            ["[a]", "a/f", "[a-x]", "a-x/f", "[a/b]", "a/b/g", "[b]", "b/f"]
+            [
+                "[a]", "a/f", "[a-x]", "a-x/f", "[a/b]", "a/b/g", "[b]", "b/f"
+            ]
         );
     }
 

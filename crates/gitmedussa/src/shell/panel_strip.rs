@@ -6,12 +6,12 @@
 //! for painting); where the elements sit is.
 
 use super::commit_details::tooltip::text_tip;
-use super::left_panel::icons::{icon, Icon};
+use super::left_panel::icons::{Icon, icon};
 use super::panels::STRIP_W;
 use crate::theme;
 use gpui::{
-    div, px, App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// The side of the window a panel is on.

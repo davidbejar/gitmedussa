@@ -3,8 +3,8 @@
 use crate::theme;
 use gitmedussa_core::PRODUCT_NAME;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window,
+    App, ClickEvent, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// The word-mark: "git" in the accent colour and "Medussa" in white, as the logo does.

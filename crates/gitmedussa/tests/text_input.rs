@@ -5,11 +5,11 @@
 mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
-use gitmedussa::{bind_text_input_keys, Icon, TextInput, TextInputEvent};
+use gitmedussa::{Icon, TextInput, TextInputEvent, bind_text_input_keys};
 use gpui::Platform as _;
 use gpui::{
-    div, point, px, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    Modifiers, ParentElement, Render, Styled, TestAppContext, Window,
+    AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, Modifiers,
+    ParentElement, Render, Styled, TestAppContext, Window, div, point, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -200,9 +200,11 @@ fn two_boxes_alive_each_get_only_their_own_keys(cx: &mut TestAppContext) {
         .filter(|(w, _)| *w == 0)
         .cloned()
         .collect();
-    assert!(from_a
-        .iter()
-        .all(|(_, e)| matches!(e, TextInputEvent::Changed(_))));
+    assert!(
+        from_a
+            .iter()
+            .all(|(_, e)| matches!(e, TextInputEvent::Changed(_)))
+    );
     assert!(
         log.borrow()
             .iter()
@@ -343,9 +345,10 @@ fn enter_during_a_composition_does_not_submit(cx: &mut TestAppContext) {
             .any(|(_, e)| matches!(e, TextInputEvent::Submitted { .. })),
         "Enter belongs to the composition"
     );
-    assert!(a
-        .update_in(cx, |a, w, cx| a.marked_text_range(w, cx))
-        .is_none());
+    assert!(
+        a.update_in(cx, |a, w, cx| a.marked_text_range(w, cx))
+            .is_none()
+    );
     cx.simulate_keystrokes("enter");
     assert_eq!(
         log.borrow().last(),

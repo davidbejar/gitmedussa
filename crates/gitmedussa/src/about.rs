@@ -11,8 +11,8 @@ use crate::logo;
 use crate::theme;
 use gitmedussa_core::PRODUCT_NAME;
 use gpui::{
-    div, px, App, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled,
+    App, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, px,
 };
 
 /// The address a click on the link opens. The one place it is written.

@@ -8,7 +8,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use gitmedussa_core::{read_status, untracked_files, Git, Repository};
+use gitmedussa_core::{Git, Repository, read_status, untracked_files};
 use support::*;
 
 fn repository(root: &Path) -> Repository {

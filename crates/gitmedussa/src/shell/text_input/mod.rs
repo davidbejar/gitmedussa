@@ -16,18 +16,18 @@ mod caret;
 mod edit;
 mod steppers;
 
-pub use steppers::{stepper_look, StepperLook, STEPPER_W};
+pub use steppers::{STEPPER_W, StepperLook, stepper_look};
 
-use crate::shell::left_panel::icons::{icon, Icon};
+use crate::shell::left_panel::icons::{Icon, icon};
 use crate::theme;
 use edit::LineEdit;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    actions, canvas, div, fill, point, px, size, App, Bounds, ClipboardItem, ClipboardKind,
-    ContentMask, Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, Render, ShapedLine, SharedString, Styled, TextAlign, TextRun,
-    UTF16Selection, Window,
+    App, Bounds, ClipboardItem, ClipboardKind, ContentMask, Context, ElementInputHandler,
+    EntityInputHandler, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, ShapedLine,
+    SharedString, Styled, TextAlign, TextRun, UTF16Selection, Window, actions, canvas, div, fill,
+    point, px, size,
 };
 use std::ops::Range;
 

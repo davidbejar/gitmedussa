@@ -10,11 +10,11 @@ mod visual;
 use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{
-    GraphView, MainView, Selection, HIDE_DETAILS, RIGHT_STRIP_W, SHOW_DETAILS, STRIP_LABEL,
+    GraphView, HIDE_DETAILS, MainView, RIGHT_STRIP_W, SHOW_DETAILS, STRIP_LABEL, Selection,
 };
 use gpui::{
-    point, px, Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    TestAppContext,
+    Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, TestAppContext,
+    point, px,
 };
 use std::time::Duration;
 
@@ -432,12 +432,13 @@ fn the_strip_has_the_glyph_at_the_top_and_its_label_written_down_it(cx: &mut Tes
         );
         above = letter.bottom();
     }
-    assert!(cx
-        .debug_bounds(leak(format!(
+    assert!(
+        cx.debug_bounds(leak(format!(
             "right-panel-strip-letter-{}",
             STRIP_LABEL.len()
         )))
-        .is_none());
+        .is_none()
+    );
 }
 
 #[gpui::test]

@@ -19,23 +19,23 @@
 //! state: `text` (the default), `huge`, `binary`, `large`, `submodule`, `unchanged`, `loading`,
 //! `error`.
 
-use super::body::{body_canvas, is_large, BodyState, PaintedBody, Position, Request};
+use super::body::{BodyState, PaintedBody, Position, Request, body_canvas, is_large};
 use super::choices::{DiffChoices, DiffMode, SharedChoices};
 use super::messages;
 use super::model::{
     BinaryDiff, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side, TextDiff,
     TooLargeDiff,
 };
-use super::rows::{Layout, LINE_H};
-use super::scroll::{scrollbar, Axis};
+use super::rows::{LINE_H, Layout};
+use super::scroll::{Axis, scrollbar};
 use crate::shell::copy_button::copy_button;
 use crate::shell::dimmed;
 use crate::theme;
 use gitmedussa_core::diff::{Context as DiffContext, DEFAULT_CONTEXT_LINES};
 use gpui::{
-    actions, div, prelude::*, px, size, App, ClickEvent, Context, EventEmitter, FocusHandle,
-    Focusable, FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
-    SharedString, Window,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding,
+    MouseMoveEvent, Pixels, Point, Render, ScrollEvent, SharedString, Window, actions, div,
+    prelude::*, px, size,
 };
 use std::cell::Ref;
 use std::rc::Rc;

@@ -2,7 +2,7 @@
 //! is on, and whether it is over the "+N" chip of the labels. The graph has one mouse-move
 //! handler on its list; nothing here allocates, so a move that finds nothing costs nothing.
 
-use super::columns::{fit_labels, CHIP_GAP, MORE_W};
+use super::columns::{CHIP_GAP, MORE_W, fit_labels};
 use super::geometry::ROW_H;
 
 /// The list index of the row under `y` (the distance from the top of the list) when the list is

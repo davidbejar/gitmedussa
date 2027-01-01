@@ -20,7 +20,7 @@ use super::{Attribute, OutsideRun, Run, TreeDiffOutput};
 use crate::git::batch::Mode;
 use crate::git::{ConversionConfig, Git, RefName, Repository};
 use crate::oid::ObjectId;
-use crate::test_support::{age_file_to, git, git_lenient, marker_program, TempDir};
+use crate::test_support::{TempDir, age_file_to, git, git_lenient, marker_program};
 
 /// Every file and folder below `dir`, with the bytes of each file.
 fn tree(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {

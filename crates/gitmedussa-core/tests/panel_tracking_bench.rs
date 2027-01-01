@@ -13,10 +13,10 @@ use std::time::Instant;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use gitmedussa_core::panel::{
-    compute_tracking, compute_tracking_in, Tracking, TrackingPolicy, TrackingSession, TrackingStop,
-};
 use gitmedussa_core::Git;
+use gitmedussa_core::panel::{
+    Tracking, TrackingPolicy, TrackingSession, TrackingStop, compute_tracking, compute_tracking_in,
+};
 
 #[test]
 #[ignore = "a measurement: needs GM_TRACKING_REPO"]

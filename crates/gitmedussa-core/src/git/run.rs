@@ -304,8 +304,7 @@ pub(crate) const LOG_FORMAT: &str = "--format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%
 
 /// The `for-each-ref` format of the ref listing: name, type and target, peeled type and target,
 /// and whether `HEAD` is on it. The parser is `load/refs.rs`.
-pub(crate) const REFS_FORMAT: &str =
-    "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)";
+pub(crate) const REFS_FORMAT: &str = "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)";
 
 const HISTORY: &[&str] = &[
     "--date-order",

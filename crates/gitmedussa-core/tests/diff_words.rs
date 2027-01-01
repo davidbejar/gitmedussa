@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use counting::allocations;
 use gitmedussa_core::diff::{
-    word_diff, AlignedSplitLayout, AlignedSplitRow, Context, DiffOptions, FileDiff, InlineLayout,
-    InlineRow, LinePair,
+    AlignedSplitLayout, AlignedSplitRow, Context, DiffOptions, FileDiff, InlineLayout, InlineRow,
+    LinePair, word_diff,
 };
 
 /// `n` lines of code-like text; every 7th line is changed in one word, every 50th is rewritten.

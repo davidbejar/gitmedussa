@@ -192,11 +192,7 @@ mod tests {
             }
         }
         fn labels(&self, row: RowIndex) -> &[GitRef] {
-            if row == 0 {
-                &self.labels
-            } else {
-                &[]
-            }
+            if row == 0 { &self.labels } else { &[] }
         }
     }
 

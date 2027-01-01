@@ -20,7 +20,7 @@ use std::io::Read;
 use crate::error::Error;
 use crate::file_log::batch::{FileLogBatch, FileLogStatus, NewEntry};
 use crate::load::fields::{Field, FieldReader};
-use crate::load::record::{parse_raw_date, EMAIL_CAP, NAME_CAP, PARENTS_CAP, SUBJECT_CAP};
+use crate::load::record::{EMAIL_CAP, NAME_CAP, PARENTS_CAP, SUBJECT_CAP, parse_raw_date};
 use crate::oid::ObjectId;
 
 /// The longest path accepted, in bytes. A longer one is an error, never a cut path.

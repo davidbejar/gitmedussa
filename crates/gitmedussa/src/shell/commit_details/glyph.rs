@@ -7,7 +7,7 @@
 
 use crate::theme;
 use gitmedussa_core::ChangeStatus;
-use gpui::{canvas, div, point, px, Bounds, PathBuilder, Pixels, Rgba, Window};
+use gpui::{Bounds, PathBuilder, Pixels, Rgba, Window, canvas, div, point, px};
 use gpui::{IntoElement, ParentElement, Styled};
 
 /// The colour of a status, as the mockup's `status()` gives it.

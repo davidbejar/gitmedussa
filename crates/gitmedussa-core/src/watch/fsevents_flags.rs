@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
-use super::classify::{Classifier, IgnoredDirs};
 use super::Changes;
+use super::classify::{Classifier, IgnoredDirs};
 
 /// `kFSEventStreamEventFlagMustScanSubDirs`.
 pub(crate) const MUST_SCAN_SUB_DIRS: u32 = 0x0000_0001;

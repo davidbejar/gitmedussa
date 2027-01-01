@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use uncommitted_common::{messy, Repo};
+use uncommitted_common::{Repo, messy};
 
 /// Opens the window on `repo`, selects the uncommitted row and arms the history's hand.
 fn ready<'a>(

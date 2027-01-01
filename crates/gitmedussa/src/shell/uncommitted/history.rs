@@ -3,8 +3,8 @@
 //! untracked file, not a file new to the index). A click on it asks for the history
 //! ([`WorkFileHistoryRequested`]) and does not also open the file's diff.
 
-use super::model::history_path;
 use super::model::TrackedEntry;
+use super::model::history_path;
 use super::{List, UncommittedPanel, WorkFileHistoryRequested};
 use crate::shell::history_icon::row_icon_button;
 use gpui::{AnyElement, Context, SharedString};

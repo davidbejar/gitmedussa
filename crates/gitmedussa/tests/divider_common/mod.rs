@@ -3,12 +3,12 @@
 #![allow(dead_code)]
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
-use gitmedussa::divider::{model, Divider, Limits, Pane, Settled, Side, Sizes, Spec};
+use gitmedussa::divider::{Divider, Limits, Pane, Settled, Side, Sizes, Spec, model};
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
 use gpui::{
-    div, point, px, AppContext as _, Bounds, Context, Entity, InteractiveElement, IntoElement,
-    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, TestAppContext, Window,
+    AppContext as _, Bounds, Context, Entity, InteractiveElement, IntoElement, Modifiers,
+    MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Render, ScrollHandle,
+    StatefulInteractiveElement, Styled, TestAppContext, Window, div, point, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;

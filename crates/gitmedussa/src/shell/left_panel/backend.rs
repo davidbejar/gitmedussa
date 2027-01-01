@@ -2,7 +2,7 @@
 //! names of the remotes (which need the repository opened) and the ahead and behind step.
 
 use gitmedussa_core::panel::{
-    list_remotes, start_tracking, Tracking, TrackingPolicy, TrackingSession,
+    Tracking, TrackingPolicy, TrackingSession, list_remotes, start_tracking,
 };
 use gitmedussa_core::{Git, Repository, Result, RunOrigin};
 use std::any::Any;

@@ -94,8 +94,8 @@ pub fn peak() -> isize {
 /// thread sees them: always 0 for a per-thread counter.
 #[cfg(test)]
 pub fn count_other_threads_for_the_self_test() -> usize {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let go = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let helper = {

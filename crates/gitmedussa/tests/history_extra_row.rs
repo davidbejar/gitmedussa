@@ -109,9 +109,10 @@ fn the_extra_row_has_a_strip_with_its_title_and_show_in_graph(cx: &mut TestAppCo
     assert!(drawn(cx, "history-show-in-graph"));
     let seen = listen(&history, cx);
     click(cx, "history-show-in-graph");
-    assert!(seen
-        .borrow()
-        .contains(&HistoryEvent::ShowUncommittedInGraph));
+    assert!(
+        seen.borrow()
+            .contains(&HistoryEvent::ShowUncommittedInGraph)
+    );
     assert!(
         !seen
             .borrow()

@@ -28,7 +28,7 @@
 
 use crate::watch::Changes;
 
-use super::window::{refresh_allowed, RefreshRule, WindowFacts};
+use super::window::{RefreshRule, WindowFacts, refresh_allowed};
 
 /// A refresh to start now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

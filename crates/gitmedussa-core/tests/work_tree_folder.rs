@@ -3,7 +3,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use gitmedussa_core::{untracked_files, Git, Repository, UntrackedFolder};
+use gitmedussa_core::{Git, Repository, UntrackedFolder, untracked_files};
 use support::*;
 
 fn repository(root: &Path) -> Repository {
@@ -127,7 +127,9 @@ fn without_a_readable_work_tree_there_is_no_listing() {
     let root = dir.path().join("bare.git");
     std::fs::create_dir_all(&root).unwrap();
     git(&root, ["init", "-q", "--bare"]);
-    assert!(untracked_files(&repository(&root), b"f", 10)
-        .unwrap()
-        .is_none());
+    assert!(
+        untracked_files(&repository(&root), b"f", 10)
+            .unwrap()
+            .is_none()
+    );
 }

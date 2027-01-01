@@ -12,11 +12,11 @@ mod visual;
 use crate::visual::VisualTestContext;
 use divider_common::{double_click, press_and_move, release, single_click, wheel};
 use file_view_common::*;
-use gitmedussa::{HistoryView, ViewKind, SAVE_PAUSE};
+use gitmedussa::{HistoryView, SAVE_PAUSE, ViewKind};
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
-use gpui::{point, px, size, Hsla, Modifiers, Pixels, TestAppContext};
-use session_common::{counting_writer, writes, TempDir};
+use gpui::{Hsla, Modifiers, Pixels, TestAppContext, point, px, size};
+use session_common::{TempDir, counting_writer, writes};
 use std::time::Duration;
 
 const LIST: &str = "history-list";

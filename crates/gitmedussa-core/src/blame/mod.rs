@@ -91,10 +91,10 @@ mod model;
 mod parser;
 mod run;
 
-pub use file::{blame_file_at, blame_file_on_disk, path_at, BlameFile, FileText, PathAt};
+pub use file::{BlameFile, FileText, PathAt, blame_file_at, blame_file_on_disk, path_at};
 pub use model::{BlameModel, BlamedCommit, GutterRun, LineBlame, PreviousFile};
 pub use parser::{
-    unquote, Attribution, Author, BlameBatch, CommitInfo, Entry, IncrementalParser, Origin,
-    Previous, MAX_AUTHOR_BYTES, MAX_LINE_BYTES, MAX_SUMMARY_BYTES,
+    Attribution, Author, BlameBatch, CommitInfo, Entry, IncrementalParser, MAX_AUTHOR_BYTES,
+    MAX_LINE_BYTES, MAX_SUMMARY_BYTES, Origin, Previous, unquote,
 };
 pub use run::{BlameCancel, BlameOptions, BlameRun, BlameSource};

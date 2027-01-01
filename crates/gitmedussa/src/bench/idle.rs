@@ -1,6 +1,6 @@
 //! Scenario `idle`: open the window, then draw nothing for a number of seconds.
 
-use super::{when_first_frame_presented, RepoUse, Run, ScenarioDef};
+use super::{RepoUse, Run, ScenarioDef, when_first_frame_presented};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 use std::time::Duration;
@@ -39,7 +39,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::{field, open_now, temp_path};
     use crate::visual::RunDrawn as _;
-    use crate::{open_main_window, StartState};
+    use crate::{StartState, open_main_window};
     use gpui::TestAppContext;
     use std::time::{Duration, Instant};
 

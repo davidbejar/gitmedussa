@@ -1,6 +1,6 @@
 //! The filter box: what a filter text leaves visible.
 
-use super::model::{NodeKind, PanelModel, Section, Tree, NO_PARENT};
+use super::model::{NO_PARENT, NodeKind, PanelModel, Section, Tree};
 
 /// What a filter leaves visible, as flags beside the model (nothing is copied).
 ///

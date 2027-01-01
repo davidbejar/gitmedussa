@@ -11,8 +11,8 @@ use gpui::Platform as _;
 
 use common::oid;
 use gitmedussa::{
-    bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, TrackingOutcome,
-    TrackingSink,
+    FilterInput, PanelBackend, PanelEvent, PanelView, TrackingOutcome, TrackingSink,
+    bind_filter_keys,
 };
 use gitmedussa_core::panel::{PanelEntry, PanelRow, RowKind, Section, Tracking, TrackingPolicy};
 use gitmedussa_core::{GitRef, RefKind};
@@ -195,7 +195,9 @@ fn on_first_open_local_is_open_with_its_folders_and_the_rest_is_folded(cx: &mut 
     let (rig, cx) = loaded(cx);
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"]
+        [
+            "LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"
+        ]
     );
     let rows = rows(&rig, cx);
     assert_eq!(section(&rows, Section::Local).open, Some(true));
@@ -210,7 +212,9 @@ fn a_click_on_a_section_header_folds_and_opens_it(cx: &mut TestAppContext) {
     click_row(&rig, cx, "TAGS");
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS", "v2.0", "v1.0"]
+        [
+            "LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS", "v2.0", "v1.0"
+        ]
     );
     click_row(&rig, cx, "LOCAL");
     assert_eq!(
@@ -221,7 +225,9 @@ fn a_click_on_a_section_header_folds_and_opens_it(cx: &mut TestAppContext) {
     click_row(&rig, cx, "LOCAL");
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"]
+        [
+            "LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"
+        ]
     );
 }
 
@@ -239,7 +245,9 @@ fn a_click_on_a_folder_or_a_remote_group_folds_or_opens_it_and_jumps_nowhere(
     click_row(&rig, cx, "origin");
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "main", "REMOTE", "origin", "STASHES", "TAGS"]
+        [
+            "LOCAL", "feature", "main", "REMOTE", "origin", "STASHES", "TAGS"
+        ]
     );
     assert!(rig.events.borrow().is_empty(), "folding is not a jump");
 }
@@ -288,7 +296,9 @@ fn what_the_user_folded_survives_a_change_of_refs(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "main", "REMOTE", "STASHES", "TAGS", "v3.0", "v2.0", "v1.0"]
+        [
+            "LOCAL", "feature", "main", "REMOTE", "STASHES", "TAGS", "v3.0", "v2.0", "v1.0"
+        ]
     );
 }
 
@@ -526,7 +536,9 @@ fn escape_clears_the_text_first_and_gives_the_keyboard_back_second(cx: &mut Test
     );
     assert_eq!(
         labels(&rig, cx),
-        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"]
+        [
+            "LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"
+        ]
     );
     assert!(
         rig.events.borrow().is_empty(),

@@ -15,10 +15,10 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_options, real_loader, Counts, Files, GraphView, LoadStatus, MainView,
-    Part, Session, StartState,
+    Counts, Files, GraphView, LoadStatus, MainView, Part, Session, StartState,
+    open_main_window_with_options, real_loader,
 };
-use gitmedussa_core::{changed_files_from_output, FileListing, LoadOptions};
+use gitmedussa_core::{FileListing, LoadOptions, changed_files_from_output};
 use gpui::TestAppContext;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

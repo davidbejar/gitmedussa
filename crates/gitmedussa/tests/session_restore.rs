@@ -9,12 +9,12 @@ mod visual;
 
 use gitmedussa::{DiffMode, FileLayout, Remembered, StartState};
 use gitmedussa_core::panel::{FoldKey, Section};
-use gitmedussa_core::settings::{lexical_id, FileLayoutSetting, MAX_RECENTS};
+use gitmedussa_core::settings::{FileLayoutSetting, MAX_RECENTS, lexical_id};
 use gitmedussa_core::{Error, LoadEvent};
-use gpui::{px, TestAppContext};
+use gpui::{TestAppContext, px};
 use session_common::*;
 use std::path::Path;
-use tabs_common::{open_start, Counts, Rig};
+use tabs_common::{Counts, Rig, open_start};
 
 fn start(
     settings: &gitmedussa_core::settings::Settings,

@@ -8,8 +8,8 @@
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
 use gitmedussa_core::{
-    folder_of, ChangeStatus, Conflict, ObjectId, Operation, StatusChange, StatusCounts, TreeIndex,
-    TreeRow, UntrackedFolder, WorkTreeFileRequest, WorkTreeStatus,
+    ChangeStatus, Conflict, ObjectId, Operation, StatusChange, StatusCounts, TreeIndex, TreeRow,
+    UntrackedFolder, WorkTreeFileRequest, WorkTreeStatus, folder_of,
 };
 use std::collections::HashMap;
 

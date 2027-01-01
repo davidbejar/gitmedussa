@@ -1,7 +1,7 @@
 //! Colours and sizes from the approved design (docs/design/mockup/Main.dc.html), each defined
 //! once. Views take their colours from here and never write a literal.
 
-use gpui::{rgb, Rgba};
+use gpui::{Rgba, rgb};
 
 macro_rules! colours {
     ($($(#[$doc:meta])* $name:ident = $hex:literal;)*) => {

@@ -8,10 +8,10 @@ mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
-use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingSink};
+use gitmedussa::{PanelBackend, PanelView, TrackingSink, bind_filter_keys};
 use gitmedussa_core::panel::{AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState};
 use gitmedussa_core::{GitRef, RefKind};
-use gpui::{px, size, Bounds, Modifiers, TestAppContext};
+use gpui::{Bounds, Modifiers, TestAppContext, px, size};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -116,11 +116,11 @@ fn the_counts_stay_inside_the_panel_at_every_width(cx: &mut TestAppContext) {
                 );
                 let track = bounds(cx, "lp-scrollbar".into()).expect("the scrollbar track");
                 assert!(
-                behind.right() <= track.left(),
-                "{label} at {width}: the counts end at {:?}, under the scrollbar that starts at {:?}",
-                behind.right(),
-                track.left()
-            );
+                    behind.right() <= track.left(),
+                    "{label} at {width}: the counts end at {:?}, under the scrollbar that starts at {:?}",
+                    behind.right(),
+                    track.left()
+                );
                 assert!(
                     behind.right() <= row.right() && ahead.left() >= row.left(),
                     "{label} at {width}: the counts {:?}..{:?} leave the row {:?}..{:?}",

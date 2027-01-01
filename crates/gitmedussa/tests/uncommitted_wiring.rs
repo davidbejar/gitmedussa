@@ -13,9 +13,9 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_work_tree, ChangeStatus, DiffBody, DiffEvent, DiffView, MainView,
-    Md5State, RealWorkTree, Session, Side, StartState, StartWorkTree, UncommittedList as List,
-    UncommittedPanel, WorkTreePort,
+    ChangeStatus, DiffBody, DiffEvent, DiffView, MainView, Md5State, RealWorkTree, Session, Side,
+    StartState, StartWorkTree, UncommittedList as List, UncommittedPanel, WorkTreePort,
+    open_main_window_with_work_tree,
 };
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Result, RunOrigin, UntrackedFolder,

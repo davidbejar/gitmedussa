@@ -71,9 +71,11 @@ fn inherited_git_variables_and_program_names_do_not_reach_git() {
         0,
         "the other repository's files are not read"
     );
-    assert!(gitmedussa_core::panel::list_remotes(&repo)
-        .unwrap()
-        .is_empty());
+    assert!(
+        gitmedussa_core::panel::list_remotes(&repo)
+            .unwrap()
+            .is_empty()
+    );
 
     // What a run gets: the `--version` check and the open, recorded by the fake.
     let fake_git = Git::at(&fake).unwrap();

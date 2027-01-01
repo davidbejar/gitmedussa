@@ -4,7 +4,7 @@
 mod counting;
 
 use counting::allocations;
-use gitmedussa_core::panel::{filter_model, PanelModel, Section};
+use gitmedussa_core::panel::{PanelModel, Section, filter_model};
 use gitmedussa_core::{GitRef, ObjectId, RefKind};
 
 fn refs(count: usize) -> Vec<GitRef> {

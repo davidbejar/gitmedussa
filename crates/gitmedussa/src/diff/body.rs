@@ -24,18 +24,18 @@
 //! over when it does.
 
 use super::display::{
-    compose, display_line, display_ranges, truncation_marker, Piece, NO_NEWLINE_MARKER,
+    NO_NEWLINE_MARKER, Piece, compose, display_line, display_ranges, truncation_marker,
 };
 use super::model::{Side, TextDiff};
-use super::rows::{anchor_of, row_of, Anchor, Layout, Row, RowMap, HEADER_H, LINE_H};
+use super::rows::{Anchor, HEADER_H, LINE_H, Layout, Row, RowMap, anchor_of, row_of};
 use super::scroll::ScrollState;
-use super::width::{WidthScan, SLICE_LINES};
+use super::width::{SLICE_LINES, WidthScan};
 use crate::theme;
 use gitmedussa_core::diff::{BlockPairs, Context, FileDiff, LineEnding, LinePair, SegmentKind};
 use gpui::{
-    canvas, fill, pattern_slash, point, px, quad, size, App, Bounds, ContentMask, Corners, Font,
-    FontWeight, Hsla, Pixels, Rgba, ShapedLine, SharedString, StrikethroughStyle, Styled,
-    TextAlign, TextRun, Window,
+    App, Bounds, ContentMask, Corners, Font, FontWeight, Hsla, Pixels, Rgba, ShapedLine,
+    SharedString, StrikethroughStyle, Styled, TextAlign, TextRun, Window, canvas, fill,
+    pattern_slash, point, px, quad, size,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashMap;

@@ -7,15 +7,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::sync::{mpsc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use super::cache::PairCache;
 use super::listing::Pending;
 use super::session::{Slots, TrackingSession};
-use super::{parse_track, Track, TrackingStop, UpstreamState, BATCH_BRANCHES, BATCH_PROCESSES};
+use super::{BATCH_BRANCHES, BATCH_PROCESSES, Track, TrackingStop, UpstreamState, parse_track};
 use crate::error::{Error, Result};
-use crate::git::{RefName, Repository, Run, BATCH_BYTES, BATCH_REFS};
+use crate::git::{BATCH_BYTES, BATCH_REFS, RefName, Repository, Run};
 use crate::oid::ObjectId;
 
 const COMMAND: &str = "git for-each-ref";

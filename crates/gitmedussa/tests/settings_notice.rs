@@ -8,14 +8,14 @@ mod tabs_common;
 #[path = "common/visual.rs"]
 mod visual;
 
-use gitmedussa::{StartState, SAVE_PAUSE};
+use gitmedussa::{SAVE_PAUSE, StartState};
 use gitmedussa_core::settings::SaveOutcome;
 use gpui::{Modifiers, TestAppContext};
 use session_common::*;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
-use tabs_common::{open_start, Rig};
+use tabs_common::{Rig, open_start};
 
 /// Gives the window the store on `dir` and a counting writer: how many writes were started.
 fn attach(rig: &mut Rig<'_>, dir: &TempDir) -> Arc<AtomicUsize> {
