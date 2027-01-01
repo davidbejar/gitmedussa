@@ -471,7 +471,7 @@ impl ContextMenu {
     }
 
     /// The shown submenu, beside the item it belongs to, or nothing.
-    fn submenu(&self, scale: f32, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    fn submenu(&self, scale: f32, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let Some(item) = self.state.submenu() else {
             self.submenu_bounds.set(None);
             return None;

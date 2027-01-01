@@ -66,7 +66,7 @@ fn button(
     back: bool,
     look: StepperLook,
     cx: &mut Context<TextInput>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let which = if back { "up" } else { "down" };
     let id = SharedString::from(format!("{name}-{which}"));
     let selector = id.clone();

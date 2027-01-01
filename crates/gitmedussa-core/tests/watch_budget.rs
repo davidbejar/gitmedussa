@@ -20,7 +20,7 @@ const RLIMIT_NOFILE: c_int = 8;
 /// The budget the watcher keeps (`watch/budget.rs`).
 const STREAMS: usize = 256;
 
-extern "C" {
+unsafe extern "C" {
     fn getrlimit(resource: c_int, rlp: *mut Rlimit) -> c_int;
     fn setrlimit(resource: c_int, rlp: *const Rlimit) -> c_int;
 }

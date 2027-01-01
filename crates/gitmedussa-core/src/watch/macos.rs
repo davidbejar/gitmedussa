@@ -122,7 +122,7 @@ mod ffi {
     pub const MAXPATHLEN: usize = 1024;
 
     #[link(name = "CoreFoundation", kind = "framework")]
-    extern "C" {
+    unsafe extern "C" {
         pub static kCFTypeArrayCallBacks: CFArrayCallBacks;
         pub fn CFStringCreateWithBytes(
             alloc: CFTypeRef,
@@ -141,7 +141,7 @@ mod ffi {
     }
 
     #[link(name = "CoreServices", kind = "framework")]
-    extern "C" {
+    unsafe extern "C" {
         pub fn FSEventStreamCreate(
             alloc: CFTypeRef,
             callback: Callback,
@@ -160,7 +160,7 @@ mod ffi {
     }
 
     // libdispatch and libc, both in libSystem.
-    extern "C" {
+    unsafe extern "C" {
         pub fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> DispatchQueue;
         pub fn dispatch_release(object: *mut c_void);
         pub fn dispatch_after_f(
