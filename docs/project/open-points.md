@@ -53,8 +53,8 @@ Settled in the interview of 2027-01-01 (iteration 7, version 0.7.0). The plan is
 | Point | Settled as | Where |
 |---|---|---|
 | The parked points of iteration 6 and fix round 0.6.1 | Some change in 0.7.0; the others stay as built | [Iteration 7](iterations/iteration-7.md); [DES-0168](../decisions/design/0168-parked-points-kept-as-built.md) |
-| The known interface faults of 0.6.x | Six, and the avatar tooltip at 125 % and 175 %, are fixed in 0.7.0. The snake head in the narrow graph and the 1-point lines stay known issues | [Iteration 7](iterations/iteration-7.md) |
-| The timing-sensitive tests | Stabilised in 0.7.0 | [Iteration 7](iterations/iteration-7.md) |
+| The known interface faults of 0.6.x | Six, and the avatar tooltip at 125 % and 175 %, are to be fixed in 0.7.0. The snake head in the narrow graph and the 1-point lines stay known issues | [Iteration 7](iterations/iteration-7.md) |
+| The timing-sensitive tests | To be stabilised in 0.7.0 | [Iteration 7](iterations/iteration-7.md) |
 | The older open rows of iterations 2 to 5 in the tables of this page | "In a fix round 0.7.1". They stay open until they are asked then | [Roadmap](roadmap.md) |
 
 Still open, for the maintainer:

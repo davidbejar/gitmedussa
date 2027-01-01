@@ -170,6 +170,8 @@ Other readings of the summaries:
 
 ### Open questions and assumptions for the maintainer
 
+**Recorded on 2027-01-01:** open points of this list were put to the maintainer in the interview for iteration 7; see [Iteration 7](iteration-7.md) and the design records [DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md) to [DES-0168](../../decisions/design/0168-parked-points-kept-as-built.md). The list below is as written at the time.
+
 The maintainer answered none of these in the report, except that solo "just hides all the others" (settled during the iteration; DES-0138 and ADR-0128 are corrected); his answers of 2026-12-16 are in "Decided after the report" below, and the Page Up/Down, Home and End question is removed from this list. Each says what was done meanwhile.
 
 *Keys and selection*

@@ -23,7 +23,7 @@ Milestone 1 adds "Open file" and "Show in Finder" to the right-click menu on fil
 Decided on 2027-01-01:
 
 - **A past commit.** "The working-copy file; disabled if absent": both items act on the file in the working folder, and nothing is extracted or written.
-- **The menu.** "\"Show in Explorer\" on Windows; after a divider": File history, File blame, Copy file path, a divider, Open file, Show in Finder (Show in Explorer on Windows).
+- **The menu.** ""Show in Explorer" on Windows; after a divider": File history, File blame, Copy file path, a divider, Open file, Show in Finder (Show in Explorer on Windows).
 - **A file that may run.** "Open file" asks first ([DES-0167](0167-ask-before-opening-a-file-that-may-run.md)).
 
 ## Consequences

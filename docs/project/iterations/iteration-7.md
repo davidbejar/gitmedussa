@@ -1,4 +1,4 @@
-# Iteration 7: view all files, zoom, copy, and the rest of the read-only features
+# Iteration 7: view all files, zoom, copy
 
 Iteration 7 is the second further feature iteration of milestone 1, version 0.7.0. This page holds its plan. **It is planned: nothing of it is built yet.**
 
@@ -7,6 +7,8 @@ Iteration 7 is the second further feature iteration of milestone 1, version 0.7.
 **Interview.** On 2027-01-01, in the question dialog, after pull request 41 was merged (`main` `56274fce`, version 0.6.2). It was closed the same day. The scope decided before it stands: the features listed in the [roadmap](../roadmap.md#further-feature-iterations-of-milestone-1), Rust edition 2024, and the work that came out of the [open questions of round 0.6.2](round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer).
 
 **Go.** Given on 2027-01-01, for the plan as explained. One go covers this iteration and nothing beyond it: no merge into `main`, no tag.
+
+**Records.** The maintainer chose "First package of the iteration branch" for recording the interview, with no documentation pull request beforehand.
 
 **Branch.** `iteration/7-files-zoom-copy`, cut from `main` at `56274fce`, with work branches `it7/p<n>-<name>`, each in its own worktree.
 
@@ -29,7 +31,7 @@ The quoted words below are the labels of the options the maintainer chose. They 
 | Hide and Solo also hide the commits that nothing shown reaches | [DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md) |
 | Hide and Solo for tags | [DES-0162](../../decisions/design/0162-hide-and-solo-for-tags.md) |
 | A right-click on a commit row also selects it | [DES-0163](../../decisions/design/0163-right-click-selects-the-row.md) |
-| Long names in the row menu cut in the middle | [DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md) |
+| Long names in the row menu cut in the middle (how this differs from the cut built in 0.6.1 is not recorded) | [DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md) |
 | A tooltip with the whole name on a cut label | [DES-0165](../../decisions/design/0165-tooltip-on-a-cut-label.md) |
 | The Solo icon tinted green in menus | [DES-0166](../../decisions/design/0166-solo-icon-tinted-green-in-menus.md) |
 
@@ -52,7 +54,7 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 - **A third-party notices file** for the shipped crates, a file beside the program, linked from About ([ADR-0134](../../decisions/adr/0134-third-party-notices-file.md)).
 - **`cargo deny`** in CI ([ADR-0135](../../decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md)).
 - **A note in the generated benchmark chart and table** on 0.6.2's idle memory, and **a picture from the changed screenshot rig** compared with a published one (both decided with the answers on [round 0.6.2](round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer)).
-- **The timing-sensitive tests** are stabilised.
+- **The timing-sensitive tests** are to be stabilised.
 - **Guide and pictures:** "Guide pages for each feature; retake every picture". The pictures are taken in one screen session at the end, at 100 % zoom, with the path redacted; the session needs the maintainer's word and the pointer parked.
 - **Benchmark:** "Recorded figures, no new gate" ([ADR-0136](../../decisions/adr/0136-record-the-0-7-0-figures-without-a-new-gate.md)).
 - **Mockups:** "No mockups; judge in the build", which was not the recommendation. Looks the maintainer dislikes go to 0.7.1.
@@ -84,10 +86,10 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 | P13 | "Open file" and "Show in Finder" | Opus, high | Opus, high |
 | P14 | Menus and tag controls | Sonnet, high | Sonnet, high |
 | P15 | The six interface faults | Sonnet, medium | Sonnet, medium |
-| P16 | The guide | not set | not set |
-| P17 | The pictures | not set | not set |
-| P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | none |
-| P19 | The close: version 0.7.0 and the pull request into `main` | not set | not set |
+| P16 | The guide | not recorded | not recorded |
+| P17 | The pictures | not recorded | not recorded |
+| P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | not recorded |
+| P19 | The close: version 0.7.0 and the pull request into `main` | not recorded | not recorded |
 
 P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move".
 
@@ -111,4 +113,4 @@ The maintainer asked for less parallelism than first explained, for a check that
 - A package is cut from the iteration branch only after the previous one in its lane is merged.
 - **Merge check.** After every merge that touched a file another package had already changed, a third subagent, neither the writer nor the reviewer (Sonnet at medium effort; Opus at high effort for P1, P13 and the graph lane), compares the merge with both parents, explains every lost line by a commit, compares the test names before and after, and runs the full suite. With an unexplained loss the merge is not pushed and goes back to the writer.
 - **End check.** Before the pull request, one Opus subagent at high effort confirms that the behaviour of each package is still on the iteration branch.
-- **Crossing test suites.** In P12: selection at 70, 100, 150 and 200 % zoom and at tab widths 2, 4 and 8, in the File view, blame and diffs, and a zoom step with a selection held; the position arithmetic as pure functions, and the window tests in a file of their own. In P6: zoom with panel widths. In P4: hidden or soloed tags with the "Uncommitted changes" end.
+- **Crossing test suites.** In P12: selection at 70, 100, 150 and 200 % zoom and at tab widths 2, 4 and 8, in the File view, blame and diffs, and a zoom step with a selection held; pure position arithmetic and window tests, in a file of their own. In P6: zoom with panel widths. In P4: hidden or soloed tags with the "Uncommitted changes" end.

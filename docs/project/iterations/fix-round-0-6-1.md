@@ -150,6 +150,8 @@ Written on 2026-12-21 from the pictures of the retake, the first time anyone saw
 
 ### Assumptions and open questions for the maintainer
 
+**Recorded on 2027-01-01:** open points of this list were put to the maintainer in the interview for iteration 7; see [Iteration 7](iteration-7.md) and the design records [DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md) to [DES-0168](../../decisions/design/0168-parked-points-kept-as-built.md). The list below is as written at the time.
+
 **All of these are open. Nobody but the maintainer decides them.** Each was taken by a package as the conservative choice, with the recommendation where one is given.
 
 1. *Status bar wording.* Built as "X of N commits loaded" with plain numbers; the dialog's example was "1,240 of 100,000 commits".
