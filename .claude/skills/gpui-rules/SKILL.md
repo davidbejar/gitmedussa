@@ -852,8 +852,8 @@ not repeated at this pin. Use them as a guide to where the cost is, not as today
   (`GPUI_LEAK_DETECTION`) does not run; (4) it finds dirty windows in
   `App::debug_state()`, whose shape GPUI does not promise, and panics when that changes; (5) that look
   allocates: tests that count allocations leave it out with `checking_for_dirty_windows()`. New at the
-  2026-12-29 pin. **Recheck this file whenever the GPUI pin moves** (limits 3 and 4 were accepted on that condition,
-  2027-01-01). Proof: `repo:crates/gitmedussa/tests/common/visual.rs#pub struct VisualTestContext(gpui::VisualTestContext);`,
+  2026-12-29 pin. **Recheck `crates/gitmedussa/tests/common/visual.rs` whenever the GPUI pin moves** (the maintainer
+  accepted limits 3 and 4 on that condition, 2027-01-01). Proof: `repo:crates/gitmedussa/tests/common/visual.rs#pub struct VisualTestContext(gpui::VisualTestContext);`,
   `repo:crates/gitmedussa/tests/common/visual.rs#fn draw_dirty_windows`, `repo:crates/gitmedussa/tests/common/visual.rs#fn add_visual_window`,
   `repo:crates/gitmedussa/tests/common/visual.rs#fn run_drawn`.
 

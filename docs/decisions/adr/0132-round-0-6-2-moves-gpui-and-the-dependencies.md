@@ -87,4 +87,4 @@ The maintainer answered the questions of the round's outcome that were still ope
 - [ADR-0130: Iteration 6's fix round is version 0.6.1](0130-fix-round-0-6-1-and-its-scope.md)
 - [Round 0.6.2](../../project/iterations/round-0-6-2.md)
 
-Source: the maintainer's answers in the question dialog and words in conversation of 2026-12-29, as the orchestrator relayed them; and the maintainer's words and dialog answer of 2026-12-30, relayed the same way. The maintainer's words of 2026-12-31 on the shaders, relayed the same way.
+Source: the maintainer's answers in the question dialog and words in conversation of 2026-12-29, as the orchestrator relayed them; and the maintainer's words and dialog answer of 2026-12-30, relayed the same way. The maintainer's words of 2026-12-31 on the shaders, relayed the same way. The maintainer's answers of 2027-01-01 in the question dialog, relayed the same way.
