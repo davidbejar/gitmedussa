@@ -18,8 +18,9 @@
 - **Fast on very large repositories.** Designed and measured on 100,000 commits: the first rows
   appear in about a fifth of a second on a repeat launch, on a MacBook Pro with an M1 Pro chip
   ([how it was measured](#speed-and-memory)).
-- **Light.** About a 3 MB download on a Mac. With 100,000 commits open it uses about 80 MB of
-  memory at rest and about 107 MB while scrolling, and more after a very large diff.
+- **Light.** About a 3 MB download on a Mac. With 100,000 commits open it uses about 94 MB of
+  memory at rest and about 103 MB after five minutes of scrolling, and more after a very large
+  diff.
 - **Changes nothing in your repositories.** [A test](crates/gitmedussa-core/src/git/run/hostile.rs)
   runs every kind of Git command gitMedussa uses and checks that the repository stays the same,
   byte for byte. Its own code makes no network connections.
