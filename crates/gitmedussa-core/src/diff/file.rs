@@ -5,9 +5,9 @@ use std::ops::Range;
 
 use gix_imara_diff::{Algorithm, Diff, InternedInput};
 
-use super::lines::{check_buffer_len, Line, LineIndex};
-use super::tokens::Tokens;
 use super::DiffError;
+use super::lines::{Line, LineIndex, check_buffer_len};
+use super::tokens::Tokens;
 
 /// The default number of context lines around a change, as in Git.
 pub const DEFAULT_CONTEXT_LINES: u32 = 3;

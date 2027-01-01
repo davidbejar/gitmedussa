@@ -61,7 +61,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
 fn beside(name: &str) -> PathBuf {
@@ -400,11 +400,15 @@ fn main() {
             exit(128);
         }
         ("log", "log-fail-no-head") if args.iter().any(|a| a == "HEAD") => {
-            eprintln!("fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.");
+            eprintln!(
+                "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree."
+            );
             exit(128);
         }
         ("log", "log-fail-always") => {
-            eprintln!("fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.");
+            eprintln!(
+                "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree."
+            );
             exit(128);
         }
         _ => pass_through(&args),

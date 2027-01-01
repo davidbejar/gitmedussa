@@ -4,10 +4,10 @@
 use super::chunk::Row;
 use super::text::{lossy, short_date};
 use super::view::HistoryView;
-use crate::shell::left_panel::icons::{icon, Icon};
+use crate::shell::left_panel::icons::{Icon, icon};
 use crate::theme;
 use gitmedussa_core::{FileLogStatus, ObjectId};
-use gpui::{div, prelude::*, px, ClickEvent, Context, FontWeight, SharedString};
+use gpui::{ClickEvent, Context, FontWeight, SharedString, div, prelude::*, px};
 
 /// What the strip says about the selected commit; built when the selection moves, not per frame.
 #[derive(Clone, Debug, PartialEq, Eq)]

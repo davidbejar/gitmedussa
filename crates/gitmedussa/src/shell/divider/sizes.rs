@@ -1,6 +1,6 @@
 //! The wanted sizes of all dividers and the collapsed side panels, in one entity.
 
-use super::{model, Side, Spec};
+use super::{Side, Spec, model};
 use gitmedussa_core::settings::{LayoutKey, LayoutSettings};
 use gpui::{Context, EventEmitter};
 

@@ -3,7 +3,7 @@
 
 use super::MainView;
 use crate::about::{self, AboutCard};
-use crate::overlay::{keep_focus, Layer, Restore};
+use crate::overlay::{Layer, Restore, keep_focus};
 use gpui::{Context, FocusHandle, Window};
 
 /// What the window keeps for the About dialog.

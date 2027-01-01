@@ -4,9 +4,9 @@
 use crate::diff::{group_digits, human_size, size_with_bytes};
 use crate::graph::text::{author_label, avatar_color, initials};
 use crate::shell::commit_details::format::long_date;
+use gitmedussa_core::ObjectId;
 use gitmedussa_core::blame::{BlameFile, BlameOptions, BlamedCommit};
 use gitmedussa_core::diff::SizeLimit;
-use gitmedussa_core::ObjectId;
 
 /// A panel of the File view that stands where the lines would be.
 #[derive(Clone, Debug, PartialEq, Eq)]

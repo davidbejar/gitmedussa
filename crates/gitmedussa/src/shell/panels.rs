@@ -1,6 +1,6 @@
 //! The side panels: their widths, how far they may be dragged, and how they fit a window.
 
-use super::divider::{model, Limits, Pane, Spec};
+use super::divider::{Limits, Pane, Spec, model};
 use gitmedussa_core::settings::LayoutKey;
 use gpui::SharedString;
 

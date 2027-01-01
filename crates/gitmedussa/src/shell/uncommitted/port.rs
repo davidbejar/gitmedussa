@@ -8,10 +8,10 @@
 
 use crate::history::Stop;
 use gitmedussa_core::{
+    DiffOutcome, Error, Git, GitRef, ObjectId, ObjectReader, Repository, Result, RunOrigin, Stash,
+    StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
     ignored_folders, read_refs, read_stash_record, read_status, stash_files, untracked_files,
-    work_tree_diff, DiffOutcome, Error, Git, GitRef, ObjectId, ObjectReader, Repository, Result,
-    RunOrigin, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
-    WorkTreeStatus,
+    work_tree_diff,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

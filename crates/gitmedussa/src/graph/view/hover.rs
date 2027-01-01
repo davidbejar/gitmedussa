@@ -18,18 +18,18 @@
 //! an absent answer or one for a cut message leaves the author line alone.
 
 use super::narrow::{COMMIT_D, HALO, LINE_X, MID};
-use super::{chip, initials_disc, row_text, unix_now, GraphView};
-use crate::graph::columns::{narrow_shown, NARROW_W};
-use crate::graph::geometry::{node_square, Item, NODE};
+use super::{GraphView, chip, initials_disc, row_text, unix_now};
+use crate::graph::columns::{NARROW_W, narrow_shown};
+use crate::graph::geometry::{Item, NODE, node_square};
 use crate::graph::hover_zone::{more_chip_span, on_chips, row_at};
 use crate::graph::rowtext::RowText;
 use crate::graph::text::{avatar_color, initials};
 use crate::theme;
 use gitmedussa_core::{CoAuthors, CommitRows, ObjectId, PeekAnswer};
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, AnyElement, App, Context, DispatchPhase,
-    EventEmitter, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, Pixels, Point, SharedString, Task, WeakEntity, Window,
+    AnyElement, App, Context, DispatchPhase, EventEmitter, Hitbox, HitboxBehavior, Hsla,
+    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, Point, SharedString, Task,
+    WeakEntity, Window, anchored, deferred, div, point, prelude::*, px,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -442,20 +442,12 @@ impl GraphView {
             if !(left..right).contains(&x) || !on_chips(local_y) {
                 return None;
             }
-            if self.narrow {
-                Zone::Row
-            } else {
-                Zone::Labels
-            }
+            if self.narrow { Zone::Row } else { Zone::Labels }
         } else {
             if text.is_stash {
                 return None;
             }
-            if self.narrow {
-                Zone::Row
-            } else {
-                Zone::Author
-            }
+            if self.narrow { Zone::Row } else { Zone::Author }
         };
         let commit = store.commit(row)?.id;
         Some(Found {

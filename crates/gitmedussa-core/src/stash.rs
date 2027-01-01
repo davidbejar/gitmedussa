@@ -1,8 +1,8 @@
 //! The stashes of a repository: every entry of the `refs/stash` reflog, its helper commits, the
 //! files it holds and their diffs.
 
-use crate::changes::{changed_files_capped, ChangedFiles};
-use crate::details::{diff_blobs, DiffOutcome, FileRequest};
+use crate::changes::{ChangedFiles, changed_files_capped};
+use crate::details::{DiffOutcome, FileRequest, diff_blobs};
 use crate::error::{Error, Result};
 use crate::git::{ObjectReader, Repository, Run};
 use crate::oid::ObjectId;

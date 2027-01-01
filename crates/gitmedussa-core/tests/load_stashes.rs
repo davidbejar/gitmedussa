@@ -179,10 +179,11 @@ fn a_branch_on_the_stash_commit_makes_it_an_ordinary_commit_with_its_helper_show
     let row = row_of(&l, stash).unwrap();
     assert_eq!(l.store.commit(row).unwrap().parents.len(), 2);
     let refs = l.refs();
-    assert!(refs
-        .iter()
-        .flat_map(|r| r.iter())
-        .any(|r| r.name.contains("on-stash") && r.target == stash));
+    assert!(
+        refs.iter()
+            .flat_map(|r| r.iter())
+            .any(|r| r.name.contains("on-stash") && r.target == stash)
+    );
     assert!(l.stashes().is_none());
 }
 

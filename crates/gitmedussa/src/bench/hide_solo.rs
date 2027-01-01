@@ -20,8 +20,8 @@
 //!    result says how many rows were shown and how many branches were hidden.
 //! 4. Every branch is shown again before the result is written: `commits` is the whole history.
 
-use super::repo::{fail, finish_ok, gateway, open_graph, poll_until, ready_report, Failure};
-use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use super::repo::{Failure, fail, finish_ok, gateway, open_graph, poll_until, ready_report};
+use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME, Exit, RepoUse, Run, ScenarioDef, deadline};
 use crate::{GraphView, MainView};
 use gitmedussa_core::{GitRef, RefKind};
 use gpui::{App, AsyncApp, Context, Entity, WindowHandle};
@@ -320,7 +320,7 @@ pub(super) fn hide_solo_with(
 mod tests {
     use super::*;
     use crate::bench::test_support::*;
-    use crate::bench::{Run, EXIT_LOAD_FAILED};
+    use crate::bench::{EXIT_LOAD_FAILED, Run};
     use crate::visual::RunDrawn as _;
     use gitmedussa_core::{
         CommitBatch, CommitBatchBuilder, CommitView, GitRef, LoadEvent, ObjectId, RefKind,

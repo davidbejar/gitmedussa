@@ -75,7 +75,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
 fn beside(name: &str) -> PathBuf {
@@ -165,7 +165,7 @@ fn beat_forever(file: &Path) -> ! {
 /// Ignores the signals a polite stop would send (unix); `SIGKILL` cannot be ignored.
 #[cfg(unix)]
 fn ignore_polite_signals() {
-    extern "C" {
+    unsafe extern "C" {
         fn signal(sig: i32, handler: usize) -> usize;
     }
     const SIG_IGN: usize = 1;

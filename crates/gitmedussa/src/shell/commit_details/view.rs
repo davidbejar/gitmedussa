@@ -6,24 +6,24 @@
 //! panel and draws only the rows in view. (The mockup scrolls everything as one column; one
 //! column cannot hold 20,000 file rows without drawing them all.)
 
+use super::FileLayout;
 use super::glyph::{folder_icon, status_glyph};
-use super::model::{Compared, Files, Shown, FILES_STOPPED};
+use super::model::{Compared, FILES_STOPPED, Files, Shown};
 use super::rows::{self, BadgeText, FileRowText, RowText};
 use super::text::{CountsText, Derived, HeaderText};
 use super::tooltip::text_tip;
-use super::FileLayout;
 use super::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use crate::shell::branch_visibility::BranchCommand;
 use crate::shell::copy_button::copy_button;
 use crate::shell::dimmed;
 use crate::shell::file_list;
-use crate::shell::left_panel::icons::{icon, Icon};
+use crate::shell::left_panel::icons::{Icon, icon};
 use crate::theme;
 use gitmedussa_core::{ChangeStatus, RefKind};
 use gpui::{
-    div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, ClickEvent, Context,
-    FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px, relative, uniform_list,
 };
 use std::ops::Range;
 

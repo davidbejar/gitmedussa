@@ -1,7 +1,7 @@
 //! Putting the live window's state into the settings the store holds.
 
 use gitmedussa_core::panel::FoldKey;
-use gitmedussa_core::settings::{lexical_id, Settings, TabSet, ViewSettings};
+use gitmedussa_core::settings::{Settings, TabSet, ViewSettings, lexical_id};
 use std::path::PathBuf;
 
 /// What the window says about the folds of one repository: the choices that differ from the

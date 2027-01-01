@@ -2,9 +2,9 @@
 //! the look of the row the menu is about, and the request the window answers by opening the menu
 //! (see [`crate::shell::file_menu`]). Folders have no menu.
 
-use super::model::{history_path, List, Row};
 use super::UncommittedPanel;
-use crate::shell::file_menu::{target_row, FileMenuRequested, FileMenuTarget, RowMark};
+use super::model::{List, Row, history_path};
+use crate::shell::file_menu::{FileMenuRequested, FileMenuTarget, RowMark, target_row};
 use gpui::{
     Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
     Stateful, Window,

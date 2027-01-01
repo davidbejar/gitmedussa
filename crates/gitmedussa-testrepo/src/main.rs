@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use gitmedussa_testrepo::{disk_bytes, generate, DiffFixtures, LongFile, Options};
+use gitmedussa_testrepo::{DiffFixtures, LongFile, Options, disk_bytes, generate};
 
 const USAGE: &str = "usage: gitmedussa-testrepo <folder> [--commits N] [--branches N] [--tags N] [--seed N] [--no-commit-graph] [--no-long-file] [--diff-fixtures] [--git PATH]
 With no option the folder gets the synthetic-100k dataset: 100000 commits, 400 branches, 40 tags,

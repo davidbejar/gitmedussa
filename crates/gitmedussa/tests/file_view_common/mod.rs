@@ -13,10 +13,10 @@ use gitmedussa::{
     BlameJob, FileContent, FileIndexed, FileLoaded, FileMessage, FileSender, FileSource, FileView,
     FileWanted, HistoryView, StartFileView, TextJob, ViewKind,
 };
+use gitmedussa_core::ObjectId;
 use gitmedussa_core::blame::{
     Attribution, Author, BlameBatch, BlameFile, CommitInfo, Entry, FileText, Origin,
 };
-use gitmedussa_core::ObjectId;
 use gpui::Entity;
 pub use history_common::*;
 use std::cell::RefCell;

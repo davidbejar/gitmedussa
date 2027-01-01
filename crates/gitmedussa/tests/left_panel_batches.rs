@@ -10,12 +10,12 @@ mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
-use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingOutcome, TrackingSink};
+use gitmedussa::{PanelBackend, PanelView, TrackingOutcome, TrackingSink, bind_filter_keys};
 use gitmedussa_core::panel::{
     AheadBehind, PanelRow, Tracking, TrackingMode, TrackingPolicy, UpstreamState,
 };
 use gitmedussa_core::{Error, GitRef, RefKind};
-use gpui::{px, Entity, TestAppContext};
+use gpui::{Entity, TestAppContext, px};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

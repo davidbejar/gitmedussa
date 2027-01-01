@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::panel::{
-    compute_tracking, list_remotes, start_tracking, AheadBehind, TrackingMode, TrackingPolicy,
-    TrackingSession, TrackingStop, UpstreamState,
+    AheadBehind, TrackingMode, TrackingPolicy, TrackingSession, TrackingStop, UpstreamState,
+    compute_tracking, list_remotes, start_tracking,
 };
 use gitmedussa_core::{Git, Repository};
 use support::*;
@@ -187,9 +187,11 @@ fn a_stopped_step_produces_no_result() {
     stop.stop();
     assert!(stop.is_stopped());
     for policy in [TrackingPolicy::All, TrackingPolicy::CheckedOutOnly] {
-        assert!(compute_tracking(&repo, Some("main"), policy, &stop)
-            .unwrap()
-            .is_none());
+        assert!(
+            compute_tracking(&repo, Some("main"), policy, &stop)
+                .unwrap()
+                .is_none()
+        );
     }
 }
 
@@ -258,8 +260,8 @@ fn a_repository_without_remotes_lists_none() {
 /// The whole chain on a real repository: the loader's refs, the configured remotes, the model.
 #[test]
 fn the_model_built_from_the_loaded_refs_and_the_real_remotes_splits_and_counts() {
-    use gitmedussa_core::panel::{PanelModel, Section};
     use gitmedussa_core::LoadOptions;
+    use gitmedussa_core::panel::{PanelModel, Section};
 
     let (_dir, repo) = fixture();
     let root = repo.work_tree().unwrap().to_path_buf();

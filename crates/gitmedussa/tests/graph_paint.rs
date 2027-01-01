@@ -7,9 +7,9 @@ mod visual;
 
 use crate::visual::VisualTestContext;
 use common::*;
-use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
-use gitmedussa_core::{check_window, CommitBatch, LoadEvent};
-use gpui::{rgb, Bounds, Entity, Hsla, Pixels, TestAppContext};
+use gitmedussa::{GraphView, MainView, Session, StartState, open_main_window_with_loader};
+use gitmedussa_core::{CommitBatch, LoadEvent, check_window};
+use gpui::{Bounds, Entity, Hsla, Pixels, TestAppContext, rgb};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -169,9 +169,11 @@ fn a_stash_rows_lane_line_starts_at_the_root_of_its_snake_below_the_middle(
     // An ordinary row's line still starts at the middle.
     let first = cell(cx, "graph-row-0-graph");
     let first_lines = lane_quads(&all, first);
-    assert!(first_lines
-        .iter()
-        .any(|q| near(q.y, f32::from(first.top()) + 17.)));
+    assert!(
+        first_lines
+            .iter()
+            .any(|q| near(q.y, f32::from(first.top()) + 17.))
+    );
 }
 
 #[gpui::test]

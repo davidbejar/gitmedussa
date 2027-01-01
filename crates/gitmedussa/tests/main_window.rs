@@ -6,7 +6,7 @@ mod visual;
 
 use crate::visual::VisualTestContext;
 use gitmedussa_core::PRODUCT_NAME;
-use gpui::{rgb, Hsla, TestAppContext};
+use gpui::{Hsla, TestAppContext, rgb};
 
 #[gpui::test]
 fn the_main_window_title_is_the_product_name(cx: &mut TestAppContext) {

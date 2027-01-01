@@ -4,12 +4,12 @@
 mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
-use gitmedussa::{bind_overlay_keys, keep_focus, Layer, Restore};
+use gitmedussa::{Layer, Restore, bind_overlay_keys, keep_focus};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, point, px, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, Modifiers, ParentElement, Render, ScrollHandle, StatefulInteractiveElement,
-    Styled, TestAppContext, Window,
+    AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Modifiers, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled,
+    TestAppContext, Window, div, point, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -201,9 +201,11 @@ fn a_layer_that_is_not_dimmed_paints_no_scrim(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let scrim = gpui::Hsla::from(gpui::rgba(0x080a0e9e));
     let quads = cx.update(|window, _| window.painted_quads());
-    assert!(quads
-        .iter()
-        .all(|quad| quad.background.as_solid() != Some(scrim)));
+    assert!(
+        quads
+            .iter()
+            .all(|quad| quad.background.as_solid() != Some(scrim))
+    );
     // It still blocks the mouse.
     cx.simulate_click(behind_centre(), Modifiers::none());
     assert_eq!(counts(&host, cx).0, 0);

@@ -798,7 +798,7 @@ mod tests {
     // ---- silence: a request that gets no answer -------------------------------------------
 
     use crate::git::silence::{Hub, Limits, RunOrigin, SilenceAnswer, SilenceEvent};
-    use crate::test_support::{install_fake_git, TempDir};
+    use crate::test_support::{TempDir, install_fake_git};
 
     type Watched = (
         TempDir,

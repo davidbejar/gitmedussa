@@ -15,7 +15,7 @@
 //! on purpose: a query the box would change makes the window redraw for ever.
 
 use super::repo::{fail, finish_ok, gateway, open_graph, poll_until, ready_report};
-use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_NO_FRAME};
+use super::{EXIT_NO_FRAME, Exit, RepoUse, Run, ScenarioDef, deadline};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 use std::cell::Cell;
@@ -185,7 +185,7 @@ pub(super) fn search_with(
 mod tests {
     use super::*;
     use crate::bench::test_support::*;
-    use crate::bench::{Run, EXIT_NO_FRAME};
+    use crate::bench::{EXIT_NO_FRAME, Run};
     use crate::visual::RunDrawn as _;
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
     use std::path::Path;

@@ -1,14 +1,14 @@
 //! The right panel's frame, and what it shows when no commit is selected: the staging form of the
 //! mockup, empty and dimmed. The commit details are in [`super::commit_details`].
 
-use super::panel_strip::{self, Edge, CONTROL_BOX};
+use super::panel_strip::{self, CONTROL_BOX, Edge};
 use super::panels::tooltip_with_key;
 use super::{count_chip, dimmed};
 use crate::main_window::TOGGLE_DETAILS_KEY;
 use crate::theme;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    SharedString, Styled, Window,
+    App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
+    SharedString, Styled, Window, div, px,
 };
 use std::sync::OnceLock;
 

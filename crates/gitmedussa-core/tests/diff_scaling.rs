@@ -205,8 +205,16 @@ fn scaling_series() {
         eprintln!("\n== {name}");
         eprintln!(
             "{:>9} {:>9} | {:>9} {:>9} {:>11} {:>9} {:>9} | {:>11} {:>9} {:>9} | growth(diff) growth(total) | myers diff ms",
-            "lines", "blocks", "split ms", "intern ms", "diff ms", "post ms", "hunks ms", "compute ms",
-            "layout ms", "peak MiB"
+            "lines",
+            "blocks",
+            "split ms",
+            "intern ms",
+            "diff ms",
+            "post ms",
+            "hunks ms",
+            "compute ms",
+            "layout ms",
+            "peak MiB"
         );
         let mut last: Option<(u32, Duration, Duration)> = None;
         for &n in &sizes {

@@ -5,7 +5,7 @@
 //! The pixels of the icons are not observable on the test platform (the standing exception for
 //! painting); the rows, their order, their text, their marks and where they sit are.
 
-use super::icons::{icon, Icon};
+use super::icons::{Icon, icon};
 use super::view::PanelView;
 use crate::graph::scrollbar_view::{self, scrollbar_named};
 use crate::shell::commit_details::tooltip::text_tip;
@@ -13,9 +13,9 @@ use crate::shell::section_count_chip;
 use crate::theme;
 use gitmedussa_core::panel::{AheadBehind, PanelRow, RowKind, Section};
 use gpui::{
-    div, prelude::*, px, rgba, uniform_list, AnyElement, ClickEvent, Context, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
-    SharedString, Styled, Window,
+    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px, rgba,
+    uniform_list,
 };
 use std::ops::Range;
 
@@ -361,11 +361,7 @@ fn label(row: &PanelRow, dim: bool) -> impl IntoElement {
 }
 
 fn plural(n: u32) -> &'static str {
-    if n == 1 {
-        "commit"
-    } else {
-        "commits"
-    }
+    if n == 1 { "commit" } else { "commits" }
 }
 
 /// The ahead and behind numbers of a branch: an arrow up and a number, an arrow down and a

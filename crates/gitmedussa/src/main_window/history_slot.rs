@@ -5,8 +5,8 @@
 use super::MainView;
 use crate::graph::{GraphEvent, GraphView};
 use crate::history::{
-    real_source, DiffWorker, HistoryEnv, HistoryEvent, HistoryView, PointSink, StartHistory,
-    ViewKind,
+    DiffWorker, HistoryEnv, HistoryEvent, HistoryView, PointSink, StartHistory, ViewKind,
+    real_source,
 };
 use crate::page::PageId;
 use gitmedussa_core::{ObjectId, RefKind};

@@ -9,8 +9,8 @@ use crate::shell::left_panel::icons::icon;
 use crate::theme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, px, ClickEvent, FontWeight, HighlightStyle, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, Window,
+    ClickEvent, FontWeight, HighlightStyle, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, StyledText, Window, div, px,
 };
 use std::ops::Range;
 

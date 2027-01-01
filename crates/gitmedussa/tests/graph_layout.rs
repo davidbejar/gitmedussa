@@ -9,9 +9,9 @@ mod visual;
 
 use crate::visual::VisualTestContext;
 use common::*;
-use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
+use gitmedussa::{GraphView, MainView, Session, StartState, open_main_window_with_loader};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{px, size, Bounds, Context, Entity, Pixels, TestAppContext};
+use gpui::{Bounds, Context, Entity, Pixels, TestAppContext, px, size};
 use std::path::PathBuf;
 use std::rc::Rc;
 

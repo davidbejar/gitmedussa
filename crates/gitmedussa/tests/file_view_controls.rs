@@ -8,10 +8,10 @@ mod visual;
 use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::HistoryChunk;
-use gitmedussa::{BlameStatus, ViewKind, SELECTION_SETTLE};
+use gitmedussa::{BlameStatus, SELECTION_SETTLE, ViewKind};
+use gitmedussa_core::FileLogStatus;
 use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::blame::BlameOptions;
-use gitmedussa_core::FileLogStatus;
 use gpui::{Focusable as _, TestAppContext};
 
 /// Clicks the label end of the control: the right edge of its one hit area, away from the box.

@@ -158,11 +158,11 @@ mod file;
 
 /// The steps of a file diff, shared with the working-tree diff (`crate::work_tree`).
 pub(crate) use file::{
-    compute, decide_from_lines, decide_from_sizes, diff_blobs, read_side, ComputeJob, Side,
+    ComputeJob, Side, compute, decide_from_lines, decide_from_sizes, diff_blobs, read_side,
 };
 pub use file::{
-    DiffOutcome, FileEvent, FileReply, FileRequest, TextDiff, UnchangedReason, MAX_FORCED_LINES,
-    MODE_SUBMODULE,
+    DiffOutcome, FileEvent, FileReply, FileRequest, MAX_FORCED_LINES, MODE_SUBMODULE, TextDiff,
+    UnchangedReason,
 };
 
 use std::collections::VecDeque;
@@ -172,11 +172,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::changes::{ChangedFilesRun, ChangesCancel};
-use crate::commit_object::{CommitObject, Signature, MAX_COMMIT_READ};
+use crate::commit_object::{CommitObject, MAX_COMMIT_READ, Signature};
 use crate::error::{Error, Result};
 use crate::file_list::FileListing;
 use crate::git::Repository;
-use crate::git::{CancelTicket, ObjectCancel, ObjectKind, ObjectReader, DRAIN_LIMIT};
+use crate::git::{CancelTicket, DRAIN_LIMIT, ObjectCancel, ObjectKind, ObjectReader};
 use crate::oid::ObjectId;
 
 /// Tells replies of different requests apart. It grows with every request; a reply whose

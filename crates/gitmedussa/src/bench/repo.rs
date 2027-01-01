@@ -13,8 +13,8 @@ use super::frames::FrameLog;
 use super::pattern::{Move, ScrollPattern};
 use super::report::Report;
 use super::{
-    deadline, epoch_ms_now, when_first_frame_presented, Exit, FirstFrame, RepoUse, Run,
-    ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME,
+    EXIT_LOAD_FAILED, EXIT_NO_FRAME, Exit, FirstFrame, RepoUse, Run, ScenarioDef, deadline,
+    epoch_ms_now, when_first_frame_presented,
 };
 use crate::{GraphView, LoadStatus, MainView, StartState};
 use gpui::{App, AsyncApp, Entity, Subscription, Window, WindowHandle};
@@ -577,7 +577,7 @@ mod tests {
     use crate::bench::test_support::*;
     use crate::bench::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
     use crate::visual::RunDrawn as _;
-    use crate::{open_main_window_with_loader, Session, StartState};
+    use crate::{Session, StartState, open_main_window_with_loader};
     use gitmedussa_core::{Error, LoadEvent};
     use gpui::TestAppContext;
     use std::path::PathBuf;

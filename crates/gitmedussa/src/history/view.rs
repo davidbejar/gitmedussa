@@ -28,31 +28,31 @@
 use super::chunk::Row;
 use super::diff_pane::DiffPane;
 use super::layout;
-use super::list::{self, TextCache, ROW_H};
+use super::list::{self, ROW_H, TextCache};
 use super::model::{Extra, Item, Model, Selected, Status};
 use super::points::{HistoryPoint, PointSink};
 use super::source::{HistorySource, Message, Sender};
 use super::strip::{self, Strip};
 use super::text::lossy;
 use crate::diff::{
-    segment, segmented, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffView, SharedChoices,
+    DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffView, SharedChoices, segment, segmented,
 };
-use crate::graph::scrollbar_view::{scrollbar, ScrollbarState};
 use crate::graph::DetailsPort;
+use crate::graph::scrollbar_view::{ScrollbarState, scrollbar};
 use crate::shell::divider::{Divider, Side, Sizes};
-use crate::shell::left_panel::icons::{icon, Icon};
-use crate::shell::messages::{error_text, ErrorText};
+use crate::shell::left_panel::icons::{Icon, icon};
+use crate::shell::messages::{ErrorText, error_text};
 use crate::theme;
-use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gitmedussa_core::{
     DetailsEvent, Error, FileEvent, FileLogRequest, FileLogStatus, FileRequest,
     LaterCommitsRequest, ObjectId,
 };
 use gpui::{
-    actions, div, point, prelude::*, px, uniform_list, AnyElement, AnyView, App, ClickEvent,
-    Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyBinding, Render,
-    ScrollStrategy, SharedString, Subscription, Task, UniformListScrollHandle, Window,
+    AnyElement, AnyView, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, KeyBinding, Render, ScrollStrategy, SharedString, Subscription, Task,
+    UniformListScrollHandle, Window, actions, div, point, prelude::*, px, uniform_list,
 };
 use std::cell::Cell;
 use std::ops::Range;

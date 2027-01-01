@@ -419,7 +419,7 @@ fn check_dir(path: &Path) -> Result<(), CannotWatch> {
     let meta = match std::fs::metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(CannotWatch::Missing(path.to_path_buf()))
+            return Err(CannotWatch::Missing(path.to_path_buf()));
         }
         Err(_) => return Err(CannotWatch::Unreadable(path.to_path_buf())),
     };

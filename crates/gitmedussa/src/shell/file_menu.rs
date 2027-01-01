@@ -22,7 +22,7 @@ use crate::overlay::menu::MenuItem;
 use crate::shell::uncommitted::List;
 use crate::theme;
 use gitmedussa_core::{ChangeStatus, ObjectId};
-use gpui::{div, Div, InteractiveElement, Pixels, Point, Styled};
+use gpui::{Div, InteractiveElement, Pixels, Point, Styled, div};
 
 /// The mark laid over the row a menu is about, drawn the way the mockup draws it (`fileRow`):
 /// the accent as a light fill with a 1 px ring. It covers the row it is a child of, which must

@@ -12,20 +12,20 @@ pub(crate) mod icons;
 mod link;
 mod view;
 
-pub use super::text_input::{bind_filter_keys, TextInput as FilterInput};
+pub use super::text_input::{TextInput as FilterInput, bind_filter_keys};
 pub use backend::{PanelBackend, RealBackend, TrackingSink};
 pub(crate) use link::{connect_panel, jump_to_commit};
 pub(crate) use view::SharedFolds;
 pub use view::{PanelEvent, PanelView, TrackingOutcome};
 
-use super::panel_strip::{self, Edge, CONTROL_BOX};
+use super::panel_strip::{self, CONTROL_BOX, Edge};
 use super::panels::tooltip_with_key;
 use super::{dimmed, section_count_chip};
 use crate::main_window::TOGGLE_BRANCHES_KEY;
 use crate::theme;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    SharedString, Styled, Window,
+    App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
+    SharedString, Styled, Window, div, px,
 };
 use std::sync::OnceLock;
 

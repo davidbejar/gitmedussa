@@ -89,7 +89,7 @@ fn footprint_text() -> String {
 /// after it shows what is still allocated rather than what the allocator kept.
 #[cfg(target_os = "macos")]
 fn relieve_allocator() {
-    extern "C" {
+    unsafe extern "C" {
         fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
     }
     // SAFETY: a null zone means all zones; a goal of 0 means as much as possible.

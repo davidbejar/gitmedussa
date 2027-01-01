@@ -55,7 +55,9 @@ fn inherited_git_variables_and_program_names_do_not_reach_git() {
         ("SSH_ASKPASS", "leaked-askpass".to_string()),
     ];
     for (key, value) in &inherited {
-        std::env::set_var(key, value);
+        // SAFETY: the only test of this executable, and no thread of the engine has started yet: no
+        // other thread reads or writes the environment now.
+        unsafe { std::env::set_var(key, value) };
     }
 
     // Real Git reads the opened repository, not the one the variables name.
@@ -69,9 +71,11 @@ fn inherited_git_variables_and_program_names_do_not_reach_git() {
         0,
         "the other repository's files are not read"
     );
-    assert!(gitmedussa_core::panel::list_remotes(&repo)
-        .unwrap()
-        .is_empty());
+    assert!(
+        gitmedussa_core::panel::list_remotes(&repo)
+            .unwrap()
+            .is_empty()
+    );
 
     // What a run gets: the `--version` check and the open, recorded by the fake.
     let fake_git = Git::at(&fake).unwrap();
@@ -90,6 +94,8 @@ fn inherited_git_variables_and_program_names_do_not_reach_git() {
     assert!(record.lines().any(|l| l == "LC_ALL=C"), "{record}");
 
     for (key, _) in &inherited {
-        std::env::remove_var(key);
+        // SAFETY: as above, except that the engine's threads may exist by now: they read the
+        // environment only through the standard library, whose lock covers this call too.
+        unsafe { std::env::remove_var(key) };
     }
 }

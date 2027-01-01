@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gpui::{
-    point, px, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Path, PathBuilder, Pixels, Point, Rgba, Style, Window,
+    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    Path, PathBuilder, Pixels, Point, Rgba, Style, Window, point, px,
 };
 
 /// One step of an icon path, in the 24 by 24 grid.
@@ -30,7 +30,7 @@ pub(crate) enum Op {
     Circle(f32, f32, f32),
 }
 
-pub(crate) use Op::{Circle, C, L, M, Q, Z};
+pub(crate) use Op::{C, Circle, L, M, Q, Z};
 
 const CHEVRON_DOWN: &[Op] = &[M(6., 9.), L(12., 15.), L(18., 9.)];
 const CHEVRON_RIGHT: &[Op] = &[M(9., 6.), L(15., 12.), L(9., 18.)];
@@ -998,7 +998,7 @@ mod tests {
     /// Where the element after an icon starts, in a row `row_w` wide: the icon's width, if it is
     /// as wide as asked, does not shrink and does not grow.
     fn left_of_what_follows(cx: &mut gpui::TestAppContext, row_w: f32, size: f32) -> f32 {
-        use gpui::{div, InteractiveElement, ParentElement, Styled};
+        use gpui::{InteractiveElement, ParentElement, Styled, div};
         let cx = &mut cx.add_empty_window();
         cx.draw(
             point(px(0.), px(0.)),

@@ -8,8 +8,8 @@ mod visual;
 use crate::visual::VisualTestContext;
 use gitmedussa::{StartWorkTree, StashPanel, WorkTreePort};
 use gitmedussa_core::{
-    changed_files_from_output, ChangedFiles, CommitBatch, LoadEvent, Result, Stash, StashFiles,
-    UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    ChangedFiles, CommitBatch, LoadEvent, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus, changed_files_from_output,
 };
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext};
 use history_common::*;

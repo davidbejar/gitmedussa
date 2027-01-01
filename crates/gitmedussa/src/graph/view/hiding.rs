@@ -26,7 +26,7 @@
 //!   refs say which rows are shown.
 
 use super::picked::RowSet;
-use super::{row_text, unix_now, GraphView, RefreshEvent, Selection, SelectionChanged};
+use super::{GraphView, RefreshEvent, Selection, SelectionChanged, row_text, unix_now};
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::hover_zone::row_under;
 use gitmedussa_core::{CommitRows, GitRef, HiddenRefs, ObjectId, RowIndex, ShownRows};

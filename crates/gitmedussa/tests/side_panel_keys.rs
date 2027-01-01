@@ -9,11 +9,11 @@ mod tabs_common;
 mod visual;
 
 use gitmedussa::{
-    OpenFinder, StartState, ToggleBranchesPanel, ToggleDetailsPanel, TOGGLE_BRANCHES_KEY,
-    TOGGLE_DETAILS_KEY,
+    OpenFinder, StartState, TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY, ToggleBranchesPanel,
+    ToggleDetailsPanel,
 };
 use gpui::{Focusable, Keystroke, TestAppContext};
-use tabs_common::{folder, open_start, Rig};
+use tabs_common::{Rig, folder, open_start};
 
 fn left_open(rig: &mut Rig<'_>) -> bool {
     rig.main.read_with(rig.cx, |m, cx| m.left_panel_open(cx))

@@ -9,10 +9,10 @@
 //! and the watchdog belong to the process. Unix only: the stand-in is a shell script.
 #![cfg(unix)]
 
-use gitmedussa_core::{start_load, LoadEvent, LoadOptions, RunOrigin, SilenceAnswer, SilenceEvent};
+use gitmedussa_core::{LoadEvent, LoadOptions, RunOrigin, SilenceAnswer, SilenceEvent, start_load};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 /// The user's period of this process (the product's is 30 s).
@@ -143,7 +143,9 @@ fn a_silent_listing_is_stopped_and_the_load_goes_on_without_stash_rows() {
     let path = std::env::var_os("PATH").unwrap();
     let mut dirs = vec![fake.clone()];
     dirs.extend(std::env::split_paths(&path));
-    std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
+    // SAFETY: the only test of this binary, and no thread of the engine has started yet: no other
+    // thread reads or writes the environment now.
+    unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
     // Each question is answered "Stop" from another thread, as the user would.
     let heard: Arc<Mutex<Heard>> = Arc::default();
     let record = Arc::clone(&heard);

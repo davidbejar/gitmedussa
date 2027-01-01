@@ -31,7 +31,7 @@ use std::ops::Range;
 
 use gix_imara_diff::{Algorithm, Diff, InternedInput};
 
-use super::tokens::{is_space, LineKey, Tokens};
+use super::tokens::{LineKey, Tokens, is_space};
 
 /// The longest line, in bytes, that [`word_diff`] looks at, on either side: a longer line gets
 /// no word marks. Minified code and generated data are one line of megabytes; no one can read
@@ -506,9 +506,11 @@ mod tests {
     fn an_indentation_change_is_a_mark_unless_ignoring_whitespace() {
         let (r, a) = marks("  call()", "    call()", false);
         assert_eq!((r, a), (vec!["  "], vec!["    "]));
-        assert!(!word_diff(b"  call()", b"    call()", true)
-            .unwrap()
-            .has_changes());
+        assert!(
+            !word_diff(b"  call()", b"    call()", true)
+                .unwrap()
+                .has_changes()
+        );
     }
 
     #[test]

@@ -11,14 +11,14 @@ pub mod model;
 mod view;
 
 use crate::shell::commit_details::FileLayout;
-use crate::shell::file_list::{next_file_row, FileList, FileListUsed};
+use crate::shell::file_list::{FileList, FileListUsed, next_file_row};
 use crate::shell::file_menu::FileMenuRequested;
 use crate::shell::uncommitted::WorkTreePort;
 use gitmedussa_core::{FileRequest, ObjectId, Stash};
 use gpui::{
     Context, EventEmitter, FocusHandle, ScrollStrategy, SharedString, Task, UniformListScrollHandle,
 };
-use model::{build_rows, header, Header, Listing, Row};
+use model::{Header, Listing, Row, build_rows, header};
 use std::sync::Arc;
 
 /// The user chose a file of the list: its diff should open.
@@ -363,7 +363,7 @@ impl StashPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::{changed_files_from_output, StashFiles};
+    use gitmedussa_core::{StashFiles, changed_files_from_output};
     use gpui::{AppContext as _, TestAppContext};
 
     fn id(n: u8) -> ObjectId {

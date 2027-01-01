@@ -2,10 +2,10 @@
 //! renamed, copied and deleted, and for each row the two blobs the diff is asked for. The
 //! expected blobs are what `git rev-parse <commit>:<path>` says.
 
+use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use futures::executor::block_on;
-use futures::StreamExt;
-use gitmedussa::{real_source, HistoryChunk, HistoryMessage, HistorySides, SidesJob};
+use gitmedussa::{HistoryChunk, HistoryMessage, HistorySides, SidesJob, real_source};
 use gitmedussa_core::{FileLogRequest, FileLogStatus, ObjectId};
 use std::path::{Path, PathBuf};
 

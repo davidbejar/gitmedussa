@@ -13,10 +13,10 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, About, MainView, Session, StartLoad, StartState, REPOSITORY_URL,
+    About, MainView, REPOSITORY_URL, Session, StartLoad, StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{point, px, Entity, Focusable, Modifiers, TestAppContext};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext, point, px};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

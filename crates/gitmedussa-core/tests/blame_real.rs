@@ -11,9 +11,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use gitmedussa_core::{
-    blame_file_at, blame_file_on_disk, path_at, Attribution, BlameBatch, BlameFile, BlameModel,
-    BlameOptions, BlameRun, BlameSource, Error, FileText, Git, ObjectId, ObjectReader, PathAt,
-    Repository,
+    Attribution, BlameBatch, BlameFile, BlameModel, BlameOptions, BlameRun, BlameSource, Error,
+    FileText, Git, ObjectId, ObjectReader, PathAt, Repository, blame_file_at, blame_file_on_disk,
+    path_at,
 };
 use gitmedussa_testrepo::BlameRepo;
 use load_support::install_fake;
@@ -890,13 +890,15 @@ fn a_work_tree_blame_does_not_start_for_a_path_the_disk_check_refuses() {
         );
     }
     // A blame of a commit has no disk to check.
-    assert!(BlameRun::start(
-        &repo,
-        BlameSource::Commit(id(&"ab".repeat(20))),
-        b"a.big",
-        NONE
-    )
-    .is_ok());
+    assert!(
+        BlameRun::start(
+            &repo,
+            BlameSource::Commit(id(&"ab".repeat(20))),
+            b"a.big",
+            NONE
+        )
+        .is_ok()
+    );
 }
 
 #[test]

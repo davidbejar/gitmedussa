@@ -4,8 +4,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use super::cache::PairCache;
 use super::BATCH_PROCESSES as PROCESSES;
+use super::cache::PairCache;
 
 /// What the ahead and behind steps of one open repository share. Make one when the repository is
 /// opened and drop it when it is closed: the counts it keeps go with it. Cheap to clone.

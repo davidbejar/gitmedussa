@@ -13,8 +13,8 @@ use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{DiffBody, FileLayout, StartWorkTree, StashPanel, UncommittedList, WorkTreePort};
 use gitmedussa_core::{
-    changed_files_from_output, ChangedFiles, CommitBatch, DetailsReply, Error, LoadEvent, ObjectId,
-    Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    ChangedFiles, CommitBatch, DetailsReply, Error, LoadEvent, ObjectId, Result, Stash, StashFiles,
+    UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus, changed_files_from_output,
 };
 use gpui::{Entity, TestAppContext};
 use std::rc::Rc;
@@ -133,13 +133,15 @@ fn a_click_on_a_stash_row_shows_its_message_date_and_branch_in_place_of_the_comm
     assert!(header.1.contains("Nov 14, 2023"), "{}", header.1);
     assert_eq!(header.2, "main");
     // The commit details worker was not asked about the stash commit.
-    assert!(stage
-        .rig
-        .log()
-        .commits
-        .borrow()
-        .iter()
-        .all(|(_, request)| request.is_none()));
+    assert!(
+        stage
+            .rig
+            .log()
+            .commits
+            .borrow()
+            .iter()
+            .all(|(_, request)| request.is_none())
+    );
 }
 
 #[gpui::test]
@@ -206,7 +208,7 @@ fn a_list_of_many_files_is_cut_at_a_thousand_with_a_row_for_the_rest(cx: &mut Te
 /// files and 8 saved ones, read with a cap of 5 per list: 10 are kept, 20 are held.
 #[gpui::test]
 fn the_total_and_the_rest_of_a_capped_core_read_reach_the_panel(cx: &mut TestAppContext) {
-    use gitmedussa_core::{list_stashes, stash_files_capped, Git};
+    use gitmedussa_core::{Git, list_stashes, stash_files_capped};
     let repo = uncommitted_common::Repo::new("stash-capped");
     for n in 0..12 {
         repo.write(&format!("f{n:02}.txt"), "one\n");
@@ -290,13 +292,15 @@ fn selecting_a_commit_brings_the_commit_details_back_and_closes_the_stash_diff(
         !stage.rig.has_diff(cx),
         "the diff of a stash file does not wait for a commit"
     );
-    assert!(stage
-        .rig
-        .log()
-        .commits
-        .borrow()
-        .iter()
-        .any(|(_, r)| r.is_some()));
+    assert!(
+        stage
+            .rig
+            .log()
+            .commits
+            .borrow()
+            .iter()
+            .any(|(_, r)| r.is_some())
+    );
     assert_eq!(
         stage
             .panel(cx)
@@ -395,8 +399,8 @@ fn unused(_: UncommittedList, _: ObjectId) {}
 #[gpui::test]
 fn real_repository(cx: &mut TestAppContext) {
     use gitmedussa_core::{
-        list_stashes, stash_file_diff, CommitBatchBuilder, CommitGraph, CommitView, FileReply, Git,
-        ObjectReader,
+        CommitBatchBuilder, CommitGraph, CommitView, FileReply, Git, ObjectReader, list_stashes,
+        stash_file_diff,
     };
     let repo = uncommitted_common::Repo::new("stash-real");
     repo.write("a.txt", "one\ntwo\n");

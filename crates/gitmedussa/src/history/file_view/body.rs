@@ -10,25 +10,25 @@
 //! [`FileView::painted`] when recording is on. The look (colours, sizes, the band) is the part
 //! that is not tested; it follows docs/design/mockup/History.dc.html.
 
-use super::gutter::{self, EntryShape, BLAME_GUTTER};
+use super::gutter::{self, BLAME_GUTTER, EntryShape};
 use super::pin::{self, Pin};
 use super::view::{
-    BlameStatus, Content, FileView, LineDown, LineUp, PageDown, PageUp, PaintedGutter, PaintedLine,
-    PaintedPin, ScrollEnd, ScrollHome, KEY_CONTEXT,
+    BlameStatus, Content, FileView, KEY_CONTEXT, LineDown, LineUp, PageDown, PageUp, PaintedGutter,
+    PaintedLine, PaintedPin, ScrollEnd, ScrollHome,
 };
-use super::words::{self, gutter_text, NOT_COMMITTED};
+use super::words::{self, NOT_COMMITTED, gutter_text};
 use crate::diff::{
-    action_button, checkbox, display_line, group_digits, panel, quiet, scrollbar, title,
-    truncation_marker, Axis, LINE_H,
+    Axis, LINE_H, action_button, checkbox, display_line, group_digits, panel, quiet, scrollbar,
+    title, truncation_marker,
 };
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::divider::{Divider, Side, Sizes};
 use crate::theme;
-use gitmedussa_core::blame::{Attribution, BlameModel};
 use gitmedussa_core::ObjectId;
+use gitmedussa_core::blame::{Attribution, BlameModel};
 use gpui::{
-    canvas, div, prelude::*, px, rgb, AnyElement, App, ClickEvent, Context, Entity, FontWeight,
-    MouseMoveEvent, Rgba, ScrollEvent, SharedString, Window,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, MouseMoveEvent, Rgba, ScrollEvent,
+    SharedString, Window, canvas, div, prelude::*, px, rgb,
 };
 use std::rc::Rc;
 

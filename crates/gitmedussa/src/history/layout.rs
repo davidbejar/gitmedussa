@@ -6,7 +6,7 @@
 //! to the screen every frame ([`super::HistoryView::expect_width`]); `0` means no frame has told
 //! it yet (a screen drawn outside a window of ours), and nothing is cut then.
 
-use crate::shell::divider::{model, Limits, Pane, Spec};
+use crate::shell::divider::{Limits, Pane, Spec, model};
 use gitmedussa_core::settings::LayoutKey;
 
 /// The list's divider: default 304 (the width the list always had), between 220 and 560. Working

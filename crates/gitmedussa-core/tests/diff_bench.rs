@@ -11,7 +11,7 @@
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::diff::{
-    md5_of_reader, Context, DiffOptions, FileDiff, SizeLimit, HISTOGRAM_MAX_LINES,
+    Context, DiffOptions, FileDiff, HISTOGRAM_MAX_LINES, SizeLimit, md5_of_reader,
 };
 
 struct Rng(u64);
@@ -247,7 +247,7 @@ fn measure() {
 #[test]
 #[ignore = "benchmark: run in release mode on a quiet machine"]
 fn measure_words() {
-    use gitmedussa_core::diff::{word_diff, AlignedSplitLayout, InlineLayout, LinePair};
+    use gitmedussa_core::diff::{AlignedSplitLayout, InlineLayout, LinePair, word_diff};
 
     let typical: [(&[u8], &[u8]); 4] = [
         (

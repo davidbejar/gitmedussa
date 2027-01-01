@@ -5,8 +5,8 @@ use super::text_input::TextInput;
 use super::{dimmed, rule};
 use crate::theme;
 use gpui::{
-    div, px, App, ClickEvent, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window,
+    App, ClickEvent, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// What the toolbar draws of the commit search.

@@ -24,18 +24,18 @@
 //! sends one [`ColumnsSettled`], which the window saves on.
 
 use super::{ColumnsSettled, GraphView};
-use crate::graph::columns::{auto_graph_width, drag, reset, Budget, Divider, Mode};
+use crate::graph::columns::{Budget, Divider, Mode, auto_graph_width, drag, reset};
 use crate::graph::geometry::ROW_H;
 // The look and the width of a strip are the shared divider's (`shell/divider/handle.rs`): one source
 // for the line under the pointer, its two colours and the strip it sits in.
 use crate::shell::divider::{
-    held_line, hover_line, rest_line, HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W,
-    REST_WIDTH as REST_W,
+    HANDLE_WIDTH as HANDLE_W, LINE_WIDTH as LINE_W, REST_WIDTH as REST_W, held_line, hover_line,
+    rest_line,
 };
 use gpui::{
-    canvas, div, fill, point, prelude::*, px, size, Bounds, Context, DispatchPhase, EmptyView,
-    Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    UniformListScrollHandle, WeakEntity, Window,
+    Bounds, Context, DispatchPhase, EmptyView, Hitbox, HitboxBehavior, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, UniformListScrollHandle, WeakEntity, Window, canvas, div,
+    fill, point, prelude::*, px, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;

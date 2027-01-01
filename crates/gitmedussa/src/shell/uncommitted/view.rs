@@ -1,18 +1,18 @@
 //! Drawing the uncommitted-changes panel. `render` only builds elements from the capped state the
 //! panel holds; each list is a `uniform_list`, so only the rows in view are made.
 
-use super::model::{directory_of, FolderState, List, Mark, Row, Snapshot, TrackedEntry};
+use super::model::{FolderState, List, Mark, Row, Snapshot, TrackedEntry, directory_of};
 use super::{UncommittedPanel, UncommittedPressed};
 use crate::graph::operation_notice;
-use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::commit_details::FileLayout;
+use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::file_list;
 use crate::theme;
 use gitmedussa_core::split_path;
 use gpui::{
-    div, prelude::FluentBuilder, px, uniform_list, AnyElement, Context, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px, uniform_list,
 };
 use std::borrow::Cow;
 use std::ops::Range;

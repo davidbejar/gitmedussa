@@ -10,10 +10,10 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, Session, StartState, UncommittedPlace,
+    GraphView, MainView, Session, StartState, UncommittedPlace, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, LoadEvent};
-use gpui::{point, px, size, Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext};
+use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, point, px, size};
 use std::path::PathBuf;
 use std::rc::Rc;
 

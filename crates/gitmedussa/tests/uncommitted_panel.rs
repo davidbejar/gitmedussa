@@ -15,15 +15,15 @@ use gitmedussa::{
 };
 use gitmedussa_core::RunOrigin;
 use gitmedussa_core::{
-    read_status, Conflict, Error, Git, Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
-    WorkTreeSide, WorkTreeStatus,
+    Conflict, Error, Git, Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide,
+    WorkTreeStatus, read_status,
 };
 use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use uncommitted_common::*;
 
 /// The real port, counting what is asked of it, and able to fail on demand.

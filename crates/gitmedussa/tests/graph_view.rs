@@ -8,7 +8,7 @@ mod visual;
 use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, Session, StartLoad, StartState,
+    GraphView, MainView, Session, StartLoad, StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{Bounds, Entity, Pixels, TestAppContext};

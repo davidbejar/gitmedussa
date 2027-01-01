@@ -9,8 +9,7 @@ use gitmedussa_core::{
 use gpui::SharedString;
 
 /// What the file list says when Git did not answer and the run was stopped.
-pub const FILES_STOPPED: &str =
-    "Git did not answer, so the changed files were not read. Select the commit again to try once more.";
+pub const FILES_STOPPED: &str = "Git did not answer, so the changed files were not read. Select the commit again to try once more.";
 
 /// A part of the answer that comes from the worker.
 #[derive(Clone, Debug, PartialEq)]
@@ -229,7 +228,7 @@ fn is_cancel(error: &Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::{changed_files_from_output, ObjectId};
+    use gitmedussa_core::{ObjectId, changed_files_from_output};
 
     fn summary() -> CommitSummary {
         CommitSummary {
@@ -515,9 +514,11 @@ mod tests {
 
     #[test]
     fn the_committer_has_a_row_only_when_it_differs_from_the_author() {
-        assert!(with_committer("Ada", 1_700_000_000)
-            .distinct_committer()
-            .is_none());
+        assert!(
+            with_committer("Ada", 1_700_000_000)
+                .distinct_committer()
+                .is_none()
+        );
         assert_eq!(
             with_committer("Grace", 1_700_000_000)
                 .distinct_committer()

@@ -29,8 +29,8 @@ use crate::graph::GraphView;
 use crate::shell::text_input::{TextInput as FilterInput, TextInputEvent};
 use futures::StreamExt as _;
 use gitmedussa_core::panel::{
-    filter_model, flatten_into, FilterResult, FoldKey, FoldState, NodeKind, PanelCounts,
-    PanelEntry, PanelModel, PanelRow, RowKind, Tracking, TrackingPolicy,
+    FilterResult, FoldKey, FoldState, NodeKind, PanelCounts, PanelEntry, PanelModel, PanelRow,
+    RowKind, Tracking, TrackingPolicy, filter_model, flatten_into,
 };
 use gitmedussa_core::{GitRef, ObjectId, RefKind, Result, RunOrigin};
 use gpui::{

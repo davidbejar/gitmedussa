@@ -1,6 +1,6 @@
 //! Scenario `startup`: time from the first statement of `main` to the first presented frame.
 
-use super::{when_first_frame_presented, RepoUse, Run, ScenarioDef};
+use super::{RepoUse, Run, ScenarioDef, when_first_frame_presented};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 
@@ -22,7 +22,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::{field, open_now, temp_path};
     use crate::visual::RunDrawn as _;
-    use crate::{open_main_window, StartState};
+    use crate::{StartState, open_main_window};
     use gpui::TestAppContext;
     use std::time::Instant;
 

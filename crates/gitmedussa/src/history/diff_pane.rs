@@ -16,8 +16,8 @@ use super::text::lossy;
 use crate::diff::{
     ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffView,
 };
-use crate::graph::file_diff;
 use crate::graph::DetailsPort;
+use crate::graph::file_diff;
 use gitmedussa_core::{Error, FileEvent, FileLogStatus, FileRequest, Generation};
 use gpui::{App, Entity, SharedString};
 

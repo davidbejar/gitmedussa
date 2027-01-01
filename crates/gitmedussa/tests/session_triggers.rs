@@ -8,14 +8,14 @@ mod tabs_common;
 #[path = "common/visual.rs"]
 mod visual;
 
-use gitmedussa::{DiffMode, DiffView, FileLayout, Remembered, StartState, SAVE_PAUSE};
+use gitmedussa::{DiffMode, DiffView, FileLayout, Remembered, SAVE_PAUSE, StartState};
 use gitmedussa_core::settings::{DiffModeSetting, FileLayoutSetting, Settings};
-use gpui::{point, px, AppContext as _, Modifiers, MouseButton, TestAppContext};
+use gpui::{AppContext as _, Modifiers, MouseButton, TestAppContext, point, px};
 use session_common::*;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
-use tabs_common::{open_start, Rig};
+use tabs_common::{Rig, open_start};
 
 fn attach(rig: &mut Rig<'_>, dir: &TempDir) -> Arc<AtomicUsize> {
     let (writer, count) = counting_writer();

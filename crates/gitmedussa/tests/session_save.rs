@@ -7,18 +7,18 @@ mod tabs_common;
 #[path = "common/visual.rs"]
 mod visual;
 
-use gitmedussa::{DiffMode, FileLayout, Remembered, StartState, SAVE_PAUSE};
+use gitmedussa::{DiffMode, FileLayout, Remembered, SAVE_PAUSE, StartState};
 use gitmedussa_core::panel::{FoldKey, Section};
 use gitmedussa_core::settings::{
-    lexical_id, DiffModeSetting, FileLayoutSetting, SaveOutcome, Settings, SettingsStore,
+    DiffModeSetting, FileLayoutSetting, SaveOutcome, Settings, SettingsStore, lexical_id,
 };
 use gpui::TestAppContext;
 use session_common::*;
 use std::path::Path;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
-use tabs_common::{open_start, Rig};
+use tabs_common::{Rig, open_start};
 
 fn start_from(store: &SettingsStore) -> StartState {
     StartState::Restored(Box::new(Remembered::new(store.settings(), None)))

@@ -9,9 +9,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::cache::{Pair, PairCache};
-use super::{UpstreamState, COMMAND, HEADS};
+use super::{COMMAND, HEADS, UpstreamState};
 use crate::error::{Error, Result};
-use crate::git::{RefName, BATCH_BYTES};
+use crate::git::{BATCH_BYTES, RefName};
 use crate::oid::ObjectId;
 
 const REMOTES: &str = "refs/remotes/";

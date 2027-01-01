@@ -15,9 +15,9 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use gitmedussa_core::{
-    list_stashes, read_status, stash_file_diff, stash_files, untracked_files, work_tree_diff,
     DiffOutcome, FileRequest, Git, ObjectId, ObjectReader, Repository, WorkTreeDiff,
-    WorkTreeFileRequest, WorkTreeSide,
+    WorkTreeFileRequest, WorkTreeSide, list_stashes, read_status, stash_file_diff, stash_files,
+    untracked_files, work_tree_diff,
 };
 use support::*;
 

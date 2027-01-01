@@ -7,7 +7,7 @@ mod common;
 #[path = "common/visual.rs"]
 mod visual;
 
-use gitmedussa::{open_main_window_with_options, MainView, Session, StartState};
+use gitmedussa::{MainView, Session, StartState, open_main_window_with_options};
 use gpui::{TestAppContext, WindowHandle};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

@@ -9,12 +9,12 @@
 //! depends only on the scale factor and the side, so one of each is built per scale and shared by
 //! every stash row.
 
-use super::geometry::{device, Rect, LINE_W};
-use super::stash_head::{build_shape, line, paint_stash, StashShape, P};
+use super::geometry::{LINE_W, Rect, device};
+use super::stash_head::{P, StashShape, build_shape, line, paint_stash};
 use gitmedussa_core::Edge;
 use gpui::{
-    canvas, div, point, px, Bounds, Div, InteractiveElement, LineCap, ParentElement, Pixels, Rgba,
-    Styled, Window,
+    Bounds, Div, InteractiveElement, LineCap, ParentElement, Pixels, Rgba, Styled, Window, canvas,
+    div, point, px,
 };
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -364,7 +364,7 @@ fn paint_tiny(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::geometry::{device, lane_center, vertical_line, LINE_W, ROW_H};
+    use crate::graph::geometry::{LINE_W, ROW_H, device, lane_center, vertical_line};
     use gitmedussa_core::EdgeKind;
 
     const SCALES: [f32; 4] = [1., 1.25, 1.5, 2.];

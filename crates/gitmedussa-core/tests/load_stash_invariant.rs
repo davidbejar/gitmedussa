@@ -679,11 +679,7 @@ fn the_reftable_twins_keep_the_invariant_and_show_what_the_files_format_shows() 
 /// What kind of run a reftable load made: the runs of a load, the format and the stash list.
 fn reftable_kind(run: &[String]) -> &'static str {
     let has = |word: &str| run.iter().any(|a| a == word);
-    if has("-g") {
-        "listing"
-    } else {
-        kind(run)
-    }
+    if has("-g") { "listing" } else { kind(run) }
 }
 
 /// Rules 4 and 5 for the reftable format: the runs are those of a load, one format run and one

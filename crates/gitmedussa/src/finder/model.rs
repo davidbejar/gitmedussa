@@ -3,7 +3,7 @@
 //! arithmetic, so every rule of the list is a plain test.
 
 use super::source::Entry;
-use gitmedussa_core::fuzzy::{byte_ranges, Candidate, FuzzyMatcher};
+use gitmedussa_core::fuzzy::{Candidate, FuzzyMatcher, byte_ranges};
 use std::ops::Range;
 
 /// The height of a group's title line, from the mockup.

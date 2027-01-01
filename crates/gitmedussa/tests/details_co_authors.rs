@@ -11,7 +11,7 @@ use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa_core::{CoAuthors, PeekAnswer};
 use gpui::Modifiers;
-use peek_common::{co_authors, peek, Peek};
+use peek_common::{Peek, co_authors, peek};
 use std::time::Duration;
 
 fn open_peek(cx: &mut gpui::TestAppContext) -> (Rig, Peek, &mut VisualTestContext) {

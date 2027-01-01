@@ -9,8 +9,8 @@ mod visual;
 use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
-use gitmedussa::{open_main_window_with_options, real_loader, MainView, StartState};
-use gpui::{point, px, Modifiers, TestAppContext};
+use gitmedussa::{MainView, StartState, open_main_window_with_options, real_loader};
+use gpui::{Modifiers, TestAppContext, point, px};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

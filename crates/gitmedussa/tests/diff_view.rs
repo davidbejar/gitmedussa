@@ -11,10 +11,10 @@ mod visual;
 
 use diff_common::*;
 use gitmedussa::{
-    DiffChoices, DiffEvent, DiffMode, Layout, PaintedKind, PaintedRow, HEADER_H, HUNK_GAP, LINE_H,
-    MAX_LINE_BYTES,
+    DiffChoices, DiffEvent, DiffMode, HEADER_H, HUNK_GAP, LINE_H, Layout, MAX_LINE_BYTES,
+    PaintedKind, PaintedRow,
 };
-use gpui::{point, px, rgb, Hsla, ScrollEvent, TestAppContext};
+use gpui::{Hsla, ScrollEvent, TestAppContext, point, px, rgb};
 
 fn one_change() -> (String, String) {
     let old = numbered(10);
@@ -41,7 +41,9 @@ fn the_unified_layout_shows_the_hunk_header_context_removed_and_added_rows(
     assert_eq!(painted.layout, Some(Layout::Unified));
     assert_eq!(
         kinds(&painted.rows),
-        [Header, Context, Context, Context, Removed, Added, Context, Context, Context]
+        [
+            Header, Context, Context, Context, Removed, Added, Context, Context, Context
+        ]
     );
     let removed = &painted.rows[4];
     assert_eq!((removed.old, removed.new), (Some(5), None));
@@ -66,7 +68,9 @@ fn the_split_layout_puts_the_removed_and_the_added_line_in_one_row(cx: &mut Test
     assert_eq!(painted.layout, Some(Layout::Split));
     assert_eq!(
         kinds(&painted.rows),
-        [Header, Context, Context, Context, Changed, Context, Context, Context]
+        [
+            Header, Context, Context, Context, Changed, Context, Context, Context
+        ]
     );
     let changed = &painted.rows[4];
     assert_eq!((changed.old, changed.new), (Some(5), Some(5)));
@@ -141,10 +145,12 @@ fn the_whole_file_form_has_no_gap_above_headers(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, document(&old, &new, whole_file()));
     let painted = view.read_with(cx, |v, _| v.painted().clone());
     assert_eq!(painted.rows[0].height, HEADER_H as f32);
-    assert!(painted
-        .rows
-        .iter()
-        .all(|r| r.kind != PaintedKind::Header || r.height == HEADER_H as f32));
+    assert!(
+        painted
+            .rows
+            .iter()
+            .all(|r| r.kind != PaintedKind::Header || r.height == HEADER_H as f32)
+    );
 }
 
 // ---- Only visible rows -------------------------------------------------------------------

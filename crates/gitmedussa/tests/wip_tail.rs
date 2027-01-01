@@ -9,7 +9,7 @@ mod visual;
 
 use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
-use gpui::{rgb, BorderStyle, Bounds, Hsla, Pixels, TestAppContext};
+use gpui::{BorderStyle, Bounds, Hsla, Pixels, TestAppContext, rgb};
 
 /// The mockup's lane colours (docs/design/mockup/Main.dc.html).
 const LANES: [u32; 8] = [

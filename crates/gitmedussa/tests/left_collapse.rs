@@ -12,16 +12,16 @@ mod visual;
 
 use crate::visual::VisualTestContext;
 use gitmedussa::{
-    tooltip_with_key, Remembered, StartState, BRANCHES_STRIP_LABEL, HIDE_BRANCHES, RIGHT_STRIP_W,
-    SAVE_PAUSE, SHOW_BRANCHES, TOGGLE_BRANCHES_KEY,
+    BRANCHES_STRIP_LABEL, HIDE_BRANCHES, RIGHT_STRIP_W, Remembered, SAVE_PAUSE, SHOW_BRANCHES,
+    StartState, TOGGLE_BRANCHES_KEY, tooltip_with_key,
 };
 use gitmedussa_core::settings::{LayoutKey, Settings, SettingsStore};
-use gpui::{point, px, size, Bounds, Focusable, Modifiers, Pixels, TestAppContext};
+use gpui::{Bounds, Focusable, Modifiers, Pixels, TestAppContext, point, px, size};
 use session_common::*;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
-use tabs_common::{folder as tab_folder, open_start, Rig};
+use tabs_common::{Rig, folder as tab_folder, open_start};
 
 const STRIP: f32 = 28.;
 

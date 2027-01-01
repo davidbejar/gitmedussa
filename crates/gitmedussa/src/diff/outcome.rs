@@ -193,7 +193,7 @@ pub fn md5_not_queued() -> Md5State {
 mod tests {
     use super::*;
     use gitmedussa_core::diff::Context;
-    use gitmedussa_core::{changed_files_from_output, ChangedFiles, Error, FileDiff, LineCounts};
+    use gitmedussa_core::{ChangedFiles, Error, FileDiff, LineCounts, changed_files_from_output};
 
     fn id(n: u8) -> ObjectId {
         ObjectId::from_bytes([n; 20])

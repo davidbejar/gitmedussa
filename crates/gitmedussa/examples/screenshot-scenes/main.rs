@@ -27,16 +27,16 @@
 
 mod scenes;
 
-use futures::channel::mpsc;
 use futures::StreamExt;
+use futures::channel::mpsc;
 use gitmedussa::{
-    bind_diff_keys, bind_file_view_keys, bind_filter_keys, bind_graph_keys, bind_history_keys,
-    bind_main_keys, install_app_menus, make_room, open_main_window_with_options, real_loader,
-    real_watch, MainView, Remembered, Session, StartState,
+    MainView, Remembered, Session, StartState, bind_diff_keys, bind_file_view_keys,
+    bind_filter_keys, bind_graph_keys, bind_history_keys, bind_main_keys, install_app_menus,
+    make_room, open_main_window_with_options, real_loader, real_watch,
 };
-use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
-use gpui::{px, size, App, Bounds, QuitMode, WindowHandle};
+use gitmedussa_core::settings::SettingsStore;
+use gpui::{App, Bounds, QuitMode, WindowHandle, px, size};
 use std::io::BufRead;
 use std::process::ExitCode;
 use std::time::Duration;

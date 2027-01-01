@@ -10,8 +10,8 @@ mod visual;
 use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{ChangeStatus, CommitDetailsPanel, ContextMenu, HistoryView, MenuEvent, ViewKind};
-use gitmedussa_core::{changed_files_from_output, DetailsReply, FileListing};
-use gpui::{point, px, Entity, Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext};
+use gitmedussa_core::{DetailsReply, FileListing, changed_files_from_output};
+use gpui::{Entity, Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext, point, px};
 use std::cell::RefCell;
 use std::rc::Rc;
 

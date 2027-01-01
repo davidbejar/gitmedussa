@@ -11,9 +11,9 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, DetailsPort, GraphView, MainView, PanelBackend, PanelEvent,
-    RefreshReason, Selection, Session, StartState, StartWatch, StartWorkTree, StartWorker,
-    TrackingSink, WatchPort, WatchSink, WorkTreePort,
+    DetailsPort, GraphView, MainView, PanelBackend, PanelEvent, RefreshReason, Selection, Session,
+    StartState, StartWatch, StartWorkTree, StartWorker, TrackingSink, WatchPort, WatchSink,
+    WorkTreePort, open_main_window_with_refresh,
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{
@@ -586,9 +586,10 @@ fn a_tag_that_is_not_loaded_is_still_a_ref(cx: &mut TestAppContext) {
     // jump test above relies on.
     let rig = open(cx, partial(40, Some(broke())));
     let refs: Vec<GitRef> = rig.graph.read_with(rig.cx, |g, _| g.refs().to_vec());
-    assert!(refs
-        .iter()
-        .any(|r| r.kind == RefKind::LocalBranch && r.target == oid(900)));
+    assert!(
+        refs.iter()
+            .any(|r| r.kind == RefKind::LocalBranch && r.target == oid(900))
+    );
 }
 
 #[gpui::test]

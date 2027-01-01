@@ -161,7 +161,7 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
             OutsideRun::Version => {
                 return Some(Row::Outside(OutsideRun::Open {
                     folder: Path::new("/pin/folder"),
-                }))
+                }));
             }
             OutsideRun::Open { .. } => return None,
         },
@@ -1481,19 +1481,23 @@ fn the_path_of_a_file_log_run_is_checked_and_placed_after_the_end_of_the_options
     let repo = pinned_repository();
     let commit = ObjectId::from_hex(COMMIT).unwrap();
     for path in [&b""[..], b"a\0b", b"\0"] {
-        assert!(Run::FileLog {
-            start: commit,
-            path
-        }
-        .command(&repo)
-        .is_err());
-        assert!(Run::LaterCommits {
-            start: commit,
-            head: commit,
-            path
-        }
-        .command(&repo)
-        .is_err());
+        assert!(
+            Run::FileLog {
+                start: commit,
+                path
+            }
+            .command(&repo)
+            .is_err()
+        );
+        assert!(
+            Run::LaterCommits {
+                start: commit,
+                head: commit,
+                path
+            }
+            .command(&repo)
+            .is_err()
+        );
         assert!(Run::check_log_path(path).is_err());
     }
     for path in [

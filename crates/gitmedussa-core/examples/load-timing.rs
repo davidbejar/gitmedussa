@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use gitmedussa_core::{start_load, CommitRows, CommitStore, CommitTable, LoadEvent, LoadOptions};
+use gitmedussa_core::{CommitRows, CommitStore, CommitTable, LoadEvent, LoadOptions, start_load};
 
 #[derive(Default, Clone)]
 struct Run {

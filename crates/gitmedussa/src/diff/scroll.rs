@@ -5,11 +5,11 @@
 //! The arithmetic of the thumb is the commit graph's ([`crate::graph::scrollbar`]); this module
 //! keeps the state and draws the same thumb on a track along either axis.
 
-use crate::graph::scrollbar::{offset_for_pointer, thumb, Thumb};
+use crate::graph::scrollbar::{Thumb, offset_for_pointer, thumb};
 use crate::theme;
 use gpui::{
-    canvas, div, point, prelude::*, px, quad, size, BorderStyle, Bounds, Corners, DispatchPhase,
-    HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    BorderStyle, Bounds, Corners, DispatchPhase, HitboxBehavior, Hsla, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, canvas, div, point, prelude::*, px, quad, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;

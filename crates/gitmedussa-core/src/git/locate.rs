@@ -216,10 +216,12 @@ mod tests {
         };
         assert_eq!(
             windows_install_candidates(var),
-            vec![Path::new(r"D:\Apps")
-                .join("Git")
-                .join("cmd")
-                .join("git.exe")]
+            vec![
+                Path::new(r"D:\Apps")
+                    .join("Git")
+                    .join("cmd")
+                    .join("git.exe")
+            ]
         );
     }
 }

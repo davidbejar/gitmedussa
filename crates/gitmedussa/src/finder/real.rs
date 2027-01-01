@@ -7,20 +7,20 @@
 //! id of the entry, after the finder has closed, and looks the thing up again in the state of
 //! that moment; an id whose thing is gone does nothing.
 
-use super::commands::{command_entries, Command};
+use super::commands::{Command, command_entries};
 use super::home::home_folder;
 use super::source::{Entry, EntryId, FinderMode, FinderSource};
 use super::sources::{
-    file_entries, parse, ref_entries, repository_entries, FileFact, FileList, RefTarget, Target,
+    FileFact, FileList, RefTarget, Target, file_entries, parse, ref_entries, repository_entries,
 };
 use crate::diff::DiffMode;
 use crate::main_window::{
     About, CloseTab, FocusSearch, MainView, NextTab, OpenRepository, PreviousTab, Quit, Refresh,
     ToggleBranchesPanel, ToggleDetailsPanel,
 };
+use crate::shell::commit_details::FileLayout;
 use crate::shell::commit_details::format::lossy;
 use crate::shell::commit_details::model::Files;
-use crate::shell::commit_details::FileLayout;
 use crate::shell::left_panel::jump_to_commit;
 use crate::shell::uncommitted::List;
 use gitmedussa_core::{ChangeStatus, RefKind};

@@ -5,12 +5,12 @@
 use super::{MainView, OpenRepository, Refresh};
 use crate::finder::commands::WindowState;
 use crate::finder::{
-    platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView,
-    Group, RealSource, PANEL_TOP,
+    Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView, Group, PANEL_TOP,
+    RealSource, platform_keys,
 };
-use crate::overlay::{keep_focus, Layer, Restore};
+use crate::overlay::{Layer, Restore, keep_focus};
 use crate::shell::left_panel::icons::Icon;
-use gpui::{px, App, AppContext as _, Context, Entity, Focusable, Subscription, Window};
+use gpui::{App, AppContext as _, Context, Entity, Focusable, Subscription, Window, px};
 use std::rc::Rc;
 
 /// What the window keeps for the finder.

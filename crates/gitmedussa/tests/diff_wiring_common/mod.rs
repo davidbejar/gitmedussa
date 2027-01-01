@@ -11,13 +11,13 @@ use crate::visual::VisualTestContext;
 pub use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_worker, CommitDetailsPanel, DetailsPort, DiffView, GraphView, MainView,
-    Session, StartState, StartWorker,
+    CommitDetailsPanel, DetailsPort, DiffView, GraphView, MainView, Session, StartState,
+    StartWorker, open_main_window_with_worker,
 };
 use gitmedussa_core::{
-    changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, CompareRequest,
-    DetailsEvent, DetailsReply, DetailsRequest, DiffOptions, DiffOutcome, FileDiff, FileEvent,
-    FileListing, FileReply, FileRequest, Generation, LoadEvent, ObjectId,
+    CommitBatch, CommitBatchBuilder, CommitGraph, CompareRequest, DetailsEvent, DetailsReply,
+    DetailsRequest, DiffOptions, DiffOutcome, FileDiff, FileEvent, FileListing, FileReply,
+    FileRequest, Generation, LoadEvent, ObjectId, changed_files_from_output,
 };
 use gpui::{Entity, Modifiers, TestAppContext};
 use std::cell::{Cell, RefCell};

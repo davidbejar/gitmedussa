@@ -10,8 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::classify::{Classifier, IgnoredDirs};
 use super::Changes;
+use super::classify::{Classifier, IgnoredDirs};
 
 /// `FILE_ACTION_ADDED`.
 pub(crate) const ACTION_ADDED: u32 = 1;

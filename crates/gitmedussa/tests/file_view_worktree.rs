@@ -8,7 +8,7 @@ mod visual;
 use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{
-    BlameStatus, FileShown, FileWanted, StatusApplied, ViewKind, REFRESH_SETTLE, SELECTION_SETTLE,
+    BlameStatus, FileShown, FileWanted, REFRESH_SETTLE, SELECTION_SETTLE, StatusApplied, ViewKind,
 };
 use gitmedussa_core::RunOrigin;
 use gpui::TestAppContext;

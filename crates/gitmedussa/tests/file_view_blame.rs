@@ -8,11 +8,11 @@ mod visual;
 use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{
-    BlameStatus, FileMessage, FilePoint, FileShown, HistoryEvent, ViewKind, REFRESH_SETTLE,
-    SELECTION_SETTLE,
+    BlameStatus, FileMessage, FilePoint, FileShown, HistoryEvent, REFRESH_SETTLE, SELECTION_SETTLE,
+    ViewKind,
 };
-use gitmedussa_core::blame::{BlameOptions, BlameSource};
 use gitmedussa_core::ObjectId;
+use gitmedussa_core::blame::{BlameOptions, BlameSource};
 use gpui::TestAppContext;
 use std::cell::RefCell;
 use std::rc::Rc;

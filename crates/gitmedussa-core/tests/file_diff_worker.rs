@@ -4,12 +4,12 @@ mod load_support;
 mod support;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::Arc;
 use std::time::Duration;
 
-use gitmedussa_core::diff::{md5_of_reader, FileStatus};
+use gitmedussa_core::diff::{FileStatus, md5_of_reader};
 use gitmedussa_core::{
     ChangeStatus, DetailsEvent, DetailsWorker, DiffOutcome, Error, FileEvent, FileReply,
     FileRequest, Generation, Git, LineCounts, ObjectId, Repository, UnchangedReason,

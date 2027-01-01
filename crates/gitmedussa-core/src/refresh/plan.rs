@@ -300,9 +300,11 @@ mod tests {
             assert!(!plan.reads.contains(Reads::REFS), "{what}");
         }
         // Without the catch-up, a stash change alone still reads no status.
-        assert!(!watched(changes(Changes::STASH))
-            .reads
-            .contains(Reads::STATUS));
+        assert!(
+            !watched(changes(Changes::STASH))
+                .reads
+                .contains(Reads::STATUS)
+        );
     }
 
     #[test]

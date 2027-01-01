@@ -5,8 +5,8 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use gitmedussa_core::{
-    read_status, work_tree_diff, DiffOutcome, Git, ObjectId, ObjectReader, Repository,
-    UnchangedReason, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide,
+    DiffOutcome, Git, ObjectId, ObjectReader, Repository, UnchangedReason, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeSide, read_status, work_tree_diff,
 };
 use support::*;
 

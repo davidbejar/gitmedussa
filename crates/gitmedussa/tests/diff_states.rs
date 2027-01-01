@@ -10,8 +10,8 @@ use gitmedussa::{
     BinaryDiff, BinarySide, DiffBody, DiffEvent, Md5State, Side, SubmoduleDiff, TooLargeDiff,
     UnchangedReason,
 };
-use gitmedussa_core::diff::{md5_of_reader, Exceeded, SizeLimit};
 use gitmedussa_core::ObjectId;
+use gitmedussa_core::diff::{Exceeded, SizeLimit, md5_of_reader};
 use gpui::Platform as _;
 use gpui::TestAppContext;
 
@@ -264,10 +264,12 @@ fn escape_closes_the_diff_in_every_state(cx: &mut TestAppContext) {
         expected += 1;
         assert_eq!(events.borrow().len(), expected);
     }
-    assert!(events
-        .borrow()
-        .iter()
-        .all(|e| *e == DiffEvent::CloseRequested));
+    assert!(
+        events
+            .borrow()
+            .iter()
+            .all(|e| *e == DiffEvent::CloseRequested)
+    );
 }
 
 #[gpui::test]

@@ -4,12 +4,12 @@
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{
-    bind_diff_keys, ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader,
-    DiffView, SharedChoices, TextDiff,
+    ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffView,
+    SharedChoices, TextDiff, bind_diff_keys,
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
 use gpui::{
-    px, size, App, Bounds, Entity, Focusable, Modifiers, Pixels, Subscription, TestAppContext,
+    App, Bounds, Entity, Focusable, Modifiers, Pixels, Subscription, TestAppContext, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;

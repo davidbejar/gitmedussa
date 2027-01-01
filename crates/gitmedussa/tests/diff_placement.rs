@@ -8,8 +8,8 @@ mod visual;
 use crate::visual::VisualTestContext;
 use diff_common::*;
 use gitmedussa::{
-    bind_diff_keys, bind_graph_keys, open_main_window_with_loader, DiffChoices, DiffMode, DiffView,
-    MainView, Session, StartState,
+    DiffChoices, DiffMode, DiffView, MainView, Session, StartState, bind_diff_keys,
+    bind_graph_keys, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{AppContext, Entity, Focusable, TestAppContext, WindowHandle};

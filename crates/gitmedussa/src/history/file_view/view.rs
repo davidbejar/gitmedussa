@@ -24,18 +24,18 @@ use super::points::{FilePoint, FileSink};
 use super::source::{
     BlameJob, FileContent, FileMessage, FileSender, FileSource, Loaded, TextJob, Wanted,
 };
-use super::words::{self, effective, Notice};
-use crate::diff::{ScrollState, LINE_H};
+use super::words::{self, Notice, effective};
+use crate::diff::{LINE_H, ScrollState};
 use crate::history::model::Selected;
 use crate::history::{HistoryEvent, HistorySelection, HistoryView, ViewKind};
 use crate::shell::messages::error_text;
-use futures::channel::mpsc::unbounded;
 use futures::StreamExt as _;
+use futures::channel::mpsc::unbounded;
 use gitmedussa_core::blame::{BlameModel, BlameOptions, BlameSource};
 use gitmedussa_core::{Error, FileLogStatus, ObjectId};
 use gpui::{
-    actions, px, size, Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point,
-    ScrollEvent, SharedString, Subscription, Task, WeakEntity,
+    Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point, ScrollEvent, SharedString,
+    Subscription, Task, WeakEntity, actions, px, size,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
@@ -225,7 +225,7 @@ impl Target {
 /// Which text and which switches a run is for: a run of the same key is never started again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RunKey {
-    gen: u64,
+    text_gen: u64,
     options: BlameOptions,
 }
 
@@ -283,7 +283,7 @@ pub struct FileView {
     /// nothing changes.
     refresh_job: Option<u64>,
     force: bool,
-    gen: u64,
+    text_gen: u64,
     announced_text: u64,
     /// The text of the view is to be given the keyboard when it is next drawn.
     want_focus: bool,
@@ -376,7 +376,7 @@ impl FileView {
             reload_queued: false,
             refresh_job: None,
             force: false,
-            gen: 0,
+            text_gen: 0,
             announced_text: 0,
             want_focus: false,
             presented_gen: 0,
@@ -686,7 +686,7 @@ impl FileView {
         self.gutter = None;
         self.run = None;
         self.hover_line = None;
-        self.gen += 1;
+        self.text_gen += 1;
         self.state = State::Off;
         let is_text = matches!(content, Content::Text(_));
         self.content = content;
@@ -853,13 +853,13 @@ impl FileView {
             return;
         };
         let key = RunKey {
-            gen: self.gen,
+            text_gen: self.text_gen,
             options: self.options(),
         };
         if self.run.as_ref().is_some_and(|r| r.key == key) {
             return;
         }
-        if self.presented_gen != self.gen {
+        if self.presented_gen != self.text_gen {
             // The frame that shows the text has not been presented: it calls this again.
             self.state = State::Waiting;
             return;
@@ -953,16 +953,16 @@ impl FileView {
 
     // ---- Presented frames and points ---------------------------------------------------------
 
-    /// The frame that shows the text of generation `gen` (if given) was presented, and so were
+    /// The frame that shows the text of generation `text_gen` (if given) was presented, and so were
     /// the frames of the `due` points.
     pub(super) fn presented(
         &mut self,
-        gen: Option<u64>,
+        text_gen: Option<u64>,
         due: Vec<FilePoint>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(gen) = gen.filter(|&g| g == self.gen) {
-            self.presented_gen = gen;
+        if let Some(text_gen) = text_gen.filter(|&g| g == self.text_gen) {
+            self.presented_gen = text_gen;
             self.point(FilePoint::TextShown);
             self.plan_blame(self.next_delay, cx);
         }
@@ -1004,11 +1004,11 @@ impl FileView {
         due
     }
 
-    /// The text of generation `gen` is in this frame: true once for each.
+    /// The text of generation `text_gen` is in this frame: true once for each.
     pub(super) fn announce_text(&mut self) -> Option<u64> {
-        if matches!(self.content, Content::Text(_)) && self.announced_text != self.gen {
-            self.announced_text = self.gen;
-            Some(self.gen)
+        if matches!(self.content, Content::Text(_)) && self.announced_text != self.text_gen {
+            self.announced_text = self.text_gen;
+            Some(self.text_gen)
         } else {
             None
         }

@@ -39,10 +39,10 @@ mod operation;
 mod status;
 
 pub(crate) use diff::uses_encoding;
-pub use diff::{work_tree_diff, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide};
-pub use folder::{untracked_files, UntrackedFolder};
-pub use ignored::{ignored_folders, IgnoredFolders, MAX_IGNORED_FOLDERS};
+pub use diff::{WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide, work_tree_diff};
+pub use folder::{UntrackedFolder, untracked_files};
+pub use ignored::{IgnoredFolders, MAX_IGNORED_FOLDERS, ignored_folders};
 pub use operation::Operation;
 pub use status::{
-    read_status, Conflict, StatusChange, StatusCounts, StatusEntry, UntrackedEntry, WorkTreeStatus,
+    Conflict, StatusChange, StatusCounts, StatusEntry, UntrackedEntry, WorkTreeStatus, read_status,
 };

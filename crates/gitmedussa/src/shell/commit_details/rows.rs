@@ -4,7 +4,7 @@
 use super::choices::FileLayout;
 use super::format::{self, Badge};
 use super::model::Counts;
-use gitmedussa_core::{folder_of, split_path, ChangeStatus, FileListing, TreeRow};
+use gitmedussa_core::{ChangeStatus, FileListing, TreeRow, folder_of, split_path};
 use gpui::SharedString;
 
 /// What the end of a row shows.

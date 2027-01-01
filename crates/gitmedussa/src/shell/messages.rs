@@ -38,8 +38,7 @@ pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
 pub const COMMIT_GRAPH_HINT_MIN_COMMITS: u32 = 10_000;
 
 /// The text of the commit-graph hint, before the command.
-pub const COMMIT_GRAPH_HINT: &str =
-    "This repository has no commit-graph file, so its history loads slower. \
+pub const COMMIT_GRAPH_HINT: &str = "This repository has no commit-graph file, so its history loads slower. \
 To speed it up, run this command once in the repository folder:";
 
 /// The text of the message area for `error`. Every variant is matched by name, with no wildcard,

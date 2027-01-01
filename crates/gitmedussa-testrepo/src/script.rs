@@ -15,8 +15,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
 
-use crate::data::PEOPLE;
 use crate::Error;
+use crate::data::PEOPLE;
 
 /// The author time of commit 0, in seconds: 2025-01-01 00:00:00 UTC.
 pub const BASE_TIME: i64 = 1_735_689_600;

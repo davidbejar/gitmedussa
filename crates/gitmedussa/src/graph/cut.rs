@@ -22,11 +22,7 @@ pub fn chars_fitting(chip_width: f32, bold: bool) -> usize {
     let char_w = if bold { CHAR_W_BOLD } else { CHAR_W };
     // The small addition keeps `label_width`'s own result from rounding down a character.
     let room = ((chip_width - CHIP_CHROME) / char_w + 1e-3).floor();
-    if room >= 1. {
-        room as usize
-    } else {
-        1
-    }
+    if room >= 1. { room as usize } else { 1 }
 }
 
 /// `name` as it reads in at most `budget` characters (the ellipsis counted; a budget under one is

@@ -21,7 +21,7 @@
 //! process: a kill registered after the stop was called runs at once.
 
 use super::chunk::Chunk;
-use super::sides::{reader_objects, request_for, sides_of, Sides};
+use super::sides::{Sides, reader_objects, request_for, sides_of};
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa_core::details::STALLED_READ_AFTER;
 use gitmedussa_core::{
@@ -31,7 +31,7 @@ use gitmedussa_core::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 /// What a source sends to the screen.

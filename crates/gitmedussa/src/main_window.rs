@@ -13,11 +13,11 @@ mod history_uncommitted;
 mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
-use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
-use crate::graph::{is_wide, GraphView, RepositoryScope, SharedColumns, Starters};
+use crate::finder::{FinderMode, OpenFinder, OpenFinderCommands, bind_finder_keys};
+use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, is_wide};
 use crate::overlay::bind_overlay_keys;
 use crate::overlay::menu_view::bind_menu_keys;
-use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
+use crate::page::{NO_BRANCH, PageId, PagePanels, PanelChoices, RepositoryPage};
 use crate::refresh::RefreshReason;
 use crate::session::{Recents, Remembered};
 use crate::shell::collapse::Collapse;
@@ -37,12 +37,12 @@ use crate::shell::{
 use crate::theme;
 use futures::StreamExt as _;
 use gitmedussa_core::settings::LayoutSettings;
-use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
+use gitmedussa_core::{Error, PRODUCT_NAME, SilenceAnswer, SilenceEvent};
 use gpui::PathPromptOptions;
 use gpui::{
-    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, Entity,
-    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle,
-    SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    AnyView, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle, SharedString, Task, TitlebarOptions,
+    Window, WindowBounds, WindowHandle, WindowOptions, actions, div, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -51,7 +51,7 @@ use std::sync::Arc;
 mod tabs;
 use crate::shell::file_list::HandOver;
 pub(crate) use file_menu_slot::connect_file_menus;
-pub use session::{SaveWriter, SAVE_PAUSE};
+pub use session::{SAVE_PAUSE, SaveWriter};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
 
 actions!(
@@ -93,11 +93,7 @@ pub struct SelectTab(pub usize);
 
 /// The keys of the manual Refresh: Cmd+R on macOS; Ctrl+R and F5 elsewhere (decided 2026-12-06).
 pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
-    if macos {
-        &["cmd-r"]
-    } else {
-        &["ctrl-r", "f5"]
-    }
+    if macos { &["cmd-r"] } else { &["ctrl-r", "f5"] }
 }
 
 /// The status bar note of a repository that cannot be watched (decided 2026-12-06). It stays as
@@ -176,11 +172,7 @@ pub const TOGGLE_DETAILS_KEY: &str = if cfg!(target_os = "macos") {
 /// The predicate is true only when a context is on the stack that has no `TextInput` in it: with
 /// nothing focused (an empty stack) it is false, as GPUI evaluates it.
 pub const fn toggle_details_context(mac: bool) -> Option<&'static str> {
-    if mac {
-        None
-    } else {
-        Some("!TextInput")
-    }
+    if mac { None } else { Some("!TextInput") }
 }
 
 /// Binds the keys of the main window. Call once at start-up (and in tests), before

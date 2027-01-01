@@ -10,7 +10,7 @@ mod visual;
 use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa_core::{GitRef, LoadEvent};
-use gpui::{point, px, Modifiers, MouseButton, Pixels, Point};
+use gpui::{Modifiers, MouseButton, Pixels, Point, point, px};
 use peek_common::peek;
 use std::time::Duration;
 

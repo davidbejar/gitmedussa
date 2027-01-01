@@ -10,7 +10,7 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, RowMark, Selection, Session, StartState,
+    GraphView, MainView, RowMark, Selection, Session, StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, LoadEvent, RowIndex,
@@ -171,10 +171,11 @@ fn matching_rows_are_marked_and_the_others_dimmed(cx: &mut TestAppContext) {
     let expected: Vec<RowIndex> = std::iter::once(1).chain(10..20).collect();
     assert_eq!(matching(&graph, cx), on_screen(&graph, &expected, cx));
     let rows = marks(&graph, cx);
-    assert!(rows
-        .iter()
-        .filter(|(row, _)| !expected.contains(row))
-        .all(|(_, mark)| *mark == RowMark::Dim));
+    assert!(
+        rows.iter()
+            .filter(|(row, _)| !expected.contains(row))
+            .all(|(_, mark)| *mark == RowMark::Dim)
+    );
 }
 
 #[gpui::test]

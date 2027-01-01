@@ -132,7 +132,9 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
     let path = std::env::var_os("PATH").unwrap();
     let mut dirs = vec![fake.clone()];
     dirs.extend(std::env::split_paths(&path));
-    std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
+    // SAFETY: the only test of this binary, and no thread of the engine has started yet: no other
+    // thread reads or writes the environment now.
+    unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
     let heard: Arc<Mutex<Heard>> = Arc::default();
     let record = Arc::clone(&heard);
     gitmedussa_core::set_silence_listener(move |event| match event {

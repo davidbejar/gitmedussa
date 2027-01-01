@@ -154,8 +154,8 @@ pub fn no_rows_line(text: &TextDiff) -> &'static str {
 mod tests {
     use super::*;
     use crate::diff::model::{BinarySide, Md5State};
-    use gitmedussa_core::diff::{Context, DiffOptions, FileDiff, SizeLimit};
     use gitmedussa_core::ObjectId;
+    use gitmedussa_core::diff::{Context, DiffOptions, FileDiff, SizeLimit};
     use std::sync::Arc;
 
     fn side(size: u64) -> Option<BinarySide> {

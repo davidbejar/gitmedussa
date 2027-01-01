@@ -171,7 +171,7 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | `unicode-properties` now also carries the Unicode-3.0 licence (not shipped) | Answered 2027-01-01: "Accept, list it in notices". Named if a third-party notices file is made; how that file treats a crate that is not shipped is to be settled in 0.7.0. Settled later on 2027-01-01: the notices file covers shipped crates only, and build-only crates are named in the docs ([ADR-0134](../decisions/adr/0134-third-party-notices-file.md)) | [Round 0.6.2](iterations/round-0-6-2.md) |
 | No third-party notices file in the installers and no advisory check (`cargo deny`) in CI. A later round? | Decided 2027-01-01: "Both, in 0.7.0". Work owed in 0.7.0. Designed later on 2027-01-01 ([ADR-0134](../decisions/adr/0134-third-party-notices-file.md), [ADR-0135](../decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md)) | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
 | The generated benchmark tables show a bare PASS for 0.6.2 idle and the idle chart caption does not explain the rise; change the generator? | Decided 2027-01-01: "Add a note to chart and table", built "In 0.7.0". Work owed in 0.7.0 | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
-| The workspace is on Rust edition 2021, GPUI on 2024 | Answered 2026-12-30: "Rust edition 2024 for 0.7.0." Work owed in 0.7.0; not part of round 0.6.2. On 2027-01-01: the first code package of 0.7.0 ([ADR-0133](../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md)) | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
+| The workspace is on Rust edition 2021, GPUI on 2024 | Answered 2026-12-30: "Rust edition 2024 for 0.7.0." Work owed in 0.7.0; not part of round 0.6.2. On 2027-01-01: the first code package of 0.7.0 ([ADR-0133](../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md)). Built as package P1 on 2027-01-01 | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
 | `tests/diff_real.rs` line 79 may be flaky on the macOS CI | Answered 2027-01-01: "Watch only". If it fails again it is recorded and then looked into | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Process: merge commits `37564a59`, `89af7747` and `1963e456` lack a `Co-Authored-By` line; test-first reported as not kept for `add_title_bar` | The maintainer decides whether these stand | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The test window context leaks on purpose and reads `App::debug_state()` | Answered 2027-01-01: "Accept, recheck at each pin move" | [Round 0.6.2](iterations/round-0-6-2.md) |
@@ -179,10 +179,11 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 
 Raised during iteration 7 (2027-01-01): seven questions, on zoom (two), long names in the row menu, unreachable commits and tags, right-click and selection, Shift ranges, and files that may run. All were answered on 2027-01-01; [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) says where each answer is recorded.
 
-One other question of the iteration is open.
+Two other questions of the iteration are open.
 
 | Point | State | Where |
 |---|---|---|
 | Whether the zoom level is still shown briefly when it changes, now that the status bar is to show it | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| Edition 2024 allows let chains (`if let .. && ..`), and Clippy asks for them at 52 places. Adopt them, or keep the lint `collapsible_if` off? | Open. Off for now in the whole workspace, the writer's conservative choice; that also silences it for a plain `if` inside an `if`, which CI refused before | [ADR-0133](../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md#as-built) |
 
 On 2027-01-01 the maintainer said yes to naming 0.7.1: the Versions section of `CLAUDE.md` now names 0.7.1 as the fix round after 0.7.0.

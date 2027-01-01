@@ -13,9 +13,9 @@ mod visual;
 
 use crate::visual::VisualTestContext;
 use common::*;
-use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
+use gitmedussa::{GraphView, MainView, Session, StartState, open_main_window_with_loader};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
-use gpui::{point, px, size, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext};
+use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, point, px, size};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::path::PathBuf;

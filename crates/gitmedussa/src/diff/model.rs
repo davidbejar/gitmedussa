@@ -1,10 +1,10 @@
 //! What the pipeline hands to the diff view: one [`DiffDocument`] for one file, in whichever state
 //! it is in. Plain data: the view runs no `git`, reads no file and computes no diff.
 
+use gitmedussa_core::ObjectId;
 use gitmedussa_core::diff::{
     Context, DiffError, DiffOptions, DiffStats, Exceeded, FileDiff, Md5Digest, SizeLimit,
 };
-use gitmedussa_core::ObjectId;
 use gpui::SharedString;
 use std::sync::Arc;
 

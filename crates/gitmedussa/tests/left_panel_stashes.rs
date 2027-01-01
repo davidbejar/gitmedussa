@@ -9,8 +9,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, PanelBackend, PanelView, Selection, Session,
-    StartState, TrackingSink,
+    GraphView, MainView, PanelBackend, PanelView, Selection, Session, StartState, TrackingSink,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
@@ -18,8 +18,8 @@ use gpui::{Entity, Modifiers, TestAppContext};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Default)]
 struct Fake {

@@ -12,9 +12,9 @@
 //! the 3 s safety net and the step fell back). The counts arrive batch by batch; the arrival
 //! recorded is the step's last result, with every count in, the first after the open.
 
-use super::repo::{fail, finish_ok, gateway, ready_report, Failure, Ready};
-use super::{deadline, epoch_ms_now, Exit, RepoUse, Run, ScenarioDef};
+use super::repo::{Failure, Ready, fail, finish_ok, gateway, ready_report};
 use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use super::{Exit, RepoUse, Run, ScenarioDef, deadline, epoch_ms_now};
 use crate::{MainView, PanelView, TrackingOutcome};
 use gitmedussa_core::panel::TrackingMode;
 use gpui::{App, Entity, Subscription, WindowHandle};
@@ -165,8 +165,8 @@ mod tests {
     use crate::bench::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
     use crate::visual::RunDrawn as _;
     use crate::{PanelBackend, TrackingSink};
-    use gitmedussa_core::panel::{Tracking, TrackingPolicy};
     use gitmedussa_core::Error;
+    use gitmedussa_core::panel::{Tracking, TrackingPolicy};
     use gpui::{TestAppContext, WindowHandle};
     use std::any::Any;
     use std::path::{Path, PathBuf};

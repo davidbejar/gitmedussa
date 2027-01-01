@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use crate::oid::{ObjectId, OBJECT_ID_HEX_LEN};
+use crate::oid::{OBJECT_ID_HEX_LEN, ObjectId};
 
 /// The kind of a Git object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

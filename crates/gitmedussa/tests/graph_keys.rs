@@ -9,9 +9,9 @@ mod visual;
 use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{
+    GraphView, MainView, Selection, SelectionChanged, Session, StartState, TextInput,
     bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,
-    open_main_window_with_loader, GraphView, MainView, Selection, SelectionChanged, Session,
-    StartState, TextInput,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, LoadEvent};
 use gpui::{Entity, Focusable, Modifiers, TestAppContext, Window};

@@ -177,7 +177,7 @@ mod mac {
         report.join("\n    ")
     }
 
-    extern "C" {
+    unsafe extern "C" {
         fn malloc_default_zone() -> *mut std::ffi::c_void;
         fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
     }

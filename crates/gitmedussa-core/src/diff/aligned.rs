@@ -1,7 +1,7 @@
 //! The aligned split layout: a paired removed and added line share one row.
 
 use super::file::{FileDiff, Kind};
-use super::pairing::{steps, LinePair, Step};
+use super::pairing::{LinePair, Step, steps};
 
 /// A row of the aligned split layout. Line indices are 0-based.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

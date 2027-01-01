@@ -11,10 +11,10 @@ mod visual;
 use crate::visual::VisualTestContext;
 use gitmedussa::{RealWorkTree, StartWorkTree, UncommittedList as List, ViewKind, WorkTreePort};
 use gitmedussa_core::{
-    changed_files_from_output, CommitBatch, DetailsReply, FileListing, LoadEvent, Result, Stash,
-    StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    CommitBatch, DetailsReply, FileListing, LoadEvent, Result, Stash, StashFiles, UntrackedFolder,
+    WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus, changed_files_from_output,
 };
-use gpui::{point, px, Modifiers, TestAppContext};
+use gpui::{Modifiers, TestAppContext, point, px};
 use history_common::*;
 use std::rc::Rc;
 use std::sync::Arc;

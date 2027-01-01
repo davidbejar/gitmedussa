@@ -10,7 +10,7 @@
 mod process_counts;
 mod support;
 
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::{WatchRoots, Watcher};

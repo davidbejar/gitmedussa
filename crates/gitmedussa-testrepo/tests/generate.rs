@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use gitmedussa_testrepo::{generate, make_small_repo, Error, Options};
+use gitmedussa_testrepo::{Error, Options, generate, make_small_repo};
 
 /// A folder under the system temp folder, removed when dropped. Only the folder it made.
 struct Temp(PathBuf);

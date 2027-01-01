@@ -22,7 +22,7 @@
 
 use super::{MainView, TabEvent};
 use crate::page::PageId;
-use crate::session::{fill, view, Folds, Remembered, Saver, Step, TabRow};
+use crate::session::{Folds, Remembered, Saver, Step, TabRow, fill, view};
 use crate::shell::messages::settings_notice_text;
 use gitmedussa_core::panel::FoldState;
 use gitmedussa_core::settings::{PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore};

@@ -12,8 +12,8 @@ use crate::visual::VisualTestContext;
 use diff_wiring_common::*;
 use gitmedussa::{RealWorkTree, StartWorkTree, UncommittedList as List, WorkTreePort};
 use gitmedussa_core::{
-    changed_files_from_output, CommitBatch, LoadEvent, Result, Stash, StashFiles, UntrackedFolder,
-    WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    CommitBatch, LoadEvent, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus, changed_files_from_output,
 };
 use gpui::{FocusHandle, TestAppContext, Window};
 use std::rc::Rc;

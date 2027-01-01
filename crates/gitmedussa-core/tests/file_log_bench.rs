@@ -15,7 +15,7 @@ mod support;
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::{FileLogRequest, FileLogRun, Git, LaterCommitsRequest, ObjectId};
-use gitmedussa_testrepo::{generate, Options};
+use gitmedussa_testrepo::{Options, generate};
 use support::*;
 
 const RUNS: usize = 5;

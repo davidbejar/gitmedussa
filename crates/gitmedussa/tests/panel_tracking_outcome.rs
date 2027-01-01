@@ -8,7 +8,7 @@ mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use common::oid;
-use gitmedussa::{bind_filter_keys, PanelBackend, PanelView, TrackingOutcome, TrackingSink};
+use gitmedussa::{PanelBackend, PanelView, TrackingOutcome, TrackingSink, bind_filter_keys};
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{Error, GitRef, RefKind};
 use gpui::{Entity, TestAppContext};

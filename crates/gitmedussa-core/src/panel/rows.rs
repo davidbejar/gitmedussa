@@ -274,7 +274,7 @@ fn push_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panel::{filter_model, UpstreamState};
+    use crate::panel::{UpstreamState, filter_model};
     use crate::refs::{GitRef, RefKind};
 
     fn oid(c: char) -> ObjectId {

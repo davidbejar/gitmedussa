@@ -300,7 +300,7 @@ fn a_file_of_a_comparison_is_read_from_the_blobs_its_list_gives(cx: &mut TestApp
 fn with_the_labels_column_open_every_selected_row_is_washed_across_the_whole_width(
     cx: &mut TestAppContext,
 ) {
-    use gpui::{point, px, MouseButton};
+    use gpui::{MouseButton, point, px};
     let (rig, cx) = open(cx);
     click(cx, "graph-row-2");
     let generation = rig

@@ -7,12 +7,12 @@
 //! commits.
 
 use super::columns::{
-    budget, budget_in, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
+    Budget, Chosen, Divider, Lanes, MORE_W, Mode, RIGHT_PAD, budget, budget_in, fit_labels,
 };
-use super::geometry::{lane_center, node_square, vertical_line, Item, ListMap, NODE, ROW_H};
+use super::geometry::{Item, ListMap, NODE, ROW_H, lane_center, node_square, vertical_line};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
-use super::scrollbar_view::{scrollbar, ScrollbarState};
+use super::scrollbar_view::{ScrollbarState, scrollbar};
 use super::search::{GraphSearch, RowMark};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
@@ -20,15 +20,15 @@ use super::stash_snake::{self, Side};
 use super::summary::{CommitSummary, ParentLink};
 use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
-    drawn_place, link_of_commit_row, row_parts, CountKind, HeadPos, Link, UncommittedPlace,
-    UncommittedSummary, ROW_LABEL,
+    CountKind, HeadPos, Link, ROW_LABEL, UncommittedPlace, UncommittedSummary, drawn_place,
+    link_of_commit_row, row_parts,
 };
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
-    actions, canvas, div, prelude::*, px, uniform_list, AnyElement, App, Context, DragMoveEvent,
-    EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, Modifiers, MouseButton,
-    Render, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
+    AnyElement, App, Context, DragMoveEvent, EventEmitter, FocusHandle, Focusable, FontWeight,
+    Hsla, KeyBinding, Modifiers, MouseButton, Render, ScrollStrategy, SharedString, Task,
+    UniformListScrollHandle, Window, actions, canvas, div, prelude::*, px, uniform_list,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
@@ -37,7 +37,7 @@ use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod edges;
-use edges::{divider_strip, edges_layer, DividerDrag, ALL_DIVIDERS};
+use edges::{ALL_DIVIDERS, DividerDrag, divider_strip, edges_layer};
 mod hiding;
 pub use hiding::VisibilityChanged;
 mod hover;
@@ -80,21 +80,13 @@ pub enum Jump {
 /// The key that selects the first row of the graph besides Home: Cmd+Up on macOS, Ctrl+Home
 /// elsewhere (DES-0139). A function of the platform so that a test can read both.
 const fn first_row_key(mac: bool) -> &'static str {
-    if mac {
-        "cmd-up"
-    } else {
-        "ctrl-home"
-    }
+    if mac { "cmd-up" } else { "ctrl-home" }
 }
 
 /// The key that selects the last row of the graph besides End: Cmd+Down on macOS, Ctrl+End
 /// elsewhere (DES-0139).
 const fn last_row_key(mac: bool) -> &'static str {
-    if mac {
-        "cmd-down"
-    } else {
-        "ctrl-end"
-    }
+    if mac { "cmd-down" } else { "ctrl-end" }
 }
 
 const FIRST_ROW_KEY: &str = first_row_key(cfg!(target_os = "macos"));
@@ -504,11 +496,7 @@ impl GraphView {
             cx.emit(GraphEvent);
             cx.notify();
         }
-        if open {
-            Poll::Pending
-        } else {
-            Poll::Ready(())
-        }
+        if open { Poll::Pending } else { Poll::Ready(()) }
     }
 
     /// A number that changes whenever a load replaces the rows (a start, a rebuild): rows that

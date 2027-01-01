@@ -8,10 +8,10 @@ mod visual;
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{CommitDetailsPanel, CommitSummary};
 use gitmedussa_core::{
-    changed_files_from_output, CompareEnd, CompareEnds, DetailsEvent, DetailsReply, FileListing,
-    ObjectId,
+    CompareEnd, CompareEnds, DetailsEvent, DetailsReply, FileListing, ObjectId,
+    changed_files_from_output,
 };
-use gpui::{div, prelude::*, px, Entity, IntoElement, Render, TestAppContext};
+use gpui::{Entity, IntoElement, Render, TestAppContext, div, prelude::*, px};
 use std::cell::RefCell;
 use std::rc::Rc;
 

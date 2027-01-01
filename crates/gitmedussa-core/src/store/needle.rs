@@ -3,7 +3,7 @@
 
 use std::mem::size_of;
 
-use crate::oid::{ObjectId, OBJECT_ID_HEX_LEN};
+use crate::oid::{OBJECT_ID_HEX_LEN, ObjectId};
 
 // Counts the comparisons the matcher makes, in tests, so that they can pin a bound on the work
 // of one step without timing anything. Costs nothing in the product.

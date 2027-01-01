@@ -9,8 +9,8 @@ mod visual;
 use crate::visual::VisualTestContext;
 use file_view_common::*;
 use gitmedussa::{FileShown, HistoryChunk, ViewKind};
-use gitmedussa_core::blame::BlameFile;
 use gitmedussa_core::FileLogStatus;
+use gitmedussa_core::blame::BlameFile;
 use gpui::TestAppContext;
 
 fn record(fv: &Fv, cx: &mut VisualTestContext) {
@@ -35,10 +35,11 @@ fn texts(fv: &Fv, cx: &mut VisualTestContext) -> Vec<(u32, String)> {
 #[gpui::test]
 fn without_a_screen_there_is_no_file_view(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
-    assert!(rig
-        .main
-        .read_with(cx, |main, _| main.history_file_view())
-        .is_none());
+    assert!(
+        rig.main
+            .read_with(cx, |main, _| main.history_file_view())
+            .is_none()
+    );
 }
 
 #[gpui::test]

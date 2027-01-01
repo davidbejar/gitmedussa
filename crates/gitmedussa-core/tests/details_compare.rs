@@ -493,9 +493,11 @@ fn a_request_for_a_commit_supersedes_a_comparison_in_progress_and_the_other_way_
     let events = w.until_done();
     let (old_events, new_events): (Vec<_>, Vec<_>) =
         events.into_iter().partition(|e| e.generation == old);
-    assert!(old_events
-        .iter()
-        .all(|e| matches!(e.reply, DetailsReply::Commit(_))));
+    assert!(
+        old_events
+            .iter()
+            .all(|e| matches!(e.reply, DetailsReply::Commit(_)))
+    );
     assert_eq!(kinds(&new_events), ["ends", "files", "final"]);
     assert!(heartbeat_stops(&s.bin.join("heartbeat")));
 }

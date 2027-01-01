@@ -6,16 +6,16 @@ mod visual;
 
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use gitmedussa::{
-    details_format, CommitDetailsPanel, CommitSummary, FileSelected, ParentLink, ParentSelected,
+    CommitDetailsPanel, CommitSummary, FileSelected, ParentLink, ParentSelected, details_format,
 };
 use gitmedussa_core::{
-    changed_files_from_output, CommitObject, DetailsEvent, DetailsReply, FileListing, ObjectId,
-    Signature,
+    CommitObject, DetailsEvent, DetailsReply, FileListing, ObjectId, Signature,
+    changed_files_from_output,
 };
 use gpui::Platform as _;
 use gpui::{
-    div, prelude::*, px, Bounds, Entity, IntoElement, Modifiers, Pixels, Render, TestAppContext,
-    Window,
+    Bounds, Entity, IntoElement, Modifiers, Pixels, Render, TestAppContext, Window, div,
+    prelude::*, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::file::{retry_while_held_open, Fs};
+use super::file::{Fs, retry_while_held_open};
 use super::folder::FILE_NAME;
 
 /// What follows the file's name in the name of a backup.

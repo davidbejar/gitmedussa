@@ -13,8 +13,8 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_loader, source_with_git, source_with_git_and_stall, MainView, Session,
-    StartLoad, StartState,
+    MainView, Session, StartLoad, StartState, open_main_window_with_loader, source_with_git,
+    source_with_git_and_stall,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, ObjectId, RefKind};
 use gpui::{Entity, TestAppContext};

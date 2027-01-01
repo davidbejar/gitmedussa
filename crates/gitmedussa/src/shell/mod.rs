@@ -31,7 +31,7 @@ pub mod uncommitted;
 pub mod welcome;
 
 use crate::theme;
-use gpui::{div, px, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
 
 /// Marks an element as not working yet: dimmed, and nothing else. A disabled control is built
 /// without `.id(..)`, `.on_click(..)`, `.hover(..)` or a cursor, so it cannot react.

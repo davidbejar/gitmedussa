@@ -22,10 +22,10 @@
 //! failure that holds fixed text only. The result says whether the automatic refresh was off
 //! (`automatic_refresh_off`): then no change would be heard and the run means nothing.
 
-use super::repo::{fail, finish_ok, gateway, ready_report, Failure, Ready};
+use super::repo::{Failure, Ready, fail, finish_ok, gateway, ready_report};
 use super::report::Report;
-use super::{deadline, epoch_ms_now, Exit, RepoUse, Run, ScenarioDef};
 use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use super::{Exit, RepoUse, Run, ScenarioDef, deadline, epoch_ms_now};
 use crate::{GraphView, MainView};
 use gpui::{App, AsyncApp, Entity, WindowHandle};
 use std::cell::Cell;

@@ -12,9 +12,9 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, DetailsPort, GraphView, MainView, Refresh, RefreshReason,
-    Selection, Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
-    WorkTreePort, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
+    DetailsPort, GraphView, MainView, Refresh, RefreshReason, STOPPED_RETRY_AFTER, Selection,
+    Session, StartState, StartWatch, StartWorkTree, StartWorker, UNWATCHED_CATCH_UP_QUIET,
+    WatchPort, WatchSink, WorkTreePort, open_main_window_with_refresh,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
@@ -1532,9 +1532,10 @@ fn the_toolbar_button_refreshes_as_the_users_command(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_refresh_action_is_available_and_the_button_reacts_to_the_pointer(cx: &mut TestAppContext) {
     let rig = open(cx, false);
-    assert!(rig
-        .cx
-        .update(|window, cx| window.is_action_available(&Refresh, cx)));
+    assert!(
+        rig.cx
+            .update(|window, cx| window.is_action_available(&Refresh, cx))
+    );
     let painted = |cx: &mut VisualTestContext| {
         cx.update(|window, _| {
             window
@@ -2736,9 +2737,10 @@ fn the_stash_note_goes_when_a_later_load_puts_the_stash_among_the_rows(cx: &mut 
         LoadEvent::StashesKnown(vec![a_stash(5, 0, "a"), a_stash(500, 1, "lost")]),
     );
     rig.feed(longer);
-    assert!(rig
-        .graph
-        .read_with(rig.cx, |g, _| !g.stash_is_unplaced(&oid(500))));
+    assert!(
+        rig.graph
+            .read_with(rig.cx, |g, _| !g.stash_is_unplaced(&oid(500)))
+    );
     assert_eq!(rig.note(), None);
 }
 

@@ -128,14 +128,14 @@ pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
 use stashes::{
-    listing_entries, may_be_reftable, reflog_entries, says_reftable, Entry, Facts, Ids,
-    StashFilter, LISTING_CAP,
+    Entry, Facts, Ids, LISTING_CAP, StashFilter, listing_entries, may_be_reftable, reflog_entries,
+    says_reftable,
 };
 
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, Git, GitStream, LaterStarts, Repository, Run, RunOrigin};
+use crate::git::{Git, GitStream, LaterStarts, Repository, Run, RunOrigin, find_git};
 use crate::refs::{GitRef, RefKind};
 use crate::store::{CommitBatch, CommitBatchBuilder};
 

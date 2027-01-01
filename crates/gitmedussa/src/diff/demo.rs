@@ -5,8 +5,8 @@ use super::model::{
     BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State,
     SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
 };
-use gitmedussa_core::diff::{Context, DiffOptions, Exceeded, SizeLimit};
 use gitmedussa_core::ObjectId;
+use gitmedussa_core::diff::{Context, DiffOptions, Exceeded, SizeLimit};
 
 /// The environment variable that opens the diff view on a synthetic document.
 pub const DEMO_VARIABLE: &str = "GITMEDUSSA_DIFF_DEMO";

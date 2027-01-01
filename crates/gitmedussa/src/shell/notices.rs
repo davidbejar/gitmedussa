@@ -2,13 +2,13 @@
 
 use super::copy_button::copy_button;
 use super::messages::{
-    error_text, COMMIT_GRAPH_COMMAND, COMMIT_GRAPH_HINT, RETRY, SHOW_ROWS_LOADED,
+    COMMIT_GRAPH_COMMAND, COMMIT_GRAPH_HINT, RETRY, SHOW_ROWS_LOADED, error_text,
 };
 use crate::theme;
 use gitmedussa_core::Error;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window,
+    App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// The monospace family of the system, for commands.

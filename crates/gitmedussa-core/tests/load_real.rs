@@ -6,7 +6,7 @@ mod support;
 use std::collections::HashMap;
 
 use gitmedussa_core::*;
-use gitmedussa_testrepo::{generate, make_small_repo, Options};
+use gitmedussa_testrepo::{Options, generate, make_small_repo};
 use load_support::*;
 use support::*;
 
@@ -198,9 +198,10 @@ fn refs_label_the_right_rows_with_the_checked_out_branch_first() {
         .sum();
     assert_eq!(labelled, refs.len(), "every ref found its commit");
     // No stash, no notes, no remote HEAD.
-    assert!(refs
-        .iter()
-        .all(|r| r.kind != RefKind::Stash && !r.name.ends_with("/HEAD")));
+    assert!(
+        refs.iter()
+            .all(|r| r.kind != RefKind::Stash && !r.name.ends_with("/HEAD"))
+    );
 }
 
 #[test]
@@ -488,10 +489,11 @@ fn a_core_worktree_inside_another_repository_does_not_change_what_is_loaded() {
     let head = git(&repo, ["rev-parse", "HEAD"]);
     let first = l.store.commit(0).unwrap().id.to_hex();
     assert_eq!(first.as_str(), head.trim());
-    assert!(l
-        .refs()
-        .iter()
-        .all(|refs| refs.iter().all(|r| r.name != "inside")));
+    assert!(
+        l.refs()
+            .iter()
+            .all(|refs| refs.iter().all(|r| r.name != "inside"))
+    );
 }
 
 /// `Opened` says whether the work tree holds the opened folder: it does at the top and in a
@@ -586,9 +588,11 @@ fn a_linked_worktree_and_the_git_folder_load_the_whole_history() {
         (first[0].name.as_str(), first[0].is_checked_out),
         ("side", true)
     );
-    assert!(l.refs()[0]
-        .iter()
-        .any(|r| r.name == "main" && !r.is_checked_out));
+    assert!(
+        l.refs()[0]
+            .iter()
+            .any(|r| r.name == "main" && !r.is_checked_out)
+    );
 
     let g = load(&root.join(".git"), LoadOptions::default());
     assert_eq!(g.total(), Some(3), "{:?}", g.failure());

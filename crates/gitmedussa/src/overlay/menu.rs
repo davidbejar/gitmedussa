@@ -585,9 +585,11 @@ mod tests {
 
     #[test]
     fn a_disabled_item_never_shows_its_submenu() {
-        let mut state = MenuState::new(vec![MenuItem::new("p")
-            .submenu(vec![MenuItem::new("c")])
-            .enabled(false)]);
+        let mut state = MenuState::new(vec![
+            MenuItem::new("p")
+                .submenu(vec![MenuItem::new("c")])
+                .enabled(false),
+        ]);
         assert!(!state.show_submenu(Some(0)));
         assert!(!state.highlight(0));
         assert!(!state.enter_submenu());

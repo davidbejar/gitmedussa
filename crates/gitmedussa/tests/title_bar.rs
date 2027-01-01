@@ -1,8 +1,8 @@
 //! The native title bar's settings (decision 10 of iteration 5). The logic runs on every
 //! platform. The call to Windows cannot run on this machine; its one test is Windows only.
 
-use gitmedussa::title_bar::{app_settings, colorref, settings, Attribute, Setting};
-use gpui::{rgb, rgba, Rgba};
+use gitmedussa::title_bar::{Attribute, Setting, app_settings, colorref, settings};
+use gpui::{Rgba, rgb, rgba};
 
 #[test]
 fn colorref_puts_red_in_the_low_byte_and_blue_in_the_high_byte() {

@@ -12,10 +12,10 @@
 //! [`SHAPES`] exactly; it fails on any command or attribute it does not know. How the paths look
 //! once painted (anti-aliasing, the fill rule) is checked by eye only.
 
-use crate::shell::left_panel::icons::{trace, Op, Op::Circle, Op::C, Op::L, Op::M, Op::Q, Op::Z};
+use crate::shell::left_panel::icons::{Op, Op::C, Op::Circle, Op::L, Op::M, Op::Q, Op::Z, trace};
 use gpui::{
-    canvas, point, px, Bounds, IntoElement, LineCap, LineJoin, PathBuilder, PathStyle, Pixels,
-    Rgba, StrokeOptions, Styled, Window,
+    Bounds, IntoElement, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Rgba, StrokeOptions,
+    Styled, Window, canvas, point, px,
 };
 
 /// A colour of the mark.

@@ -44,11 +44,11 @@ use super::view::{GraphView, RefreshEvent};
 use super::wiring::StartLoad;
 use crate::main_window::MainView;
 use crate::page::PageId;
-use crate::refresh::{lock, RefreshReason, Tagged, WatchHandoff, WatchSink};
+use crate::refresh::{RefreshReason, Tagged, WatchHandoff, WatchSink, lock};
 use futures::StreamExt;
 use gitmedussa_core::refresh::{
-    plan, reads_ignored_folders, History, Outcome, Reads, RefreshRule, RefreshSchedule, Start,
-    WatchState, WindowFacts,
+    History, Outcome, Reads, RefreshRule, RefreshSchedule, Start, WatchState, WindowFacts, plan,
+    reads_ignored_folders,
 };
 use gitmedussa_core::refresh::{same_refs, same_stashes};
 use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, RunOrigin, WatchSignal};

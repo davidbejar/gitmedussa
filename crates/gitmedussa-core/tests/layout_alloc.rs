@@ -5,7 +5,7 @@ mod common;
 
 mod counting;
 
-use common::{generate, push_all, Rng, Shape};
+use common::{Rng, Shape, generate, push_all};
 use counting::allocations;
 use gitmedussa_core::{GraphLayout, LaneLayout, RowWindow};
 

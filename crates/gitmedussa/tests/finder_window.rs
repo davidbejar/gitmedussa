@@ -9,12 +9,12 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, DiffView, Entry, EntryId, FinderMode, FinderSource, Group,
-    MainView, Session, StartLoad, StartState,
+    DiffView, Entry, EntryId, FinderMode, FinderSource, Group, MainView, Session, StartLoad,
+    StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{
-    px, size, AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext, Window,
+    AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext, Window, px, size,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;

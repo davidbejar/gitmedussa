@@ -30,8 +30,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use super::backup::keep_aside;
-use super::file::{read_file, write_atomic, FileRead, Fs, RealFs};
-use super::folder::{default_folder, resolve_folder, Platform, FILE_NAME};
+use super::file::{FileRead, Fs, RealFs, read_file, write_atomic};
+use super::folder::{FILE_NAME, Platform, default_folder, resolve_folder};
 use super::model::Settings;
 use super::text::FORMAT_VERSION;
 use std::ffi::OsString;
@@ -997,9 +997,11 @@ mod tests {
             !outside.path().join("nothing").exists(),
             "nothing was made through the link"
         );
-        assert!(std::fs::symlink_metadata(dir.path().join(name))
-            .unwrap()
-            .is_symlink());
+        assert!(
+            std::fs::symlink_metadata(dir.path().join(name))
+                .unwrap()
+                .is_symlink()
+        );
         assert_eq!(
             std::fs::read(dir.path().join(format!("{name}-2"))).unwrap(),
             b"garbage"
@@ -1054,10 +1056,11 @@ mod tests {
         );
         assert!(dir.path().join("settings.txt.unreadable-notes").exists());
         assert!(dir.path().join("settings.txt.bak").exists());
-        assert!(dir
-            .path()
-            .join("settings.txt.unreadable-20260101T000000Z")
-            .is_dir());
+        assert!(
+            dir.path()
+                .join("settings.txt.unreadable-20260101T000000Z")
+                .is_dir()
+        );
     }
 
     #[test]
@@ -1134,10 +1137,11 @@ mod tests {
                 "{decoy}"
             );
         }
-        assert!(!dir
-            .path()
-            .join("settings.txt.unreadable-20261101T000000Z")
-            .exists());
+        assert!(
+            !dir.path()
+                .join("settings.txt.unreadable-20261101T000000Z")
+                .exists()
+        );
     }
 
     #[cfg(unix)]

@@ -8,7 +8,7 @@ use crate::graph::{GraphEvent, GraphView, SelectionChanged, VisibilityChanged};
 use crate::main_window::MainView;
 use crate::page::PageId;
 use crate::shell::branch_visibility::{self, BranchCommand, BranchMenuRequested, RowMenuRequested};
-use gitmedussa_core::{panel::PanelEntry, ObjectId, Stash};
+use gitmedussa_core::{ObjectId, Stash, panel::PanelEntry};
 use gpui::{Context, Entity, Focusable, Subscription, Window};
 
 /// The panel's entries for `stashes`, in their order (newest first): `stash@{n}` for the name,

@@ -22,8 +22,8 @@ use crate::visual::VisualTestContext;
 use gpui::TestBackgroundExecutorExt as _;
 
 use gitmedussa::{
-    open_main_window_with_refresh, real_loader, real_watch, real_work_tree, GraphView, MainView,
-    RefreshReason, Session, StartState, REFRESH_STOPPED_NOTE,
+    GraphView, MainView, REFRESH_STOPPED_NOTE, RefreshReason, Session, StartState,
+    open_main_window_with_refresh, real_loader, real_watch, real_work_tree,
 };
 use gitmedussa_core::SilenceEvent;
 use gitmedussa_core::{LoadOptions, SilenceAnswer};
@@ -167,7 +167,9 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     let path = std::env::var_os("PATH").unwrap();
     let mut dirs = vec![fake.clone()];
     dirs.extend(std::env::split_paths(&path));
-    std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
+    // SAFETY: the only test of this binary, and no thread of the engine has started yet: no other
+    // thread reads or writes the environment now.
+    unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
 
     cx.executor().allow_parking();
     let first = Session::start(&repo, LoadOptions::default());

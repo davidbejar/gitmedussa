@@ -5,15 +5,15 @@
 //! and the lines between them, so thousands of entries cost no more than a screenful.
 
 use super::draw;
-use super::model::{Emptiness, Line, Model, LIST_PAD, ROW_H};
-use super::source::{platform_keys, Entry, EntryId, FinderMode};
-use crate::shell::left_panel::icons::{icon, Icon};
+use super::model::{Emptiness, LIST_PAD, Line, Model, ROW_H};
+use super::source::{Entry, EntryId, FinderMode, platform_keys};
+use crate::shell::left_panel::icons::{Icon, icon};
 use crate::shell::text_input::{ClearOrLeave, TextInput, TextInputEvent};
 use crate::theme;
 use gpui::{
-    actions, div, point, px, App, AppContext as _, BoxShadow, Context, Entity, EventEmitter,
-    FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Render, ScrollHandle, StatefulInteractiveElement, Styled, Subscription, Window,
+    App, AppContext as _, BoxShadow, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, ScrollHandle,
+    StatefulInteractiveElement, Styled, Subscription, Window, actions, div, point, px,
 };
 use std::ops::Range;
 

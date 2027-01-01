@@ -12,7 +12,7 @@ use crate::graph::text::{author_label, avatar_color, initials};
 use crate::history::diff_pane::change_status;
 use crate::theme;
 use gitmedussa_core::ObjectId;
-use gpui::{div, prelude::*, px, AnyElement, ClickEvent, Context, FontWeight, Hsla, SharedString};
+use gpui::{AnyElement, ClickEvent, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
 use std::collections::HashMap;
 use std::rc::Rc;
 

@@ -12,9 +12,9 @@ use crate::visual::VisualTestContext;
 use common::*;
 use diff_common::{document, hunks, numbered};
 use gitmedussa::{
+    DiffView, GraphView, MainView, RowMark, Selection, Session, StartState, TextInput,
     bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,
-    open_main_window_with_loader, DiffView, GraphView, MainView, RowMark, Selection, Session,
-    StartState, TextInput,
+    open_main_window_with_loader,
 };
 use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, Window};
 use std::path::PathBuf;
@@ -210,10 +210,11 @@ fn escape_clears_the_box_then_gives_the_keyboard_back_to_the_graph(cx: &mut Test
         "the search ended"
     );
     assert!(box_focused(&shown, cx), "the first Escape only clears");
-    assert!(g
-        .read_with(cx, |g, _| g.search_marks())
-        .iter()
-        .all(|(_, m)| *m == RowMark::Plain));
+    assert!(
+        g.read_with(cx, |g, _| g.search_marks())
+            .iter()
+            .all(|(_, m)| *m == RowMark::Plain)
+    );
     assert!(!present(cx, "toolbar-search-count"));
     cx.simulate_keystrokes("escape");
     assert!(!box_focused(&shown, cx));

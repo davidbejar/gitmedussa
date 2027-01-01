@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use super::command::GitCommand;
 use crate::error::Error;
 use crate::git::silence::{
-    Hub, Limits, Policy, RunOrigin, SilenceAnswer, SilenceEvent, REFRESH_SILENCE, USER_SILENCE,
+    Hub, Limits, Policy, REFRESH_SILENCE, RunOrigin, SilenceAnswer, SilenceEvent, USER_SILENCE,
 };
 use crate::test_support::*;
 
@@ -811,7 +811,7 @@ fn dropping_a_stream_whose_process_will_not_die_returns_after_the_limit() {
 /// pipe, ends with it. Nothing is left blocked, and nothing waits for it.
 #[test]
 fn a_history_run_stopped_by_the_watchdog_ends_its_stdin_writer() {
-    use super::{feed, Run};
+    use super::{Run, feed};
     use std::io::Read as _;
 
     let dir = TempDir::new("silence-writer");

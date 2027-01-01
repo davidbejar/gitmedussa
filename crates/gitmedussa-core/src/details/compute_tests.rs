@@ -6,8 +6,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::changes::{ChangeStatus, LineCounts};
 use crate::Git;
+use crate::changes::{ChangeStatus, LineCounts};
 
 /// A repository with two blobs, removed when dropped.
 struct Blobs {

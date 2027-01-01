@@ -7,7 +7,7 @@ mod visual;
 use common::*;
 use gitmedussa::{LoadStatus, Session};
 use gitmedussa_core::{
-    check_layout, CommitBatchBuilder, CommitGraph, CommitRows, Error, GraphLayout, LoadEvent,
+    CommitBatchBuilder, CommitGraph, CommitRows, Error, GraphLayout, LoadEvent, check_layout,
 };
 
 #[test]
@@ -229,12 +229,13 @@ fn events_after_the_final_one_are_ignored() {
 fn dropping_a_session_closes_its_channel_so_the_sink_learns_to_stop() {
     let (tx, session) = Session::injected();
     drop(session);
-    assert!(tx
-        .unbounded_send(LoadEvent::Finished {
+    assert!(
+        tx.unbounded_send(LoadEvent::Finished {
             total: 0,
             stashes_unresolved: false
         })
-        .is_err());
+        .is_err()
+    );
 }
 
 #[test]

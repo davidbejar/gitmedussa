@@ -5,7 +5,7 @@
 //! Git run, no file system read.
 
 use super::commands::Command;
-use super::home::{shorten_home, PathStyle};
+use super::home::{PathStyle, shorten_home};
 use super::source::{Entry, EntryIcon, Group};
 use crate::main_window::TabInfo;
 use crate::page::PageId;

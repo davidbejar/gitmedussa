@@ -9,12 +9,12 @@ mod visual;
 use crate::visual::{AddVisualWindow as _, VisualTestContext};
 use diff_common::*;
 use gitmedussa::{
-    ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode, DiffView,
-    Layout, PaintedKind, PaintedRow, SharedChoices, CACHES, CACHE_SLACK, FOREGROUND_BUILD_HUNKS,
-    FOREGROUND_BUILD_LINES,
+    CACHE_SLACK, CACHES, ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader,
+    DiffMode, DiffView, FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES, Layout, PaintedKind,
+    PaintedRow, SharedChoices,
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
-use gpui::{point, px, Entity, ScrollDelta, ScrollEvent, TestAppContext};
+use gpui::{Entity, ScrollDelta, ScrollEvent, TestAppContext, point, px};
 use std::sync::Arc;
 
 fn rows(view: &Entity<DiffView>, cx: &mut VisualTestContext) -> Vec<PaintedRow> {
@@ -272,10 +272,12 @@ fn a_layout_that_arrives_after_the_document_was_replaced_is_dropped(cx: &mut Tes
         "the rows of the small file: {}",
         shown.rows.len()
     );
-    assert!(shown
-        .rows
-        .iter()
-        .any(|r| r.texts[0].as_deref() == Some("line 4")));
+    assert!(
+        shown
+            .rows
+            .iter()
+            .any(|r| r.texts[0].as_deref() == Some("line 4"))
+    );
 }
 
 // ---- Smaller review items ------------------------------------------------------------------------------

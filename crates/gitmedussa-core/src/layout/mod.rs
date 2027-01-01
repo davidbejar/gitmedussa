@@ -160,5 +160,5 @@
 mod check;
 mod lanes;
 
-pub use check::{check_layout, check_window, LayoutViolation};
-pub use lanes::{LaneLayout, LayoutMemory, DEFAULT_CHECKPOINT_INTERVAL, LANE_COLORS};
+pub use check::{LayoutViolation, check_layout, check_window};
+pub use lanes::{DEFAULT_CHECKPOINT_INTERVAL, LANE_COLORS, LaneLayout, LayoutMemory};

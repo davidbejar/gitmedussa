@@ -25,8 +25,8 @@ mod window_frame;
 mod visual;
 
 use cli::Command;
-use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
+use gitmedussa_core::settings::SettingsStore;
 use gpui::{App, AppContext as _, Pixels, QuitMode, Size};
 use std::cell::Cell;
 use std::ffi::OsString;
@@ -37,68 +37,67 @@ use std::time::Instant;
 
 pub use about::{AboutCard, REPOSITORY_URL};
 pub use diff::{
-    bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
-    DiffEvent, DiffHeader, DiffMode, DiffSource, DiffView, Layout, MarkKind, Md5State, PaintedBody,
-    PaintedKind, PaintedMark, PaintedRow, PaintedSticky, SharedChoices, Side, SubmoduleDiff,
-    TextDiff, TooLargeDiff, UnchangedReason, BOTTOM_PAD, CACHES, CACHE_SLACK,
-    FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES, HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES,
-    NO_NEWLINE_MARKER, TAB_WIDTH,
+    BOTTOM_PAD, BinaryDiff, BinarySide, CACHE_SLACK, CACHES, ChangeStatus, DiffBody, DiffChoices,
+    DiffDocument, DiffEvent, DiffHeader, DiffMode, DiffSource, DiffView, FOREGROUND_BUILD_HUNKS,
+    FOREGROUND_BUILD_LINES, HEADER_H, HUNK_GAP, LINE_H, Layout, MAX_LINE_BYTES, MarkKind, Md5State,
+    NO_NEWLINE_MARKER, PaintedBody, PaintedKind, PaintedMark, PaintedRow, PaintedSticky,
+    SharedChoices, Side, SubmoduleDiff, TAB_WIDTH, TextDiff, TooLargeDiff, UnchangedReason,
+    bind_diff_keys,
 };
 pub use finder::{
-    bind_finder_keys, platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode,
-    FinderSource, FinderView, Group, OpenFinder, OpenFinderCommands, RealSource,
+    Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView, Group,
+    OpenFinder, OpenFinderCommands, RealSource, bind_finder_keys, platform_keys,
 };
 pub use graph::{
+    Checked, CommitSummary, Comparison, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus,
+    OpenedHook, PaintedRows, ParentLink, PeekPort, PeekStart, PeekWanted, RefreshEvent, RowMark,
+    STOPPED_RETRY_AFTER, Selection, SelectionChanged, Session, StartLoad, StartPeek, StartWorker,
+    UNWATCHED_CATCH_UP_QUIET, UncommittedPlace, UncommittedSummary, VisibilityChanged,
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     open_main_window_with_peek, open_main_window_with_refresh, open_main_window_with_work_tree,
-    open_main_window_with_worker, real_loader, real_peek, real_worker, Checked, CommitSummary,
-    Comparison, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, OpenedHook, PaintedRows,
-    ParentLink, PeekPort, PeekStart, PeekWanted, RefreshEvent, RowMark, Selection,
-    SelectionChanged, Session, StartLoad, StartPeek, StartWorker, UncommittedPlace,
-    UncommittedSummary, VisibilityChanged, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
+    open_main_window_with_worker, real_loader, real_peek, real_worker,
 };
 pub use history::chunk::{Chunk as HistoryChunk, NewRow as HistoryRow};
 pub use history::file_view::controls::BlameControls;
 pub use history::file_view::index::Indexed as FileIndexed;
 pub use history::file_view::points::{FilePoint, FileSink};
 pub use history::file_view::source::{
-    file_source_with_git, real_file_source, BlameJob, FileContent, FileMessage, FileSender,
-    FileSource, Loaded as FileLoaded, StartFileView, TextJob, Wanted as FileWanted,
+    BlameJob, FileContent, FileMessage, FileSender, FileSource, Loaded as FileLoaded,
+    StartFileView, TextJob, Wanted as FileWanted, file_source_with_git, real_file_source,
 };
 pub use history::file_view::view::{
-    bind_file_view_keys, real_clock, BlameStatus, Clock as FileClock, FileView, FileViewEnv,
-    PaintedGutter, PaintedLine, PaintedPin, Shown as FileShown, REFRESH_SETTLE, SELECTION_SETTLE,
+    BlameStatus, Clock as FileClock, FileView, FileViewEnv, PaintedGutter, PaintedLine, PaintedPin,
+    REFRESH_SETTLE, SELECTION_SETTLE, Shown as FileShown, bind_file_view_keys, real_clock,
 };
 pub use history::model::{Item as HistoryItem, Model as HistoryModel, Status as HistoryStatus};
 pub use history::sides::{Side as HistorySide, Sides as HistorySides};
 #[doc(hidden)]
 pub use history::source_with_git_and_stall;
 pub use history::{
-    bind_history_keys, real_source, source_with_git, DiffWorker, HistoryEnv, HistoryEvent,
-    HistoryPoint, HistorySelection, HistorySource, HistoryView, Message as HistoryMessage,
-    PointSink, Sender as HistorySender, SidesJob, StartHistory, Stop as HistoryStop, ViewKind,
+    DiffWorker, HistoryEnv, HistoryEvent, HistoryPoint, HistorySelection, HistorySource,
+    HistoryView, Message as HistoryMessage, PointSink, Sender as HistorySender, SidesJob,
+    StartHistory, Stop as HistoryStop, ViewKind, bind_history_keys, real_source, source_with_git,
 };
 pub use main_window::{
-    bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, toggle_details_context, About, CloseTab, ClosedTab,
-    FocusSearch, MainView, NextTab, OpenRepository, OpenRequested, PreviousTab, Quit, Refresh,
-    SaveWriter, SelectTab, StartState, TabEvent, TabInfo, ToggleBranchesPanel, ToggleDetailsPanel,
-    AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE, STASH_UNPLACED_NOTE,
-    TOGGLE_BRANCHES_KEY, TOGGLE_DETAILS_KEY,
+    AUTOMATIC_REFRESH_OFF_NOTE, About, CloseTab, ClosedTab, FOCUS_SEARCH_KEY, FocusSearch,
+    MainView, NextTab, OpenRepository, OpenRequested, PreviousTab, Quit, REFRESHING_NOTE, Refresh,
+    SAVE_PAUSE, STASH_UNPLACED_NOTE, SaveWriter, SelectTab, StartState, TOGGLE_BRANCHES_KEY,
+    TOGGLE_DETAILS_KEY, TabEvent, TabInfo, ToggleBranchesPanel, ToggleDetailsPanel, bind_main_keys,
+    install_app_menus, main_window_options, on_first_frame_presented, open_main_window,
+    refresh_keys, toggle_details_context,
 };
 pub use overlay::menu::{MenuItem, MenuState};
-pub use overlay::menu_view::{bind_menu_keys, ContextMenu, MenuEvent};
-pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
+pub use overlay::menu_view::{ContextMenu, MenuEvent, bind_menu_keys};
+pub use overlay::{Dismiss, Layer, Restore, bind_overlay_keys, keep_focus};
 pub use page::{PageId, PanelChoices};
-pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
+pub use refresh::{RefreshReason, StartWatch, WatchPort, WatchSink, real_watch};
 pub use session::Remembered;
 pub use shell::branch_visibility::{BranchCommand, BranchMenuRequested, RowMenuRequested};
 pub use shell::commit_details::{
-    format as details_format,
-    model::{Counts, Files, Part, Shown},
-    text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileHistoryRequested, FileLayout, FileSelected,
-    PanelPressed, ParentSelected,
+    PanelPressed, ParentSelected, format as details_format,
+    model::{Counts, Files, Part, Shown},
+    text::{CountsText, HeaderText, counts_text, files_heading},
 };
 pub use shell::divider;
 pub use shell::git_prompt::{
@@ -106,27 +105,27 @@ pub use shell::git_prompt::{
 };
 pub use shell::left_panel::icons::Icon;
 pub use shell::left_panel::{
-    bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, RealBackend,
-    TrackingOutcome, TrackingSink,
+    FilterInput, PanelBackend, PanelEvent, PanelView, RealBackend, TrackingOutcome, TrackingSink,
+    bind_filter_keys,
 };
 pub use shell::left_panel::{HIDE_BRANCHES, SHOW_BRANCHES, STRIP_LABEL as BRANCHES_STRIP_LABEL};
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
-pub use shell::panels::tooltip_with_key;
 pub use shell::panels::STRIP_W as RIGHT_STRIP_W;
+pub use shell::panels::tooltip_with_key;
 pub use shell::right_panel::{HEADER_END, HIDE_DETAILS, SHOW_DETAILS, STRIP_LABEL};
 pub use shell::stash_details::{
-    model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
     StashFileChosen, StashPanel, StashPressed,
+    model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
 };
 pub use shell::tab_bar::{TAB_MAX_W, TAB_MIN_W};
 pub use shell::text_input::{
-    bind_text_input_keys, StepperLook, TextInput, TextInputEvent, STEPPER_W,
+    STEPPER_W, StepperLook, TextInput, TextInputEvent, bind_text_input_keys,
 };
 pub use shell::uncommitted::{
-    build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
-    List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
-    Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
+    FileChosen, FileFound, FolderState, LIST_LIMIT, List as UncommittedList,
+    Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow, Snapshot as UncommittedSnapshot,
+    StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel, UncommittedPressed,
+    WorkFileHistoryRequested, WorkTreePort, build_rows as build_uncommitted_rows, real_work_tree,
 };
 // For the documentation's picture rig, which opens its window the way `run` does.
 pub use window_frame::make_room;

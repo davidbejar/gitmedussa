@@ -22,9 +22,9 @@
 //! after the frame that painted them, never before. Nothing here fails a run on a figure: a result
 //! is `ok` when every step was reached.
 
-use super::repo::{fail, finish_ok, gateway, ready_report, Failure, Ready};
+use super::repo::{Failure, Ready, fail, finish_ok, gateway, ready_report};
 use super::report::Report;
-use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME, Exit, RepoUse, Run, ScenarioDef, deadline};
 use crate::{
     CommitDetailsPanel, Counts, DiffBody, DiffEvent, DiffView, Files, GraphView, MainView,
 };
@@ -669,10 +669,10 @@ fn start(ready: Ready, exit: Exit, plan: Plan, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench::test_support::{field, open_now, temp_path, Exits};
-    use crate::bench::{Run, EXIT_LOAD_FAILED};
+    use crate::bench::test_support::{Exits, field, open_now, temp_path};
+    use crate::bench::{EXIT_LOAD_FAILED, Run};
     use crate::visual::RunDrawn as _;
-    use crate::{open_main_window_with_options, real_loader, Session, StartState};
+    use crate::{Session, StartState, open_main_window_with_options, real_loader};
     use gitmedussa_testrepo::{DiffFixtures, Options};
     use gpui::TestAppContext;
     use gpui::TestBackgroundExecutorExt as _;
@@ -728,12 +728,14 @@ mod tests {
     // ---- the scenario, on a real repository, with the product's window and worker -------------
 
     fn git(folder: &std::path::Path, args: &[&str]) {
-        assert!(std::process::Command::new("git")
-            .args(args)
-            .current_dir(folder)
-            .status()
-            .expect("git runs")
-            .success());
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(folder)
+                .status()
+                .expect("git runs")
+                .success()
+        );
     }
 
     /// A small repository; with `fixtures`, the diff fixtures of the generator on top. The

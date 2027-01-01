@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::{is_scrubbed, GitCommand};
+use super::{GitCommand, is_scrubbed};
 use crate::error::Error;
 use crate::test_support::*;
 

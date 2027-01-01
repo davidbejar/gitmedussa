@@ -3,8 +3,8 @@
 //! [`BranchCommand`], and a right-click asks for the menu with [`BranchMenuRequested`]. The window
 //! applies a command to the graph of the page ([`crate::graph::GraphView::hide`] and the rest).
 
-use crate::graph::cut::cut_in_the_middle;
 use crate::graph::GraphView;
+use crate::graph::cut::cut_in_the_middle;
 use crate::overlay::menu::MenuItem;
 use crate::overlay::menu_view::MenuEvent;
 use crate::shell::left_panel::icons::Icon;
@@ -314,9 +314,11 @@ mod tests {
             icons,
             [Some(Icon::EyeClosed), Some(Icon::Solo), Some(Icon::Eye)]
         );
-        assert!(items
-            .iter()
-            .all(|i| i.enabled && !i.has_submenu() && !i.note));
+        assert!(
+            items
+                .iter()
+                .all(|i| i.enabled && !i.has_submenu() && !i.note)
+        );
         assert!(!items[0].separated && !items[1].separated && items[2].separated);
         assert_eq!(
             commands.command(MenuEvent::Chosen(0)),

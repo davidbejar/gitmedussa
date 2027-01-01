@@ -7,7 +7,7 @@
 //! filling memory), and the consumer waits on the channel with [`Pump::wait`].
 
 use std::io::{self, Read};
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 

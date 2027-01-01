@@ -5,8 +5,8 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use gitmedussa_core::{
-    list_stashes, stash_file_diff, stash_files, DiffOutcome, FileRequest, Git, ObjectId,
-    ObjectReader, Repository, Stash,
+    DiffOutcome, FileRequest, Git, ObjectId, ObjectReader, Repository, Stash, list_stashes,
+    stash_file_diff, stash_files,
 };
 use support::*;
 

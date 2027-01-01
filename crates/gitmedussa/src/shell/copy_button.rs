@@ -8,9 +8,9 @@
 
 use crate::theme;
 use gpui::{
-    div, px, App, ClipboardItem, ClipboardKind, Context, ElementId, InteractiveElement,
-    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task,
-    Window,
+    App, ClipboardItem, ClipboardKind, Context, ElementId, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
+    px,
 };
 use std::time::Duration;
 

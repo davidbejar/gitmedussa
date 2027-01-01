@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::command::GitCommand;
-use super::{in_repository, reading_work_tree, DIFF_SAFE};
+use super::{DIFF_SAFE, in_repository, reading_work_tree};
 use crate::error::{Error, UnsupportedReason};
 use crate::git::{CommitGraph, ConversionConfig, Git, Repository};
 use crate::test_support::*;

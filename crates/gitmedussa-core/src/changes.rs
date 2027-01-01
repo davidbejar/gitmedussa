@@ -93,8 +93,8 @@
 //! [`ObjectReader::read`]: crate::ObjectReader::read
 
 use std::io::{self, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::error::{Error, Result};
 use crate::git::{GitCancel, GitStream, Repository, Run, TreeDiffOutput};
@@ -818,7 +818,7 @@ impl RawParser {
                 return Err(self.bad(format_args!(
                     "unexpected change status `{}`",
                     char::from(*other)
-                )))
+                )));
             }
         };
         let renamed = status == ChangeStatus::Renamed;

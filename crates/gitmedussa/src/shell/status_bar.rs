@@ -1,11 +1,11 @@
 //! The status bar: the repository, the branch, the commit count and the zoom.
 
 use super::dimmed;
-use super::left_panel::icons::{icon, Icon};
+use super::left_panel::icons::{Icon, icon};
 use crate::theme;
 use gpui::{
-    div, px, AnyElement, App, ClickEvent, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window,
+    AnyElement, App, ClickEvent, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// The commit count as the status bar says it.

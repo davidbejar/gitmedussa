@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use gitmedussa_core::{
-    changed_files, ChangeStatus, ChangedFile, ChangedFiles, ChangedFilesRun, Error, Git,
-    LineCounts, ObjectId, Repository,
+    ChangeStatus, ChangedFile, ChangedFiles, ChangedFilesRun, Error, Git, LineCounts, ObjectId,
+    Repository, changed_files,
 };
 use support::*;
 

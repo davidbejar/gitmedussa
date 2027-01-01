@@ -2,14 +2,14 @@
 //! lines that change lane as paths. What to paint comes from [`super::geometry`].
 
 use super::geometry::{
-    connector, lane_center, node_square, row_ops_from, CurveKind, Op, Rect, DOT, DOT_RING, ELBOW,
-    LINE_W, ROW_H,
+    CurveKind, DOT, DOT_RING, ELBOW, LINE_W, Op, ROW_H, Rect, connector, lane_center, node_square,
+    row_ops_from,
 };
 use super::view::PaintedRows;
 use crate::theme;
 use gitmedussa_core::RowIndex;
 use gpui::{
-    fill, point, px, quad, size, BorderStyle, Bounds, Corners, Hsla, PathBuilder, Pixels, Window,
+    BorderStyle, Bounds, Corners, Hsla, PathBuilder, Pixels, Window, fill, point, px, quad, size,
 };
 
 /// A row-local rectangle as bounds in the window, for a cell whose top left is `origin`.

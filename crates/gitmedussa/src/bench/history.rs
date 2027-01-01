@@ -27,13 +27,13 @@
 //! screens read no clock. Each launch gives one figure of each time; the launches are repeated by
 //! the script.
 
-use super::repo::{fail, finish_ok, gateway, poll_until, ready_report, Failure};
-use super::{deadline, Exit, RepoUse, Run, ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use super::repo::{Failure, fail, finish_ok, gateway, poll_until, ready_report};
+use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME, Exit, RepoUse, Run, ScenarioDef, deadline};
+use crate::MainView;
 use crate::history::file_view::points::{FilePoint, FileSink};
-use crate::history::file_view::view::{BlameStatus, Shown, SELECTION_SETTLE};
+use crate::history::file_view::view::{BlameStatus, SELECTION_SETTLE, Shown};
 use crate::history::model::Status;
 use crate::history::{HistoryPoint, PointSink, ViewKind};
-use crate::MainView;
 use gpui::{App, WindowHandle};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -342,7 +342,7 @@ pub(super) fn history_with(run: Run, window: WindowHandle<MainView>, cx: &mut Ap
 mod tests {
     use super::*;
     use crate::bench::test_support::*;
-    use crate::bench::{Run, EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+    use crate::bench::{EXIT_LOAD_FAILED, EXIT_NO_FRAME, Run};
     use crate::visual::RunDrawn as _;
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
     use std::path::{Path, PathBuf};

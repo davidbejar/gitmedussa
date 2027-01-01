@@ -2,7 +2,7 @@
 
 use super::file::{ChangeBlock, FileDiff};
 use super::tokens::is_space;
-use super::words::{is_word, tokenize, word_diff, WordDiff, MAX_WORD_LINE_BYTES};
+use super::words::{MAX_WORD_LINE_BYTES, WordDiff, is_word, tokenize, word_diff};
 
 /// The most removed lines, and the most added lines, of a block that are paired: a larger block
 /// gets no pairs (every line is wholly removed or wholly added).
@@ -639,9 +639,10 @@ mod tests {
         );
         // A line that is not in the buffer gives nothing.
         assert!(d.word_diff(b"", b"", pair).is_none());
-        assert!(d
-            .word_diff(old.as_bytes(), new.as_bytes(), LinePair { old: 9, new: 1 })
-            .is_none());
+        assert!(
+            d.word_diff(old.as_bytes(), new.as_bytes(), LinePair { old: 9, new: 1 })
+                .is_none()
+        );
     }
 
     #[test]

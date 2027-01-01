@@ -41,9 +41,9 @@ use gitmedussa::{About, Files, MainView, OpenFinder, OpenFinderCommands, Selecti
 use gitmedussa_core::{ObjectId, RefKind};
 use gpui::AppContext as _;
 use gpui::{
-    point, px, App, AsyncApp, Bounds, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, TextRun, WindowBounds, WindowHandle,
-    WindowOptions,
+    App, AsyncApp, Bounds, Hsla, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, PlatformInput, TextRun, WindowBounds, WindowHandle, WindowOptions, point,
+    px,
 };
 use std::time::Duration;
 
@@ -207,7 +207,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
                 _ => {
                     return Err(format!(
                         "search-step needs a count of 1 or more, not `{count}`"
-                    ))
+                    ));
                 }
             },
         },

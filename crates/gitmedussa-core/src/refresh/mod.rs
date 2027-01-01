@@ -20,7 +20,7 @@ mod window;
 
 pub use fingerprint::{same_refs, same_stashes};
 pub use history::{HistoryCheck, Step};
-pub use plan::{plan, reads_ignored_folders, History, Plan, Reads, WatchState};
+pub use plan::{History, Plan, Reads, WatchState, plan, reads_ignored_folders};
 pub use refs::{read_refs, read_stash_record};
 pub use schedule::{Outcome, RefreshSchedule, Start};
-pub use window::{refresh_allowed, RefreshRule, WindowFacts};
+pub use window::{RefreshRule, WindowFacts, refresh_allowed};

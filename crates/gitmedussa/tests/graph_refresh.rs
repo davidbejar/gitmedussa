@@ -11,8 +11,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, GraphView, MainView, RefreshEvent, Selection, SelectionChanged,
-    Session, StartState,
+    GraphView, MainView, RefreshEvent, Selection, SelectionChanged, Session, StartState,
+    open_main_window_with_loader,
 };
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,

@@ -29,13 +29,13 @@ mod store;
 mod tabs;
 mod text;
 
-pub use folder::{default_folder, resolve_folder, Platform, FILE_NAME, FOLDER_NAME, OVERRIDE_VAR};
+pub use folder::{FILE_NAME, FOLDER_NAME, OVERRIDE_VAR, Platform, default_folder, resolve_folder};
 pub use model::{
     ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, LayoutKey, LayoutSettings,
-    RepoFolds, Settings, ViewSettings, MAX_FOLDS_PER_REPO, MAX_WIDTH,
+    MAX_FOLDS_PER_REPO, MAX_WIDTH, RepoFolds, Settings, ViewSettings,
 };
 pub use store::{
     FileState, Kept, Notice, PendingSave, ReadFailure, SaveDone, SaveOutcome, SettingsStore,
 };
-pub use tabs::{lexical_id, Opened, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
-pub use text::{Parsed, FORMAT_VERSION, HEADER_WORD, MAX_FILE_BYTES};
+pub use tabs::{MAX_RECENTS, MAX_SAVED_TABS, Opened, TabSet, lexical_id};
+pub use text::{FORMAT_VERSION, HEADER_WORD, MAX_FILE_BYTES, Parsed};

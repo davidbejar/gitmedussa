@@ -7,8 +7,8 @@ use crate::git::{Attribute, ConversionConfig, Repository, Run};
 use crate::oid::ObjectId;
 
 use super::attrs::check_attrs;
-use super::disk::{look, OnDisk};
-use super::operation::{operation_in, Operation};
+use super::disk::{OnDisk, look};
+use super::operation::{Operation, operation_in};
 
 /// How one entry of a status list changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -679,7 +679,7 @@ impl StatusParser {
                 return Err(bad(format_args!(
                     "an unknown conflict \"{}\"",
                     String::from_utf8_lossy(other)
-                )))
+                )));
             }
         };
         let ours_mode = parse_mode(parts[4])?;
@@ -744,7 +744,7 @@ fn change_of(letter: u8) -> Result<StatusChange> {
             return Err(bad(format_args!(
                 "an unknown status letter \"{}\"",
                 char::from(other).escape_default()
-            )))
+            )));
         }
     })
 }

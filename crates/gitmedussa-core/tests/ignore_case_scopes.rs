@@ -8,7 +8,7 @@ mod support;
 
 use std::path::Path;
 
-use gitmedussa_core::{ignored_folders, Git};
+use gitmedussa_core::{Git, ignored_folders};
 use support::*;
 
 /// Whether the read of `root` reported no folder: the guard fired.
@@ -31,8 +31,12 @@ fn the_guard_reads_core_ignore_case_from_the_global_config() {
     let xdg = dir.path().join("xdg");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&xdg).unwrap();
-    std::env::set_var("HOME", &home);
-    std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    // SAFETY: the only test of this executable, and no thread of the engine has started yet: no
+    // other thread reads or writes the environment now.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    }
     let global = home.join(".gitconfig");
 
     let root = dir.path().join("repo");

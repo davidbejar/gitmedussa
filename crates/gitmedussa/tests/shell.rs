@@ -12,9 +12,9 @@ use gpui::Platform as _;
 use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
 use gitmedussa_core::Error;
 use gpui::{
-    div, point, px, rgb, AnyView, App, AppContext, Bounds, Context, Entity, Hsla,
-    InteractiveElement, IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Render, Styled,
-    Subscription, TestAppContext, Window,
+    AnyView, App, AppContext, Bounds, Context, Entity, Hsla, InteractiveElement, IntoElement,
+    Modifiers, MouseButton, ParentElement, Pixels, Render, Styled, Subscription, TestAppContext,
+    Window, div, point, px, rgb,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;

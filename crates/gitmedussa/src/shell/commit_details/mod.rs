@@ -25,7 +25,7 @@ pub mod text;
 pub(crate) mod tooltip;
 mod view;
 
-use super::file_list::{next_file_row, FileList, FileListUsed};
+use super::file_list::{FileList, FileListUsed, next_file_row};
 use super::file_menu::FileMenuRequested;
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;

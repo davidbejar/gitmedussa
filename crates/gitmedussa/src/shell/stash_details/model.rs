@@ -6,8 +6,8 @@
 //! nothing else of the files: a stash of 50,000 files, or one that saved a whole ignored folder,
 //! costs the view 1,000 small entries. The exact total is kept for the "and N more" row.
 
-use crate::shell::commit_details::format::{long_date, lossy};
 use crate::shell::commit_details::FileLayout;
+use crate::shell::commit_details::format::{long_date, lossy};
 use gitmedussa_core::{ChangeStatus, FileRequest, ObjectId, Stash, StashFiles, TreeIndex, TreeRow};
 use gpui::SharedString;
 

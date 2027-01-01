@@ -91,11 +91,7 @@ pub fn set_attribute(hwnd: isize, setting: Setting) -> Result<(), i32> {
             size_of::<u32>() as u32,
         )
     };
-    if result >= 0 {
-        Ok(())
-    } else {
-        Err(result)
-    }
+    if result >= 0 { Ok(()) } else { Err(result) }
 }
 
 /// Makes the native bar of `window` dark and gives it the application's colours. A failure is

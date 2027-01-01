@@ -18,14 +18,13 @@
 //! the keys act on.
 
 use super::menu::{MenuItem, MenuState};
-use crate::shell::left_panel::icons::{icon, Icon};
+use crate::shell::left_panel::icons::{Icon, icon};
 use crate::theme;
 use gpui::{
-    actions, anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px, Anchor,
-    AnyElement, App, Bounds, Context, Div, EventEmitter, FocusHandle, Focusable,
+    Anchor, AnyElement, App, Bounds, Context, Div, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyBinding, MouseButton, MouseDownEvent, ParentElement,
     Pixels, Point, Render, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window,
+    Window, actions, anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -471,7 +470,7 @@ impl ContextMenu {
     }
 
     /// The shown submenu, beside the item it belongs to, or nothing.
-    fn submenu(&self, scale: f32, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    fn submenu(&self, scale: f32, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let Some(item) = self.state.submenu() else {
             self.submenu_bounds.set(None);
             return None;

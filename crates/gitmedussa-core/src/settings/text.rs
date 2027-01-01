@@ -74,12 +74,12 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::escape::{escape_os, escape_str, unescape_os, unescape_str, Place};
+use super::escape::{Place, escape_os, escape_str, unescape_os, unescape_str};
 use super::model::{
-    canonical_folds, DiffModeSetting, FileLayoutSetting, LayoutKey, RepoFolds, Settings,
-    MAX_FOLDS_PER_REPO, MAX_WIDTH,
+    DiffModeSetting, FileLayoutSetting, LayoutKey, MAX_FOLDS_PER_REPO, MAX_WIDTH, RepoFolds,
+    Settings, canonical_folds,
 };
-use super::tabs::{lexical_id, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
+use super::tabs::{MAX_RECENTS, MAX_SAVED_TABS, TabSet, lexical_id};
 use crate::panel::{FoldKey, Section};
 
 /// How many `[folds ...]` sections are read; far more than tabs and recents together.
@@ -557,7 +557,7 @@ fn name(token: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::super::model::*;
-    use super::super::tabs::{lexical_id, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
+    use super::super::tabs::{MAX_RECENTS, MAX_SAVED_TABS, TabSet, lexical_id};
     use super::*;
     use crate::panel::{FoldKey, Section};
     use std::path::{Path, PathBuf};
