@@ -127,10 +127,11 @@ The seven questions raised during the iteration on 2027-01-01 were answered on 2
 | Files that may run, and "Show in Finder" | [DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md#later-decision-2027-01-01) |
 | Zoom controls, also on Windows | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01) |
 
-Two other questions are open:
+One other question is open:
 
 1. **The zoom level on a change.** Whether the level is still shown briefly when it changes, now that the status bar is to show it ([DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01)).
-2. **Version 0.7.1 in `CLAUDE.md`.** Its Versions section does not name 0.7.1 as the fix round after 0.7.0. Whether to add it is the maintainer's to say.
+
+On 2027-01-01 the maintainer said yes to naming 0.7.1: the Versions section of `CLAUDE.md` now names 0.7.1 as the fix round after 0.7.0.
 
 ## Safeguards
 
