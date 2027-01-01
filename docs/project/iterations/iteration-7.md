@@ -23,7 +23,7 @@ The quoted words below are the labels of the options the maintainer chose. They 
 | "View all files": a switch above the file list, folders read one by one on click, for past commits and stashes; a click on an unchanged file shows it as it was | [DES-0142](../../decisions/design/0142-view-all-files-in-milestone-1.md) |
 | Tab width 2, 4 or 8 (default 4), from the diff option bar and the command palette, for diffs, the File view and blame | [DES-0143](../../decisions/design/0143-diff-tab-width-in-milestone-1.md) |
 | Text selected by mouse drag and copied, in the File view, blame and diffs, without line numbers, gutter or +/- marks | [DES-0144](../../decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md) |
-| Zoom in 10 % steps up to 200 %, capped where the open panels fit, and from 70 % if feasible, else 100 %; remembered; the panels scale, the window does not | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
+| Zoom in 10 % steps up to 200 %, capped where the open panels fit, and from 70 % if feasible, else 100 % (the lower limit is the main agent's reading of the maintainer's sentence); remembered; the panels scale, the window does not | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
 | The window's size remembered; the window is always centred and its position is not remembered | [DES-0146](../../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
 | "Open file" and "Show in Finder" (on Windows "Show in Explorer"), on the working-copy file, disabled if absent | [DES-0147](../../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md) |
 | Asking before a file that may run is opened | [DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md) |
@@ -115,7 +115,7 @@ P8 and P9 run whenever a slot is free. The About link of P8 waits until the sett
 
 ## Open questions for the maintainer
 
-None is open. The seven questions raised during the iteration on 2027-01-01 were answered on 2027-01-01, the first as text and the others in the question dialog. Each answer is in its record:
+The seven questions raised during the iteration on 2027-01-01 were answered on 2027-01-01, the first as text and the others in the question dialog. Each answer is in its record:
 
 | Question | Where the answer is |
 |---|---|
@@ -126,6 +126,11 @@ None is open. The seven questions raised during the iteration on 2027-01-01 were
 | Shift ranges and the "Uncommitted changes" row | [DES-0156](../../decisions/design/0156-multi-selection-and-comparison.md#later-decision-2027-01-01) |
 | Files that may run, and "Show in Finder" | [DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md#later-decision-2027-01-01) |
 | Zoom controls, also on Windows | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01) |
+
+Two other questions are open:
+
+1. **The zoom level on a change.** Whether the level is still shown briefly when it changes, now that the status bar is to show it ([DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01)).
+2. **Version 0.7.1 in `CLAUDE.md`.** Its Versions section does not name 0.7.1 as the fix round after 0.7.0. Whether to add it is the maintainer's to say.
 
 ## Safeguards
 

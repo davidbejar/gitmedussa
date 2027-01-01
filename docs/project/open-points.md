@@ -178,3 +178,10 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | Older pages still say "not released" or "waits for the merge" for released rounds (0.5.0 to 0.6.1) | Settled: "Yes, 3 and 4 should be fixed, before we do 0.7.0"; corrected on 2027-01-01 | [Round 0.6.2](iterations/round-0-6-2.md) |
 
 Raised during iteration 7 (2027-01-01): seven questions, on zoom (two), long names in the row menu, unreachable commits and tags, right-click and selection, Shift ranges, and files that may run. All were answered on 2027-01-01; [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) says where each answer is recorded.
+
+Two other questions of the iteration are open.
+
+| Point | State | Where |
+|---|---|---|
+| Whether the zoom level is still shown briefly when it changes, now that the status bar is to show it | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| Whether the Versions section of `CLAUDE.md` is to name 0.7.1 as the fix round after 0.7.0, which it does not | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |

@@ -24,7 +24,7 @@ The maintainer chose "Panels scale with the zoom; the window does not": widths a
 
 ## Later decision (2027-01-01)
 
-The zoom is built as a factor in the product, with no fork of GPUI. It is capped at the largest level at which the open panels fit the window. The range, the controls and the maintainer's words are in [DES-0145](../design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01).
+The zoom is to be built as a factor in the product, with no fork of GPUI. It is to be capped at the largest level at which the open panels fit the current window (the main agent's reading of the maintainer's sentence). The range, the controls and the maintainer's words are in [DES-0145](../design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01).
 
 ## Consequences
 

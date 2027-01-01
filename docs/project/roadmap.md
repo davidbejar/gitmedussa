@@ -88,7 +88,7 @@ Decided by the maintainer on 2026-12-13, and split into two iterations on 2026-1
 | "View all files" of a past commit or a stash (the whole tree) | [DES-0142](../decisions/design/0142-view-all-files-in-milestone-1.md) |
 | Tab width 2, 4 or 8, for diffs, the File view and blame | [DES-0143](../decisions/design/0143-diff-tab-width-in-milestone-1.md) |
 | Text selected by mouse and copied, in the File view, blame and diffs | [DES-0144](../decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md) |
-| Interface zoom, up to 200 % where the open panels fit, from 70 % if feasible, else 100 % | [DES-0145](../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
+| Interface zoom, up to 200 % where the open panels fit, from 70 % if feasible, else 100 % (the lower limit is the main agent's reading of the maintainer's sentence) | [DES-0145](../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
 | The window's size remembered between launches (not its position) | [DES-0146](../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
 | "Open file" and "Show in Finder" in a file's right-click menu, with a question before a file that may run is opened (this amends [DES-0099](../decisions/design/0099-history-ways-in.md)) | [DES-0147](../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md), [DES-0167](../decisions/design/0167-ask-before-opening-a-file-that-may-run.md) |
 | The "Uncommitted changes" row as the newest end of a multi-selection, with gaps allowed | [DES-0137](../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |

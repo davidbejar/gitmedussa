@@ -35,7 +35,7 @@ On the width of the list, the maintainer chose "Programs, scripts, installers, s
 
 The exact list is to be one tested table, shown in the guide.
 
-On "Show in Finder" (on Windows "Show in Explorer"), the maintainer chose "No, it never asks": it only reveals the file and runs nothing.
+On "Show in Finder" (on Windows "Show in Explorer"), the maintainer chose "No, it never asks".
 
 ## Consequences
 
