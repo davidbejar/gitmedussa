@@ -23,7 +23,7 @@ gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "8033604
 [workspace.lints.clippy]
 # From edition 2024 this lint also asks to join an `if let` and the `if` inside it into one
 # condition (a let chain). Whether the code is written that way is a choice of style that has not
-# been made, so the lint is off. That also silences it for two plain nested `if`s (ADR-0133).
+# been made, so the lint is off. That silences it for a plain `if` inside an `if` too.
 collapsible_if = "allow"
 
 [profile.release]

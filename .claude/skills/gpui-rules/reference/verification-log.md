@@ -391,4 +391,6 @@ not kept):
   that uses the surrounding `cx` compiles on both.
 - **R9.** Two calls of a function `(cx) -> impl IntoElement` whose results are both held compile on 2021
   and fail on 2024. Without its `+ use<>`, each of `ContextMenu::submenu` and the `button` of
-  `text_input/steppers.rs` fails on 2024 the same way.
+  `text_input/steppers.rs` fails on 2024 the same way. `use<>` on a function with an `impl Fn(..)`
+  argument is refused ("must mention all type parameters in scope"); with a named parameter and `use<F>`, or
+  with `AnyElement` as the result, two held results compile.
