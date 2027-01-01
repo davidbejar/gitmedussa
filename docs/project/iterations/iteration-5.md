@@ -80,7 +80,10 @@ pull request carries the tables of subagents and of working choices. Version 0.5
 workspace `Cargo.toml`. It is released only on the maintainer's word, after the merge: nothing is
 tagged or published.
 
-**Since then (recorded on 2027-01-01):** pull request 27 was merged into `main` on 2026-12-12 (`50655723`). Tag `v0.5.0` is on that commit, and 0.5.0 was published on 2026-12-12 as a pre-release with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report below is as written on 2026-12-12, except where a later date is given.
+**Since then (recorded on 2027-01-01):** pull request 27 was merged into `main` on 2026-12-12
+(`50655723`). Tag `v0.5.0` is on that commit, and 0.5.0 was published on 2026-12-12 as a pre-release
+with a macOS Apple Silicon disk image, Windows x64 and ARM64 installers and `SHA256SUMS`. The report
+below is as written on 2026-12-12, except where a later date is given.
 
 **What was built.** The merges, in order.
 
@@ -185,9 +188,8 @@ this iteration (decision 11). Both stay in the table of open points at the end o
 x64 and ARM64. That includes the dark title bar and the stop of `git` processes on closing.
 
 **Release.** 0.5.0 is released by the maintainer's word after the merge, by pushing the tag (see
-"How an iteration runs"). Nothing is tagged.
-
-(So on 2026-12-12. 0.5.0 was released that day, tag `v0.5.0`.)
+"How an iteration runs"). Nothing is tagged. (So on 2026-12-12. 0.5.0 was
+released that day, tag `v0.5.0`.)
 
 ### Open points for the maintainer
 

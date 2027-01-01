@@ -48,7 +48,7 @@ Not decided: how many further feature iterations there are, how the topics are s
 
 ## As built
 
-Nothing is built yet. The product is at version 0.5.1.
+The first of the further feature iterations, iteration 6, is built: 0.6.0 was released on 2026-12-16 (tag `v0.6.0`). The second, version 0.7.0, is not built.
 
 ## Related
 
