@@ -212,7 +212,7 @@ Only code the test platform cannot observe (approved 2026-12-04: pixel painting,
 
 - The benchmark ran on the real window, and the pictures were compared on it: the **Parent** label stands 2.5 points higher, and text runs up to 1 point narrower (up to 3 in the diff toolbar).
 - The product built from `v0.6.1` and from this branch both open a window of 1280 by 832 points (a content of 1280 by 800).
-- The maintainer has not tried this build by hand. (So on 2026-12-30. A manual test of 0.6.2 passed on 2026-12-31: question 5 below.)
+- The maintainer has not tried this build by hand. (So on 2026-12-30. A manual test of 0.6.2 passed on 2026-12-31: question 5 below. Recorded on 2027-01-01: the build tested showed "Version 0.6.2 (baa0ca9)" in About. `git diff --name-only baa0ca9 v0.6.2 -- . ':!docs'` lists no files, so the product code tested equals the released code. It was not the released installer.)
 - Windows was checked by CI only and was not seen on a screen.
 
 ### Not done

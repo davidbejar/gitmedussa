@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0165](0165-tooltip-on-a-cut-label.md) |
 | Date | 2026-12-21 |
 | Decided by | The maintainer |
 | Area | Graph |
@@ -27,6 +27,10 @@ The maintainer chose the first.
 
 A long name is cut in the middle, so that the start and the ending both stay readable, for example "origin/…hide-solo".
 
+## Later decision (2027-01-01)
+
+A cut label gets a tooltip with the whole name in version 0.7.0 ([DES-0165](0165-tooltip-on-a-cut-label.md)). It is not built.
+
 ## Consequences
 
 The start of a name, such as "origin/", and its ending stay readable.
@@ -48,3 +52,5 @@ Built in fix round 0.6.1 (package P3, branch `it61/p3-graph-faults`). The code i
 - [ADR-0130: Iteration 6's fix round is version 0.6.1, and its scope is decided](../adr/0130-fix-round-0-6-1-and-its-scope.md)
 
 Source: the maintainer's note of 2026-12-16 and his answer of 2026-12-21 in the question dialog, as the orchestrator relayed them.
+
+The later decision is from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.

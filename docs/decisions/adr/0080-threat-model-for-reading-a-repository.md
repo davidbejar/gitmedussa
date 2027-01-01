@@ -67,6 +67,10 @@ Where the quoted text says "above" or "below", it means the old decisions file. 
 
 See [Threat model](../../security/threat-model.md) and [The Git engine's safe reads and typed runs](../../architecture/notes/git-engine-safety.md).
 
+## Later: Open file and Show in Finder (2027-01-01)
+
+"Open file" and "Show in Finder" ([DES-0147](../design/0147-open-file-and-show-in-finder-in-milestone-1.md)) are decided for version 0.7.0. Before "Open file" opens a file that may run (a fixed list per system, plus the executable bit), a dialog names the file and asks for confirmation each time, with Cancel as its default button ([DES-0167](../design/0167-ask-before-opening-a-file-that-may-run.md)). Nothing of this is built; what the code does is described here when it is. This record stays a proposal until the security pass.
+
 ## Related
 
 - [ADR-0075](0075-hold-review-and-documentation-iterations-before-milestone-1-ends.md), [ADR-0079](0079-allow-only-typed-git-runs.md), [ADR-0088](0088-strip-git-variables-from-gits-environment.md).

@@ -1,0 +1,114 @@
+# Iteration 7: view all files, zoom, copy, and the rest of the read-only features
+
+Iteration 7 is the second further feature iteration of milestone 1, version 0.7.0. This page holds its plan. **It is planned: nothing of it is built yet.**
+
+*Section names in this text refer to other pages of the project documentation: find them through the [list of iterations](index.md), [how an iteration runs](../iteration-process.md) and the [source map](../roadmap-source-map.md).*
+
+**Interview.** On 2027-01-01, in the question dialog, after pull request 41 was merged (`main` `56274fce`, version 0.6.2). It was closed the same day. The scope decided before it stands: the features listed in the [roadmap](../roadmap.md#further-feature-iterations-of-milestone-1), Rust edition 2024, and the work that came out of the [open questions of round 0.6.2](round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer).
+
+**Go.** Given on 2027-01-01, for the plan as explained. One go covers this iteration and nothing beyond it: no merge into `main`, no tag.
+
+**Branch.** `iteration/7-files-zoom-copy`, cut from `main` at `56274fce`, with work branches `it7/p<n>-<name>`, each in its own worktree.
+
+## What it holds
+
+The quoted words below are the labels of the options the maintainer chose. They were not always the recommended option. The text that follows from an answer is the text of the chosen option in the main agent's words, not the maintainer's.
+
+### Features
+
+| Feature | Record |
+|---|---|
+| "View all files": a switch above the file list, folders read one by one on click, for past commits and stashes; a click on an unchanged file shows it as it was | [DES-0142](../../decisions/design/0142-view-all-files-in-milestone-1.md) |
+| Tab width 2, 4 or 8 (default 4), from the diff option bar and the command palette, for diffs, the File view and blame | [DES-0143](../../decisions/design/0143-diff-tab-width-in-milestone-1.md) |
+| Text selected by mouse drag and copied, in the File view, blame and diffs, without line numbers, gutter or +/- marks | [DES-0144](../../decisions/design/0144-copy-selection-from-file-view-in-milestone-1.md) |
+| Zoom in 10 % steps from 70 to 200 %, remembered; the panels scale, the window does not | [DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md), [ADR-0137](../../decisions/adr/0137-zoom-scales-the-panels-not-the-window.md) |
+| The window's size remembered; the window is always centred and its position is not remembered | [DES-0146](../../decisions/design/0146-window-size-and-position-remembered-in-milestone-1.md) |
+| "Open file" and "Show in Finder" (on Windows "Show in Explorer"), on the working-copy file, disabled if absent | [DES-0147](../../decisions/design/0147-open-file-and-show-in-finder-in-milestone-1.md) |
+| Asking before a file that may run is opened | [DES-0167](../../decisions/design/0167-ask-before-opening-a-file-that-may-run.md) |
+| The "Uncommitted changes" row as the newest end of a selection, with gaps allowed | [DES-0137](../../decisions/design/0137-multi-commit-diff-in-milestone-1.md) |
+| Hide and Solo also hide the commits that nothing shown reaches | [DES-0161](../../decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md) |
+| Hide and Solo for tags | [DES-0162](../../decisions/design/0162-hide-and-solo-for-tags.md) |
+| A right-click on a commit row also selects it | [DES-0163](../../decisions/design/0163-right-click-selects-the-row.md) |
+| Long names in the row menu cut in the middle | [DES-0164](../../decisions/design/0164-row-menu-long-names-cut-in-the-middle.md) |
+| A tooltip with the whole name on a cut label | [DES-0165](../../decisions/design/0165-tooltip-on-a-cut-label.md) |
+| The Solo icon tinted green in menus | [DES-0166](../../decisions/design/0166-solo-icon-tinted-green-in-menus.md) |
+
+### Faults
+
+The maintainer chose "Faults in 0.7.0 too" for the six known interface faults of 0.6.x:
+
+1. The message of the selected merge commit is grey.
+2. The chip of the checked-out branch is loud.
+3. An avatar crosses the column line of the graph.
+4. A chip in the details panel is cut at its end.
+5. The left panel is not dimmed behind the finder.
+6. The file of a stash shows no plus and minus counts.
+
+One more fault was added later in the interview: the avatar's tooltip at 125 % and 175 % display scaling, which can name the neighbouring row's author.
+
+### Work that is not a feature
+
+- **Rust edition 2024** and its formatting, as the first code package ([ADR-0133](../../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md)).
+- **A third-party notices file** for the shipped crates, a file beside the program, linked from About ([ADR-0134](../../decisions/adr/0134-third-party-notices-file.md)).
+- **`cargo deny`** in CI ([ADR-0135](../../decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md)).
+- **A note in the generated benchmark chart and table** on 0.6.2's idle memory, and **a picture from the changed screenshot rig** compared with a published one (both decided with the answers on [round 0.6.2](round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer)).
+- **The timing-sensitive tests** are stabilised.
+- **Guide and pictures:** "Guide pages for each feature; retake every picture". The pictures are taken in one screen session at the end, at 100 % zoom, with the path redacted; the session needs the maintainer's word and the pointer parked.
+- **Benchmark:** "Recorded figures, no new gate" ([ADR-0136](../../decisions/adr/0136-record-the-0-7-0-figures-without-a-new-gate.md)).
+- **Mockups:** "No mockups; judge in the build", which was not the recommendation. Looks the maintainer dislikes go to 0.7.1.
+
+### What is left out
+
+- The points the maintainer left as built ([DES-0168](../../decisions/design/0168-parked-points-kept-as-built.md)).
+- The two faults offered and not chosen, which stay known issues: no snake head on the "Uncommitted changes" row in the narrow graph, and 1-point lines at Windows 125 % and 150 %.
+- The technical points not chosen: a purpose field for the silent reads, and the benchmark's retry of a stalled launch and the order of its launches.
+- The older open rows of iterations 2 to 5 in the [open points](../open-points.md): "In a fix round 0.7.1". They are asked then.
+
+## Work packages (planned)
+
+| Package | What it is | Writer | Reviewer |
+|---|---|---|---|
+| P0 | The records of the interview | Sonnet, medium | Sonnet, medium |
+| P1 | Rust edition 2024, the formatting in its own commit | Opus, high | Opus, high |
+| P2 | Stable timing-sensitive tests | Sonnet, high | Sonnet, high |
+| P3 | The reader of a commit's tree | Opus, medium | Sonnet, high |
+| P4 | The "Uncommitted changes" end of a selection | Opus, high | Sonnet, high |
+| P5 | Hide and Solo: tags and unreachable commits | Opus, high | Opus, high |
+| P6 | Zoom | Opus, high | Sonnet, high |
+| P7 | The window's size | Sonnet, medium | Sonnet, medium |
+| P8 | Notices file, `cargo deny` and the About link | Sonnet, high | Sonnet, high |
+| P9 | Benchmark tools | Sonnet, high | Sonnet, medium |
+| P10 | The interface of "View all files" | Sonnet, high | Sonnet, high |
+| P11 | Tab width | Sonnet, medium | Sonnet, medium |
+| P12 | Selecting and copying text | Opus, high | Sonnet, high |
+| P13 | "Open file" and "Show in Finder" | Opus, high | Opus, high |
+| P14 | Menus and tag controls | Sonnet, high | Sonnet, high |
+| P15 | The six interface faults | Sonnet, medium | Sonnet, medium |
+| P16 | The guide | not set | not set |
+| P17 | The pictures | not set | not set |
+| P18 | The benchmark, with a 0.6.2 baseline on the same day, about 75 minutes on mains power | Main agent alone | none |
+| P19 | The close: version 0.7.0 and the pull request into `main` | not set | not set |
+
+P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move".
+
+## Order
+
+P0, then P1, then P2, each alone. Then three lanes, each strictly one package at a time, with at most three writers at once:
+
+| Lane | Order |
+|---|---|
+| Graph | P5, P4, P14, P15 |
+| Settings and text | P7, P6, P11, P12 |
+| Files | P3, P10, P13 |
+
+P8 and P9 run whenever a slot is free. The About link of P8 waits until the settings and text lane is idle.
+
+## Safeguards
+
+The maintainer asked for less parallelism than first explained, for a check that a merge does not delete or omit another package's work, and for a test suite for zoom together with text selection.
+
+- Each brief lists the files the package may change. The writer stops and reports if it needs one outside its lane.
+- A package is cut from the iteration branch only after the previous one in its lane is merged.
+- **Merge check.** After every merge that touched a file another package had already changed, a third subagent, neither the writer nor the reviewer (Sonnet at medium effort; Opus at high effort for P1, P13 and the graph lane), compares the merge with both parents, explains every lost line by a commit, compares the test names before and after, and runs the full suite. With an unexplained loss the merge is not pushed and goes back to the writer.
+- **End check.** Before the pull request, one Opus subagent at high effort confirms that the behaviour of each package is still on the iteration branch.
+- **Crossing test suites.** In P12: selection at 70, 100, 150 and 200 % zoom and at tab widths 2, 4 and 8, in the File view, blame and diffs, and a zoom step with a selection held; the position arithmetic as pure functions, and the window tests in a file of their own. In P6: zoom with panel widths. In P4: hidden or soloed tags with the "Uncommitted changes" end.

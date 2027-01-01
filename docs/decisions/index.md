@@ -2,10 +2,10 @@
 
 Every decision about gitMedussa, one numbered record per decision, in two collections. For engineers and designers who want to know what was decided, when, by whom and why.
 
-There are 292 records:
+There are 305 records:
 
-- 132 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
-- 160 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
+- 137 [architecture and process records](#all-records) (ids `ADR-NNNN`): architecture, technology, performance, testing, releases, security, documentation and the working method. They are listed on this page.
+- 168 [design records](design/index.md) (ids `DES-NNNN`): features, layout, graph, panels, diff, file history and blame, search, tabs, wording, theme and interaction. They have their own index.
 
 Both collections use the same status words, the same sections and the same rule for ids. The rest of this page describes the architecture and process records; the [design index](design/index.md) describes its own.
 
@@ -111,7 +111,7 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 
 ## All records
 
-126 records, in the order the decisions were made.
+137 records, in the order the decisions were made.
 
 | Id | Decision | Date | Status | Area |
 |---|---|---|---|---|
@@ -247,6 +247,11 @@ Its "Open" list began "Waiting for the maintainer's confirmation:". The records 
 | [ADR-0130](adr/0130-fix-round-0-6-1-and-its-scope.md) | Iteration 6's fix round is version 0.6.1, and its scope is decided | 2026-12-21 | Accepted | Release |
 | [ADR-0131](adr/0131-benchmark-with-several-scroll-launches-and-the-median.md) | A benchmark run makes several scroll launches and reports the median | 2026-12-21 | Accepted | Performance |
 | [ADR-0132](adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md) | Round 0.6.2 moves GPUI to its new repository and upgrades the dependencies | 2026-12-29 | Accepted | Release |
+| [ADR-0133](adr/0133-rust-edition-2024-first-package-of-0-7-0.md) | Move to Rust edition 2024 and its formatting as the first code package of 0.7.0 | 2027-01-01 | Accepted | Technology |
+| [ADR-0134](adr/0134-third-party-notices-file.md) | Ship a third-party notices file beside the program, for the shipped crates | 2027-01-01 | Accepted | Release |
+| [ADR-0135](adr/0135-check-licences-and-advisories-with-cargo-deny.md) | Check licences and advisories with `cargo deny` in CI | 2027-01-01 | Accepted | Security |
+| [ADR-0136](adr/0136-record-the-0-7-0-figures-without-a-new-gate.md) | Record the figures of the 0.7.0 features without a new gate | 2027-01-01 | Accepted | Performance |
+| [ADR-0137](adr/0137-zoom-scales-the-panels-not-the-window.md) | Zoom scales the panels, not the window | 2027-01-01 | Accepted | Architecture |
 
 ## Records that do not hold as decided
 
@@ -321,6 +326,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0113](adr/0113-give-each-saved-size-exactly-one-settings-key.md): Give each saved size exactly one settings key (Working choice, not confirmed)
 - [ADR-0128](adr/0128-hide-and-solo-with-an-index-of-visible-rows.md): Hide and solo with an index of visible rows over the one table (Accepted)
 - [ADR-0129](adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md): One tracked tooltip drawn by the graph, and a separate small reader for co-authors (Accepted)
+- [ADR-0137](adr/0137-zoom-scales-the-panels-not-the-window.md): Zoom scales the panels, not the window (Accepted)
 
 ### Technology
 
@@ -340,6 +346,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0089](adr/0089-require-git-2-31-0.md): Require Git 2.31.0 or newer (Accepted)
 - [ADR-0098](adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md): Move the GPUI pin past the display-sleep fix (Amended)
 - [ADR-0103](adr/0103-use-nucleo-matcher-without-rayon.md): Use `nucleo-matcher` alone, without rayon, for the finder (Accepted)
+- [ADR-0133](adr/0133-rust-edition-2024-first-package-of-0-7-0.md): Move to Rust edition 2024 and its formatting as the first code package of 0.7.0 (Accepted)
 
 ### Performance
 
@@ -368,6 +375,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0123](adr/0123-keep-or-free-the-icon-cache.md): Open question: keep the icon cache at 256 shapes, free it after idle, or raise the bound (Open)
 - [ADR-0124](adr/0124-stacked-letters-of-the-collapsed-strips.md): Open question: draw the collapsed strips' letters with fewer elements (Open)
 - [ADR-0131](adr/0131-benchmark-with-several-scroll-launches-and-the-median.md): A benchmark run makes several scroll launches and reports the median (Accepted)
+- [ADR-0136](adr/0136-record-the-0-7-0-figures-without-a-new-gate.md): Record the figures of the 0.7.0 features without a new gate (Accepted)
 
 ### Testing
 
@@ -390,6 +398,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0127](adr/0127-number-the-second-further-feature-iteration-0-7-0.md): The second further feature iteration of milestone 1 is version 0.7.0 (Accepted)
 - [ADR-0130](adr/0130-fix-round-0-6-1-and-its-scope.md): Iteration 6's fix round is version 0.6.1, and its scope is decided (Accepted)
 - [ADR-0132](adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md): Round 0.6.2 moves GPUI to its new repository and upgrades the dependencies (Accepted)
+- [ADR-0134](adr/0134-third-party-notices-file.md): Ship a third-party notices file beside the program, for the shipped crates (Accepted)
 
 ### Security
 
@@ -401,6 +410,7 @@ Open questions, working choices the maintainer has not confirmed, and decisions 
 - [ADR-0079](adr/0079-allow-only-typed-git-runs.md): Allow only typed Git runs built from fixed templates (Working choice, not confirmed)
 - [ADR-0080](adr/0080-threat-model-for-reading-a-repository.md): Defend the user against a repository someone else made (threat model) (Working choice, not confirmed)
 - [ADR-0088](adr/0088-strip-git-variables-from-gits-environment.md): Remove every `GIT_*`, pager and editor variable from Git's environment (Accepted)
+- [ADR-0135](adr/0135-check-licences-and-advisories-with-cargo-deny.md): Check licences and advisories with `cargo deny` in CI (Accepted)
 
 ### Process
 

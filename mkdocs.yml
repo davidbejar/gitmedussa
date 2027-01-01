@@ -176,6 +176,7 @@ nav:
                   - decisions/adr/0113-give-each-saved-size-exactly-one-settings-key.md
                   - decisions/adr/0128-hide-and-solo-with-an-index-of-visible-rows.md
                   - decisions/adr/0129-one-tracked-tooltip-and-a-separate-coauthor-reader.md
+                  - decisions/adr/0137-zoom-scales-the-panels-not-the-window.md
               - Technology:
                   - decisions/adr/0013-write-the-core-in-rust.md
                   - decisions/adr/0014-let-the-git-program-do-the-git-work.md
@@ -193,6 +194,7 @@ nav:
                   - decisions/adr/0089-require-git-2-31-0.md
                   - decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md
                   - decisions/adr/0103-use-nucleo-matcher-without-rayon.md
+                  - decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md
               - Performance:
                   - decisions/adr/0002-design-for-100000-commits-and-hundreds-of-branches.md
                   - decisions/adr/0029-gate-each-iteration-on-three-speed-figures.md
@@ -219,6 +221,7 @@ nav:
                   - decisions/adr/0123-keep-or-free-the-icon-cache.md
                   - decisions/adr/0124-stacked-letters-of-the-collapsed-strips.md
                   - decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md
+                  - decisions/adr/0136-record-the-0-7-0-figures-without-a-new-gate.md
               - Testing:
                   - decisions/adr/0009-develop-test-first.md
                   - decisions/adr/0021-allow-untested-interface-code-in-probes-only.md
@@ -237,6 +240,7 @@ nav:
                   - decisions/adr/0127-number-the-second-further-feature-iteration-0-7-0.md
                   - decisions/adr/0130-fix-round-0-6-1-and-its-scope.md
                   - decisions/adr/0132-round-0-6-2-moves-gpui-and-the-dependencies.md
+                  - decisions/adr/0134-third-party-notices-file.md
               - Security:
                   - decisions/adr/0045-never-run-external-diff-programs-or-textconv.md
                   - decisions/adr/0070-never-run-programs-a-repository-names.md
@@ -246,6 +250,7 @@ nav:
                   - decisions/adr/0079-allow-only-typed-git-runs.md
                   - decisions/adr/0080-threat-model-for-reading-a-repository.md
                   - decisions/adr/0088-strip-git-variables-from-gits-environment.md
+                  - decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md
               - Process:
                   - decisions/adr/0003-interview-the-maintainer-first.md
                   - decisions/adr/0004-explain-the-work-then-wait-for-a-go.md
@@ -442,6 +447,14 @@ nav:
               - decisions/design/0158-details-panel-commit-with-no-branch.md
               - decisions/design/0159-cut-long-labels-in-the-middle.md
               - decisions/design/0160-status-bar-count-shown-of-total.md
+              - decisions/design/0161-hide-and-solo-also-hide-unreachable-commits.md
+              - decisions/design/0162-hide-and-solo-for-tags.md
+              - decisions/design/0163-right-click-selects-the-row.md
+              - decisions/design/0164-row-menu-long-names-cut-in-the-middle.md
+              - decisions/design/0165-tooltip-on-a-cut-label.md
+              - decisions/design/0166-solo-icon-tinted-green-in-menus.md
+              - decisions/design/0167-ask-before-opening-a-file-that-may-run.md
+              - decisions/design/0168-parked-points-kept-as-built.md
               - As-built notes:
                   - design/notes/blame-from-changed-file-and-search-box.md
                   - design/notes/file-context-menu.md
@@ -505,6 +518,7 @@ nav:
               - project/iterations/iteration-6.md
               - project/iterations/fix-round-0-6-1.md
               - project/iterations/round-0-6-2.md
+              - project/iterations/iteration-7.md
               - project/iterations/code-review-and-documentation.md
           - project/roadmap-source-map.md
   - Records (being reorganised):

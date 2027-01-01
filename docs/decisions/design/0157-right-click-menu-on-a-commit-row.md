@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0162](0162-hide-and-solo-for-tags.md) and [DES-0163](0163-right-click-selects-the-row.md) |
 | Date | 2026-12-21 |
 | Decided by | The maintainer |
 | Area | Graph |
@@ -33,6 +33,15 @@ A right-click on a commit row (a graph node) opens a menu with Hide and Solo for
 - Then "Show all".
 - **A row with no branch** (decided 2026-12-16, the question dialog's "Disabled items + note"): the menu still opens, with the same shape. Hide and Solo are greyed out, a line says "This commit has no branch", and "Show all" is active only when something is hidden.
 
+## Later decision (2027-01-01)
+
+For version 0.7.0, not built yet:
+
+- A right-click also selects the row ([DES-0163](0163-right-click-selects-the-row.md)).
+- A tag label's menu offers Hide and Solo for the tag ([DES-0162](0162-hide-and-solo-for-tags.md)).
+- On long names the maintainer chose "Long names cut in the middle" ([DES-0164](0164-row-menu-long-names-cut-in-the-middle.md)).
+- A row frozen during a refresh still opens no menu.
+
 ## Consequences
 
 The same actions can be reached from the row, the label chip and the branches panel. With up to four branches the menu holds at most eight lines of Hide and Solo, and from five branches on it holds one line per branch.
@@ -58,3 +67,5 @@ Built in fix round 0.6.1 (package P1, branch `it61/p1-row-menu`). The menu's ite
 - [ADR-0130: Iteration 6's fix round is version 0.6.1, and its scope is decided](../adr/0130-fix-round-0-6-1-and-its-scope.md)
 
 Source: the maintainer's words and answers of 2026-12-16 and 2026-12-21, as the orchestrator relayed them.
+
+The later decision is from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.

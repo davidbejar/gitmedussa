@@ -37,6 +37,10 @@ Both were settled on 2026-12-07: [ADR-0076](0076-switch-off-every-filter-driver-
 
 See [The Git engine's safe reads and typed runs](../../architecture/notes/git-engine-safety.md) and [The Git process](../../architecture/git-process.md).
 
+## Later: Open file and Show in Finder (2027-01-01)
+
+"Open file" and "Show in Finder" ([DES-0147](../design/0147-open-file-and-show-in-finder-in-milestone-1.md)) are decided for version 0.7.0. Before "Open file" opens a file that may run (a fixed list per system, plus the executable bit), a dialog names the file and asks for confirmation each time, with Cancel as its default button ([DES-0167](../design/0167-ask-before-opening-a-file-that-may-run.md)). Nothing of this is built; what the code does is described here when it is. The rule of this record, that no program named by a repository's configuration is run, is not changed.
+
 ## Related
 
 - [ADR-0045](0045-never-run-external-diff-programs-or-textconv.md), [ADR-0076](0076-switch-off-every-filter-driver-for-working-file-reads.md), [ADR-0077](0077-read-stashes-with-a-typed-log-run.md), [ADR-0079](0079-allow-only-typed-git-runs.md), [ADR-0080](0080-threat-model-for-reading-a-repository.md).

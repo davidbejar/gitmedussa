@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2027-01-01) |
+| Decided by | The maintainer (the design: interview for iteration 7, 2027-01-01) |
 | Area | Diff |
 | Applies from | The second further feature iteration (version 0.7.0, [ADR-0127](../adr/0127-number-the-second-further-feature-iteration-0-7-0.md)) |
 
@@ -18,11 +18,13 @@ The record names no alternatives.
 
 ## Decision
 
-Milestone 1 lets the user set the tab width of diffs. Where it is set, and whether the File view of the file history follows it, is not decided.
+Milestone 1 lets the user set the tab width of diffs.
+
+Decided on 2027-01-01: "Diff option bar: 2, 4, 8; everywhere". The width is chosen in the diff's option bar, and also from the command palette; it is remembered once, with 4 as the default, and holds for diffs, the File view and blame.
 
 ## Consequences
 
-The feature is built in one of the further feature iterations of milestone 1 ([ADR-0125](../adr/0125-add-feature-iterations-to-milestone-1-before-its-reviews.md)); which iteration, and the details of its design, are settled in the interview that precedes that iteration.
+The design was decided in the interview of 2027-01-01 and is stated above. It is planned for [iteration 7](../../project/iterations/iteration-7.md).
 
 ## As built
 
@@ -34,3 +36,5 @@ Not built. The tab width is fixed at four columns.
 - [DES-0006: The feature scope is the 2016 core of early GitKraken plus its 2016 to 2017 refinements](0006-base-scope-early-gitkraken.md)
 
 Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
+
+The decisions of 2027-01-01 are from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them. The quoted words are the chosen options' labels; the rest is the text of those options in the main agent's words. The other options offered in the question dialog are not recorded here.
