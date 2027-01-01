@@ -84,7 +84,7 @@ GPUI on 2026-12-02.
 **Reading a run against the previous version** (decided by the maintainer on 2027-01-01, "Same-day baseline, medians", for rounds after
 0.6.2). A round that could change performance runs a baseline of the previous version on the same day and compares the medians of the
 two runs. The three gates do not change: they are applied to the round's own run as before, first rows and idle memory on the worst run.
-This is a rule for the people and agents who run and report a round; the analysis script still compares with the latest earlier official result.
+This is a rule for the people and agents who run and report a round; the analysis script still compares with the latest earlier official result of the same machine that is not a run made to compare two builds ([the method](../performance/method.md)).
 
 From fix round 0.6.1 ([ADR-0131](../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)) the frame timing
 comes from several launches, because one launch varies from run to run by more than the effects being measured. A run keeps its one

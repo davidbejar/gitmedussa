@@ -261,7 +261,7 @@ make a release, only the job that **publishes** pins its actions by commit.
 
 Dependency changes follow the project's rules for every change: they are made on a branch,
 reviewed by an independent agent and reach `main` through a pull request that the maintainer
-merges. From 2027-01-01 (the maintainer's decision), a very fresh release of a dependency is taken only after a subagent has read
+merges. From 2027-01-01 (the maintainer's decision), a fresh release of a dependency is taken only after a subagent has read
 its diff and the review confirms it. The GPUI pin is a recorded maintainer decision
 ([ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), "Pin GPUI to one Zed commit"),
 and so is its move

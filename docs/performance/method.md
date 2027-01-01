@@ -227,8 +227,8 @@ they are out of date).
 - **The macOS allocator.** Freed memory is not always returned, so a footprint after a large diff
   stays high. Compare cycles against each other, not "closed against before".
 - **Test data.** Generated files whose lines are all alike. See [The test repository](dataset.md).
-- **One run.** There is one official run per release. No figure of a release up to 0.6.2 has a repeat. Later rounds that could change
-  performance add a same-day baseline of the previous version (above).
+- **One run.** There is one official run per release, and the tables hold no repeat of it. From 2027-01-01 a round that could change
+  performance also runs a same-day baseline of the previous version (above).
 - **The frame marks.** The share of frames "over 8.33 ms" counts a perfect 120 Hz frame (8.333 ms
   once printed with three decimals) as over, so about half of all frames are "over". Read the
   percentiles and the count over 16.67 ms instead. The benchmark document lists the choice of the

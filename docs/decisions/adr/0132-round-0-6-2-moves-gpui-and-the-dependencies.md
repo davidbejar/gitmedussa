@@ -77,7 +77,7 @@ The round kept `runtime_shaders` on macOS and left open whether to take shaders 
 
 ## Later: the open questions (2027-01-01)
 
-The maintainer answered the questions of the round's outcome that were still open. The questions, the answers and what follows from them are on the page of [Round 0.6.2](../../project/iterations/round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer). One of them changes how later rounds read a benchmark against the previous version (a same-day baseline and medians, question 10); point 9 above was the rule of this round and is not reworded. The upstream post is still owed by the maintainer, and the screenshot comparison is owed in 0.7.0.
+The maintainer answered the questions of the round's outcome that were still open. The questions, the answers and what follows from them are on the page of [Round 0.6.2](../../project/iterations/round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer). Some of them set rules for later rounds: a benchmark against the previous version is read with a same-day baseline and medians (question 10; point 9 above was the rule of this round and is not reworded), a fresh release of a dependency is taken only after its diff is read (question 15), and the interface tests' window context is rechecked at each move of the GPUI pin (question 21). The upstream post is still owed by the maintainer, and the screenshot comparison is owed in 0.7.0.
 
 ## Related
 
