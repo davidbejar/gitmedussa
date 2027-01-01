@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Amended by [DES-0161](0161-hide-and-solo-also-hide-unreachable-commits.md) and [DES-0162](0162-hide-and-solo-for-tags.md) |
 | Date | 2026-12-13 (design decided 2026-12-15) |
 | Decided by | The maintainer (the design: interview for iteration 6, 2026-12-15) |
 | Area | Graph |
@@ -26,6 +26,13 @@ Milestone 1 gets hiding and soloing of branches in the graph, with "Show all". B
 - **Reading of the orchestrator, not a decision of the maintainer:** tag labels get no Hide or Solo items; the status bar says "N branches hidden".
 - A jump to a hidden commit opens the dialog of [DES-0154](0154-hidden-commit-dialog.md). The engine is in [ADR-0128](../adr/0128-hide-and-solo-with-an-index-of-visible-rows.md). The benchmark records figures for hide, solo, "Show all" and the memory while branches are hidden; there is no new gate.
 
+## Later decision (2027-01-01)
+
+Two points above change in version 0.7.0, neither built yet:
+
+- Commits that nothing shown reaches are hidden too ([DES-0161](0161-hide-and-solo-also-hide-unreachable-commits.md)).
+- Tags can be hidden and soloed, by the same rule and controls as branches ([DES-0162](0162-hide-and-solo-for-tags.md)). This reverses "Branches and remotes only" for tags, and the reading that tag labels get no Hide or Solo items.
+
 ## Consequences
 
 Built in iteration 6 (version 0.6.0); the design was decided in the interview of 2026-12-15 and is stated under Decision.
@@ -47,3 +54,5 @@ Built in iteration 6 (version 0.6.0). The engine is the index of visible rows of
 - [DES-0006: The feature scope is the 2016 core of early GitKraken plus its 2016 to 2017 refinements](0006-base-scope-early-gitkraken.md)
 
 Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
+
+The later decision is from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.

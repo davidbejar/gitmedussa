@@ -1,0 +1,41 @@
+# DES-0162: Tags can be hidden and soloed, by the same rule and controls as branches
+
+| Field | Value |
+|---|---|
+| Status | Accepted |
+| Date | 2027-01-01 |
+| Decided by | The maintainer |
+| Area | Graph |
+| Applies from | Iteration 7 (version 0.7.0) |
+
+This record lets tags be hidden and soloed. It reverses the decision of 2026-12-15 that only branches and remotes can be.
+
+## Context
+
+On 2026-12-15 the maintainer decided Hide and Solo for "Branches and remotes only: not tags and not stashes" ([DES-0138](0138-hide-and-solo-branches-in-milestone-1.md)), and a tag keeps its commits shown. In 0.6.1 and 0.6.2 a right-click on a tag label opens the row's menu ([DES-0157](0157-right-click-menu-on-a-commit-row.md)).
+
+## Options considered
+
+To keep the behaviour as built, or to change it. The other options offered in the question dialog are not recorded here.
+
+## Decision
+
+The maintainer chose "Hide and Solo for tags" and, asked how, "Same rule and same controls as branches". The option covered, in the main agent's words: the eye in the left panel, the menus, the chips of the details panel, and "Show all" brings tags back.
+
+On the row menu the maintainer added, in their own words: "We decided that hide and solo apply to tags, so right-click on a tag label has options". The tag label's menu offers Hide and Solo for the tag.
+
+## Consequences
+
+A hidden tag no longer keeps its commits shown by itself. A tag label gets a menu of its own, where today a right-click on it opens the row's menu. Stashes are not part of this decision.
+
+## As built
+
+Not built. In 0.6.2 tags have no Hide or Solo control.
+
+## Related
+
+- Amends [DES-0138](0138-hide-and-solo-branches-in-milestone-1.md) and [DES-0157](0157-right-click-menu-on-a-commit-row.md)
+- [DES-0161](0161-hide-and-solo-also-hide-unreachable-commits.md)
+- [Iteration 7](../../project/iterations/iteration-7.md)
+
+Source: the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.

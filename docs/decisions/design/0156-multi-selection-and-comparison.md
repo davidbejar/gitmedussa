@@ -27,6 +27,10 @@ The record names no alternatives.
 - **File keys.** The file list keeps the keys after Enter ([DES-0141](0141-arrow-keys-between-files-in-milestone-1.md)), in the commit, stash, uncommitted and comparison lists.
 - **Not in 0.6.0.** Only commits and stash rows can be selected; the "Uncommitted changes" row as the newest end, for pairs and consecutive runs, is for version 0.7.0 ([ADR-0127](../adr/0127-number-the-second-further-feature-iteration-0-7-0.md)).
 
+## Later decision (2027-01-01)
+
+From version 0.7.0 the "Uncommitted changes" row can be the newest end of a selection, with gaps allowed, not only in pairs and consecutive runs ([DES-0137](0137-multi-commit-diff-in-milestone-1.md)). It is not built. The selection behaviour listed as parked stays as built ([DES-0168](0168-parked-points-kept-as-built.md)).
+
 ## Consequences
 
 Staffing: the multi-selection is written by Opus at high effort and reviewed by a second Opus.
@@ -50,3 +54,5 @@ Built in package 3 of iteration 6 (`graph/view.rs` and `graph/view/picked.rs` fo
 - [DES-0141: Arrow keys that move between the files of a commit are placed in milestone 1](0141-arrow-keys-between-files-in-milestone-1.md)
 
 Source: the maintainer's answers of 2026-12-15 in the interview for iteration 6 (question dialog), as the orchestrator wrote them down. The maintainer's exact words were not all kept; where the text below is the orchestrator's reading, it says so.
+
+The later decision is from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.

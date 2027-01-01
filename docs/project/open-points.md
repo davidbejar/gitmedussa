@@ -48,6 +48,15 @@ Settled in the interview of 2026-12-08:
 | Git time-out for the user's command | Loading a large history is not cut off while rows keep arriving; only 30 seconds without any output asks the question | [architecture decisions](../decisions/adr/0068-ask-the-user-after-30-seconds-of-git-silence.md) |
 | Git time-out for an automatic refresh | Stopped after 45 seconds without output; retried once after a pause of 3 minutes; then nothing until the next change on disk or a manual Refresh | [architecture decisions](../decisions/adr/0069-stop-a-silent-refresh-after-45-seconds.md) |
 
+Settled in the interview of 2027-01-01 (iteration 7, version 0.7.0). The plan is on the [Iteration 7](iterations/iteration-7.md) page; nothing is built yet.
+
+| Point | Settled as | Where |
+|---|---|---|
+| The parked points of iteration 6 and fix round 0.6.1 | Some change in 0.7.0; the others stay as built | [Iteration 7](iterations/iteration-7.md); [DES-0168](../decisions/design/0168-parked-points-kept-as-built.md) |
+| The known interface faults of 0.6.x | Six, and the avatar tooltip at 125 % and 175 %, are to be fixed in 0.7.0. The snake head in the narrow graph and the 1-point lines stay known issues | [Iteration 7](iterations/iteration-7.md) |
+| The timing-sensitive tests | To be stabilised in 0.7.0 | [Iteration 7](iterations/iteration-7.md) |
+| The older open rows of iterations 2 to 5 in the tables of this page | "In a fix round 0.7.1". They stay open until they are asked then | [Roadmap](roadmap.md) |
+
 Still open, for the maintainer:
 
 | Point | Where it gets settled |
@@ -159,11 +168,23 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | The benchmark's `window_problem` check compares in points on Windows | Answered 2027-01-01: "When Windows benchmarking is planned". Left; to fix first if a benchmark is ever run on Windows | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The `gpui-test` skill's licence is treated as Apache-2.0 from the repository's statements | Closed, answered 2027-01-01: "Accept as it is" | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Fresh releases in the shipped set (`flate2` 1.2.0, `bitflags` 2.13.3, `thiserror` 2.0.27): diffs read, judged harmless | Closed, answered 2027-01-01: "Accept, read diffs as now". In future rounds a fresh release is taken only after a subagent has read its diff and the review confirms it | [Round 0.6.2](iterations/round-0-6-2.md) |
-| `unicode-properties` now also carries the Unicode-3.0 licence (not shipped) | Answered 2027-01-01: "Accept, list it in notices". Named if a third-party notices file is made; how that file treats a crate that is not shipped is to be settled in 0.7.0 | [Round 0.6.2](iterations/round-0-6-2.md) |
-| No third-party notices file in the installers and no advisory check (`cargo deny`) in CI. A later round? | Decided 2027-01-01: "Both, in 0.7.0". Work owed in 0.7.0 | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
+| `unicode-properties` now also carries the Unicode-3.0 licence (not shipped) | Answered 2027-01-01: "Accept, list it in notices". Named if a third-party notices file is made; how that file treats a crate that is not shipped is to be settled in 0.7.0. Settled later on 2027-01-01: the notices file covers shipped crates only, and build-only crates are named in the docs ([ADR-0134](../decisions/adr/0134-third-party-notices-file.md)) | [Round 0.6.2](iterations/round-0-6-2.md) |
+| No third-party notices file in the installers and no advisory check (`cargo deny`) in CI. A later round? | Decided 2027-01-01: "Both, in 0.7.0". Work owed in 0.7.0. Designed later on 2027-01-01 ([ADR-0134](../decisions/adr/0134-third-party-notices-file.md), [ADR-0135](../decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md)) | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
 | The generated benchmark tables show a bare PASS for 0.6.2 idle and the idle chart caption does not explain the rise; change the generator? | Decided 2027-01-01: "Add a note to chart and table", built "In 0.7.0". Work owed in 0.7.0 | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
-| The workspace is on Rust edition 2021, GPUI on 2024 | Answered 2026-12-30: "Rust edition 2024 for 0.7.0." Work owed in 0.7.0; not part of round 0.6.2 | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
+| The workspace is on Rust edition 2021, GPUI on 2024 | Answered 2026-12-30: "Rust edition 2024 for 0.7.0." Work owed in 0.7.0; not part of round 0.6.2. On 2027-01-01: the first code package of 0.7.0 ([ADR-0133](../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md)) | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
 | `tests/diff_real.rs` line 79 may be flaky on the macOS CI | Answered 2027-01-01: "Watch only". If it fails again it is recorded and then looked into | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Process: merge commits `37564a59`, `89af7747` and `1963e456` lack a `Co-Authored-By` line; test-first reported as not kept for `add_title_bar` | The maintainer decides whether these stand | [Round 0.6.2](iterations/round-0-6-2.md) |
 | The test window context leaks on purpose and reads `App::debug_state()` | Answered 2027-01-01: "Accept, recheck at each pin move" | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Older pages still say "not released" or "waits for the merge" for released rounds (0.5.0 to 0.6.1) | Settled: "Yes, 3 and 4 should be fixed, before we do 0.7.0"; corrected on 2027-01-01 | [Round 0.6.2](iterations/round-0-6-2.md) |
+
+Raised during iteration 7 (2027-01-01). None is a decision.
+
+| Point | State | Where |
+|---|---|---|
+| Zoom: which route (a factor in the product or a patch to GPUI), when it is built, and what happens when the panels no longer fit | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| What "Long names cut in the middle" changes in the row menu, which has cut at 40 characters since 0.6.1 | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| How "unreachable" treats stashes and `HEAD`, and whether Solo of a branch hides tags | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| What a right-click does on a label, on several selected rows, on the "Uncommitted changes" row and on a stash | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| Whether a Shift range still skips the "Uncommitted changes" row | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| What the list of files that may run holds, and whether "Show in Finder" also asks | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
+| Where zoom appears on Windows, which has no menu bar | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |

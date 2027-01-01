@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Date | 2026-12-13 |
-| Decided by | The maintainer |
+| Date | 2026-12-13 (design decided 2027-01-01) |
+| Decided by | The maintainer (the design: interview for iteration 7, 2027-01-01) |
 | Area | History and blame |
 | Applies from | The second further feature iteration (version 0.7.0, [ADR-0127](../adr/0127-number-the-second-further-feature-iteration-0-7-0.md)) |
 
@@ -20,11 +20,17 @@ The record names no alternatives.
 
 Milestone 1 adds "Open file" and "Show in Finder" to the right-click menu on files. This reverses the part of [DES-0099](0099-history-ways-in.md) that says they are not built. The rest of DES-0099 stands: the other ways into a file's history, and the finder, which keeps opening diffs and does not open file histories or list tracked files.
 
-What the Windows wording of "Show in Finder" is, which version of the file "Open file" opens for a past commit, and where the items sit in the menu are not decided.
+Decided on 2027-01-01:
+
+- **A past commit.** "The working-copy file; disabled if absent": both items act on the file in the working folder, and nothing is extracted or written.
+- **The menu.** ""Show in Explorer" on Windows; after a divider": File history, File blame, Copy file path, a divider, Open file, Show in Finder (Show in Explorer on Windows).
+- **A file that may run.** "Open file" asks first ([DES-0167](0167-ask-before-opening-a-file-that-may-run.md)).
 
 ## Consequences
 
-DES-0099 is amended, not replaced. Both items start another program of the system: the file's default application, or the system's file browser. The rule that gitMedussa never runs a program that a repository names ([ADR-0070](../adr/0070-never-run-programs-a-repository-names.md)) and the threat model for reading a repository ([ADR-0080](../adr/0080-threat-model-for-reading-a-repository.md)) were written before this decision; how the two items fit them is not decided.
+DES-0099 is amended, not replaced. Both items start another program of the system: the file's default application, or the system's file browser. The rule that gitMedussa never runs a program that a repository names ([ADR-0070](../adr/0070-never-run-programs-a-repository-names.md)) and the threat model for reading a repository ([ADR-0080](../adr/0080-threat-model-for-reading-a-repository.md)) were written before this decision. On 2027-01-01 the maintainer decided the protection of "Open file" ([DES-0167](0167-ask-before-opening-a-file-that-may-run.md)), and both records carry a dated note.
+
+The design decided on 2027-01-01 is planned for [iteration 7](../../project/iterations/iteration-7.md).
 
 ## As built
 
@@ -37,3 +43,5 @@ Not built. The menu of 0.5.1 has "File history", "File blame" and "Copy file pat
 - [ADR-0070: Never run programs that a repository's configuration names](../adr/0070-never-run-programs-a-repository-names.md)
 
 Source: the maintainer's decisions of 2026-12-13, taken in conversation with the orchestrator, and recorded on the [roadmap](../../project/roadmap.md). The maintainer's exact words were not written down; the decision is given here as the orchestrator relayed it.
+
+The decisions of 2027-01-01 are from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them. The quoted words are the chosen options' labels; the rest is the text of those options in the main agent's words. The other options offered in the question dialog are not recorded here.

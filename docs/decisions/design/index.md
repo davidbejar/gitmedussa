@@ -161,7 +161,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0135](0135-open-ctrl-alt-b-on-windows.md) | Where should Ctrl+Alt+B work on Windows? | 2026-12-15 | Accepted | Interaction |
 | [DES-0136](0136-open-left-panel-control-place.md) | Should the left panel's collapse control stay in the filter row? | 2026-12-15 | Accepted | Panels |
 | [DES-0137](0137-multi-commit-diff-in-milestone-1.md) | A diff between two or more commits selected in the graph is placed in milestone 1 | 2026-12-13 | Accepted | Diff |
-| [DES-0138](0138-hide-and-solo-branches-in-milestone-1.md) | Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1 | 2026-12-13 | Accepted | Graph |
+| [DES-0138](0138-hide-and-solo-branches-in-milestone-1.md) | Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1 | 2026-12-13 | Amended by DES-0161 and DES-0162 | Graph |
 | [DES-0139](0139-graph-keys-in-milestone-1.md) | J and K, and keys to jump to the first and the last commit, are placed in milestone 1 | 2026-12-13 | Accepted | Graph |
 | [DES-0140](0140-author-name-on-avatar-hover-in-milestone-1.md) | The author's name shown on hovering an avatar is placed in milestone 1 | 2026-12-13 | Accepted | Graph |
 | [DES-0141](0141-arrow-keys-between-files-in-milestone-1.md) | Arrow keys that move between the files of a commit are placed in milestone 1 | 2026-12-13 | Accepted | Interaction |
@@ -180,10 +180,18 @@ A record's area is its main subject. "Project" marks the few records about the p
 | [DES-0154](0154-hidden-commit-dialog.md) | A jump to a hidden commit opens a dialog that gives the reason and asks "keep hidden" or "show all" | 2026-12-15 | Accepted | Graph |
 | [DES-0155](0155-stash-marker-tiny-snake.md) | A stash is marked by a tiny snake leaning out of its lane, in both graphs | 2026-12-15 | Accepted | Graph |
 | [DES-0156](0156-multi-selection-and-comparison.md) | Selecting several commits: keys, Esc and what the comparison shows | 2026-12-15 | Accepted | Interaction |
-| [DES-0157](0157-right-click-menu-on-a-commit-row.md) | A right-click on a commit row opens a menu with Hide and Solo for its branches | 2026-12-21 | Accepted | Graph |
+| [DES-0157](0157-right-click-menu-on-a-commit-row.md) | A right-click on a commit row opens a menu with Hide and Solo for its branches | 2026-12-21 | Amended by DES-0162 and DES-0163 | Graph |
 | [DES-0158](0158-details-panel-commit-with-no-branch.md) | The details panel shows a dimmed eye and viewfinder for a commit with no branch | 2026-12-16 | Accepted | Panels |
-| [DES-0159](0159-cut-long-labels-in-the-middle.md) | A long name in the Branch/tag column is cut in the middle | 2026-12-21 | Accepted | Graph |
+| [DES-0159](0159-cut-long-labels-in-the-middle.md) | A long name in the Branch/tag column is cut in the middle | 2026-12-21 | Amended by DES-0165 | Graph |
 | [DES-0160](0160-status-bar-count-shown-of-total.md) | While branches are hidden, the status bar counts shown commits of the total | 2026-12-21 | Accepted | Layout |
+| [DES-0161](0161-hide-and-solo-also-hide-unreachable-commits.md) | Hide and Solo also hide the commits that nothing shown reaches | 2027-01-01 | Accepted | Graph |
+| [DES-0162](0162-hide-and-solo-for-tags.md) | Tags can be hidden and soloed, by the same rule and controls as branches | 2027-01-01 | Accepted | Graph |
+| [DES-0163](0163-right-click-selects-the-row.md) | A right-click on a commit row also selects the row | 2027-01-01 | Accepted | Graph |
+| [DES-0164](0164-row-menu-long-names-cut-in-the-middle.md) | Long names in the row menu are cut in the middle | 2027-01-01 | Accepted | Graph |
+| [DES-0165](0165-tooltip-on-a-cut-label.md) | A cut label has a tooltip with the whole name | 2027-01-01 | Accepted | Graph |
+| [DES-0166](0166-solo-icon-tinted-green-in-menus.md) | The Solo icon is tinted green in menus | 2027-01-01 | Accepted | Graph |
+| [DES-0167](0167-ask-before-opening-a-file-that-may-run.md) | Ask before "Open file" opens a file that may run | 2027-01-01 | Accepted | History and blame |
+| [DES-0168](0168-parked-points-kept-as-built.md) | The parked points of iteration 6 and fix round 0.6.1 that stay as built | 2027-01-01 | Accepted | Graph |
 
 ## By area
 
@@ -238,7 +246,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0129: Should the one-column graph beside a diff get the D2 stash head too?](0129-open-narrow-graph-d2.md) (Accepted)
 - [DES-0131: Should a double-click on a graph column edge reset both columns it moves, or only the one on the left?](0131-open-edge-double-click-resets-both.md) (Accepted)
 - [DES-0132: Should the compact graph layout get a header or a visible resting mark for its edges?](0132-open-compact-layout-header.md) (Accepted)
-- [DES-0138: Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1](0138-hide-and-solo-branches-in-milestone-1.md) (Accepted)
+- [DES-0138: Hiding or soloing a branch in the graph, with "Show all", is placed in milestone 1](0138-hide-and-solo-branches-in-milestone-1.md) (Amended by DES-0161 and DES-0162)
 - [DES-0139: J and K, and keys to jump to the first and the last commit, are placed in milestone 1](0139-graph-keys-in-milestone-1.md) (Accepted)
 - [DES-0140: The author's name shown on hovering an avatar is placed in milestone 1](0140-author-name-on-avatar-hover-in-milestone-1.md) (Accepted)
 - [DES-0151: The one-column graph gets a draggable edge that reveals a labels column](0151-one-column-graph-edge-and-labels-column.md) (Accepted)
@@ -246,8 +254,15 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0153: Co-authors are shown in the avatar's tooltip and in the details panel](0153-co-authors-in-tooltip-and-details.md) (Accepted)
 - [DES-0154: A jump to a hidden commit opens a dialog that gives the reason and asks "keep hidden" or "show all"](0154-hidden-commit-dialog.md) (Accepted)
 - [DES-0155: A stash is marked by a tiny snake leaning out of its lane, in both graphs](0155-stash-marker-tiny-snake.md) (Accepted)
-- [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md) (Accepted)
-- [DES-0159: A long name in the Branch/tag column is cut in the middle](0159-cut-long-labels-in-the-middle.md) (Accepted)
+- [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md) (Amended by DES-0162 and DES-0163)
+- [DES-0159: A long name in the Branch/tag column is cut in the middle](0159-cut-long-labels-in-the-middle.md) (Amended by DES-0165)
+- [DES-0161: Hide and Solo also hide the commits that nothing shown reaches](0161-hide-and-solo-also-hide-unreachable-commits.md) (Accepted)
+- [DES-0162: Tags can be hidden and soloed, by the same rule and controls as branches](0162-hide-and-solo-for-tags.md) (Accepted)
+- [DES-0163: A right-click on a commit row also selects the row](0163-right-click-selects-the-row.md) (Accepted)
+- [DES-0164: Long names in the row menu are cut in the middle](0164-row-menu-long-names-cut-in-the-middle.md) (Accepted)
+- [DES-0165: A cut label has a tooltip with the whole name](0165-tooltip-on-a-cut-label.md) (Accepted)
+- [DES-0166: The Solo icon is tinted green in menus](0166-solo-icon-tinted-green-in-menus.md) (Accepted)
+- [DES-0168: The parked points of iteration 6 and fix round 0.6.1 that stay as built](0168-parked-points-kept-as-built.md) (Accepted)
 
 ### Panels
 
@@ -314,6 +329,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0130: Should the blame gutter's default width (216) grow?](0130-open-blame-gutter-default-width.md) (Accepted)
 - [DES-0144: Copying a selection from the file view is placed in milestone 1](0144-copy-selection-from-file-view-in-milestone-1.md) (Accepted)
 - [DES-0147: "Open file" and "Show in Finder" in a file's right-click menu are placed in milestone 1](0147-open-file-and-show-in-finder-in-milestone-1.md) (Accepted)
+- [DES-0167: Ask before "Open file" opens a file that may run](0167-ask-before-opening-a-file-that-may-run.md) (Accepted)
 
 ### Search and finder
 
@@ -376,7 +392,7 @@ A record's area is its main subject. "Project" marks the few records about the p
 - [DES-0135: Where should Ctrl+Alt+B work on Windows?](0135-open-ctrl-alt-b-on-windows.md) (Accepted)
 - [DES-0141: Arrow keys that move between the files of a commit are placed in milestone 1](0141-arrow-keys-between-files-in-milestone-1.md) (Accepted)
 - [DES-0156: Selecting several commits: keys, Esc and what the comparison shows](0156-multi-selection-and-comparison.md) (Accepted)
-- [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md) (Accepted)
+- [DES-0157: A right-click on a commit row opens a menu with Hide and Solo for its branches](0157-right-click-menu-on-a-commit-row.md) (Amended by DES-0162 and DES-0163)
 
 ### Project
 
