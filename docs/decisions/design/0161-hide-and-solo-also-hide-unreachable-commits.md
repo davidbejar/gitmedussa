@@ -22,6 +22,13 @@ To keep the behaviour as built, or to change it. The other options offered in th
 
 The maintainer chose "Hide unreachable commits too": Hide and Solo also hide the commits that nothing shown reaches.
 
+## Later decision (2027-01-01)
+
+On what counts as reached, the maintainer chose "HEAD and stashes always show; tags follow Solo":
+
+- The checked-out commit (also when `HEAD` is detached), the "Uncommitted changes" row and stash rows are never hidden.
+- Soloing a branch hides the other branches and all tags as sources. A tag's label still shows on a commit that stays visible.
+
 ## Consequences
 
 The graph can show fewer commits than 0.6.2 does with the same branches hidden. The status bar's count keeps its form ([DES-0168](0168-parked-points-kept-as-built.md)).
@@ -37,3 +44,5 @@ Not built. Version 0.6.2 shows a commit that no ref reaches (`crates/gitmedussa-
 - [Iteration 7](../../project/iterations/iteration-7.md)
 
 Source: the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.
+
+The later decision is from the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.

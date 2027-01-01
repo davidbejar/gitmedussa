@@ -31,6 +31,8 @@ The record names no alternatives.
 
 From version 0.7.0 the "Uncommitted changes" row can be the newest end of a selection, with gaps allowed, not only in pairs and consecutive runs ([DES-0137](0137-multi-commit-diff-in-milestone-1.md)). It is not built. The selection behaviour listed as parked stays as built ([DES-0168](0168-parked-points-kept-as-built.md)).
 
+Asked later the same day about Shift-click, the maintainer chose "Still skipped by Shift": a Shift range never includes the "Uncommitted changes" row. The row joins a selection only by Cmd/Ctrl-click. It is not built.
+
 ## Consequences
 
 Staffing: the multi-selection is written by Opus at high effort and reviewed by a second Opus.

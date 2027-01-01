@@ -22,13 +22,17 @@ The other options offered in the question dialog are not recorded here.
 
 The maintainer chose "Panels scale with the zoom; the window does not": widths are kept in unscaled points, and the layout is chosen from the room left after scaling.
 
+## Later decision (2027-01-01)
+
+The zoom is built as a factor in the product, with no fork of GPUI. It is capped at the largest level at which the open panels fit the window. The range, the controls and the maintainer's words are in [DES-0145](../design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01).
+
 ## Consequences
 
 A saved panel width means the same at every zoom level. A higher zoom leaves less room, so another layout can be chosen in the same window.
 
 ## As built
 
-Not built. How zoom is to be built is an [open question](../../project/iterations/iteration-7.md#open-questions-for-the-maintainer), raised on 2027-01-01 after a probe of the pinned GPUI.
+Not built. The route was decided on 2027-01-01, after a probe of the pinned GPUI (see the later decision above).
 
 ## Related
 
@@ -36,3 +40,5 @@ Not built. How zoom is to be built is an [open question](../../project/iteration
 - [Iteration 7](../../project/iterations/iteration-7.md)
 
 Source: the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.
+
+The later decision is from the maintainer's answer of 2027-01-01, given as text, as the orchestrator relayed it.
