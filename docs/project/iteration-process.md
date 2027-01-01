@@ -81,13 +81,18 @@ Frame timing is recorded and reported. A clear drop from the previous iteration 
 report, but it does not fail an iteration. The maintainer set the two frame-timing marks aside for
 GPUI on 2026-12-02.
 
+**Reading a run against the previous version** (decided by the maintainer on 2027-01-01, "Same-day baseline, medians", for rounds after
+0.6.2). A round that could change performance runs a baseline of the previous version on the same day and compares the medians of the
+two runs. The three gates do not change: they are applied to the round's own run as before, first rows and idle memory on the worst run.
+This is a rule for the people and agents who run and report a round; the analysis script still compares with the latest earlier official result.
+
 From fix round 0.6.1 ([ADR-0131](../decisions/adr/0131-benchmark-with-several-scroll-launches-and-the-median.md)) the frame timing
 comes from several launches, because one launch varies from run to run by more than the effects being measured. A run keeps its one
 scroll launch of 300 seconds, which alone decides the memory growth gate (samples at 15 s and 285 s), and adds five scroll launches of
 90 seconds under their own plan name, `scroll-frames`. The report gives each frame figure (median, p95, p99, longest and the share of
 slow frames) as the **median of the five launches**, with the lowest and the highest beside it, and says "median of n of 5" and marks
 the figure incomplete when a launch is missing or does not count; the 300-second launch's own frame figures stay in the report under
-their own name, so that older and newer runs can still be compared like for like. Frame timing is still flagged, not a gate: no gate,
+their own name, so that older and newer runs can still be compared like for like (but not across the GPUI move of 0.6.2: the maintainer decided on 2027-01-01 that the scroll-frame series starts again there). Frame timing is still flagged, not a gate: no gate,
 verdict or official flag depends on the five launches. The first median of five has no like-for-like figure before it, since the
 official figures of 0.6.0 come from one 300-second launch. The five launches add about 8 minutes to a run.
 
