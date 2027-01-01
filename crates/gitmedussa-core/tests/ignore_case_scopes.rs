@@ -31,8 +31,12 @@ fn the_guard_reads_core_ignore_case_from_the_global_config() {
     let xdg = dir.path().join("xdg");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&xdg).unwrap();
-    std::env::set_var("HOME", &home);
-    std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    // SAFETY: the only test of this executable, and no thread of the engine has started yet: no
+    // other thread reads or writes the environment now.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    }
     let global = home.join(".gitconfig");
 
     let root = dir.path().join("repo");

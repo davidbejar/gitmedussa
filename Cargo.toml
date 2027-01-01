@@ -6,7 +6,7 @@ exclude = ["spikes"]
 
 [workspace.package]
 version = "0.6.2"
-edition = "2021"
+edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
@@ -19,6 +19,12 @@ gitmedussa-core = { path = "crates/gitmedussa-core" }
 # depends on its forks directly, and the patches its README offers are for Linux only.
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "8033604e6b36262fd4548998ff5d0091d824ff37", default-features = false }
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "8033604e6b36262fd4548998ff5d0091d824ff37", default-features = false, features = ["font-kit"] }
+
+[workspace.lints.clippy]
+# From edition 2024 this lint also asks to join an `if let` and the `if` inside it into one
+# condition (a let chain). Whether the code is written that way is a choice of style that has not
+# been made, so the lint is off.
+collapsible_if = "allow"
 
 [profile.release]
 # Speed outranks size in this project, so the optimiser stays at the default full level.

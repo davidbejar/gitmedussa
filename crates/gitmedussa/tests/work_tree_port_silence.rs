@@ -119,7 +119,9 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
     let path = std::env::var_os("PATH").unwrap();
     let mut dirs = vec![fake.clone()];
     dirs.extend(std::env::split_paths(&path));
-    std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
+    // SAFETY: the only test of this binary, and no thread of the engine has started yet: no other
+    // thread reads or writes the environment now.
+    unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
     // Each question is answered "Stop" from another thread, as the user would.
     let asked: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
     let record = Arc::clone(&asked);
