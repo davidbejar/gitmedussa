@@ -75,6 +75,10 @@ The round was built on 2026-12-29 and 2026-12-30 on the branch `iteration/6.2-gp
 
 The round kept `runtime_shaders` on macOS and left open whether to take shaders compiled ahead of time. On 2026-12-31 both builds were [compared](../../benchmarks/shaders-comparison.md), and the maintainer answered: "1. keep runtime shaders and close open point. I don't see it worth." So `runtime_shaders` stays; the cold start was not measured.
 
+## Later: the open questions (2027-01-01)
+
+The maintainer answered the questions of the round's outcome that were still open. The questions, the answers and what follows from them are on the page of [Round 0.6.2](../../project/iterations/round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer). One of them changes how later rounds read a benchmark against the previous version (a same-day baseline and medians, question 10); point 9 above was the rule of this round and is not reworded. The upstream post is still owed by the maintainer, and the screenshot comparison is owed in 0.7.0.
+
 ## Related
 
 - Amends [ADR-0040: Pin GPUI to one Zed commit](0040-pin-gpui-to-one-zed-commit.md) (the pin is a commit of zed-industries/gpui)
