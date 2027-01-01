@@ -63,12 +63,13 @@ Classes (a rule can have several):
 | E8 | A, E |
 | R1 | A |
 | R2 | A |
-| R3 | A, C |
+| R3 | A, C, P |
 | R4 | A, B |
 | R5 | A, C |
 | R6 | A, B |
 | R7 | A, C |
 | R8 | A, B |
+| R9 | A, P |
 | L1 | A, B |
 | L2 | A, E |
 | L3 | A, B |
@@ -379,3 +380,15 @@ P3, P4, P7, K1, K5, M3, M4, M9, M11, A1, A2, A4, A9, I2, W6, X3, X4. Nothing was
   brings hover back), P9 (which radii are cut), O1 (how macOS starts the panel), O3 (sequences of keys).
 - **Wording:** T4 (the `calloop` fork is gone, not just unneeded), K7 (the old page is a pointer, as T3 says).
 - **Citations** of E8, M11, P12 and X5 used a string whose first hit is another place; they now name the right one.
+
+## Move to Rust edition 2024 (2027-01-01)
+
+Same pin. R3 said that a helper closure around `cx.listener(..)` fails "on edition 2021"; R9 is new.
+Both were compiled in a scratch copy of the product at this pin, on 2021 and on 2024 (the scratch code is
+not kept):
+
+- **R3.** A closure that takes `cx: &mut Context<V>` and returns the listener fails on both editions; one
+  that uses the surrounding `cx` compiles on both.
+- **R9.** Two calls of a function `(cx) -> impl IntoElement` whose results are both held compile on 2021
+  and fail on 2024. Without its `+ use<>`, each of `ContextMenu::submenu` and the `button` of
+  `text_input/steppers.rs` fails on 2024 the same way.

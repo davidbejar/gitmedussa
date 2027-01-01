@@ -182,8 +182,9 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   scroll tracking.** `id` turns a `Div` into `Stateful<Div>`. Proof:
   `gpui:src/elements/interactivity.rs#pub trait StatefulInteractiveElement`.
 - **R3. Handlers that need view state use `cx.listener(|this, event, window, cx| ..)`.** Write the
-  `cx.listener(..)` call inline at the `.on_*` site: wrapping it in a helper closure fails with
-  lifetime errors on edition 2021. Proof: `gpui:src/app/context.rs#pub fn listener<E`,
+  `cx.listener(..)` call inline at the `.on_*` site. A helper closure that takes `cx` as an argument
+  and returns the listener fails with "lifetime may not live long enough", on edition 2021 and on
+  2024; one that uses the `cx` around it compiles on both. Proof: `gpui:src/app/context.rs#pub fn listener<E`,
   `probe:NOTES.md#Build-and-fix rounds`, round 4.
 - **R4. Conditional styling with `.when(cond, |d| d.bg(..))` and `.map(|d| ..)`** from
   `FluentBuilder` (in `gpui::prelude`). Proof: `gpui:src/util.rs#fn when(self, condition: bool`.
@@ -199,6 +200,15 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `h(px(..))`. When unsure, grep `gpui:src/styled.rs`. Proof: `gpui:src/styled.rs#fn flex_shrink(mut self, shrink: f32)`.
 - **R8. Lengths are `Pixels`:** `px(12.)`; convert with `f32::from(pixels)`. Proof:
   `gpui:src/geometry.rs#impl From<Pixels> for f32`, `probe:src/app.rs#f32::from(ev.event.position.x`.
+- **R9. A function that takes `cx` (or any reference) and returns `impl IntoElement` borrows it for as
+  long as the element is held, unless it says `+ use<>`.** That is edition 2024, which the product is on;
+  on 2021 it did not borrow. So `let a = row(cx); let b = row(cx);` or a `cx.listener(..)` after
+  `let a = row(cx);` fails with "cannot borrow `*cx`". Write `-> impl IntoElement + use<>` on a function
+  whose callers keep the result while they use `cx` again; one whose result goes straight into `.child(..)`
+  needs nothing. `use<>` must name the function's type parameters, and an argument written `impl Fn(..)`
+  has no name to give: make it a named parameter, or return `AnyElement`. Proof: `repo:Cargo.toml#edition = "2024"`,
+  `repo:crates/gitmedussa/src/overlay/menu_view.rs#Option<impl IntoElement + use<>>`,
+  `gpui:src/profiler.rs#-> impl Drop + use<>`.
 
 ## 5. Very long lists (100,000 rows)
 
@@ -754,7 +764,8 @@ not repeated at this pin. Use them as a guide to where the cost is, not as today
 |---|---|---|
 | `KeyBinding::new("secondary-a", ..)` | run-time panic `InvalidKeystrokeError` | K3 |
 | `KeyBinding::new(&format!(..), ..)` | borrow error, string must be `'static` | K2 |
-| wrap `cx.listener(..)` in a helper closure | lifetime errors | R3 |
+| return `cx.listener(..)` from a helper closure that takes `cx` | lifetime errors | R3 |
+| hold the `impl IntoElement` of a function that took `cx`, then use `cx` | borrow error, from edition 2024 | R9 |
 | `flex_shrink()` / assuming Tailwind names | compile error, `flex_shrink(f32)` | R7 |
 | `on_scroll_wheel` | deprecated | M8 |
 | read `debug_bounds` right after `cx.update(..)` with GPUI's test context | the old layout: nothing redrew | X6, X9 |
