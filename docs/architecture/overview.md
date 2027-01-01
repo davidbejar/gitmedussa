@@ -40,8 +40,8 @@ under 350 ms after launch, idle memory under 120 MB, and memory growth under 10 
 minutes of scrolling. The benchmark measures only *warm starts*, where a launch just before has put the
 program and the repository in the system's file cache. It runs on one machine and has no Windows
 figures; the [Performance](../performance/overview.md) part has the method and every result.
-**Version 0.5.1** is the current release, a pre-release published after the fix round of
-iteration 5. An **iteration** is a planned stretch of work that ends in a version; a **fix round**
+**Version 0.5.1**, which this page was written for, is a pre-release published after the fix round of
+iteration 5; the current release is 0.6.2 (2026-12-31). An **iteration** is a planned stretch of work that ends in a version; a **fix round**
 follows it. Other terms are explained where they first appear and collected in the
 [glossary](reference.md#glossary).
 

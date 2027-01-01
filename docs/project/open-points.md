@@ -165,4 +165,4 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 | The workspace is on Rust edition 2021, GPUI on 2024 | Answered 2026-12-30: "Rust edition 2024 for 0.7.0." Work owed in 0.7.0; not part of round 0.6.2 | [Round 0.6.2](iterations/round-0-6-2.md); [roadmap](roadmap.md) |
 | `tests/diff_real.rs` line 79 may be flaky on the macOS CI | To watch | [Round 0.6.2](iterations/round-0-6-2.md) |
 | Process: merge commits `37564a59`, `89af7747` and `1963e456` lack a `Co-Authored-By` line; test-first reported as not kept for `add_title_bar`; the test window context leaks on purpose and reads `App::debug_state()` | The maintainer decides whether these stand | [Round 0.6.2](iterations/round-0-6-2.md) |
-| Older pages still say "not released" or "waits for the merge" for released rounds (0.5.0 to 0.6.1) | Open | [Round 0.6.2](iterations/round-0-6-2.md) |
+| Older pages still say "not released" or "waits for the merge" for released rounds (0.5.0 to 0.6.1) | Settled: "Yes, 3 and 4 should be fixed, before we do 0.7.0"; corrected on 2027-01-01 | [Round 0.6.2](iterations/round-0-6-2.md) |
