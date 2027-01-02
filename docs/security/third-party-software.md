@@ -62,9 +62,12 @@ file does not list them. Crates used only by the tests are not listed here.
 | `toml_writer` | MIT OR Apache-2.0 |
 | `unicode-ident` | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `version_check` | MIT/Apache-2.0 |
+| `vswhom` | MIT |
+| `vswhom-sys` | MIT |
 | `windows-implement` | MIT OR Apache-2.0 |
 | `windows-interface` | MIT OR Apache-2.0 |
 | `winnow` | MIT |
+| `winreg` | MIT |
 | `yoke-derive` | Unicode-3.0 |
 | `zerofrom-derive` | Unicode-3.0 |
 | `zerovec-derive` | Unicode-3.0 |

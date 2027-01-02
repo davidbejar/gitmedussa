@@ -12,7 +12,10 @@ cargo are used.
 
 The shipped crates are what `cargo tree` gives for `gitmedussa` on the target without dev
 dependencies, build dependencies and procedural macros (they run while building and are not in the
-program). The texts are the licence and notice files each crate carries. A crate that carries none
+program). The crates used only to build it are those `cargo tree` lists with build dependencies and
+procedural macros, less the shipped ones. Cargo takes build dependencies for the machine it runs
+on, so for this question its compiler is replaced by a stand-in that names the target as that
+machine (`host_shim`); this needs a shell, so `--check` and `--write-page` run on macOS or Linux. The texts are the licence and notice files each crate carries. A crate that carries none
 needs an entry in supplement.json for its exact version, with texts kept in texts/. A shipped crate
 with neither stops the run, and with it the build of the installer.
 """
@@ -20,8 +23,10 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -65,11 +70,27 @@ def parse_tree(output):
     return found
 
 
-def tree_args(target, kind):
-    """`shipped`: what is compiled into the program. `built`: everything a build compiles."""
-    edges = {"shipped": "normal,no-proc-macro", "built": "normal,build"}[kind]
-    return ["cargo", "tree", "--locked", "-p", "gitmedussa", "--target", target, "-e", edges,
-            "--prefix", "none", "--format", "{p}"]
+def tree_args(target):
+    """What is compiled into the program of `target`."""
+    return ["cargo", "tree", "--locked", "-p", "gitmedussa", "--target", target,
+            "-e", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}"]
+
+
+def built_args(target):
+    """Everything a build of `target` compiles, when asked on that target."""
+    return ["cargo", "tree", "--locked", "-p", "gitmedussa", "--target", target,
+            "-e", "normal,build", "--prefix", "none", "--format", "{p}"]
+
+
+def host_shim(rustc, target):
+    """A shell script that answers for `rustc` and says that it runs on `target`. Cargo takes build
+    dependencies for the machine its compiler names, and has no setting for that."""
+    real, host = shlex.quote(rustc), shlex.quote(target)
+    return f'''#!/bin/sh
+if [ "$1" = "-vV" ]; then {real} -vV | sed "s/^host: .*/host: "{host}"/"; exit; fi
+for a in "$@"; do case "$a" in --target|--target=*) exec {real} "$@";; esac; done
+exec {real} "$@" --target {host}
+'''
 
 
 def _read(path):
@@ -271,15 +292,11 @@ def load_supplement():
 
 # ---- cargo -------------------------------------------------------------------------------------
 
-def _run(args):
-    result = subprocess.run(args, cwd=ROOT, capture_output=True, encoding="utf-8")
+def _run(args, env=None):
+    result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, encoding="utf-8")
     if result.returncode != 0:
         sys.exit(f"notices: {' '.join(args)} failed:\n{result.stderr}")
     return result.stdout
-
-
-def _tree(target, kind):
-    return parse_tree(_run(tree_args(target, kind)))
 
 
 def _packages(target):
@@ -288,9 +305,22 @@ def _packages(target):
     return {(p["name"], p["version"]): p for p in meta["packages"]}
 
 
+def _built(target):
+    """The packages a build of `target` compiles on `target`, as package.yml builds it."""
+    with tempfile.TemporaryDirectory() as folder:
+        shim = os.path.join(folder, "rustc")
+        with open(shim, "w", encoding="utf-8") as f:
+            f.write(host_shim(os.environ.get("RUSTC", "rustc"), target))
+        os.chmod(shim, 0o755)
+        # Cargo keeps what a compiler said about itself; this one must not be remembered.
+        tree = _run(built_args(target), env=dict(os.environ, RUSTC=shim, CARGO_CACHE_RUSTC_INFO="0"))
+    packages = _packages(target)
+    return {key: packages[key] for key in parse_tree(tree)}
+
+
 def _of_target(target, supplement):
     packages = _packages(target)
-    shipped = [packages[key] for key in _tree(target, "shipped")]
+    shipped = [packages[key] for key in parse_tree(_run(tree_args(target)))]
     entries = collect(shipped, supplement["crates"])
     return packages, shipped, entries
 
@@ -318,8 +348,7 @@ def survey():
         print(f"{target}: {len(entries)} shipped third-party crates, all with a licence text")
         shipped_names |= {c["name"] for c in shipped}
         shipped_keys |= {f"{c['name']} {c['version']}" for c in shipped}
-        for key in _tree(target, "built"):
-            built[key] = packages[key]
+        built.update(_built(target))
     with open(os.path.join(ROOT, "Cargo.lock"), encoding="utf-8") as f:
         lock_names = set(re.findall(r'^name = "([^"]+)"', f.read(), re.M))
     unused = sorted(set(supplement["crates"]) - shipped_keys)

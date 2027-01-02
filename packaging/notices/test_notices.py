@@ -3,6 +3,7 @@ places that put the file into the installers. No cargo and no network: the crate
 here. Run: python3 -m unittest discover -s packaging/notices -p 'test_*.py'
 """
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -47,15 +48,12 @@ class Tree(unittest.TestCase):
         self.assertEqual(notices.parse_tree(out), {("a", "1.0.0"), ("b", "0.2.0")})
 
     def test_the_shipped_set_leaves_out_build_and_dev_dependencies_and_proc_macros(self):
-        args = notices.tree_args("x86_64-pc-windows-msvc", "shipped")
+        args = notices.tree_args("x86_64-pc-windows-msvc")
         self.assertEqual(args[args.index("-e") + 1], "normal,no-proc-macro")
         self.assertEqual(args[args.index("--target") + 1], "x86_64-pc-windows-msvc")
         self.assertEqual(args[args.index("-p") + 1], "gitmedussa")
         self.assertIn("--locked", args)
 
-    def test_the_built_set_takes_build_dependencies_and_proc_macros_too(self):
-        args = notices.tree_args("aarch64-apple-darwin", "built")
-        self.assertEqual(args[args.index("-e") + 1], "normal,build")
 
     def test_the_targets_are_the_three_of_the_package_workflow(self):
         with open(os.path.join(ROOT, ".github", "workflows", "package.yml"), encoding="utf-8") as f:
@@ -63,6 +61,35 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(notices.TARGETS), 3)
         for target in notices.TARGETS:
             self.assertIn(f"target: {target}", workflow)
+
+
+@unittest.skipUnless(os.name == "posix", "the stand-in compiler is a shell script")
+class Built(Folder):
+    """What a build of one target compiles, for the page of build-only crates. `cargo tree` takes
+    build dependencies for the machine it runs on. A stand-in for the compiler that names the target
+    as that machine gives the same answer everywhere: the one of the machine that builds it."""
+
+    def run_stand_in(self, *args):
+        real = self.write("rustc", '#!/bin/sh\nif [ "$1" = "-vV" ]; then printf "release: 1.0\\nhost: here\\n"; '
+                                   'else echo "$@"; fi\n')
+        shim = self.write("shim", notices.host_shim(real, "there-pc-windows-msvc"))
+        os.chmod(real, 0o755)
+        os.chmod(shim, 0o755)
+        return subprocess.run([shim, *args], capture_output=True, text=True, check=True).stdout.split("\n")
+
+    def test_it_names_the_target_as_the_host(self):
+        self.assertEqual(self.run_stand_in("-vV")[:2], ["release: 1.0", "host: there-pc-windows-msvc"])
+
+    def test_a_question_without_a_target_is_asked_for_that_target(self):
+        self.assertEqual(self.run_stand_in("--print", "cfg")[0], "--print cfg --target there-pc-windows-msvc")
+
+    def test_a_question_with_a_target_is_passed_on_as_it_is(self):
+        self.assertEqual(self.run_stand_in("--target", "other", "--print=cfg")[0], "--target other --print=cfg")
+
+    def test_the_built_set_takes_build_dependencies_and_proc_macros_and_no_dev_ones(self):
+        args = notices.built_args("aarch64-apple-darwin")
+        self.assertEqual(args[args.index("--target") + 1], "aarch64-apple-darwin")
+        self.assertEqual(args[args.index("-e") + 1], "normal,build")
 
 
 class LicenceTexts(Folder):

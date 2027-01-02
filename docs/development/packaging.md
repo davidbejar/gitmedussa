@@ -37,6 +37,9 @@ makes it after the release build; it is not committed. It needs only `python3` a
   CI runs it in the Dependencies workflow). It names each crate that needs an entry, each entry no
   build uses any more, and says when the list of build-only crates is out of date
   (`notices.py --write-page` writes [that page](../security/third-party-software.md)).
+  The two need macOS or Linux: for the build-only list the script runs `cargo tree` once per target
+  with a stand-in compiler that names that target as the machine, since Cargo takes build
+  dependencies for the machine it runs on.
 - A new entry is read from the crate's repository at the commit in its `.cargo_vcs_info.json`.
 - After a move of the GPUI pin, read its new code for notices of code copied from elsewhere: the
   `extra` entries of `supplement.json` are kept by hand and no check finds a new one.
