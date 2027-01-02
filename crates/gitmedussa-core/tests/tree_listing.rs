@@ -42,7 +42,17 @@ fn nowhere(byte: u8) -> ObjectId {
 /// Writes a tree with these entries (`mode`, name, id) as they are, whether or not the objects
 /// they name exist.
 fn mktree(root: &Path, entries: &[(&str, &[u8], ObjectId)]) -> ObjectId {
-    let mut child = Command::new(system_git())
+    let mut command = Command::new(system_git());
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            command.env_remove(name);
+        }
+    }
+    let mut child = command
         .current_dir(root)
         .args(["mktree", "-z", "--missing"])
         .stdin(Stdio::piped())

@@ -13,6 +13,8 @@
 //!   root folder and one for each part of the path. Nothing beside or below is read.
 //! - A [`FolderListing`] keeps the tree object as Git stores it and 12 bytes per entry that point
 //!   into it: no allocation per entry. Reading it is linear, ordering it `n log n`.
+//! - Of a commit only the first line is kept in memory. One of a mebibyte or more
+//!   ([`DRAIN_LIMIT`](crate::DRAIN_LIMIT)) restarts the reader's process, once per call.
 //! - A folder over [`MAX_TREE_READ`] is refused before any of it is read.
 //!
 //! # Order
@@ -42,6 +44,7 @@
 //! the SHA-256 format is refused when it is opened, so none of its trees gets here.
 
 use std::fmt;
+use std::io::{self, Read};
 
 use crate::error::Error;
 use crate::git::{ObjectKind, ObjectRead, ObjectReader};
@@ -85,8 +88,7 @@ pub enum TreeListingError {
     /// The path, or a part of it, is there and is not a folder: a file, a link (which is never
     /// followed) or a submodule.
     NotAFolder(TreeEntryKind),
-    /// The listing of this folder (or the commit itself) is over [`MAX_TREE_READ`]; none of it
-    /// was read.
+    /// The listing of this folder is over [`MAX_TREE_READ`]; none of it was read.
     TooLarge {
         /// The object.
         id: ObjectId,
@@ -334,7 +336,7 @@ pub fn list_folder_at(
     root: ObjectId,
     path: &[u8],
 ) -> Result<FolderListing, TreeListingError> {
-    let (mut folder, mut data) = read_root(reader, root)?;
+    let (mut folder, mut data) = read_root(reader, root, MAX_TREE_READ)?;
     if !path.is_empty() {
         for part in path.split(|&b| b == b'/') {
             let (kind, id) = find(&data, part)
@@ -373,23 +375,54 @@ fn read_tree(reader: &mut ObjectReader, id: ObjectId) -> Result<Vec<u8>, TreeLis
     }
 }
 
-/// The root folder of `root`, a commit or a tree: its tree and the bytes of it.
+/// The root folder of `root`, a commit or a tree: its tree and the bytes of it. Of a commit only
+/// the first line is read, however long its message is.
 fn read_root(
     reader: &mut ObjectReader,
     root: ObjectId,
+    cap: u64,
 ) -> Result<(ObjectId, Vec<u8>), TreeListingError> {
-    match read(reader, root, MAX_TREE_READ)? {
-        (ObjectKind::Tree, data) => Ok((root, data)),
-        (ObjectKind::Commit, data) => {
-            let tree = tree_of_commit(&data).ok_or(TreeListingError::Malformed {
-                id: root,
-                detail: "the commit names no folder",
-            })?;
-            Ok((tree, read_tree(reader, tree)?))
+    let Some(mut stream) = reader.open(root)? else {
+        return Err(TreeListingError::Missing(root));
+    };
+    let (kind, size) = (stream.kind(), stream.size());
+    let wanted = match kind {
+        ObjectKind::Tree if size > cap => {
+            return Err(TreeListingError::TooLarge { id: root, size });
         }
-        (kind, _) => Err(TreeListingError::WrongKind { id: root, kind }),
+        ObjectKind::Tree => size,
+        ObjectKind::Commit => size.min(TREE_LINE_LEN as u64),
+        kind => return Err(TreeListingError::WrongKind { id: root, kind }),
+    };
+    let mut data = Vec::with_capacity(wanted as usize);
+    (&mut stream)
+        .take(wanted)
+        .read_to_end(&mut data)
+        .map_err(stream_error)?;
+    drop(stream);
+    if kind == ObjectKind::Tree {
+        return Ok((root, data));
+    }
+    let tree = tree_of_commit(&data).ok_or(TreeListingError::Malformed {
+        id: root,
+        detail: "the commit names no folder",
+    })?;
+    match read(reader, tree, cap)? {
+        (ObjectKind::Tree, data) => Ok((tree, data)),
+        (kind, _) => Err(TreeListingError::WrongKind { id: tree, kind }),
     }
 }
+
+/// The engine's error inside an I/O error of an [`ObjectStream`](crate::ObjectStream).
+fn stream_error(error: io::Error) -> Error {
+    match error.get_ref().and_then(|e| e.downcast_ref::<Error>()) {
+        Some(error) => error.clone(),
+        None => Error::git_io("git cat-file --batch", &error),
+    }
+}
+
+/// The length of the first line of a commit: `tree `, the id and a line feed.
+const TREE_LINE_LEN: usize = 5 + OBJECT_ID_HEX_LEN + 1;
 
 /// The tree a commit object names: its first line is always `tree <40 hex digits>`.
 fn tree_of_commit(commit: &[u8]) -> Option<ObjectId> {
@@ -644,5 +677,37 @@ mod tests {
             Err(TreeListingError::TooLarge { id, size })
         );
         assert!(read(&mut reader, id, size).is_ok());
+    }
+
+    #[test]
+    fn only_the_start_of_a_commit_is_read_to_find_its_root_folder() {
+        let dir = TempDir::new("tree-root-cap");
+        let root = make_repo(&dir.path().join("repo"), 0);
+        std::fs::write(root.join("a"), "a line of text\n".repeat(100)).unwrap();
+        git(&root, ["add", "a"]);
+        git(&root, ["commit", "-q", "-F", "a"]);
+        let id = |spec| ObjectId::from_hex(&git(&root, ["rev-parse", spec])).unwrap();
+        let (commit, tree, blob) = (id("HEAD"), id("HEAD^{tree}"), id("HEAD:a"));
+        let repo = crate::Git::start(None).unwrap().open(&root).unwrap();
+        let mut reader = ObjectReader::new(&repo);
+        // The cap is the size of the root folder: the commit and the file are far over it.
+        let data = read_tree(&mut reader, tree).unwrap();
+        let size = data.len() as u64;
+        let expected = Ok((tree, data));
+        assert_eq!(read_root(&mut reader, commit, size), expected);
+        assert_eq!(read_root(&mut reader, tree, size), expected);
+        for root in [commit, tree] {
+            assert_eq!(
+                read_root(&mut reader, root, size - 1),
+                Err(TreeListingError::TooLarge { id: tree, size })
+            );
+        }
+        assert_eq!(
+            read_root(&mut reader, blob, size),
+            Err(TreeListingError::WrongKind {
+                id: blob,
+                kind: ObjectKind::Blob
+            })
+        );
     }
 }
