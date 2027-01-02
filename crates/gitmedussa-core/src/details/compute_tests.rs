@@ -64,8 +64,8 @@ fn worker(b: &Blobs) -> (DetailsWorker, Receiver<FileEvent>) {
     (worker, rx)
 }
 
-/// A safety net for the waits on an event: never reached unless the event does not come.
-const WAIT: Duration = Duration::from_secs(60);
+/// A safety net for the waits on an event, below the 45 s a fake git lives.
+const WAIT: Duration = Duration::from_secs(40);
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;

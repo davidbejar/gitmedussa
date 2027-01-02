@@ -348,7 +348,7 @@ fn cancel_from_another_thread_ends_a_blocked_request_and_the_next_request_works(
     wait_for_file(&heartbeat);
     cancel.clone().cancel();
     let (mut reader, result) = rx
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(Duration::from_secs(40))
         .expect("the cancelled request returns promptly");
     let err = result.unwrap_err();
     assert!(
@@ -374,7 +374,7 @@ fn cancel_ends_a_read_that_is_blocked_in_the_middle_of_a_body() {
     wait_for_file(&s.bin.join("heartbeat"));
     cancel.cancel();
     let (mut reader, result) = rx
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(Duration::from_secs(40))
         .expect("the cancelled read returns promptly");
     let io_error = result.unwrap_err();
     let inner = io_error

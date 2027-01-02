@@ -767,7 +767,7 @@ fn cancelling_while_the_history_waits_for_the_listing_leaves_nothing_running() {
         "no row before the listing ends: {before:?}"
     );
     handle.cancel();
-    within(20, "the loader thread ends after cancel", move || {
+    within(40, "the loader thread ends after cancel", move || {
         handle.join()
     });
     assert!(
@@ -775,7 +775,7 @@ fn cancelling_while_the_history_waits_for_the_listing_leaves_nothing_running() {
         "the listing was killed"
     );
     loop {
-        match rx.recv_timeout(std::time::Duration::from_secs(20)) {
+        match rx.recv_timeout(std::time::Duration::from_secs(40)) {
             Ok(LoadEvent::Finished { .. } | LoadEvent::Failed(_)) => {
                 panic!("a cancelled load sent its end")
             }

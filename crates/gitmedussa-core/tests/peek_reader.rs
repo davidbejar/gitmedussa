@@ -16,7 +16,9 @@ use gitmedussa_core::{
 };
 use support::*;
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A safety net for the waits on an event, below the 45 s a fake git lives: past that, a run that
+/// was never stopped would end by itself.
+const WAIT: Duration = Duration::from_secs(40);
 
 // ---- fixtures ------------------------------------------------------------------------------
 

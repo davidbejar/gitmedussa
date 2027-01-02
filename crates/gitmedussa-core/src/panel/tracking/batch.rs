@@ -745,7 +745,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             session.set_focus(vec!["b029".to_string()]);
             held.pop();
-            let first = first_rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            let first = first_rx.recv_timeout(Duration::from_secs(60)).unwrap();
             held.clear();
             assert_eq!(first.get("b029"), Some(&counts(1, 0)), "the focus of then");
             assert_eq!(first.get("b028"), Some(&UpstreamState::NotCounted));

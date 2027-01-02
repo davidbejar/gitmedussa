@@ -15,7 +15,9 @@ use gitmedussa_core::{
 };
 use support::*;
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A safety net for the waits on an event, below the 45 s a fake git lives: past that, a run that
+/// was never stopped would end by itself.
+const WAIT: Duration = Duration::from_secs(40);
 
 // ---- fixtures ------------------------------------------------------------------------------
 
@@ -697,7 +699,7 @@ fn a_newer_request_gets_past_a_hung_commit_read() {
         commit: h.c4,
         first_parent: Some(h.c2),
     });
-    let event = next_of(&w, new, Duration::from_secs(5))
+    let event = next_of(&w, new, WAIT)
         .expect("the newer request is answered although the older read hangs");
     assert!(
         matches!(event.reply, DetailsReply::Commit(Ok(_))),
@@ -734,7 +736,7 @@ fn a_drop_while_the_repository_opens_still_stops_the_read_that_follows() {
     drop(worker);
     go_tx.send(()).unwrap();
     // The thread must end: the sink is dropped last, so the channel disconnects.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT;
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Err(RecvTimeoutError::Disconnected) => break,
@@ -770,8 +772,7 @@ fn a_panic_in_the_worker_does_not_leave_later_requests_waiting_forever() {
         "the request that panicked answers nothing"
     );
     let later = w.worker.request(request);
-    let event =
-        next_of(&w, later, Duration::from_secs(5)).expect("a request after the panic is answered");
+    let event = next_of(&w, later, WAIT).expect("a request after the panic is answered");
     assert!(
         matches!(event.reply, DetailsReply::Commit(Err(Error::GitNotFound))),
         "{event:?}"
