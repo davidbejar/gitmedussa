@@ -214,11 +214,10 @@ impl HiddenRefs {
         }
         let before = (self.names.len(), self.tags_on.len());
         // Sorted once, then a lookup per hidden name: not a scan of the refs per name, which a
-        // solo over thousands of branches makes quadratic. The tags only when one is named.
-        let tags = self.names.len() > self.len() || !self.tags_on.is_empty();
+        // solo over thousands of branches makes quadratic.
         let mut listed: Vec<(RefKind, &str)> = refs
             .iter()
-            .filter(|r| HiddenRefs::can_hide(r) || (tags && r.kind == RefKind::Tag))
+            .filter(|r| HiddenRefs::can_hide_ref(r))
             .map(|r| (r.kind, r.name.as_str()))
             .collect();
         listed.sort_unstable();

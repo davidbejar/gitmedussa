@@ -146,9 +146,17 @@ fn a_stash_row_is_shown_once_the_stash_is_announced() {
     for event in batch {
         tx.unbounded_send(event).unwrap();
     }
+    session.drain_now();
+    assert_eq!(shown_ids(&session), ids(&[0, 1, 4]), "not known as one yet");
+    let epoch = session.shown_epoch();
     tx.unbounded_send(LoadEvent::StashesKnown(vec![stash(2, 3, 0, "WIP on main")]))
         .unwrap();
     session.drain_now();
+    assert_eq!(
+        session.shown_epoch(),
+        epoch + 1,
+        "the rows shown changed once"
+    );
     assert_eq!(shown_ids(&session), ids(&[0, 1, 2, 3, 4]));
     assert_eq!(session.rows().labels(2).last().unwrap().name, "stash@{0}");
     check_layout(session.layout()).expect("the layout joins up");
