@@ -1,7 +1,55 @@
 //! One folder of a commit's tree, listed on demand: its direct entries and nothing below them.
+//!
+//! "View all files" opens the whole tree of a commit or a stash folder by folder. [`list_folder`]
+//! lists a folder by its tree id, which every [`TreeEntry`] of kind [`TreeEntryKind::Folder`]
+//! holds; [`list_folder_at`] finds it from a commit and a path. Both read raw tree objects through
+//! the caller's [`ObjectReader`], on its long-lived `git cat-file --batch`. No run of `git` is
+//! started for a folder, and no name or path is ever given to `git`: names are only compared with
+//! the names in the trees.
+//!
+//! # Cost
+//!
+//! - [`list_folder`] is **one** read. [`list_folder_at`] is one read for the commit, one for its
+//!   root folder and one for each part of the path. Nothing beside or below is read.
+//! - A [`FolderListing`] keeps the tree object as Git stores it and 12 bytes per entry that point
+//!   into it: no allocation per entry. Reading it is linear, ordering it `n log n`.
+//! - A folder over [`MAX_TREE_READ`] is refused before any of it is read.
+//!
+//! # Order
+//!
+//! As the Tree shape of the changed-file list has it ([`TreeIndex`](crate::TreeIndex)): the files
+//! of a folder come before the folders in it, and both are in byte order of their names, without
+//! regard to language or case. Links and submodules count as files, as they do there. This is not
+//! the order of the tree object, where a folder sorts as its name with a `/` and among the files.
+//!
+//! # Names
+//!
+//! Names come from the repository and are not to be trusted. They are bytes, not necessarily
+//! UTF-8, and can hold anything but a NUL: a line feed, a leading `-`, and in a tree made by hand
+//! also a `/`, or be `..` or `.git`. They are listed as they are, so that nothing in a commit is
+//! hidden; **whoever makes a path on disk from one must check it first**.
+//!
+//! # Threads and cancelling
+//!
+//! Each call blocks until `git` has answered, so it belongs on the thread that owns the reader.
+//! Cancelling is the reader's: with a ticket set ([`ObjectReader::set_ticket`]) a cancel stops the
+//! read in flight and refuses those still to come, which covers the several reads of
+//! [`list_folder_at`].
+//!
+//! # Limit: SHA-1 only
+//!
+//! An id is 20 bytes here as everywhere in the core (see [`oid`](crate::oid)). A repository of
+//! the SHA-256 format is refused when it is opened, so none of its trees gets here.
+
+use std::fmt;
 
 use crate::error::Error;
-use crate::oid::{OBJECT_ID_LEN, ObjectId};
+use crate::git::{ObjectKind, ObjectRead, ObjectReader};
+use crate::oid::{OBJECT_ID_HEX_LEN, OBJECT_ID_LEN, ObjectId};
+
+/// The most bytes of one folder's listing that are read, as when blame looks a path up: about a
+/// million entries with ordinary names.
+pub const MAX_TREE_READ: u64 = 64 * 1024 * 1024;
 
 /// What an entry of a folder is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,13 +71,77 @@ pub enum TreeEntryKind {
 pub enum TreeListingError {
     /// The request to `git` failed or was cancelled.
     Git(Error),
-    /// The bytes of this tree object are not a folder listing.
+    /// The repository does not have this object (a shallow or partial clone, or a wrong id).
+    Missing(ObjectId),
+    /// The object is neither a commit nor a folder ([`list_folder`] takes folders only).
+    WrongKind {
+        /// The object asked for.
+        id: ObjectId,
+        /// What it is.
+        kind: ObjectKind,
+    },
+    /// The path names nothing in the commit.
+    NotFound,
+    /// The path, or a part of it, is there and is not a folder: a file, a link (which is never
+    /// followed) or a submodule.
+    NotAFolder(TreeEntryKind),
+    /// The listing of this folder (or the commit itself) is over [`MAX_TREE_READ`]; none of it
+    /// was read.
+    TooLarge {
+        /// The object.
+        id: ObjectId,
+        /// Its size in bytes.
+        size: u64,
+    },
+    /// The bytes of this object are not a folder listing, or not a commit.
     Malformed {
-        /// The tree.
+        /// The object.
         id: ObjectId,
         /// What is wrong with it.
         detail: &'static str,
     },
+}
+
+impl fmt::Display for TreeListingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TreeListingError::Git(error) => error.fmt(f),
+            TreeListingError::Missing(id) => {
+                write!(f, "The repository has no object {}.", id.short_hex(7))
+            }
+            TreeListingError::WrongKind { id, kind } => {
+                write!(f, "Object {} is a {kind}, not a folder.", id.short_hex(7))
+            }
+            TreeListingError::NotFound => f.write_str("The commit has no folder with this path."),
+            TreeListingError::NotAFolder(kind) => {
+                let kind = match kind {
+                    TreeEntryKind::File | TreeEntryKind::Executable => "file",
+                    TreeEntryKind::Symlink => "symbolic link",
+                    TreeEntryKind::Submodule => "submodule",
+                    TreeEntryKind::Folder => "folder",
+                };
+                write!(f, "This path is a {kind}, not a folder.")
+            }
+            TreeListingError::TooLarge { id, size } => write!(
+                f,
+                "Object {} is too large to list ({size} bytes).",
+                id.short_hex(7)
+            ),
+            TreeListingError::Malformed { id, detail } => write!(
+                f,
+                "gitMedussa could not read the folder {}: {detail}.",
+                id.short_hex(7)
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TreeListingError {}
+
+impl From<Error> for TreeListingError {
+    fn from(error: Error) -> TreeListingError {
+        TreeListingError::Git(error)
+    }
 }
 
 /// The direct entries of one folder: its files first, then its folders, each in byte order of
@@ -204,9 +316,111 @@ impl FolderListing {
     }
 }
 
+/// Lists the folder whose tree is `folder`, with one read. This is the call for a click on a
+/// folder that is already listed: its entry holds the id.
+pub fn list_folder(
+    reader: &mut ObjectReader,
+    folder: ObjectId,
+) -> Result<FolderListing, TreeListingError> {
+    let data = read_tree(reader, folder)?;
+    parse(folder, data)
+}
+
+/// Lists the folder at `path` in `root`, a commit (a stash is one) or a tree. The path has its
+/// parts between single `/`s, without one at either end; the empty path is the root folder.
+/// Parts are compared byte for byte (`..` is a name like any other, and links are not followed).
+pub fn list_folder_at(
+    reader: &mut ObjectReader,
+    root: ObjectId,
+    path: &[u8],
+) -> Result<FolderListing, TreeListingError> {
+    let (mut folder, mut data) = read_root(reader, root)?;
+    if !path.is_empty() {
+        for part in path.split(|&b| b == b'/') {
+            let (kind, id) = find(&data, part)
+                .map_err(|detail| TreeListingError::Malformed { id: folder, detail })?
+                .ok_or(TreeListingError::NotFound)?;
+            if kind != TreeEntryKind::Folder {
+                return Err(TreeListingError::NotAFolder(kind));
+            }
+            folder = id;
+            data = read_tree(reader, folder)?;
+        }
+    }
+    parse(folder, data)
+}
+
+fn parse(id: ObjectId, data: Vec<u8>) -> Result<FolderListing, TreeListingError> {
+    FolderListing::parse(data).map_err(|detail| TreeListingError::Malformed { id, detail })
+}
+
+/// The entry called `name`: the first one, as for Git.
+fn find(data: &[u8], name: &[u8]) -> Result<Option<(TreeEntryKind, ObjectId)>, &'static str> {
+    for record in Records::new(data) {
+        let record = record?;
+        if record.name(data) == name {
+            return Ok(Some((record.kind, record.id(data))));
+        }
+    }
+    Ok(None)
+}
+
+/// The bytes of a tree object.
+fn read_tree(reader: &mut ObjectReader, id: ObjectId) -> Result<Vec<u8>, TreeListingError> {
+    match read(reader, id, MAX_TREE_READ)? {
+        (ObjectKind::Tree, data) => Ok(data),
+        (kind, _) => Err(TreeListingError::WrongKind { id, kind }),
+    }
+}
+
+/// The root folder of `root`, a commit or a tree: its tree and the bytes of it.
+fn read_root(
+    reader: &mut ObjectReader,
+    root: ObjectId,
+) -> Result<(ObjectId, Vec<u8>), TreeListingError> {
+    match read(reader, root, MAX_TREE_READ)? {
+        (ObjectKind::Tree, data) => Ok((root, data)),
+        (ObjectKind::Commit, data) => {
+            let tree = tree_of_commit(&data).ok_or(TreeListingError::Malformed {
+                id: root,
+                detail: "the commit names no folder",
+            })?;
+            Ok((tree, read_tree(reader, tree)?))
+        }
+        (kind, _) => Err(TreeListingError::WrongKind { id: root, kind }),
+    }
+}
+
+/// The tree a commit object names: its first line is always `tree <40 hex digits>`.
+fn tree_of_commit(commit: &[u8]) -> Option<ObjectId> {
+    let (id, rest) = commit
+        .strip_prefix(b"tree ")?
+        .split_at_checked(OBJECT_ID_HEX_LEN)?;
+    if rest.first() != Some(&b'\n') {
+        return None;
+    }
+    ObjectId::from_hex_bytes(id).ok()
+}
+
+fn read(
+    reader: &mut ObjectReader,
+    id: ObjectId,
+    cap: u64,
+) -> Result<(ObjectKind, Vec<u8>), TreeListingError> {
+    match reader.read(id, cap)? {
+        ObjectRead::Found { kind, data } => Ok((kind, data)),
+        ObjectRead::TooLarge(info) => Err(TreeListingError::TooLarge {
+            id,
+            size: info.size,
+        }),
+        ObjectRead::Missing => Err(TreeListingError::Missing(id)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{TempDir, git, make_repo};
 
     /// One raw entry with an id of twenty `id` bytes.
     fn raw(mode: &str, name: &[u8], id: u8) -> Vec<u8> {
@@ -385,5 +599,50 @@ mod tests {
         assert_eq!(listing.get(0).unwrap().name, b"file-000000.txt");
         assert_eq!(listing.get(ENTRIES - 1).unwrap().name, b"file-049999.txt");
         assert_eq!(listing.heap_bytes(), bytes + 12 * ENTRIES);
+    }
+
+    #[test]
+    fn the_tree_of_a_commit_is_its_first_line() {
+        let hex = "00ff".repeat(10);
+        let id = ObjectId::from_hex(&hex).unwrap();
+        let commit = format!("tree {hex}\nparent {hex}\n\ntree of life\n");
+        assert_eq!(tree_of_commit(commit.as_bytes()), Some(id));
+        for bad in [
+            String::new(),
+            "tree ".to_string(),
+            format!("tree {hex}"),
+            format!("tree {hex}00\n"),
+            format!("tree {}zz\n", &hex[2..]),
+            format!("parent {hex}\ntree {hex}\n"),
+        ] {
+            assert_eq!(tree_of_commit(bad.as_bytes()), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_first_of_two_entries_with_one_name_is_found() {
+        let data = [raw("100644", b"a", 1), raw("40000", b"a", 2)].concat();
+        let id = ObjectId::from_bytes([1; 20]);
+        assert_eq!(find(&data, b"a"), Ok(Some((TreeEntryKind::File, id))));
+        assert_eq!(find(&data, b"b"), Ok(None));
+        assert_eq!(find(&data, b""), Ok(None));
+        assert!(find(&data[..data.len() - 1], b"b").is_err());
+    }
+
+    #[test]
+    fn an_object_over_the_cap_is_refused_with_its_size() {
+        let dir = TempDir::new("tree-cap");
+        let root = make_repo(&dir.path().join("repo"), 1);
+        std::fs::write(root.join("a"), "").unwrap();
+        git(&root, ["add", "a"]);
+        let id = ObjectId::from_hex(&git(&root, ["write-tree"])).unwrap();
+        let repo = crate::Git::start(None).unwrap().open(&root).unwrap();
+        let mut reader = ObjectReader::new(&repo);
+        let size = raw("100644", b"a", 0).len() as u64;
+        assert_eq!(
+            read(&mut reader, id, size - 1),
+            Err(TreeListingError::TooLarge { id, size })
+        );
+        assert!(read(&mut reader, id, size).is_ok());
     }
 }
