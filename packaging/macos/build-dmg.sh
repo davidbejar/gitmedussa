@@ -1,8 +1,11 @@
 #!/bin/sh
 # Builds gitMedussa.app from a release executable, ad-hoc signs it and wraps it in a .dmg.
-#   build-dmg.sh <version> <path to gitmedussa executable> <output .dmg>
+#   build-dmg.sh <version> <path to gitmedussa executable> <output .dmg> <notices file>
+# The notices file is made by packaging/notices/notices.py; without it nothing is built.
 set -eu
-version=$1; exe=$2; dmg=$3
+[ $# -eq 4 ] || { echo "usage: build-dmg.sh <version> <executable> <output .dmg> <notices file>" >&2; exit 2; }
+version=$1; exe=$2; dmg=$3; notices=$4
+[ -s "$notices" ] || { echo "the notices file is missing or empty: $notices" >&2; exit 1; }
 # PROPOSAL: the bundle identifier is not final.
 bundle_id=${BUNDLE_ID:-io.github.davidbejar.gitmedussa}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,6 +17,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$exe" "$app/Contents/MacOS/gitmedussa"
 chmod 755 "$app/Contents/MacOS/gitmedussa"
 cp "$here/../icons/gitmedussa.icns" "$app/Contents/Resources/gitmedussa.icns"
+# The third-party notices (ADR-0134): the About window opens this file. In Resources, where data
+# belongs, and before signing, so that the signature covers it.
+cp "$notices" "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+chmod 644 "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 sed -e "s|@VERSION@|$version|g" -e "s|@BUNDLE_ID@|$bundle_id|g" \
   "$here/Info.plist.in" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"

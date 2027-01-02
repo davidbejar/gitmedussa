@@ -38,7 +38,8 @@ while `bench-mac.sh` is running, because a build would disturb the benchmark's t
 | `orphans` | `tools/check-test-orphans.sh` | ci.yml |
 | `release` | `cargo build --release --locked --target aarch64-apple-darwin` | ci.yml, package.yml |
 | `bench-tools` | `python3 -m unittest discover -s tools/bench -p 'test_*.py'` | ci.yml (an Ubuntu job) |
-| `package` | `build-dmg.sh` into `out/` (an ignored folder) | package.yml |
+| `notices` | `notices.py` into `target/notices/`: the third-party notices file | package.yml |
+| `package` | `build-dmg.sh` into `out/` (an ignored folder), with that file | package.yml |
 | `smoke` | `smoke-test.sh` on that dmg: starts the app for 6 seconds | package.yml |
 
 The smoke step is stricter than CI: CI only notes a missing `first frame presented` (a hosted

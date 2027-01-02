@@ -87,6 +87,23 @@ class LicenceTexts(Folder):
         with self.assertRaises(notices.Missing):
             notices.crate_texts(crate, {})
 
+    def test_a_header_that_only_points_at_a_licence_is_not_its_text(self):
+        header = "Copyright 2020 A\n\nLicensed under the Apache License, Version 2.0 (the \"License\"); you may not " \
+                 "use this file except in compliance with the License. You may obtain a copy of the License at " \
+                 "http://www.apache.org/licenses/LICENSE-2.0\n"
+        crate = self.crate("a", files={"LICENSE": header})
+        with self.assertRaises(notices.Missing):
+            notices.crate_texts(crate, {})
+
+    def test_the_grant_of_each_licence_in_use_is_recognised(self):
+        grants = ["Permission is hereby\ngranted, free of charge", "TERMS AND CONDITIONS FOR USE, REPRODUCTION",
+                  "Redistribution and use in source and binary forms", "Permission to use, copy, modify",
+                  "Permission is granted to anyone to use this software", "1.1. \"Contributor\" means each individual or legal entity that creates, contributes to",
+                  "This is free and unencumbered software released into the public domain", "Creative Commons Legal Code"]
+        for number, grant in enumerate(grants):
+            crate = self.crate(f"g{number}", files={"LICENSE": grant + " and so on." * 20})
+            self.assertEqual(len(notices.crate_texts(crate, {})), 1, grant)
+
     def test_a_supplement_entry_for_the_same_name_and_version_gives_the_text(self):
         self.write("texts/up-LICENSE", MIT)
         crate = self.crate("a")
@@ -228,7 +245,7 @@ class Installers(unittest.TestCase):
     def test_the_package_workflow_makes_the_file_and_hands_it_to_both_installer_steps(self):
         workflow = self.read(".github", "workflows", "package.yml")
         self.assertIn("packaging/notices/notices.py --target \"$MATRIX_TARGET\"", workflow)
-        self.assertIn("\"out-notices/THIRD-PARTY-NOTICES.txt\"", workflow)
+        self.assertIn("\"target/notices/THIRD-PARTY-NOTICES.txt\"", workflow)
         self.assertIn("//DNoticesFile=", workflow)
         self.assertLess(workflow.index("notices.py --target"), workflow.index("build-dmg.sh"))
 

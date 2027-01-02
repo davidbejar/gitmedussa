@@ -141,6 +141,14 @@ jobs:
           # commit.
           GITMEDUSSA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo build --release --locked --target "$MATRIX_TARGET"
+      # The third-party notices of this target (ADR-0134), made from what cargo builds the program
+      # from. It fails the build when a crate in the program has no licence text.
+      - name: Third-party notices
+        run: |
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          "$py" packaging/notices/notices.py --target "$MATRIX_TARGET" \
+            --output "target/notices/THIRD-PARTY-NOTICES.txt"
 
       - name: Package (macOS dmg)
         if: runner.os == 'macOS'
@@ -149,7 +157,8 @@ jobs:
         run: |
           sh packaging/macos/build-dmg.sh "$VERSION" \
             "target/$MATRIX_TARGET/release/gitmedussa" \
-            "out/gitmedussa-$VERSION-macos-arm64.dmg"
+            "out/gitmedussa-$VERSION-macos-arm64.dmg" \
+            "target/notices/THIRD-PARTY-NOTICES.txt"
       - name: Smoke test (macOS dmg)
         if: runner.os == 'macOS'
         env:
@@ -166,6 +175,7 @@ jobs:
           [ -f "$iscc" ] || { echo "Inno Setup not found"; exit 1; }
           "$iscc" //Qp "//DAppVersion=$VERSION" "//DArch=$MATRIX_ARCH" \
             "//DSourceExe=$(cygpath -w "$PWD/target/$MATRIX_TARGET/release/gitmedussa.exe")" \
+            "//DNoticesFile=$(cygpath -w "$PWD/target/notices/THIRD-PARTY-NOTICES.txt")" \
             "//DOutDir=$(cygpath -w "$PWD/out")" packaging/windows/gitmedussa.iss
           ls -l out
       - name: Smoke test (Windows installer)

@@ -17,6 +17,11 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
   || fail "the Applications shortcut is missing"
 [ -x "$app/Contents/MacOS/gitmedussa" ] || fail "executable missing"
 [ -f "$app/Contents/Resources/gitmedussa.icns" ] || fail "icon missing"
+notices="$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+[ -s "$notices" ] || fail "THIRD-PARTY-NOTICES.txt is missing or empty in the app"
+grep -q "GNU GENERAL PUBLIC LICENSE" "$notices" || fail "THIRD-PARTY-NOTICES.txt lacks gitMedussa's own licence"
+grep -q "^gpui " "$notices" || fail "THIRD-PARTY-NOTICES.txt does not list the libraries"
+echo "OK: THIRD-PARTY-NOTICES.txt is in the app ($(wc -c <"$notices" | tr -d ' ') bytes)"
 plist="$app/Contents/Info.plist"
 plutil -lint "$plist"
 get() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
