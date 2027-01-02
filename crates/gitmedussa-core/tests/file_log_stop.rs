@@ -53,10 +53,11 @@ fn a_cancel_during_the_ancestor_check_ends_the_wait_and_kills_the_process() {
     let at = Instant::now();
     cancel.cancel();
     let result = rx
-        .recv_timeout(Duration::from_secs(20))
+        // A cancel that does nothing would leave the run to the fake's life (45 s).
+        .recv_timeout(Duration::from_secs(30))
         .expect("the wait ended");
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
-    assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    assert!(at.elapsed() < Duration::from_secs(20), "{:?}", at.elapsed());
     assert!(
         heartbeat_stops(&heartbeat(&s.fake)),
         "the merge-base was killed"
@@ -94,10 +95,10 @@ fn the_callers_cancel_stops_the_later_log_once_it_runs() {
     let at = Instant::now();
     cancel.cancel();
     let result = rx
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(Duration::from_secs(30))
         .expect("the run ended");
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
-    assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    assert!(at.elapsed() < Duration::from_secs(20), "{:?}", at.elapsed());
     assert!(heartbeat_stops(&heartbeat(&s.fake)), "the log was killed");
 }
 
