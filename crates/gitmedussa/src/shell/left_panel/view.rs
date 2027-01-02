@@ -974,10 +974,9 @@ impl PanelView {
                 | RowKind::Tag
                 | RowKind::Stash
                 | RowKind::DetachedHead
-        ) {
-            if let Some(target) = row.target {
-                cx.emit(PanelEvent::Jump(target));
-            }
+        ) && let Some(target) = row.target
+        {
+            cx.emit(PanelEvent::Jump(target));
         }
     }
 

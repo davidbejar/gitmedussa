@@ -40,10 +40,11 @@ pub fn cut_in_the_middle(name: &str, budget: usize) -> Cow<'_, str> {
     let keep = budget - 1;
     let mut head = keep / 2;
     // The start up to the first "/" (that is, "origin/"), if it leaves a readable ending.
-    if let Some(slash) = name.chars().position(|c| c == '/') {
-        if slash < keep && keep - (slash + 1) >= SLASH_ENDING_MIN {
-            head = slash + 1;
-        }
+    if let Some(slash) = name.chars().position(|c| c == '/')
+        && slash < keep
+        && keep - (slash + 1) >= SLASH_ENDING_MIN
+    {
+        head = slash + 1;
     }
     let tail = keep - head;
     let head_end = name.char_indices().nth(head).map_or(name.len(), |(i, _)| i);

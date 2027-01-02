@@ -427,10 +427,9 @@ impl DiffView {
             body: DiffBody::Binary(binary),
             ..
         }) = &mut self.document
+            && binary.set_md5(side, state)
         {
-            if binary.set_md5(side, state) {
-                cx.notify();
-            }
+            cx.notify();
         }
     }
 

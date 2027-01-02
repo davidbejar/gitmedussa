@@ -188,11 +188,11 @@ impl BlameRun {
         let cancel = self.canceller();
         let mut refused = None;
         let result = self.read(|batch| {
-            if refused.is_none() {
-                if let Err(e) = model.apply(batch) {
-                    refused = Some(e);
-                    cancel.cancel();
-                }
+            if refused.is_none()
+                && let Err(e) = model.apply(batch)
+            {
+                refused = Some(e);
+                cancel.cancel();
             }
         });
         if let Some(e) = refused {

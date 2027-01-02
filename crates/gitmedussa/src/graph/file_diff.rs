@@ -467,10 +467,10 @@ fn is_large(bytes: usize, diff: &FileDiff) -> bool {
 /// Drops a reply the window does not take: a large text on a background thread, as when a text
 /// that was shown is replaced, anything else here.
 pub(crate) fn discard(reply: FileReply, cx: &App) {
-    if let FileReply::Diff(DiffOutcome::Text(text)) = reply {
-        if reply_drops_off_thread(&text) {
-            cx.background_spawn(async move { drop(text) }).detach();
-        }
+    if let FileReply::Diff(DiffOutcome::Text(text)) = reply
+        && reply_drops_off_thread(&text)
+    {
+        cx.background_spawn(async move { drop(text) }).detach();
     }
 }
 

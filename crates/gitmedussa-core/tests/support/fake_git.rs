@@ -407,20 +407,20 @@ fn main() {
                 .find_map(|d| d.strip_prefix("slow-batch-with "))
                 .and_then(|rest| rest.trim().split_once(' '))
                 .and_then(|(name, ms)| Some((name, ms.trim().parse::<u64>().ok()?)));
-            if let (Some((name, ms)), true) = (slow_one, batch) {
-                if has(name) {
-                    sleep_checking(ms);
-                }
+            if let (Some((name, ms)), true) = (slow_one, batch)
+                && has(name)
+            {
+                sleep_checking(ms);
             }
             let failing = directives
                 .iter()
                 .find_map(|d| d.strip_prefix("fail-batch-with "))
                 .map(str::trim);
-            if let (Some(name), true) = (failing, batch) {
-                if has(name) {
-                    eprintln!("fatal: the fake git failed the batch with {name}");
-                    exit(3);
-                }
+            if let (Some(name), true) = (failing, batch)
+                && has(name)
+            {
+                eprintln!("fatal: the fake git failed the batch with {name}");
+                exit(3);
             }
             if directives.contains(&"fail-format") && has("--show-ref-format") {
                 eprintln!("fatal: the fake git failed the format run");

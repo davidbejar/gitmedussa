@@ -217,10 +217,10 @@ impl Drop for Backend {
         // SAFETY: the control event lives as long as `control`.
         unsafe { SetEvent(self.control.event.0) };
         let inside = in_callback_of(&self.hub);
-        if let Some(thread) = self.thread.take() {
-            if !inside {
-                let _ = thread.join();
-            }
+        if let Some(thread) = self.thread.take()
+            && !inside
+        {
+            let _ = thread.join();
         }
         if !inside {
             self.hub.release_sink();

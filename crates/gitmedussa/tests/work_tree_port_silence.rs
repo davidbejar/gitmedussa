@@ -126,13 +126,13 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
     let asked: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
     let record = Arc::clone(&asked);
     gitmedussa_core::set_silence_listener(move |event| {
-        if let SilenceEvent::Silent { commands } = event {
-            if !commands.is_empty() {
-                record.lock().unwrap().push(commands.clone());
-                std::thread::spawn(move || {
-                    gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
-                });
-            }
+        if let SilenceEvent::Silent { commands } = event
+            && !commands.is_empty()
+        {
+            record.lock().unwrap().push(commands.clone());
+            std::thread::spawn(move || {
+                gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
+            });
         }
     });
     let port = RealWorkTree::new(&repo);

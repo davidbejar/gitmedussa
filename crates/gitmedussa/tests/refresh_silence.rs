@@ -194,13 +194,13 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     let record = Arc::clone(&heard);
     gitmedussa_core::set_silence_listener(move |event| {
         record.lock().unwrap().push((Instant::now(), event.clone()));
-        if let SilenceEvent::Silent { commands } = &event {
-            if !commands.is_empty() {
-                let commands = commands.clone();
-                std::thread::spawn(move || {
-                    gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
-                });
-            }
+        if let SilenceEvent::Silent { commands } = &event
+            && !commands.is_empty()
+        {
+            let commands = commands.clone();
+            std::thread::spawn(move || {
+                gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
+            });
         }
         let _ = sender.unbounded_send(event);
     });

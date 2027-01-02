@@ -404,10 +404,10 @@ impl GitStream {
             }
             if let Some(watch) = self.watch.as_ref().filter(|w| w.was_stopped()) {
                 let since = *stopped_since.get_or_insert_with(std::time::Instant::now);
-                if since.elapsed() >= self.reap_limit {
-                    if let Some(stopped) = watch.stopped_error(None) {
-                        return Err(stopped);
-                    }
+                if since.elapsed() >= self.reap_limit
+                    && let Some(stopped) = watch.stopped_error(None)
+                {
+                    return Err(stopped);
                 }
             }
             std::thread::sleep(poll_pause(start.elapsed()));

@@ -830,11 +830,11 @@ impl FileView {
 
     /// Stops the run that goes, if one does: its `git` is killed.
     fn stop_run(&mut self) {
-        if let Some(run) = self.run.as_mut() {
-            if !run.ended {
-                run.ended = true;
-                self.source.borrow_mut().stop_blame();
-            }
+        if let Some(run) = self.run.as_mut()
+            && !run.ended
+        {
+            run.ended = true;
+            self.source.borrow_mut().stop_blame();
         }
     }
 

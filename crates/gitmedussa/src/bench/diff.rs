@@ -489,11 +489,11 @@ async fn measure(rig: &Rig, cx: &mut AsyncApp) -> Result<Measured, Failure> {
     let rows = cx.update(|app| rig.graph.read(app).row_count());
     let mut ring: Vec<Commit> = Vec::new();
     for row in FIRST_PLAIN_ROW..rows.min(FIRST_PLAIN_ROW + PLAIN_ROWS_TRIED) {
-        if let Some((commit, files)) = rig.first_look(cx, row).await? {
-            if files > 0 {
-                m.plain_files.get_or_insert(files as u64);
-                ring.push(commit);
-            }
+        if let Some((commit, files)) = rig.first_look(cx, row).await?
+            && files > 0
+        {
+            m.plain_files.get_or_insert(files as u64);
+            ring.push(commit);
         }
         if ring.len() == COLD_RING {
             break;

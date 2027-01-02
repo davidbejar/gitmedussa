@@ -325,17 +325,17 @@ impl BlameModel {
     fn add_run(&mut self, mut start: u32, mut end: u32, attribution: Attribution) {
         if let Some((&before, &(before_end, before_attribution))) =
             self.runs.range(..start).next_back()
+            && before_end == start
+            && before_attribution == attribution
         {
-            if before_end == start && before_attribution == attribution {
-                self.runs.remove(&before);
-                start = before;
-            }
+            self.runs.remove(&before);
+            start = before;
         }
-        if let Some(&(after_end, after_attribution)) = self.runs.get(&end) {
-            if after_attribution == attribution {
-                self.runs.remove(&end);
-                end = after_end;
-            }
+        if let Some(&(after_end, after_attribution)) = self.runs.get(&end)
+            && after_attribution == attribution
+        {
+            self.runs.remove(&end);
+            end = after_end;
         }
         self.runs.insert(start, (end, attribution));
     }

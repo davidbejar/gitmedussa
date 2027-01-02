@@ -72,6 +72,7 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 |---|---|---|---|
 | P0 | The records of the interview | Sonnet, medium | Sonnet, medium |
 | P1 | Rust edition 2024, the formatting in its own commit | Opus, high | Opus, high |
+| P1b | Let chains at the 54 places the lint `collapsible_if` asks for, and the lint back on; added on 2027-01-01 | Sonnet, high | Opus, high |
 | P2 | Stable timing-sensitive tests | Sonnet, high | Sonnet, high |
 | P3 | The reader of a commit's tree | Opus, medium | Sonnet, high |
 | P4 | The "Uncommitted changes" end of a selection | Opus, high | Sonnet, high |
@@ -93,11 +94,11 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 
 Recorded on 2027-01-01: the models of P16, P17 and P19 are as in the table, and P18 is run by the main agent alone, with no reviewer. The avatar tooltip fault at fractional display scaling (125 % and 175 %) was first put in P6, zoom; by the main agent's arrangement it moved to P15, because it does not depend on zoom.
 
-P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move".
+P1 and P13 are the sensitive code of the iteration: P13 because of the file it hands to the system, and P1 because the maintainer chose "Also the edition 2024 move". P1b is part of that move; its writer was Sonnet and its reviewer Opus.
 
 ## Order
 
-P0, then P1, then P2, each alone. Then three lanes, each strictly one package at a time, with at most three writers at once. P6, zoom, runs alone after the lanes:
+P0, then P1, then P1b, then P2, each alone. Then three lanes, each strictly one package at a time, with at most three writers at once. P6, zoom, runs alone after the lanes:
 
 | Lane | Order |
 |---|---|
@@ -109,6 +110,7 @@ P8 and P9 run whenever a slot is free. The About link of P8 waits until the sett
 
 ## Changes to the order (2027-01-01)
 
+- **P1b added.** P1 left one question open: whether the code adopts let chains, which Clippy asks for from edition 2024. On 2027-01-01 the maintainer decided to rewrite the places in one mechanical, reviewed commit and to turn the lint back on, before the feature packages. That is P1b, after P1 and before P2 ([ADR-0133](../../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md#later-decision-2027-01-01)).
 - **Two builds at once.** Two builds or test runs at once is the rule, and three only when the main agent is certain that the packages share no code. This is the maintainer's amendment of 2027-01-01 to [ADR-0034](../../decisions/adr/0034-work-in-parallel-in-separate-worktrees.md#later-decision-2027-01-01), in their own words: "two builds at once when is safe, up to three if it is without any doubt and shade of risk that there won't be changes to the same code / methods / class/ etc... fable is the best to judge that."
 - **Zoom.** On 2027-01-01 a read-only probe found that the pinned GPUI has no zoom of the interface: its rem size scales only lengths given in rems, and the product gives its sizes in fixed pixels (about 774 literals in 54 files). The minimum widths of the panels total 820 points, so at the smallest window open panels stop fitting above about 120 %. Later the same day the maintainer decided: a zoom factor in the product, no patch to GPUI, zoom stays in 0.7.0, capped where the open panels fit ([DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01)). P6 runs alone after the other feature lanes.
 - **Drag selection in tests.** The same probe found that GPUI's test platform gives every character the same width. Tests of selection by dragging are therefore predictable, and real glyph widths are left to the manual test.

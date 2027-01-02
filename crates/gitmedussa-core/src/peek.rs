@@ -423,10 +423,10 @@ impl Cache {
         if bytes > PEEK_CACHE_MAX_BYTES / 2 {
             return;
         }
-        if let Some(at) = self.entries.iter().position(|(id, ..)| *id == commit) {
-            if let Some((.., old)) = self.entries.remove(at) {
-                self.bytes -= old;
-            }
+        if let Some(at) = self.entries.iter().position(|(id, ..)| *id == commit)
+            && let Some((.., old)) = self.entries.remove(at)
+        {
+            self.bytes -= old;
         }
         self.entries.push_front((commit, answer, bytes));
         self.bytes += bytes;

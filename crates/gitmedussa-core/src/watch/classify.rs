@@ -145,10 +145,10 @@ impl Classifier {
         } else if let Ok(rel) = path.strip_prefix(&self.git) {
             return git_path(rel, Scope::Both);
         }
-        if let Some(work) = &self.work {
-            if let Ok(rel) = path.strip_prefix(work) {
-                return work_path(rel, ignored);
-            }
+        if let Some(work) = &self.work
+            && let Ok(rel) = path.strip_prefix(work)
+        {
+            return work_path(rel, ignored);
         }
         Changes::RESCAN
     }
@@ -207,14 +207,14 @@ impl Classifier {
                 return names(rel).next().is_some_and(|n| n == "objects");
             }
         }
-        if let Some(work) = &self.work {
-            if let Ok(rel) = path.strip_prefix(work) {
-                if ignored.lists(rel) || ignored.covers(rel) {
-                    return true;
-                }
-                let mut it = names(rel).skip_while(|n| *n != ".git");
-                return it.next().is_some() && it.next().is_some_and(|n| n == "objects");
+        if let Some(work) = &self.work
+            && let Ok(rel) = path.strip_prefix(work)
+        {
+            if ignored.lists(rel) || ignored.covers(rel) {
+                return true;
             }
+            let mut it = names(rel).skip_while(|n| *n != ".git");
+            return it.next().is_some() && it.next().is_some_and(|n| n == "objects");
         }
         false
     }

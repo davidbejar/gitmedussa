@@ -61,12 +61,11 @@ pub(crate) fn connect_panel(
     let target = panel.clone();
     subscriptions.push(cx.subscribe(graph, move |main, graph, _: &GraphEvent, cx| {
         // The stash of the note may have got a row, or gone from the list.
-        if let Some(page) = main.page_mut(id) {
-            if let Some(stash) = page.unplaced_stash {
-                if !graph.read(cx).stash_is_unplaced(&stash) {
-                    page.set_unplaced_stash(None, cx);
-                }
-            }
+        if let Some(page) = main.page_mut(id)
+            && let Some(stash) = page.unplaced_stash
+            && !graph.read(cx).stash_is_unplaced(&stash)
+        {
+            page.set_unplaced_stash(None, cx);
         }
         let (rows, version) = {
             let graph = graph.read(cx);

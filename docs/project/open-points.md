@@ -179,11 +179,11 @@ Raised at the close of round 0.6.2 (2026-12-30). None is a decision. The full wo
 
 Raised during iteration 7 (2027-01-01): seven questions, on zoom (two), long names in the row menu, unreachable commits and tags, right-click and selection, Shift ranges, and files that may run. All were answered on 2027-01-01; [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) says where each answer is recorded.
 
-Two other questions of the iteration are open.
+Of the two other questions of the iteration in the table below, the first is open and the second is answered.
 
 | Point | State | Where |
 |---|---|---|
 | Whether the zoom level is still shown briefly when it changes, now that the status bar is to show it | Open | [Iteration 7](iterations/iteration-7.md#open-questions-for-the-maintainer) |
-| Edition 2024 allows let chains (`if let .. && ..`), and Clippy asks for them at 52 places. Adopt them, or keep the lint `collapsible_if` off? | Open. Off for now in the whole workspace, the writer's conservative choice; that also silences it for a plain `if` inside an `if`, which CI refused before | [ADR-0133](../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md#as-built) |
+| Edition 2024 allows let chains (`if let .. && ..`), and Clippy asks for them at 52 places. Adopt them, or keep the lint `collapsible_if` off? | Closed, answered 2027-01-01: rewrite the places and turn the lint back on, before the feature packages. Built in package P1b: 54 places, 2 of them in code that only Windows builds see; the lint setting is removed | [ADR-0133](../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md#later-decision-2027-01-01) |
 
 On 2027-01-01 the maintainer said yes to naming 0.7.1: the Versions section of `CLAUDE.md` now names 0.7.1 as the fix round after 0.7.0.

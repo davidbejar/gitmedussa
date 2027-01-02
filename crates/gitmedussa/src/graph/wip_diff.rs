@@ -74,10 +74,11 @@ pub(super) fn open(
         let Some(work_tree) = main.scope_mut(id).and_then(|scope| scope.work_tree_mut()) else {
             return;
         };
-        if let Some(open) = &work_tree.file {
-            if open.list == chosen.list && open.path == path {
-                return;
-            }
+        if let Some(open) = &work_tree.file
+            && open.list == chosen.list
+            && open.path == path
+        {
+            return;
         }
     }
     // A commit's file is closed: one diff at a time.

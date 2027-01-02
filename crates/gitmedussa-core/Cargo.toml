@@ -6,9 +6,6 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
-
 [dependencies]
 # The line diff (histogram algorithm): gitoxide's maintained copy of `imara-diff`. It is used
 # instead of `imara-diff` 0.2.0 because 0.2.0 takes quadratic time on a long run of repeated lines

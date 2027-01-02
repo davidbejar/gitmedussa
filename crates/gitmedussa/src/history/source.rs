@@ -166,10 +166,10 @@ impl Stop {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         kills.push(Box::new(kill));
-        if self.is_stopped() {
-            if let Some(kill) = kills.last() {
-                kill();
-            }
+        if self.is_stopped()
+            && let Some(kill) = kills.last()
+        {
+            kill();
         }
     }
 }

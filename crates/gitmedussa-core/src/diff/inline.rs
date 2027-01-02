@@ -100,16 +100,15 @@ impl InlineLayout {
                 return;
             }
             // Consecutive pairs are one run, not one run each.
-            if let Some(last) = runs.last_mut() {
-                if part == Part::Changed
-                    && last.part == Part::Changed
-                    && last.old + last.len == old
-                    && last.new + last.len == new
-                {
-                    last.len += len;
-                    rows += len;
-                    return;
-                }
+            if let Some(last) = runs.last_mut()
+                && part == Part::Changed
+                && last.part == Part::Changed
+                && last.old + last.len == old
+                && last.new + last.len == new
+            {
+                last.len += len;
+                rows += len;
+                return;
             }
             runs.push(Run {
                 part,

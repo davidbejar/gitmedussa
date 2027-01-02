@@ -41,13 +41,12 @@ pub fn paint_row(
     };
     let scale = window.scale_factor();
     let origin = cell.origin;
-    if labelled {
-        if let Some(rect) = connector(graph_row.node_lane, graph_row.is_merge, width, scale) {
-            window.paint_quad(fill(
-                bounds_of(origin, rect),
-                Hsla::from(theme::lane_color(graph_row.node_color)),
-            ));
-        }
+    if labelled && let Some(rect) = connector(graph_row.node_lane, graph_row.is_merge, width, scale)
+    {
+        window.paint_quad(fill(
+            bounds_of(origin, rect),
+            Hsla::from(theme::lane_color(graph_row.node_color)),
+        ));
     }
     // The arcs of the row, one path for each colour (rule P3), painted after the quads.
     let mut arcs: [Option<PathBuilder>; 8] = Default::default();

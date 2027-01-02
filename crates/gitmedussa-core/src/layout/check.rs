@@ -108,10 +108,10 @@ pub fn check_window(window: &RowWindow, first_row: RowIndex) -> Result<(), Layou
         below.sort_unstable();
         below.dedup();
         if i == 0 {
-            if index == 0 {
-                if let Some(&lane) = below.first() {
-                    return Err(LayoutViolation::EntersFirstRow { lane });
-                }
+            if index == 0
+                && let Some(&lane) = below.first()
+            {
+                return Err(LayoutViolation::EntersFirstRow { lane });
             }
         } else if let Some(lane) = first_difference(&above, &below) {
             return Err(LayoutViolation::Gap {
