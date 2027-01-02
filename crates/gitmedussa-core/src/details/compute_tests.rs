@@ -152,10 +152,12 @@ fn closing_does_not_wait_for_a_running_compute() {
     shared.hooks.close_gate();
     w.request_file(request(&b, LineCounts::Pending));
     wait_until("the compute started", || shared.hooks.computes() == 1);
+    // A drop that waited for the compute would never return, with the gate still closed: the
+    // bound only has to be far above what a busy machine adds (50 ms, once, was not).
     let start = Instant::now();
     drop(w);
     assert!(
-        start.elapsed() < Duration::from_millis(50),
+        start.elapsed() < Duration::from_secs(10),
         "dropping took {:?}",
         start.elapsed()
     );

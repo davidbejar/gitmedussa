@@ -571,12 +571,26 @@ impl Harness {
     }
 }
 
-/// Whether a heartbeat file is still being written.
+/// Whether a heartbeat file is still being written: waits for its content to change. A process
+/// that was stopped never changes it, so only that takes the whole wait; a busy machine that is
+/// slow to let a live one beat does not fail the test.
 fn still_beating(file: &Path) -> bool {
-    let first = std::fs::read_to_string(file).ok();
-    std::thread::sleep(Duration::from_millis(300));
-    let second = std::fs::read_to_string(file).ok();
-    first.is_some() && second.is_some() && first != second
+    let read = || {
+        std::fs::read_to_string(file)
+            .ok()
+            .filter(|beat| !beat.is_empty())
+    };
+    let start = std::time::Instant::now();
+    let mut first = read();
+    while start.elapsed() < WAIT {
+        std::thread::sleep(Duration::from_millis(20));
+        match (&first, read()) {
+            (None, now) => first = now,
+            (Some(before), Some(now)) if *before != now => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 const PROMPT: Duration = Duration::from_secs(3);
@@ -848,9 +862,12 @@ fn closing_stops_a_hung_file_read_and_every_thread_ends() {
     );
     worker.request_file(binary_request(&f.r));
     wait_for_file(&f.heartbeat());
+    // A drop that waited for the hung run would take as long as the fake lives (45 s). The
+    // bound is far below that and far above what a busy machine adds to a drop that does not
+    // wait (50 ms, once, was not).
     let start = std::time::Instant::now();
     drop(worker);
-    assert!(start.elapsed() < Duration::from_millis(50));
+    assert!(start.elapsed() < Duration::from_secs(10));
     let deadline = std::time::Instant::now() + WAIT;
     loop {
         match files.recv_timeout(Duration::from_millis(50)) {

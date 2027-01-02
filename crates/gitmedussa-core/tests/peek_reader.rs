@@ -400,10 +400,13 @@ fn closing_never_waits_and_the_thread_and_its_git_are_gone_afterwards() {
     );
     reader.request(s.f.plain);
     wait_for_file(&s.bin.join("heartbeat"));
+    // A drop that waited for the hung run would take as long as the fake lives (45 s). The
+    // bound is far below that and far above what a busy machine adds to a drop that does not
+    // wait (50 ms, once, was not).
     let start = Instant::now();
     drop(reader);
     assert!(
-        start.elapsed() < Duration::from_millis(50),
+        start.elapsed() < Duration::from_secs(10),
         "dropping the reader took {:?}",
         start.elapsed()
     );

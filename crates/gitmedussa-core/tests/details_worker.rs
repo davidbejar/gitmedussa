@@ -564,8 +564,18 @@ fn fifty_quick_requests_leave_only_the_last_ones_work_and_nothing_stale() {
     }
     // Let the last one start its (hanging) runs.
     wait_for_file(&s.bin.join("heartbeat"));
+    // The heartbeat may be an earlier request's run: wait for the last one's object, however
+    // long it takes, and only then for quiet, so that a second copy of it is seen.
     let mut commits_of_last = 0;
-    while let Ok(event) = w.rx.recv_timeout(Duration::from_millis(400)) {
+    loop {
+        let quiet = if commits_of_last == 0 {
+            WAIT
+        } else {
+            Duration::from_millis(400)
+        };
+        let Ok(event) = w.rx.recv_timeout(quiet) else {
+            break;
+        };
         match event.reply {
             DetailsReply::Commit(_) => commits_of_last += usize::from(event.generation == last),
             other => panic!("only object reads can have been sent: {other:?}"),
@@ -597,10 +607,13 @@ fn closing_does_not_block_and_the_thread_and_its_git_are_gone_afterwards() {
         first_parent: Some(h.c1),
     });
     wait_for_file(&s.bin.join("heartbeat"));
+    // A drop that waited for the hung run would take as long as the fake lives (45 s). The
+    // bound is far below that and far above what a busy machine adds to a drop that does not
+    // wait (50 ms, once, was not).
     let start = Instant::now();
     drop(worker);
     assert!(
-        start.elapsed() < Duration::from_millis(50),
+        start.elapsed() < Duration::from_secs(10),
         "dropping the handle took {:?}",
         start.elapsed()
     );
