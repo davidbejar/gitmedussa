@@ -191,53 +191,6 @@ fn random_refs(rng: &mut Rng, history: &[common::Commit]) -> Vec<gitmedussa_core
     refs
 }
 
-/// The rows shown, worked out from the rule as written, by plain reachability and without the
-/// one-pass algorithm: a row is shown when a ref that is not a hidden branch (the checked-out
-/// branch counts as `HEAD`) reaches it, when a row that no ref reaches at all reaches it (such a
-/// row keeps its history), or when no hidden branch reaches it.
-fn reach_oracle(
-    history: &[common::Commit],
-    refs: &[gitmedussa_core::GitRef],
-    hidden: &gitmedussa_core::HiddenRefs,
-) -> Vec<RowIndex> {
-    use std::collections::HashMap;
-    let row_of: HashMap<_, usize> = history
-        .iter()
-        .enumerate()
-        .map(|(row, (id, _))| (*id, row))
-        .collect();
-    let reach = |starts: &[usize]| {
-        let mut seen = vec![false; history.len()];
-        let mut stack = starts.to_vec();
-        while let Some(row) = stack.pop() {
-            if std::mem::replace(&mut seen[row], true) {
-                continue;
-            }
-            stack.extend(history[row].1.iter().filter_map(|p| row_of.get(p).copied()));
-        }
-        seen
-    };
-    let rows_of = |hide: bool| -> Vec<usize> {
-        refs.iter()
-            .filter(|r| (hidden.contains(r) && !r.is_checked_out) == hide)
-            .filter_map(|r| row_of.get(&r.target).copied())
-            .collect()
-    };
-    let all: Vec<usize> = refs
-        .iter()
-        .filter_map(|r| row_of.get(&r.target).copied())
-        .collect();
-    let by_any_ref = reach(&all);
-    let mut shown_starts = rows_of(false);
-    shown_starts.extend((0..history.len()).filter(|&row| !by_any_ref[row]));
-    let by_shown = reach(&shown_starts);
-    let by_hidden = reach(&rows_of(true));
-    (0..history.len())
-        .filter(|&row| by_shown[row] || !by_hidden[row])
-        .map(|row| row as RowIndex)
-        .collect()
-}
-
 #[test]
 fn random_histories_with_refs_anywhere_agree_with_a_reachability_oracle() {
     use gitmedussa_core::{GitRef, HiddenRefs};
@@ -252,7 +205,7 @@ fn random_histories_with_refs_anywhere_agree_with_a_reachability_oracle() {
                 hidden.insert(r);
             }
         }
-        let expected = reach_oracle(&history, &refs, &hidden);
+        let expected = oracle(&history, &refs, &hidden);
 
         // At once.
         let mut whole = table_of(&history, n);
@@ -321,7 +274,7 @@ fn a_search_while_the_load_and_the_index_grow_matches_the_shown_rows_alone() {
                 hidden.insert(r);
             }
         }
-        let expected = reach_oracle(&history, &refs, &hidden);
+        let expected = oracle(&history, &refs, &hidden);
 
         let mut table = CommitTable::new();
         table.set_refs(refs.clone());

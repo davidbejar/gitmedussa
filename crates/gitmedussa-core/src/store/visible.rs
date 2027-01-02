@@ -2,26 +2,28 @@
 //!
 //! # The rule
 //!
-//! Hiding a branch removes only the commits that nothing else shown reaches. A row is hidden when
-//! a hidden branch reaches it and no shown row, no other branch, no tag, no stash and not `HEAD`
-//! reaches it. Everything else is shown: a commit no ref reaches at all (it is not "removed by
-//! hiding") is shown, and so are its ancestors. So the rows shown are closed under parents: every
-//! parent of a shown row is shown, and a lane layout of the shown rows alone has no line that
-//! leads nowhere.
+//! While something is hidden, a row is shown when something shown reaches it, and hidden when
+//! nothing shown does (DES-0161). What reaches rows, the *sources*, are the refs that are not
+//! hidden, every stash, and `HEAD`: the checked-out branch stays a source when it is hidden (only
+//! its label goes), and a detached `HEAD` and the stashes cannot be hidden. So the checked-out
+//! commit and the stash rows are always shown, with their history. A commit that no ref reaches
+//! at all is hidden too.
 //!
-//! Only local and remote-tracking branches can be hidden ([`HiddenRefs::can_hide`]). Tags,
-//! stashes and a detached `HEAD` always keep their commits. The checked-out branch can be hidden:
-//! its label is then not drawn, but `HEAD`'s commit (the branch's tip) and its history stay.
+//! The rows shown are closed under parents: every parent of a shown row is shown, and a lane
+//! layout of the shown rows alone has no line that leads nowhere.
+//!
+//! With nothing hidden there is no index and every row of the table is shown, those that no ref
+//! reaches included.
 //!
 //! # The pass
 //!
 //! The table is in display order (`git log --date-order`): every child comes before its parents.
 //! So one pass from the top decides every row, and a row is final when the pass reaches it. The
-//! pass keeps the ids it waits for (the ref targets, then the parents of the rows passed) with two
-//! bits: "a shown row or ref leads here" and "a hidden branch or hidden row leads here". A row is
-//! hidden when only the second bit is set. A row taken from the set is removed from it, so the set
-//! holds the lines still open (hundreds of ids), never the history. The pass keeps that set, so
-//! rows appended later (a load still running) are decided where it stopped.
+//! pass keeps the ids that something shown leads to and that it has not met yet: the targets of
+//! the sources, then the parents of the shown rows passed. A row is shown when its id is among
+//! them, and is then taken from them, so the set holds the lines still open (hundreds of ids),
+//! never the history. The pass keeps that set, so rows appended later (a load still running) are
+//! decided where it stopped.
 //!
 //! # Memory
 //!
@@ -29,8 +31,6 @@
 //! one bit a table row (12.5 KB), the labels of the shown refs on shown rows, and the open set. It
 //! exists only while something is hidden: with nothing hidden the graph reads the table as it is.
 
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
 use std::mem::size_of;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,7 +38,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::commit::{CommitRows, CommitView, RowIndex};
 use crate::oid::ObjectId;
 use crate::refs::{GitRef, RefKind};
-use crate::store::labels::IdHasher;
+use crate::store::labels::IdSet;
 use crate::store::table::CommitTable;
 
 /// The branches a graph hides, each by its kind and its name (`main`, `origin/main`). Not by the
@@ -158,11 +158,6 @@ impl HiddenRefs {
     }
 }
 
-/// The ids the pass waits for are reached by a shown row or ref.
-const BY_SHOWN: u8 = 1;
-/// The ids the pass waits for are reached by a hidden branch or a hidden row.
-const BY_HIDDEN: u8 = 2;
-
 /// The identity the next index gets.
 static NEXT_INDEX_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -181,8 +176,8 @@ pub struct VisibleRows {
     bits: Vec<u64>,
     /// Table rows `0..decided` are decided.
     decided: RowIndex,
-    /// The ids the pass waits for, with who reaches them (`BY_SHOWN`, `BY_HIDDEN`).
-    awaited: HashMap<ObjectId, u8, BuildHasherDefault<IdHasher>>,
+    /// The ids something shown leads to, not met yet.
+    awaited: IdSet,
     /// The hidden branches the index was made for.
     hidden: HiddenRefs,
     /// The labels shown, by shown row: the refs of the table's labels less the hidden ones.
@@ -203,7 +198,7 @@ impl VisibleRows {
             rows: Vec::new(),
             bits: Vec::new(),
             decided: 0,
-            awaited: HashMap::default(),
+            awaited: IdSet::default(),
             hidden: hidden.clone(),
             label_refs: Vec::new(),
             labels: Vec::new(),
@@ -222,16 +217,16 @@ impl VisibleRows {
             return start..start;
         }
         if self.decided == 0 {
-            // The refs are where the pass starts: hidden branches lead to hidden rows, every
-            // other ref (the checked-out branch even when hidden: it is HEAD) to shown rows.
-            for r in table.refs() {
-                let by = if self.hidden.contains(r) && !r.is_checked_out {
-                    BY_HIDDEN
-                } else {
-                    BY_SHOWN
-                };
-                *self.awaited.entry(r.target).or_insert(0) |= by;
-            }
+            // The pass starts at the refs that are not hidden, and at the checked-out branch even
+            // when it is: it is HEAD.
+            let hidden = &self.hidden;
+            self.awaited.extend(
+                table
+                    .refs()
+                    .iter()
+                    .filter(|r| r.is_checked_out || !hidden.contains(r))
+                    .map(|r| r.target),
+            );
             // The rows loaded now, at once: the rows of a finished load in one allocation.
             self.rows.reserve_exact(end as usize);
         }
@@ -240,19 +235,15 @@ impl VisibleRows {
         for (first, batch) in table.batches_from(from) {
             let skip = from.saturating_sub(first) as usize;
             for (i, id) in batch.ids.iter().enumerate().skip(skip) {
+                if !self.awaited.remove(id) {
+                    continue;
+                }
                 let row = first + i as RowIndex;
-                let by = self.awaited.remove(id).unwrap_or(0);
-                let shown = by != BY_HIDDEN;
-                if shown {
-                    self.rows.push(row);
-                    if let Some(word) = self.bits.get_mut((row / 64) as usize) {
-                        *word |= 1 << (row % 64);
-                    }
+                self.rows.push(row);
+                if let Some(word) = self.bits.get_mut((row / 64) as usize) {
+                    *word |= 1 << (row % 64);
                 }
-                let pass = if shown { BY_SHOWN } else { BY_HIDDEN };
-                for parent in batch.parents_of(i) {
-                    *self.awaited.entry(*parent).or_insert(0) |= pass;
-                }
+                self.awaited.extend(batch.parents_of(i).iter().copied());
             }
         }
         self.decided = end;
@@ -383,7 +374,7 @@ impl VisibleRows {
     pub fn heap_bytes(&self) -> usize {
         self.rows.capacity() * size_of::<RowIndex>()
             + self.bits.capacity() * size_of::<u64>()
-            + self.awaited.capacity() * (size_of::<ObjectId>() + size_of::<u8>() + 1)
+            + self.awaited.capacity() * (size_of::<ObjectId>() + 1)
             + self.label_refs.capacity() * size_of::<GitRef>()
             + self
                 .label_refs
@@ -885,13 +876,23 @@ mod tests {
     }
 
     #[test]
-    fn a_commit_no_ref_reaches_is_shown_with_its_history() {
+    fn a_commit_no_ref_reaches_is_hidden_while_something_is() {
         // row 0 is reached by no ref; it reaches f1, which the hidden feature reaches too.
         let history: &[(u32, &[u32])] = &[(7, &[2]), (0, &[2]), (1, &[3]), (2, &[3]), (3, &[])];
         let feature = local("feature", 0);
         let t = table(history, vec![feature.clone(), checked_out("main", 1)]);
         let index = VisibleRows::build(&t, &hiding(&[&feature]));
-        assert_eq!(shown(&index), [0, 2, 3, 4]);
+        assert_eq!(shown(&index), [2, 4], "main and the root");
+    }
+
+    #[test]
+    fn a_commit_no_ref_reaches_does_not_keep_its_history() {
+        // rows 0 and 1 are a line no ref reaches, with a root of its own; row 2 is main.
+        let history: &[(u32, &[u32])] = &[(7, &[8]), (8, &[]), (1, &[3]), (0, &[3]), (3, &[])];
+        let feature = local("feature", 0);
+        let t = table(history, vec![feature.clone(), checked_out("main", 1)]);
+        let index = VisibleRows::build(&t, &hiding(&[&feature]));
+        assert_eq!(shown(&index), [2, 4]);
     }
 
     #[test]
