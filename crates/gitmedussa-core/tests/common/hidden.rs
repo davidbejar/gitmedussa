@@ -81,9 +81,28 @@ pub fn hide_some(refs: &[GitRef], per_mille: usize, rng: &mut Rng) -> HiddenRefs
     hidden
 }
 
+/// A hidden set as a user may leave it: in two cases of three one of `refs` soloed first, a branch
+/// or a tag, then each branch and tag hidden with probability `hide` / 1000 and some of them shown
+/// again.
+pub fn hide_and_solo_some(refs: &[GitRef], hide: usize, rng: &mut Rng) -> HiddenRefs {
+    let mut hidden = HiddenRefs::new();
+    if rng.chance(667) {
+        hidden.solo_ref(refs, &refs[rng.below(refs.len())]);
+    }
+    for r in refs {
+        if rng.chance(hide) {
+            hidden.hide(r);
+        }
+        if rng.chance(200) {
+            hidden.show(r);
+        }
+    }
+    hidden
+}
+
 /// The rows the rule shows while something is hidden, worked out naively by plain reachability:
-/// every row reached from a ref that is not hidden (the checked-out branch counts as `HEAD`), and
-/// no other.
+/// every row reached from a ref that is not off (the checked-out branch counts as `HEAD`), and no
+/// other.
 pub fn oracle(history: &[Commit], refs: &[GitRef], hidden: &HiddenRefs) -> Vec<RowIndex> {
     let row_of: HashMap<ObjectId, usize> = history
         .iter()
@@ -93,7 +112,7 @@ pub fn oracle(history: &[Commit], refs: &[GitRef], hidden: &HiddenRefs) -> Vec<R
     let mut seen = vec![false; history.len()];
     let mut stack: Vec<usize> = refs
         .iter()
-        .filter(|r| !hidden.contains(r) || r.is_checked_out)
+        .filter(|r| !hidden.is_off(r) || r.is_checked_out)
         .filter_map(|r| row_of.get(&r.target).copied())
         .collect();
     while let Some(row) = stack.pop() {

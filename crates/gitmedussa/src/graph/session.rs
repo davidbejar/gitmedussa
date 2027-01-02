@@ -99,7 +99,7 @@ fn stash_ref(stash: &Stash) -> GitRef {
     }
 }
 
-/// The rows shown while branches are hidden, and their own lane layout.
+/// The rows shown while branches or tags are hidden, and their own lane layout.
 struct Shown {
     index: VisibleRows,
     layout: LaneLayout,
@@ -145,10 +145,10 @@ pub struct Session {
     stashes_version: u32,
     /// `RefsKnown` has arrived.
     refs_known: bool,
-    /// The branches hidden in this load's graph.
+    /// The branches and tags hidden in this load's graph.
     hidden: HiddenRefs,
     hidden_version: u32,
-    /// The rows shown and their layout, while branches are hidden and the refs are known.
+    /// The rows shown and their layout, while something is hidden and the refs are known.
     shown: Option<Shown>,
     shown_epoch: u32,
 }
@@ -452,18 +452,18 @@ impl Session {
         &self.store
     }
 
-    /// The rows the graph shows: the store's own, or, while branches are hidden, the shown ones.
+    /// The rows the graph shows: the store's own, or, while something is hidden, the shown ones.
     /// Rows of the graph (the selection, the scroll position, the search marks) are these rows.
     pub fn rows(&self) -> ShownRows<'_> {
         ShownRows::new(&self.store, self.shown.as_ref().map(|shown| &shown.index))
     }
 
-    /// The branches hidden.
+    /// The branches and tags hidden.
     pub fn hidden(&self) -> &HiddenRefs {
         &self.hidden
     }
 
-    /// Hides the branches of `hidden`, and only those. Branches not among the refs (once they are
+    /// Hides the refs of `hidden`, and only those. Refs not among the load's (once they are
     /// known) are dropped from it. True when the hidden set changed.
     pub fn set_hidden(&mut self, mut hidden: HiddenRefs) -> bool {
         if self.refs_known {
@@ -478,7 +478,7 @@ impl Session {
         true
     }
 
-    /// The refs changed: the hidden branches that are gone drop out, and the shown rows are
+    /// The refs changed: the hidden refs that are gone drop out, and the shown rows are
     /// worked out again.
     fn refs_changed(&mut self) {
         if self.hidden.retain_listed(self.store.refs()) {
@@ -517,7 +517,7 @@ impl Session {
         }
     }
 
-    /// True once the refs of the load are known. Until then hidden branches hide nothing: which
+    /// True once the refs of the load are known. Until then nothing is hidden: which
     /// rows are shown is not known yet.
     pub fn refs_known(&self) -> bool {
         self.refs_known
@@ -530,7 +530,7 @@ impl Session {
             .is_some_and(|row| self.shown.as_ref().is_none_or(|s| s.index.contains(row)))
     }
 
-    /// True when the commit `id` is loaded and hidden (only hidden branches reach it).
+    /// True when the commit `id` is loaded and hidden (nothing shown reaches it).
     pub fn is_commit_hidden(&self, id: &ObjectId) -> bool {
         let Some(shown) = self.shown.as_ref() else {
             return false;
@@ -547,8 +547,8 @@ impl Session {
         self.shown_epoch
     }
 
-    /// A number that changes whenever the hidden set changes, also when a deleted branch drops
-    /// out of it.
+    /// A number that changes whenever the hidden set changes, also when a deleted branch or tag
+    /// drops out of it.
     pub fn hidden_version(&self) -> u32 {
         self.hidden_version
     }

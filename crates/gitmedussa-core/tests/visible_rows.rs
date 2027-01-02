@@ -5,12 +5,12 @@
 mod common;
 mod counting;
 
-use common::hidden::{hide_some, oracle, table_of, tip_refs};
+use common::hidden::{hide_and_solo_some, hide_some, oracle, table_of, tip_refs};
 use common::{Rng, Shape, generate};
 use counting::allocations;
 use gitmedussa_core::{
-    CommitBatchBuilder, CommitRows, CommitStore, CommitTable, CommitView, GraphLayout, LaneLayout,
-    RowIndex, ShownRows, VisibleRows, check_layout,
+    CommitBatchBuilder, CommitRows, CommitStore, CommitTable, CommitView, GraphLayout, HiddenRefs,
+    LaneLayout, RowIndex, ShownRows, VisibleRows, check_layout,
 };
 use std::collections::HashSet;
 
@@ -126,6 +126,22 @@ fn making_the_index_allocates_with_the_refs_not_the_rows() {
     assert!(many < refs_many + 64, "{many} allocations");
 }
 
+#[test]
+fn a_solo_allocates_nothing_for_the_tags() {
+    let history = generate(22, shape(2_000, 40));
+    let solo_and_copy = |tags: usize| {
+        let refs = tip_refs(&history, tags, &mut Rng::new(22));
+        let before = allocations();
+        let mut hidden = HiddenRefs::new();
+        hidden.solo(&refs, &refs[0]);
+        let copy = hidden.clone();
+        let made = allocations() - before;
+        assert!(!copy.is_empty());
+        made
+    };
+    assert_eq!(solo_and_copy(5_000), solo_and_copy(0));
+}
+
 /// A random history of `n` commits in display order: commit `i` has up to three parents among
 /// the commits after it (merges, criss-crosses, several roots), and now and then a parent that is
 /// not loaded (a shallow history).
@@ -193,18 +209,13 @@ fn random_refs(rng: &mut Rng, history: &[common::Commit]) -> Vec<gitmedussa_core
 
 #[test]
 fn random_histories_with_refs_anywhere_agree_with_a_reachability_oracle() {
-    use gitmedussa_core::{GitRef, HiddenRefs};
+    use gitmedussa_core::GitRef;
     for seed in 0..400u64 {
         let mut rng = Rng::new(1_000 + seed);
         let n = 1 + rng.below(60);
         let history = random_history(&mut rng, n);
         let refs = random_refs(&mut rng, &history);
-        let mut hidden = HiddenRefs::new();
-        for r in &refs {
-            if rng.chance(600) {
-                hidden.insert(r);
-            }
-        }
+        let hidden = hide_and_solo_some(&refs, 300, &mut rng);
         let expected = oracle(&history, &refs, &hidden);
 
         // At once.
@@ -238,7 +249,7 @@ fn random_histories_with_refs_anywhere_agree_with_a_reachability_oracle() {
         }
         assert_eq!(shown(&index), expected, "seed {seed}, cut {cut}");
 
-        // Each shown row reads its own commit and its labels less the hidden branches.
+        // Each shown row reads its own commit and its labels less the hidden refs.
         let rows = ShownRows::new(&table, Some(&index));
         for (k, &row) in expected.iter().enumerate() {
             let k = k as RowIndex;
@@ -261,19 +272,14 @@ fn random_histories_with_refs_anywhere_agree_with_a_reachability_oracle() {
 
 #[test]
 fn a_search_while_the_load_and_the_index_grow_matches_the_shown_rows_alone() {
-    use gitmedussa_core::{CommitSearch, HiddenRefs};
+    use gitmedussa_core::CommitSearch;
     for seed in 0..120u64 {
         let mut rng = Rng::new(5_000 + seed);
         // Past one word of 64 rows, so that the shown bits and the search's mask cross words.
         let n = 65 + rng.below(400);
         let history = random_history(&mut rng, n);
         let refs = random_refs(&mut rng, &history);
-        let mut hidden = HiddenRefs::new();
-        for r in &refs {
-            if rng.chance(700) {
-                hidden.insert(r);
-            }
-        }
+        let hidden = hide_and_solo_some(&refs, 400, &mut rng);
         let expected = oracle(&history, &refs, &hidden);
 
         let mut table = CommitTable::new();

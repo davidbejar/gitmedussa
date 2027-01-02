@@ -1,4 +1,4 @@
-//! Hidden branches: which rows of a [`CommitTable`] the graph shows when some branches are hidden.
+//! Hidden refs: which rows of a [`CommitTable`] the graph shows when branches or tags are hidden.
 //!
 //! # The rule
 //!
@@ -7,7 +7,7 @@
 //! hidden, every stash, and `HEAD`: the checked-out branch stays a source when it is hidden (only
 //! its label goes), and a detached `HEAD` and the stashes cannot be hidden. So the checked-out
 //! commit and the stash rows are always shown, with their history. A commit that no ref reaches
-//! at all is hidden too.
+//! at all is hidden too. A Solo also turns the tags off as sources; see [`HiddenRefs`].
 //!
 //! The rows shown are closed under parents: every parent of a shown row is shown, and a lane
 //! layout of the shown rows alone has no line that leads nowhere.
@@ -41,13 +41,29 @@ use crate::refs::{GitRef, RefKind};
 use crate::store::labels::IdSet;
 use crate::store::table::CommitTable;
 
-/// The branches a graph hides, each by its kind and its name (`main`, `origin/main`). Not by the
-/// commit it points at: a branch that moves stays hidden, and a branch hidden on a commit that
-/// another branch shares leaves the other one shown.
+/// The refs a graph hides: branches and tags, each by its kind and its name (`main`,
+/// `origin/main`, `v1.2`). Not by the commit it points at: a branch that moves stays hidden, and a
+/// branch hidden on a commit that another branch shares leaves the other one shown.
+///
+/// A Solo also turns the tags *off* (DES-0161): a tag that is off does not keep its commits
+/// shown, as a hidden one does not, but its label is drawn where its commit stays. That is one
+/// flag, not a list of the tags: a tag made later is off too, and a repository with thousands of
+/// tags costs nothing more. It lasts until nothing is hidden any more.
+///
+/// The application still hides branches only, so [`len`](HiddenRefs::len),
+/// [`iter`](HiddenRefs::iter), [`insert`](HiddenRefs::insert), [`remove`](HiddenRefs::remove) and
+/// [`solo`](HiddenRefs::solo) speak of branches. [`hide`](HiddenRefs::hide),
+/// [`show`](HiddenRefs::show), [`solo_ref`](HiddenRefs::solo_ref),
+/// [`is_off`](HiddenRefs::is_off) and [`hidden_tags`](HiddenRefs::hidden_tags) take tags too.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HiddenRefs {
-    /// Sorted by kind, then name; no duplicates.
+    /// Sorted by kind, then name, so the branches come before the tags; no duplicates.
     names: Vec<(RefKind, String)>,
+    /// A Solo turned the tags off. Only while `names` is not empty.
+    tags_off: bool,
+    /// The tags that are on all the same: the soloed one and those shown since. Sorted; empty
+    /// unless `tags_off`.
+    tags_on: Vec<String>,
 }
 
 impl HiddenRefs {
@@ -56,9 +72,15 @@ impl HiddenRefs {
         HiddenRefs::default()
     }
 
-    /// True for the refs that can be hidden: local and remote-tracking branches.
+    /// True for the refs the application hides: local and remote-tracking branches.
     pub fn can_hide(r: &GitRef) -> bool {
         matches!(r.kind, RefKind::LocalBranch | RefKind::RemoteBranch)
+    }
+
+    /// True for the refs that can be hidden: branches and tags (DES-0162). Not `HEAD` and not the
+    /// stashes.
+    pub fn can_hide_ref(r: &GitRef) -> bool {
+        HiddenRefs::can_hide(r) || r.kind == RefKind::Tag
     }
 
     /// Where `r` is, or would go, in `names`.
@@ -67,33 +89,77 @@ impl HiddenRefs {
             .binary_search_by(|(kind, name)| (*kind, name.as_str()).cmp(&(r.kind, r.name.as_str())))
     }
 
-    /// True when `r` is hidden.
-    pub fn contains(&self, r: &GitRef) -> bool {
-        !self.names.is_empty() && HiddenRefs::can_hide(r) && self.find(r).is_ok()
+    /// Where the tag `name` is, or would go, in `tags_on`.
+    fn find_on(&self, name: &str) -> Result<usize, usize> {
+        self.tags_on.binary_search_by(|on| on.as_str().cmp(name))
     }
 
-    /// Hides `r`. False, and nothing changes, when it was hidden already or cannot be hidden.
+    /// True when `r`, a branch or a tag, is hidden itself: its label is not drawn.
+    pub fn contains(&self, r: &GitRef) -> bool {
+        self.find(r).is_ok()
+    }
+
+    /// True when `r` does not keep its commits shown: it is hidden, or it is a tag that a Solo
+    /// turned off.
+    pub fn is_off(&self, r: &GitRef) -> bool {
+        self.contains(r)
+            || (self.tags_off && r.kind == RefKind::Tag && self.find_on(&r.name).is_err())
+    }
+
+    /// Hides the branch `r`. False, and nothing changes, when it was hidden already or is no
+    /// branch.
     pub fn insert(&mut self, r: &GitRef) -> bool {
-        if !HiddenRefs::can_hide(r) {
+        HiddenRefs::can_hide(r) && self.hide(r)
+    }
+
+    /// Hides `r`, a branch or a tag. False, and nothing changes, when it was hidden already or
+    /// cannot be hidden ([`HiddenRefs::can_hide_ref`]).
+    pub fn hide(&mut self, r: &GitRef) -> bool {
+        if !HiddenRefs::can_hide_ref(r) {
             return false;
         }
-        match self.find(r) {
-            Ok(_) => false,
-            Err(at) => {
-                self.names.insert(at, (r.kind, r.name.clone()));
-                true
-            }
+        let Err(at) = self.find(r) else {
+            return false;
+        };
+        self.names.insert(at, (r.kind, r.name.clone()));
+        if r.kind == RefKind::Tag
+            && let Ok(on) = self.find_on(&r.name)
+        {
+            self.tags_on.remove(on);
         }
+        true
     }
 
-    /// Shows `r` again. False when it was not hidden.
+    /// Shows the branch `r` again. False when it was not hidden or is no branch.
     pub fn remove(&mut self, r: &GitRef) -> bool {
-        match self.find(r) {
-            Ok(at) => {
-                self.names.remove(at);
-                true
-            }
-            Err(_) => false,
+        HiddenRefs::can_hide(r) && self.show(r)
+    }
+
+    /// Shows `r`, a branch or a tag, again: also a tag that a Solo turned off. False when it was
+    /// not off ([`HiddenRefs::is_off`]).
+    pub fn show(&mut self, r: &GitRef) -> bool {
+        if !self.is_off(r) {
+            return false;
+        }
+        if let Ok(at) = self.find(r) {
+            self.names.remove(at);
+        }
+        if self.tags_off
+            && r.kind == RefKind::Tag
+            && let Err(at) = self.find_on(&r.name)
+        {
+            self.tags_on.insert(at, r.name.clone());
+        }
+        self.end_solo_of_nothing();
+        true
+    }
+
+    /// Turns the tags on again when nothing is hidden any more: with nothing hidden every commit
+    /// is shown, and nothing would say that some are not.
+    fn end_solo_of_nothing(&mut self) {
+        if self.names.is_empty() {
+            self.tags_off = false;
+            self.tags_on.clear();
         }
     }
 
@@ -101,14 +167,23 @@ impl HiddenRefs {
     pub fn clear(&mut self) -> bool {
         let had = !self.names.is_empty();
         self.names.clear();
+        self.end_solo_of_nothing();
         had
     }
 
-    /// Hides every branch of `refs` but `keep`, and shows `keep`. A branch made later is not
-    /// among them: it is shown. True when the set changed. False, and nothing changes, when
-    /// `keep` is not a branch ([`HiddenRefs::can_hide`]).
+    /// [`solo_ref`](HiddenRefs::solo_ref) of a branch. False, and nothing changes, when `keep` is
+    /// not a branch ([`HiddenRefs::can_hide`]).
     pub fn solo(&mut self, refs: &[GitRef], keep: &GitRef) -> bool {
-        if !HiddenRefs::can_hide(keep) {
+        HiddenRefs::can_hide(keep) && self.solo_ref(refs, keep)
+    }
+
+    /// Hides every branch of `refs` but `keep`, turns every tag but `keep` off, and shows `keep`,
+    /// a branch or a tag; what was hidden before is forgotten. A branch made later is shown; a tag
+    /// made later is off. When there is no other branch to hide, nothing is hidden and the tags
+    /// stay on. True when something changed. False, and nothing changes, when `keep` cannot be
+    /// hidden ([`HiddenRefs::can_hide_ref`]).
+    pub fn solo_ref(&mut self, refs: &[GitRef], keep: &GitRef) -> bool {
+        if !HiddenRefs::can_hide_ref(keep) {
             return false;
         }
         let mut names: Vec<(RefKind, String)> = refs
@@ -118,41 +193,66 @@ impl HiddenRefs {
             .collect();
         names.sort_unstable();
         names.dedup();
-        let changed = names != self.names;
-        self.names = names;
+        let mut soloed = HiddenRefs {
+            names,
+            tags_off: true,
+            tags_on: Vec::new(),
+        };
+        if keep.kind == RefKind::Tag {
+            soloed.tags_on.push(keep.name.clone());
+        }
+        soloed.end_solo_of_nothing();
+        let changed = soloed != *self;
+        *self = soloed;
         changed
     }
 
-    /// Forgets the hidden branches that are not among `refs` (deleted since). True when one was.
+    /// Forgets the branches and tags that are not among `refs` (deleted since). True when one was.
     pub fn retain_listed(&mut self, refs: &[GitRef]) -> bool {
         if self.names.is_empty() {
             return false;
         }
-        let before = self.names.len();
+        let before = (self.names.len(), self.tags_on.len());
         // Sorted once, then a lookup per hidden name: not a scan of the refs per name, which a
-        // solo over thousands of branches makes quadratic.
+        // solo over thousands of branches makes quadratic. The tags only when one is named.
+        let tags = self.names.len() > self.len() || !self.tags_on.is_empty();
         let mut listed: Vec<(RefKind, &str)> = refs
             .iter()
-            .filter(|r| HiddenRefs::can_hide(r))
+            .filter(|r| HiddenRefs::can_hide(r) || (tags && r.kind == RefKind::Tag))
             .map(|r| (r.kind, r.name.as_str()))
             .collect();
         listed.sort_unstable();
         self.names
             .retain(|(kind, name)| listed.binary_search(&(*kind, name.as_str())).is_ok());
-        self.names.len() != before
+        self.tags_on
+            .retain(|name| listed.binary_search(&(RefKind::Tag, name.as_str())).is_ok());
+        let changed = (self.names.len(), self.tags_on.len()) != before;
+        self.end_solo_of_nothing();
+        changed
     }
 
     /// The hidden branches as kind and name, sorted by kind and then name.
     pub fn iter(&self) -> impl Iterator<Item = (RefKind, &str)> {
-        self.names.iter().map(|(kind, name)| (*kind, name.as_str()))
+        self.names
+            .iter()
+            .take(self.len())
+            .map(|(kind, name)| (*kind, name.as_str()))
     }
 
-    /// How many branches are hidden.
+    /// The names of the tags hidden themselves, sorted; not those a Solo turned off.
+    pub fn hidden_tags(&self) -> impl Iterator<Item = &str> {
+        self.names
+            .iter()
+            .skip(self.len())
+            .map(|(_, name)| name.as_str())
+    }
+
+    /// How many branches are hidden; the tags are not counted.
     pub fn len(&self) -> usize {
-        self.names.len()
+        self.names.partition_point(|(kind, _)| *kind < RefKind::Tag)
     }
 
-    /// True when nothing is hidden.
+    /// True when nothing is hidden, no branch and no tag: every commit is shown.
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
@@ -161,7 +261,7 @@ impl HiddenRefs {
 /// The identity the next index gets.
 static NEXT_INDEX_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Which rows of one [`CommitTable`] are shown while some branches are hidden: the index of the
+/// Which rows of one [`CommitTable`] are shown while branches or tags are hidden: the index of the
 /// shown rows over the table, which stays whole. See the [module documentation](self).
 ///
 /// A *shown row* is a position in the graph as drawn (row 0 at the top); a *table row* is the
@@ -178,7 +278,7 @@ pub struct VisibleRows {
     decided: RowIndex,
     /// The ids something shown leads to, not met yet.
     awaited: IdSet,
-    /// The hidden branches the index was made for.
+    /// The hidden refs the index was made for.
     hidden: HiddenRefs,
     /// The labels shown, by shown row: the refs of the table's labels less the hidden ones.
     label_refs: Vec<GitRef>,
@@ -189,7 +289,8 @@ pub struct VisibleRows {
 }
 
 impl VisibleRows {
-    /// The index of `table` as it is now, with the branches of `hidden` hidden. The refs are the
+    /// The index of `table` as it is now, with the refs of `hidden` hidden. Meant for when
+    /// something is: with nothing hidden the graph shows the table itself. The refs are the
     /// table's ([`CommitTable::refs`]). Rows appended later are decided by
     /// [`extend`](VisibleRows::extend).
     pub fn build(table: &CommitTable, hidden: &HiddenRefs) -> VisibleRows {
@@ -217,14 +318,14 @@ impl VisibleRows {
             return start..start;
         }
         if self.decided == 0 {
-            // The pass starts at the refs that are not hidden, and at the checked-out branch even
+            // The pass starts at the refs that are not off, and at the checked-out branch even
             // when it is: it is HEAD.
             let hidden = &self.hidden;
             self.awaited.extend(
                 table
                     .refs()
                     .iter()
-                    .filter(|r| r.is_checked_out || !hidden.contains(r))
+                    .filter(|r| r.is_checked_out || !hidden.is_off(r))
                     .map(|r| r.target),
             );
             // The rows loaded now, at once: the rows of a finished load in one allocation.
@@ -252,7 +353,7 @@ impl VisibleRows {
     }
 
     /// Takes the labels of the table's labelled rows not taken yet: those of shown rows, without
-    /// the hidden branches.
+    /// the hidden refs.
     fn take_labels(&mut self, table: &CommitTable) {
         while let Some((row, refs)) = table.labelled_row(self.labels_taken) {
             if row >= self.decided {
@@ -277,7 +378,7 @@ impl VisibleRows {
         self.id
     }
 
-    /// The hidden branches the index was made for.
+    /// The hidden refs the index was made for.
     pub fn hidden(&self) -> &HiddenRefs {
         &self.hidden
     }
@@ -337,7 +438,7 @@ impl VisibleRows {
         }
     }
 
-    /// The labels of shown row `row`, the hidden branches left out, in display order.
+    /// The labels of shown row `row`, the hidden refs left out, in display order.
     pub fn labels(&self, row: RowIndex) -> &[GitRef] {
         let Ok(i) = self.labels.binary_search_by_key(&row, |(r, _, _)| *r) else {
             return &[];
@@ -466,7 +567,7 @@ impl<'a> ShownRows<'a> {
         self.shown_row(self.table.row_of_commit(id)?)
     }
 
-    /// Every ref of the load, hidden branches included.
+    /// Every ref of the load, hidden ones included.
     pub fn refs(&self) -> &'a [GitRef] {
         self.table.refs()
     }
