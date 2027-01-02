@@ -26,7 +26,7 @@ const SHORT: Duration = Duration::from_millis(300);
 const NEVER: Duration = Duration::from_secs(600);
 
 /// How long a test waits for something that has to happen (an upper bound).
-const PATIENCE: Duration = Duration::from_secs(40);
+const PATIENCE: Duration = Duration::from_secs(30);
 
 fn fake(dir: &TempDir, mode: &str) -> PathBuf {
     let program = install_fake_git(&dir.path().join("bin"), mode);

@@ -16,9 +16,9 @@ use gitmedussa_core::{
 };
 use support::*;
 
-/// A safety net for the waits on an event, below the 45 s a fake git lives: past that, a run that
+/// A safety net for the waits on an event, well below the 45 s a fake git lives: past that, a run that
 /// was never stopped would end by itself.
-const WAIT: Duration = Duration::from_secs(40);
+const WAIT: Duration = Duration::from_secs(30);
 
 // ---- fixtures ------------------------------------------------------------------------------
 
@@ -864,12 +864,11 @@ fn closing_stops_a_hung_file_read_and_every_thread_ends() {
     );
     worker.request_file(binary_request(&f.r));
     wait_for_file(&f.heartbeat());
-    // A drop that waited for the hung run would take as long as the fake lives (45 s). The
-    // bound is far below that and far above what a busy machine adds to a drop that does not
-    // wait (50 ms, once, was not).
+    // Closing does not wait, for the run or for a process to leave. The bound is under the
+    // 200 ms an object reader gives its process to leave, and leaves room for a busy machine.
     let start = std::time::Instant::now();
     drop(worker);
-    assert!(start.elapsed() < Duration::from_secs(10));
+    assert!(start.elapsed() < Duration::from_millis(150));
     let deadline = std::time::Instant::now() + WAIT;
     loop {
         match files.recv_timeout(Duration::from_millis(50)) {

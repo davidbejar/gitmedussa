@@ -19,7 +19,7 @@ use gitmedussa_testrepo::BlameRepo;
 use load_support::install_fake;
 use support::*;
 
-const WAIT: Duration = Duration::from_secs(40);
+const WAIT: Duration = Duration::from_secs(30);
 const NONE: BlameOptions = BlameOptions {
     moved: false,
     copied: false,
@@ -1049,7 +1049,7 @@ fn a_parse_error_kills_git_and_the_read_ends() {
     let (repo, fake) = fake_repo(d.path(), r.dir(), "replay-hang", &log);
     let run = BlameRun::start(&repo, BlameSource::Commit(id(&c1)), b"f.txt", NONE).unwrap();
     wait_for_file(&heartbeat(&fake));
-    let result = within(40, "the read ends with the error", move || run.read(|_| {}));
+    let result = within(30, "the read ends with the error", move || run.read(|_| {}));
     assert!(
         matches!(result, Err(Error::MalformedOutput { .. })),
         "{result:?}"
@@ -1067,7 +1067,7 @@ fn a_cancel_that_comes_with_a_parse_error_is_a_cancel() {
     let (repo, _fake) = fake_repo(d.path(), r.dir(), "replay-hang", &log);
     let run = BlameRun::start(&repo, BlameSource::Commit(id(&c1)), b"f.txt", NONE).unwrap();
     run.canceller().cancel();
-    let result = within(40, "the read ends", move || run.read(|_| {}));
+    let result = within(30, "the read ends", move || run.read(|_| {}));
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
 }
 
@@ -1189,7 +1189,7 @@ fn stopping_in_the_middle_kills_git_and_ends_the_read() {
     assert!(rx.recv_timeout(WAIT).unwrap() >= 1);
     wait_for_file(&heartbeat(&fake));
     cancel.cancel();
-    let result = within(40, "the read ends after the cancel", move || {
+    let result = within(30, "the read ends after the cancel", move || {
         reader.join().unwrap()
     });
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
@@ -1214,7 +1214,7 @@ fn a_cancel_before_the_read_ends_it_at_once() {
     // beat before the cancel for the check to mean that the beat stopped.
     wait_for_file(&heartbeat(&fake));
     run.canceller().cancel();
-    let result = within(40, "the read ends", move || run.read(|_| {}));
+    let result = within(30, "the read ends", move || run.read(|_| {}));
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
     assert!(heartbeat_stops(&heartbeat(&fake)));
 }

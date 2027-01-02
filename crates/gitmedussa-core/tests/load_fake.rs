@@ -374,7 +374,7 @@ fn cancelling_kills_a_git_that_has_written_nothing() {
     }
     wait_for_file(&heartbeat(&fake));
     handle.cancel();
-    within(40, "the loader thread ends after cancel", move || {
+    within(30, "the loader thread ends after cancel", move || {
         handle.join()
     });
     assert!(heartbeat_stops(&heartbeat(&fake)), "git was killed");
@@ -386,7 +386,7 @@ fn cancelling_kills_a_git_that_has_written_nothing() {
         "{rest:?}"
     );
     assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(40)),
+        rx.recv_timeout(Duration::from_secs(30)),
         Err(mpsc::RecvTimeoutError::Disconnected)
     ));
 }
@@ -432,7 +432,7 @@ fn dropping_the_handle_cancels_the_load() {
     assert!(heartbeat_stops(&heartbeat(&fake)));
     // The thread ends and drops its sink: the channel closes.
     loop {
-        match rx.recv_timeout(Duration::from_secs(40)) {
+        match rx.recv_timeout(Duration::from_secs(30)) {
             Ok(_) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(e) => panic!("the thread did not end: {e:?}"),
@@ -456,7 +456,7 @@ fn cancelling_while_the_ref_listing_hangs_ends_the_load() {
         "no Finished while the refs are missing"
     );
     handle.cancel();
-    within(40, "the loader thread ends", move || handle.join());
+    within(30, "the loader thread ends", move || handle.join());
     assert!(heartbeat_stops(&heartbeat(&fake)));
 }
 
@@ -465,7 +465,7 @@ fn cancelling_at_once_leaves_nothing_running() {
     let (_d, repo, fake) = setup("instant", "log-hang", b"");
     let handle = start_load(&repo, options_with(&fake), |_| true).unwrap();
     handle.cancel();
-    within(40, "the loader thread ends", move || handle.join());
+    within(30, "the loader thread ends", move || handle.join());
     let hb = heartbeat(&fake);
     if hb.exists() {
         assert!(heartbeat_stops(&hb));

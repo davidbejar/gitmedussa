@@ -540,7 +540,7 @@ fn a_named_pipe_is_never_opened() {
         .status()
         .unwrap();
     assert!(made.success());
-    let outcome = within(40, "a diff of a named pipe", move || {
+    let outcome = within(30, "a diff of a named pipe", move || {
         let root = root;
         matches!(
             diff(&root, &unstaged(&root, "a.txt")),

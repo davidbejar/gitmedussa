@@ -64,8 +64,8 @@ fn worker(b: &Blobs) -> (DetailsWorker, Receiver<FileEvent>) {
     (worker, rx)
 }
 
-/// A safety net for the waits on an event, below the 45 s a fake git lives.
-const WAIT: Duration = Duration::from_secs(40);
+/// A safety net for the waits on an event, well below the 45 s a fake git lives.
+const WAIT: Duration = Duration::from_secs(30);
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;
@@ -153,12 +153,12 @@ fn closing_does_not_wait_for_a_running_compute() {
     shared.hooks.close_gate();
     w.request_file(request(&b, LineCounts::Pending));
     wait_until("the compute started", || shared.hooks.computes() == 1);
-    // A drop that waited for the compute would never return, with the gate still closed: the
-    // bound only has to be far above what a busy machine adds (50 ms, once, was not).
+    // A drop that waited for the compute would never return, with the gate still closed. The
+    // bound is under the 200 ms an object reader gives its process to leave.
     let start = Instant::now();
     drop(w);
     assert!(
-        start.elapsed() < Duration::from_secs(10),
+        start.elapsed() < Duration::from_millis(150),
         "dropping took {:?}",
         start.elapsed()
     );
