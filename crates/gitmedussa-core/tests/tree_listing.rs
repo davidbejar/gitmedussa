@@ -368,6 +368,11 @@ fn a_cancel_refuses_the_listing_through_the_readers_ticket() {
         list_folder_at(&mut reader, commit, b"src"),
         Err(TreeListingError::Git(Error::Cancelled { .. }))
     ));
+    // A folder asked for by its id is refused alike, and is never taken for a missing one.
+    assert!(matches!(
+        list_folder(&mut reader, id(&root, "HEAD:src")),
+        Err(TreeListingError::Git(Error::Cancelled { .. }))
+    ));
     reader.set_ticket(cancel.ticket());
     assert!(list_folder_at(&mut reader, commit, b"src").is_ok());
 }

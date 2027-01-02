@@ -40,10 +40,10 @@ The core part, built in iteration 7 (package P3): [`crates/gitmedussa-core/src/t
 
 - **One folder at a time.** `list_folder` lists a folder by its tree id, with one read; each folder entry holds the id for the next click. `list_folder_at` takes a commit (a stash is one) or a tree, and a path: one read for the commit, one for its root folder and one for each part of the path. Nothing below or beside is read.
 - **No new process.** It uses the `ObjectReader` of its caller ([ADR-0046](../adr/0046-serve-file-contents-through-one-cat-file-per-repository.md)). Names and paths are only compared with names in the trees; they are never given to `git`.
-- **Order.** As in the Tree shape of the changed-file list: the files of a folder first, then its folders, each in byte order of their names. Links and submodules count as files.
-- **Names.** Listed byte for byte, also those that are not UTF-8 or not safe as a path on disk (`..`, a name with a `/`). Code that makes a path on disk from one must check it first.
+- **Order.** The files of a folder first, then its folders, each in byte order of their names; links and submodules count as files. This is the builder's reading, not a decision of the maintainer, and it is open. It follows the Tree shape of the changed-file list, which puts the files without a folder first and then one row per folder path, in byte order. That list is one level deep, so it does not settle the order inside a folder of a whole tree.
+- **Names.** Listed byte for byte, also those that are not UTF-8 or not safe as a path on disk (`..`, `.git`, a name with a `/`). Nothing here checks that a name is safe on disk: code that makes a path on disk from one must check it first. An entry with a `/` in its name can be opened by its id only, not by a path.
 - **Limits.** A folder listing over 64 MiB is refused, the same limit as when blame looks a path up. SHA-256 repositories are refused when they are opened.
-- **Stashes.** The untracked files of a stash are in a commit of their own (`Stash::untracked_commit`), so showing them too takes a second listing.
+- **Stashes.** A stash id lists the work tree as it was stashed: the tracked files, staged new files included. The untracked files are in a commit of their own (`Stash::untracked_commit`) and are not mixed in, so showing them too takes a second listing.
 
 Tests: the unit tests of the module and `crates/gitmedussa-core/tests/tree_listing.rs`.
 
