@@ -32,10 +32,11 @@ Two consequences matter. First, the window tests must run in the **debug** profi
 
 A test that needs something from another thread or process waits **for that event**, not for a length of time. The suite runs on busy machines (several builds at once, shared CI runners), where a thread or a `git` process can be seconds late.
 
-- Wait on a channel, on a file the fake writes, or on a condition polled until it is true. Give the wait a long limit, a minute or two: it is a safety net for an event that never comes, not a measure of speed.
+- Wait on a channel, on a file the fake writes, or on a condition polled until it is true. Give the wait a long limit, half a minute to two minutes: it is a safety net for an event that never comes, not a measure of speed. Where a fake `git` is involved, keep it under the fake's life of 45 seconds.
 - A step that must happen while Git is still busy holds the fake back until the test releases it (`refs-until-released` in `tests/support/fake_git.rs`), instead of a delay that the test has to beat.
+- A fake program is installed as a new file, never copied over one that has run: macOS kills some later starts of a program written over that way.
 - A tight bound on time stays only where time is what is guarded, for example a drop that must not wait for a hung process. Set it far above what load adds and far below what the fault would take.
-- A fake's life is 45 s. A test that waits that long for a process to be killed passes although nothing killed it.
+- A fake ends by itself after those 45 seconds, so a test that waits longer for it to be killed passes although nothing killed it.
 - "Nothing happens" can only be waited for with a length of time. Such a check can miss a fault on a slow machine, but does not fail because of one.
 - The tests of the silence watchdog (`*_silence.rs`) have no event to wait for: the product stops a `git` that has said nothing for a period. They set short periods, answer "Stop" only for the command they left silent, and keep the refresh's period, which stops a run without asking, long enough for a healthy run on a busy machine.
 
