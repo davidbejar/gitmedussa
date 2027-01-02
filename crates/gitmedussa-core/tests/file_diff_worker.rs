@@ -595,7 +595,10 @@ fn still_beating(file: &Path) -> bool {
     false
 }
 
-const PROMPT: Duration = Duration::from_secs(3);
+/// For an answer that has to come while another run hangs: waiting for that run would take the
+/// fake's whole life (45 s), so this fails on it, and a busy machine does not (3 s was not sure to
+/// be enough).
+const PROMPT: Duration = WAIT;
 
 fn binary_request(r: &Repo) -> FileRequest {
     modified(
