@@ -33,6 +33,7 @@ pub mod refs;
 pub mod settings;
 pub mod stash;
 pub mod store;
+pub mod tree_listing;
 pub mod version;
 pub mod watch;
 pub mod work_tree;
