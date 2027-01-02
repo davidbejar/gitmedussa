@@ -314,16 +314,17 @@ fn main() {
             cat_file(&mode, &first, &args);
         }
     }
-    if command == "log" || command == "for-each-ref" || command == "diff-tree" || command == "blame"
-    {
-        if let Ok(mut f) = std::fs::OpenOptions::new()
+    if (command == "log"
+        || command == "for-each-ref"
+        || command == "diff-tree"
+        || command == "blame")
+        && let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(beside("runs.txt"))
-        {
-            // One write, so runs that start together do not mix their lines.
-            let _ = f.write_all(format!("{}\n", args.join(" ")).as_bytes());
-        }
+    {
+        // One write, so runs that start together do not mix their lines.
+        let _ = f.write_all(format!("{}\n", args.join(" ")).as_bytes());
     }
     if command == "diff-tree" {
         let numstat = args.iter().any(|a| a == "--numstat");

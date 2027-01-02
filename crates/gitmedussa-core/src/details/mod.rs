@@ -1199,10 +1199,10 @@ impl Cache {
         if bytes > CACHE_MAX_BYTES / 2 {
             return;
         }
-        if let Some(at) = self.entries.iter().position(|e| e.key == key) {
-            if let Some(old) = self.entries.remove(at) {
-                self.bytes -= old.bytes;
-            }
+        if let Some(at) = self.entries.iter().position(|e| e.key == key)
+            && let Some(old) = self.entries.remove(at)
+        {
+            self.bytes -= old.bytes;
         }
         self.entries.push_front(Entry { key, answer, bytes });
         self.bytes += bytes;

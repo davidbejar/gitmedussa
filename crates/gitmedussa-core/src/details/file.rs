@@ -602,10 +602,10 @@ fn serve_computes(shared: Arc<Shared>, sink: SharedFileSink) {
             shared.hooks.before_compute();
             compute(job)
         }));
-        if let Ok(outcome) = computed {
-            if !shared.send_file(&sink, generation, FileReply::Diff(outcome)) {
-                break;
-            }
+        if let Ok(outcome) = computed
+            && !shared.send_file(&sink, generation, FileReply::Diff(outcome))
+        {
+            break;
         }
     }
     // From now on the file thread answers diffs itself; a file it put here meanwhile is freed.

@@ -162,10 +162,10 @@ impl Session {
         let slot = Arc::clone(&session.opened);
         match start_load(folder, options, move |event| {
             // On the loader's thread, before the history is read.
-            if let LoadEvent::Opened(info) = &event {
-                if let Some(hook) = take_opened(&slot, info) {
-                    hook(info);
-                }
+            if let LoadEvent::Opened(info) = &event
+                && let Some(hook) = take_opened(&slot, info)
+            {
+                hook(info);
             }
             tx.unbounded_send(event).is_ok()
         }) {

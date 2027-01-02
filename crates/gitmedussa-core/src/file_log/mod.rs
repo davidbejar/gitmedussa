@@ -241,10 +241,10 @@ impl FileLogCancel {
     fn register(&self, kill: impl Fn() + Send + Sync + 'static) {
         let mut kills = self.kills.lock().unwrap_or_else(PoisonError::into_inner);
         kills.push(Box::new(kill));
-        if self.cancelled.load(Ordering::SeqCst) {
-            if let Some(kill) = kills.last() {
-                kill();
-            }
+        if self.cancelled.load(Ordering::SeqCst)
+            && let Some(kill) = kills.last()
+        {
+            kill();
         }
     }
 
@@ -479,10 +479,10 @@ impl<F: FnMut(FileLogBatch) -> bool> Output<'_, F> {
             return;
         };
         let id = self.batch.get(last).map(|e| e.id());
-        if let Some(id) = id {
-            if !self.seen.insert(id) {
-                self.batch.pop();
-            }
+        if let Some(id) = id
+            && !self.seen.insert(id)
+        {
+            self.batch.pop();
         }
     }
 }

@@ -483,10 +483,10 @@ fn no_more_than_four_counting_processes_are_alive_even_across_a_refresh() {
     let _ = rx.try_iter().count();
     let (done_tx, done_rx) = mpsc::channel();
     let _second = start_tracking(repo, None, auto(), session.clone(), move |r| {
-        if let Ok(t) = r {
-            if t.is_complete() {
-                done_tx.send(t).ok();
-            }
+        if let Ok(t) = r
+            && t.is_complete()
+        {
+            done_tx.send(t).ok();
         }
     })
     .unwrap();

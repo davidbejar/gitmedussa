@@ -176,10 +176,10 @@ impl TextCache {
         now: i64,
     ) -> Rc<RowText> {
         let minute = now.div_euclid(60);
-        if let Some(text) = self.rows.get(&row) {
-            if text.date_minute == minute {
-                return Rc::clone(text);
-            }
+        if let Some(text) = self.rows.get(&row)
+            && text.date_minute == minute
+        {
+            return Rc::clone(text);
         }
         if self.rows.len() >= CACHE_ROWS {
             self.rows.clear();

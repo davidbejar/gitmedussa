@@ -126,12 +126,12 @@ struct Tree {
 impl Tree {
     /// The error of a run that Git's watchdog stopped, reported first as the watchdog does.
     fn stopped(&self, command: &str, origin: RunOrigin) -> Error {
-        if origin == RunOrigin::Refresh {
-            if let Some(silence) = &*self.silence.lock().unwrap() {
-                let _ = silence.unbounded_send(SilenceEvent::RefreshStopped {
-                    command: command.to_string(),
-                });
-            }
+        if origin == RunOrigin::Refresh
+            && let Some(silence) = &*self.silence.lock().unwrap()
+        {
+            let _ = silence.unbounded_send(SilenceEvent::RefreshStopped {
+                command: command.to_string(),
+            });
         }
         Error::git_stopped(command, origin)
     }

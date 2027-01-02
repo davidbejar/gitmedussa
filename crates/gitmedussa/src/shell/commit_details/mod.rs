@@ -291,10 +291,10 @@ impl CommitDetailsPanel {
         change: impl FnOnce(&mut CommitSummary) -> bool,
         cx: &mut Context<Self>,
     ) {
-        if let Some(shown) = &mut self.shown {
-            if change(&mut shown.summary) {
-                cx.notify();
-            }
+        if let Some(shown) = &mut self.shown
+            && change(&mut shown.summary)
+        {
+            cx.notify();
         }
     }
 
@@ -317,10 +317,10 @@ impl CommitDetailsPanel {
 
     /// Unmarks the file of the list that was clicked (its diff was closed).
     pub fn clear_file_mark(&mut self, cx: &mut Context<Self>) {
-        if let Some(shown) = &mut self.shown {
-            if shown.selected_file.take().is_some() {
-                cx.notify();
-            }
+        if let Some(shown) = &mut self.shown
+            && shown.selected_file.take().is_some()
+        {
+            cx.notify();
         }
     }
 

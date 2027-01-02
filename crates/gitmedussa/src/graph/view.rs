@@ -669,10 +669,10 @@ impl GraphView {
             self.place = None;
             return;
         };
-        if let (Some(head), Some(place)) = (self.head, self.place) {
-            if place.head == Some(head) {
-                return;
-            }
+        if let (Some(head), Some(place)) = (self.head, self.place)
+            && place.head == Some(head)
+        {
+            return;
         }
         let pending = summary.head.is_some() && self.head.is_none();
         let cap = |lanes: u32| lanes.min(u32::from(gitmedussa_core::MAX_LANE)) as u16;

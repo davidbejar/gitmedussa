@@ -63,10 +63,10 @@ impl Frozen {
     fn search(&mut self, store: &impl CommitRows) {
         let end = store.row_count();
         for row in self.searched..end {
-            if let Some(commit) = store.commit(row) {
-                if let Some(&i) = self.index.get(&commit.id) {
-                    self.found[i].get_or_insert(row);
-                }
+            if let Some(commit) = store.commit(row)
+                && let Some(&i) = self.index.get(&commit.id)
+            {
+                self.found[i].get_or_insert(row);
             }
         }
         self.searched = end;

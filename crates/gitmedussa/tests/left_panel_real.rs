@@ -199,10 +199,10 @@ fn the_real_backend_keeps_the_counts_of_an_open_repository_and_forgets_them_when
         Some("main".to_string()),
         TrackingPolicy::DEFAULT,
         Box::new(move |result| {
-            if let Ok(t) = result {
-                if t.is_complete() {
-                    tx.send(t).ok();
-                }
+            if let Ok(t) = result
+                && t.is_complete()
+            {
+                tx.send(t).ok();
             }
         }),
     );

@@ -51,10 +51,10 @@ impl ProcessTree {
         }
         #[cfg(windows)]
         {
-            if let Some(job) = &self.job {
-                if !job.assign(child) {
-                    self.job = None;
-                }
+            if let Some(job) = &self.job
+                && !job.assign(child)
+            {
+                self.job = None;
             }
         }
     }

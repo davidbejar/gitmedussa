@@ -739,10 +739,10 @@ impl MainView {
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
         let diff = self.shown().and_then(|page| page.diff.as_ref());
         let graph = self.shown().and_then(|page| page.graph.as_ref());
-        if let Some((history, _)) = self.shown().and_then(|page| page.history.as_ref()) {
-            if drawn {
-                return history.focus_handle(cx);
-            }
+        if let Some((history, _)) = self.shown().and_then(|page| page.history.as_ref())
+            && drawn
+        {
+            return history.focus_handle(cx);
         }
         match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),

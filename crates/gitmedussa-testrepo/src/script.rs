@@ -143,12 +143,12 @@ impl Script {
             std::fs::create_dir_all(dir)?;
         }
         for (i, commit) in self.commits.iter().enumerate() {
-            if let Some(parents) = &commit.parents {
-                if parents.iter().any(|&p| p >= i) {
-                    return Err(Error::BadOptions(format!(
-                        "commit {i} names a parent that is not before it"
-                    )));
-                }
+            if let Some(parents) = &commit.parents
+                && parents.iter().any(|&p| p >= i)
+            {
+                return Err(Error::BadOptions(format!(
+                    "commit {i} names a parent that is not before it"
+                )));
             }
         }
         let tool = crate::Git { dir, program: git };

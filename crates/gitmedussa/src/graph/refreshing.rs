@@ -234,10 +234,10 @@ impl RefreshScope {
     /// Gives `dirs` to the watcher that runs, if it is `watcher`.
     fn give_ignored(&self, watcher: u32, dirs: Vec<std::path::PathBuf>) {
         let slot = lock(&self.handoff.slot);
-        if slot.generation == watcher {
-            if let Some(watch) = slot.watch.as_ref() {
-                watch.set_ignored_dirs(dirs);
-            }
+        if slot.generation == watcher
+            && let Some(watch) = slot.watch.as_ref()
+        {
+            watch.set_ignored_dirs(dirs);
         }
     }
 
@@ -436,10 +436,11 @@ pub(crate) fn page_shown(main: &mut MainView, id: PageId, shown: bool, cx: &mut 
         // A repository nobody watches may have changed while its tab was away: it is compared
         // once, as a window return does (and as that does, not within the quiet period of a
         // refresh).
-        if start.is_none() && unwatched {
-            if let Some(refresh) = refresh_of(main, id) {
-                start = refresh.schedule.catch_up_now();
-            }
+        if start.is_none()
+            && unwatched
+            && let Some(refresh) = refresh_of(main, id)
+        {
+            start = refresh.schedule.catch_up_now();
         }
         // The window was activated while the tab was away: its folder is checked now.
         if owed && start.is_none() {
@@ -524,10 +525,8 @@ fn check_folder(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) -> 
     if refresh.is_off() != was_off {
         main.notify_page(id, cx);
     }
-    if !there {
-        if let Some(page) = main.page_mut(id) {
-            page.set_refresh_note(REPOSITORY_GONE_NOTE, cx);
-        }
+    if !there && let Some(page) = main.page_mut(id) {
+        page.set_refresh_note(REPOSITORY_GONE_NOTE, cx);
     }
     there
 }
@@ -581,13 +580,13 @@ fn begin(main: &mut MainView, id: PageId, start: Option<Start>, cx: &mut Context
         return;
     }
     let now = cx.background_executor().now();
-    if let Some(refresh) = refresh_of(main, id) {
-        if refresh.catch_up_is_quiet(&start, now) {
-            // Not run: handed back to the schedule at once, and the note stays as it is.
-            let next = refresh.schedule.refresh_finished(Outcome::Done);
-            begin(main, id, next, cx);
-            return;
-        }
+    if let Some(refresh) = refresh_of(main, id)
+        && refresh.catch_up_is_quiet(&start, now)
+    {
+        // Not run: handed back to the schedule at once, and the note stays as it is.
+        let next = refresh.schedule.refresh_finished(Outcome::Done);
+        begin(main, id, next, cx);
+        return;
     }
     main.clear_page_status_note(id, cx);
     let with_status = main

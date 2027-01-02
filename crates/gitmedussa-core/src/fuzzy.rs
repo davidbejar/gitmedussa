@@ -367,17 +367,17 @@ impl FuzzyMatcher {
             };
             total += u32::from(score);
         }
-        if candidate.kind == MatchKind::Path {
-            if let Some(slash) = text.rfind(['/', '\\']) {
-                total += file_name_bonus(
-                    &mut self.matcher,
-                    &self.atoms,
-                    &mut self.name_positions,
-                    haystack,
-                    (text, slash),
-                    out.as_deref_mut().map(|out| (out, start)),
-                );
-            }
+        if candidate.kind == MatchKind::Path
+            && let Some(slash) = text.rfind(['/', '\\'])
+        {
+            total += file_name_bonus(
+                &mut self.matcher,
+                &self.atoms,
+                &mut self.name_positions,
+                haystack,
+                (text, slash),
+                out.as_deref_mut().map(|out| (out, start)),
+            );
         }
         if let Some(out) = out {
             out[start..].sort_unstable();

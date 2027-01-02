@@ -376,11 +376,11 @@ impl Model {
     /// The later run ended without a failure. With commits the line is offered; with none, no
     /// line shows.
     pub fn later_ended(&mut self) {
-        if let Later::Running(rows) = std::mem::take(&mut self.later) {
-            if !rows.is_empty() {
-                self.later = Later::Offered(rows);
-                self.revision += 1;
-            }
+        if let Later::Running(rows) = std::mem::take(&mut self.later)
+            && !rows.is_empty()
+        {
+            self.later = Later::Offered(rows);
+            self.revision += 1;
         }
     }
 

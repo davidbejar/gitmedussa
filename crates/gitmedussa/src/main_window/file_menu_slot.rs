@@ -234,10 +234,10 @@ impl MainView {
         cx: &mut Context<Self>,
     ) -> Option<Entity<ContextMenu>> {
         let menu = self.file_menu()?;
-        if let Some(open) = self.file_menu.open.as_mut() {
-            if let Some(displaced) = keep_focus(&menu.focus_handle(cx), window, cx) {
-                open.restore.hand_over(&displaced);
-            }
+        if let Some(open) = self.file_menu.open.as_mut()
+            && let Some(displaced) = keep_focus(&menu.focus_handle(cx), window, cx)
+        {
+            open.restore.hand_over(&displaced);
         }
         Some(menu)
     }

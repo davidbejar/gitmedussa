@@ -111,10 +111,9 @@ fn rows_with_sides(
                     job: number,
                     result,
                 } = inbox.next().await.expect("a sides answer")
+                    && number == job.job
                 {
-                    if number == job.job {
-                        return result.map_err(|error| error.to_string());
-                    }
+                    return result.map_err(|error| error.to_string());
                 }
             }
         });

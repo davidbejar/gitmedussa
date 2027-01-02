@@ -116,17 +116,16 @@ impl AlignedSplitLayout {
                 return;
             }
             // Consecutive pairs are one run, not one run each.
-            if let Some(last) = runs.last_mut() {
-                if part == Part::Paired
-                    && last.part == Part::Paired
-                    && last.old + last.old_len == old
-                    && last.new + last.old_len == new
-                {
-                    last.old_len += old_len;
-                    last.new_len += old_len;
-                    rows += old_len;
-                    return;
-                }
+            if let Some(last) = runs.last_mut()
+                && part == Part::Paired
+                && last.part == Part::Paired
+                && last.old + last.old_len == old
+                && last.new + last.old_len == new
+            {
+                last.old_len += old_len;
+                last.new_len += old_len;
+                rows += old_len;
+                return;
             }
             run.start = rows;
             rows += run.rows();

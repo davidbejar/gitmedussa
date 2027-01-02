@@ -95,10 +95,10 @@ impl Peeks {
     /// flight is replaced only when nobody wants its commit any more; with nothing wanted at all
     /// the reader is told to forget it.
     fn pump(&mut self) {
-        if let Some((_, commit)) = self.flight {
-            if self.hover == Some(commit) || self.panel == Some(commit) {
-                return;
-            }
+        if let Some((_, commit)) = self.flight
+            && (self.hover == Some(commit) || self.panel == Some(commit))
+        {
+            return;
         }
         match self.hover.or(self.panel) {
             Some(commit) => {

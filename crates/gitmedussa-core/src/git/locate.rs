@@ -36,13 +36,12 @@ pub fn find_git(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(found) = search_path(std::env::var_os("PATH").as_deref(), GIT_FILE_NAME) {
         return Ok(found);
     }
-    if cfg!(windows) {
-        if let Some(found) = windows_install_candidates(|name| std::env::var_os(name))
+    if cfg!(windows)
+        && let Some(found) = windows_install_candidates(|name| std::env::var_os(name))
             .into_iter()
             .find(|c| is_runnable(c))
-        {
-            return Ok(found);
-        }
+    {
+        return Ok(found);
     }
     Err(Error::GitNotFound)
 }
