@@ -124,12 +124,14 @@ Physical footprint from `/usr/bin/footprint`, read 25 s after launch, 3 launches
 | [0.6.0 (iteration 6)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6/attempt-1-20261215T200551Z/summary.md) | 2026-12-15 | under 120 MB | 79.3 | 79.4 | low | PASS |
 | [0.6.1 (iteration 6 fix round)](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6-fixes/attempt-1-20261221T165842Z/summary.md) | 2026-12-21 | under 120 MB | 79.8 | 80.1 | low | PASS |
 | [0.6.1, baseline of round 0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2-baseline/attempt-1-20261229T225425Z/summary.md) | 2026-12-29 | under 120 MB | 79.1 | 79.7 | low | PASS |
-| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | under 120 MB | 93.9 | 94.0 | high | PASS |
+| [0.6.2](https://github.com/davidbejar/gitmedussa/blob/main/docs/benchmarks/iteration-6.2/attempt-1-20261230T052105Z/summary.md) | 2026-12-30 | under 120 MB | 93.9 | 94.0 | high | PASS † |
+
+† 0.6.2: the rise from about 80 to 94 MB is a third window drawable (one more window buffer, 16.6 MB), held in every idle reading with a repository loaded; this figure's runs of 0.6.1 held two. The worst run is 94.0 MB against 80.1 MB in 0.6.1, and 44.1 against 46.8 MB without the window buffers. The cause of the third drawable is not established; see [round 0.6.2](../project/iterations/round-0-6-2.md).
 
 ```mermaid
 xychart-beta
     title "Idle memory with the repository open (MB)"
-    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1", "0.6.1 base", "0.6.2"]
+    x-axis ["it1", "it2", "it2 fix a1", "it2 fix a2", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1", "0.6.1 base", "0.6.2 †"]
     y-axis "MB" 0 --> 127
     line [74.4, 75.8, 76.9, 77.1, 80.2, 78.5, 94.5, 80.8, 78.4, 79.3, 79.8, 79.1, 93.9]
     line [74.9, 76.0, 93.5, 93.8, 80.5, 79.2, 94.8, 81.4, 79.2, 79.4, 80.1, 79.7, 94.0]
@@ -137,6 +139,8 @@ xychart-beta
 ```
 
 Lines in the chart, in order: median, worst of 3, limit at the time. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The 0.4.1 median and the two iteration 2 fix round worst launches sit about 16.6 MB higher, which fits a third drawing buffer. Before 0.5.0 the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement.
+
+† 0.6.2: the rise from about 80 to 94 MB is a third window drawable (one more window buffer, 16.6 MB), held in every idle reading with a repository loaded; this figure's runs of 0.6.1 held two. The worst run is 94.0 MB against 80.1 MB in 0.6.1, and 44.1 against 46.8 MB without the window buffers. The cause of the third drawable is not established; see [round 0.6.2](../project/iterations/round-0-6-2.md).
 
 ## Gate 3: memory growth during five minutes of scrolling
 
@@ -224,7 +228,7 @@ xychart-beta
 
 Lines in the chart, in order: median, p95, p99. Each point is one run on one machine. Differences between neighbouring points are not proven changes: a second run of the same build can differ by as much. The vertical axis of this chart does not start at zero.
 
-From 0.6.1 a run also makes five scroll launches of 90 s, for the frame timing, because one launch varies by more than the effects being measured. Each figure below is taken per launch and shown as the median of the launches with the lowest and the highest in brackets. The table above stays the one 300 s launch, so that older and newer runs can be compared like for like. A run's first median of the launches has no like-for-like figure before it: the 0.6.0 figures come from one launch. Runs that did not make the launches have no row here. "Over 8.33 ms" is a share of frames, and a perfect 120 Hz interval prints as 8.333 and counts as over the mark.
+From 0.6.1 a run also makes five scroll launches of 90 s, for the frame timing, because one launch varies by more than the effects being measured. Each figure below is taken per launch and shown as the median of the launches with the lowest and the highest in brackets. The table above stays the one 300 s launch, so that older and newer runs can be compared like for like, but not across the GPUI move of 0.6.2: the scroll-frame series starts again there, so the figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later (the maintainer's decision of 2027-01-01). A run's first median of the launches has no like-for-like figure before it: the 0.6.0 figures come from one launch. Runs that did not make the launches have no row here. "Over 8.33 ms" is a share of frames, and a perfect 120 Hz interval prints as 8.333 and counts as over the mark.
 
 | Run | Date | Launches that count | Median (ms) | p95 (ms) | p99 (ms) | Longest (ms) | Over 8.33 ms (%) | Over 16.67 ms (%) |
 |---|---|---|---|---|---|---|---|---|

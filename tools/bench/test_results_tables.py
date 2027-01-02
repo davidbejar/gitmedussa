@@ -560,6 +560,65 @@ class ComparisonRuns(Rig):
         self.assertIn("../benchmarks/shaders-comparison.md", rt.render_page(rt.load_runs(self.root)))
 
 
+class Notes(Rig):
+    """A note attached to a run label and a figure: marked in the row, written under the table, and on the chart."""
+
+    NOTE = {("iteration-6.2", "idle_memory"): "A third window buffer."}
+
+    def make(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261221T165842Z", "2026-12-21T16:58:42Z", idle=(79.8e6, 80.1e6))
+        write_run(self.root, "iteration-6.2", 1, "20261230T052105Z", "2026-12-30T05:21:05Z", idle=(93.9e6, 94.0e6))
+        return rt.load_runs(self.root)
+
+    def test_the_gate_cell_of_the_noted_run_carries_the_mark_and_no_other_row_does(self):
+        table = rt.idle_table(self.make(), notes=self.NOTE)
+        noted, other = [l for l in table.splitlines() if "[0.6.2]" in l][0], [l for l in table.splitlines() if "[0.6.1 " in l][0]
+        self.assertIn("| PASS \u2020 |", noted)
+        self.assertNotIn("\u2020", other)
+
+    def test_a_note_of_another_figure_marks_nothing(self):
+        notes = {("iteration-6.2", "first_rows"): "Something else."}
+        self.assertNotIn("\u2020", rt.idle_table(self.make(), notes=notes))
+
+    def test_the_chart_names_the_noted_point_with_the_same_mark(self):
+        block = rt.charts(self.make(), notes=self.NOTE)["idle"]
+        self.assertIn('x-axis ["0.6.1", "0.6.2 \u2020"]', block)
+        self.assertNotIn("\u2020", rt.charts(self.make_again(), notes=self.NOTE)["first_rows"])
+
+    def make_again(self):
+        return rt.load_runs(self.root)
+
+    def test_the_note_is_under_the_table_and_in_the_caption_of_the_chart(self):
+        page = rt.render_page(self.make(), notes=self.NOTE)
+        section = page.split("## Gate 2")[1].split("## Gate 3")[0]
+        before_chart, after_chart = section.split("```mermaid")[0], section.rsplit("```", 1)[1]
+        self.assertIn("\u2020 0.6.2: A third window buffer.", before_chart)
+        self.assertIn("\u2020 0.6.2: A third window buffer.", after_chart)
+
+    def test_a_note_of_a_run_that_is_not_there_writes_nothing(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261221T165842Z", "2026-12-21T16:58:42Z")
+        page = rt.render_page(rt.load_runs(self.root), notes=self.NOTE)
+        self.assertNotIn("\u2020", page)
+        self.assertNotIn("third window buffer", page)
+
+    def test_two_noted_runs_get_two_different_marks(self):
+        notes = dict(self.NOTE)
+        notes[("iteration-6-fixes", "idle_memory")] = "Another note."
+        table = rt.idle_table(self.make(), notes=notes)
+        self.assertIn("| PASS \u2020 |", table)
+        self.assertIn("| PASS \u2021 |", table)
+
+
+class ScrollFrameSeries(Rig):
+    def test_the_sentence_under_the_table_of_the_launches_says_the_series_starts_again_at_0_6_2(self):
+        write_run(self.root, "iteration-6-fixes", 1, "20261217T120000Z", "2026-12-17T12:00:00Z",
+                  extra={"scroll_frames": frames_section()})
+        page = rt.render_page(rt.load_runs(self.root))
+        self.assertIn("compared like for like, but not across the GPUI move of 0.6.2", page)
+        self.assertIn("the figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later", page)
+        self.assertNotIn("compared like for like. A run", page)
+
+
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
 class CommittedResults(unittest.TestCase):
     """The tables are only worth having if they agree with the files they are made from."""
@@ -583,6 +642,13 @@ class CommittedResults(unittest.TestCase):
         runs = rt.load_runs(REAL_ROOT)
         self.assertEqual(sorted(r["label"] for r in runs if r["kind"] == "comparison"), ["shaders-aot", "shaders-runtime"])
         self.assertEqual(rt.gated(runs)[-1]["label"], "iteration-6.2")
+
+    def test_the_idle_note_of_0_6_2_quotes_the_figures_of_the_committed_runs(self):
+        runs = dict((r["label"], r) for r in rt.gated(rt.load_runs(REAL_ROOT)))
+        note = rt.NOTES[("iteration-6.2", "idle_memory")]
+        for label in ("iteration-6.2", "iteration-6-fixes"):
+            self.assertIn("%s MB" % rt.mb(rt.idle_stat(runs[label])["max"]), note)
+        self.assertIn("third window drawable", note)
 
     def test_the_page_can_be_generated_in_full(self):
         text = rt.render_page(rt.load_runs(REAL_ROOT))

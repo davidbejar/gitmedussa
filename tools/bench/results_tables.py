@@ -67,6 +67,19 @@ PINNED = {
 }
 
 
+# (label of a results folder, gate id) -> a note on that figure of that run: its row is marked, and the note is written
+# under the figure's table and in the caption of its chart. The maintainer asked on 2027-01-01 for one on 0.6.2's idle
+# memory (docs/project/iterations/round-0-6-2.md).
+NOTES = {
+    ("iteration-6.2", "idle_memory"): (
+        "the rise from about 80 to 94 MB is a third window drawable (one more window buffer, 16.6 MB), held in every idle "
+        "reading with a repository loaded; this figure's runs of 0.6.1 held two. The worst run is 94.0 MB against 80.1 MB "
+        "in 0.6.1, and 44.1 against 46.8 MB without the window buffers. The cause of the third drawable is not established; "
+        "see [round 0.6.2](../project/iterations/round-0-6-2.md)."),
+}
+MARKS = ("\u2020", "\u2021", "\u00a7", "\u00b6")  # one for each noted run of a figure, in the order of the runs
+
+
 class UnknownLabel(Exception):
     """A results folder has a label that NAMES does not know."""
 
@@ -307,6 +320,28 @@ def index_table(runs):
                   "Verdict", "Raw data"], rows)
 
 
+def noted(runs, figure, notes=None):
+    """{label: (mark, note text)} of the gate runs that have a note on this figure."""
+    notes = NOTES if notes is None else notes
+    labels = []
+    for r in gated(runs):
+        if (r["label"], figure) in notes and r["label"] not in labels:
+            labels.append(r["label"])
+    return dict((label, (MARKS[i], notes[(label, figure)])) for i, label in enumerate(labels))
+
+
+def note_lines(runs, figure, notes=None):
+    """'MARK name: note' for each noted run, oldest first."""
+    found = noted(runs, figure, notes)
+    return ["%s %s: %s" % (mark, NAMES[label][0], text)
+            for label, (mark, text) in sorted(found.items(), key=lambda item: MARKS.index(item[1][0]))]
+
+
+def marked(text, run, marks):
+    """The text with the run's mark behind it, or as it is."""
+    return "%s %s" % (text, marks[run["label"]][0]) if run["label"] in marks else text
+
+
 def first_rows_table(runs):
     rows = []
     for r in gated(runs):
@@ -323,13 +358,15 @@ def level_of(run):
     return "/".join(levels) if levels else "not recorded"
 
 
-def idle_table(runs):
+def idle_table(runs, notes=None):
     rows = []
+    marks = noted(runs, "idle_memory", notes)
     for r in gated(runs):
         st = idle_stat(r)
         limit = limit_of(r, "idle_memory")
         rows.append([run_cell(r), date_of(r), "under %s MB" % limit if limit else "-",
-                     mb(median_of(st)), mb(st["max"] if st else None), level_of(r), gate_status(r, "idle_memory")])
+                     mb(median_of(st)), mb(st["max"] if st else None), level_of(r),
+                     marked(gate_status(r, "idle_memory"), r, marks)])
     return table(["Run", "Date", "Limit then", "Median (MB)", "Worst of 3 (MB)", "Window buffer level", "Gate"], rows)
 
 
@@ -398,7 +435,9 @@ def frames_median_blocks(runs):
     return ["From 0.6.1 a run also makes five scroll launches of 90 s, for the frame timing, because one launch varies by more "
             "than the effects being measured. Each figure below is taken per launch and shown as the median of the launches "
             "with the lowest and the highest in brackets. The table above stays the one 300 s launch, so that older and "
-            "newer runs can be compared like for like. A run's first median of the launches has no like-for-like figure "
+            "newer runs can be compared like for like, but not across the GPUI move of 0.6.2: the scroll-frame series starts again "
+            "there, so the figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later (the maintainer's "
+            "decision of 2027-01-01). A run's first median of the launches has no like-for-like figure "
             "before it: the 0.6.0 figures come from one launch. Runs that did not make the launches have no row here. "
             "\"Over 8.33 ms\" is a share of frames, and a perfect 120 Hz interval prints as 8.333 and counts as over the mark.",
             text]
@@ -637,7 +676,7 @@ def with_limit(rows, limit_series, gate_id):
     return limit_series + [[float(l) for l in limits]]
 
 
-def charts(runs):
+def charts(runs, notes=None):
     out = {}
     g = gated(runs)
     rows = [r for r in g if first_rows_stat(r)]
@@ -645,7 +684,8 @@ def charts(runs):
     out["first_rows"] = chart("First rows drawn, warm start (ms)", "ms", cats, with_limit(rows, [
         [median_of(first_rows_stat(r)) for r in rows], [first_rows_stat(r)["max"] for r in rows]], "first_rows"), zero=True)
     rows = [r for r in g if idle_stat(r)]
-    cats = [short_label(r) for r in rows]
+    marks = noted(runs, "idle_memory", notes)
+    cats = [marked(short_label(r), r, marks) for r in rows]
     out["idle"] = chart("Idle memory with the repository open (MB)", "MB", cats, with_limit(rows, [
         [median_of(idle_stat(r), 1e6) for r in rows], [idle_stat(r)["max"] / 1e6 for r in rows]], "idle_memory"), zero=True)
     rows = [r for r in g if growth_of(r)]
@@ -753,8 +793,9 @@ def comparison_note(runs):
             "[the shaders comparison](../benchmarks/shaders-comparison.md).")
 
 
-def render_page(runs):
-    c = charts(runs)
+def render_page(runs, notes=None):
+    c = charts(runs, notes)
+    idle_notes = note_lines(runs, "idle_memory", notes)
     n_first = launch_count(runs, first_rows_stat)
     n_idle = launch_count(runs, idle_stat)
     growth_limit = next((limit_of(r, "memory_growth") for r in reversed(gated(runs)) if limit_of(r, "memory_growth")), None)
@@ -783,11 +824,11 @@ def render_page(runs):
             "Physical footprint from `/usr/bin/footprint`, read 25 s after launch, %s launches in the latest run; the worst "
             "launch decides. %s The window buffer column says which level of window buffer the runs were on (see "
             "[Lessons](lessons.md)); earlier summaries did not record it." % (n_idle, limit_history(runs, "idle_memory", "MB")),
-            idle_table(runs), c["idle"],
+            idle_table(runs, notes), *idle_notes, c["idle"],
             "Lines in the chart, in order: median, worst of %s, limit at the time. %s The 0.4.1 median and the two iteration 2 "
             "fix round worst launches sit about 16.6 MB higher, which fits a third drawing buffer. Before 0.5.0 "
             "the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement. %s"
-            % (n_idle, ONE_RUN, axis_note(c["idle"])))
+            % (n_idle, ONE_RUN, axis_note(c["idle"])), *idle_notes)
     section("Gate 3: memory growth during five minutes of scrolling",
             "Footprint at 15 s and at 285 s of one 300 s scroll; growth is the difference as a share of the first. The "
             "samples are read from the valid scroll launch in each run's `launches.jsonl` (a discarded launch is never "
