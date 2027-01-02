@@ -69,8 +69,9 @@ struct Anchor {
 
 impl GraphView {
     /// Hides the branch `branch` (a local or remote-tracking branch; anything else is refused):
-    /// its commits that no other shown branch, no tag, no stash and not `HEAD` reaches leave the
-    /// graph, and its label is not drawn. True when it was not hidden before.
+    /// its label is not drawn, and every commit that no other shown branch, no tag, no stash and
+    /// not `HEAD` reaches leaves the graph, one that no ref reaches included (DES-0161). True when
+    /// it was not hidden before.
     pub fn hide(&mut self, branch: &GitRef, cx: &mut Context<Self>) -> bool {
         self.change_hidden(cx, |hidden, _| hidden.insert(branch))
     }
@@ -196,8 +197,8 @@ impl GraphView {
     }
 
     /// Shows `branch` alone: every other local and remote-tracking branch is hidden, `branch` is
-    /// shown. Solo keeps no state of its own: a branch made later is shown. True when the hidden
-    /// set changed.
+    /// shown. A branch made later is shown. The tags keep no commits shown until nothing is hidden
+    /// any more ([`HiddenRefs::solo`]). True when the hidden set changed.
     pub fn solo(&mut self, branch: &GitRef, cx: &mut Context<Self>) -> bool {
         self.change_hidden(cx, |hidden, refs| hidden.solo(refs, branch))
     }
@@ -234,9 +235,9 @@ impl GraphView {
             .is_some_and(|session| session.is_commit_visible(id))
     }
 
-    /// True when the commit `id` is loaded but hidden: only hidden branches reach it. A jump to
-    /// it ([`GraphView::select_commit_id`]) does nothing; the caller can say so ("this commit is
-    /// on a hidden branch") and offer to show the branches.
+    /// True when the commit `id` is loaded but hidden: nothing shown reaches it. A jump to it
+    /// ([`GraphView::select_commit_id`]) does nothing; the caller can say so and offer to show the
+    /// branches.
     pub fn is_commit_hidden(&self, id: &ObjectId) -> bool {
         self.session
             .as_ref()

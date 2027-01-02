@@ -81,44 +81,48 @@ pub fn hide_some(refs: &[GitRef], per_mille: usize, rng: &mut Rng) -> HiddenRefs
     hidden
 }
 
-/// The rows the rule shows, worked out naively: every row reached from a ref that is not hidden
-/// (the checked-out branch counts as `HEAD`), and every row no hidden branch reaches. Valid when
-/// every row is reached by some ref, as with [`tip_refs`].
+/// A hidden set as a user may leave it: in two cases of three one of `refs` soloed first, a branch
+/// or a tag, then each branch and tag hidden with probability `hide` / 1000 and some of them shown
+/// again.
+pub fn hide_and_solo_some(refs: &[GitRef], hide: usize, rng: &mut Rng) -> HiddenRefs {
+    let mut hidden = HiddenRefs::new();
+    if rng.chance(667) {
+        hidden.solo_ref(refs, &refs[rng.below(refs.len())]);
+    }
+    for r in refs {
+        if rng.chance(hide) {
+            hidden.hide(r);
+        }
+        if rng.chance(200) {
+            hidden.show(r);
+        }
+    }
+    hidden
+}
+
+/// The rows the rule shows while something is hidden, worked out naively by plain reachability:
+/// every row reached from a ref that is not off (the checked-out branch counts as `HEAD`), and no
+/// other.
 pub fn oracle(history: &[Commit], refs: &[GitRef], hidden: &HiddenRefs) -> Vec<RowIndex> {
     let row_of: HashMap<ObjectId, usize> = history
         .iter()
         .enumerate()
         .map(|(row, (id, _))| (*id, row))
         .collect();
-    let reach = |starts: Vec<ObjectId>| {
-        let mut seen = vec![false; history.len()];
-        let mut stack: Vec<usize> = starts
-            .iter()
-            .filter_map(|id| row_of.get(id).copied())
-            .collect();
-        while let Some(row) = stack.pop() {
-            if std::mem::replace(&mut seen[row], true) {
-                continue;
-            }
-            stack.extend(history[row].1.iter().filter_map(|p| row_of.get(p).copied()));
+    let mut seen = vec![false; history.len()];
+    let mut stack: Vec<usize> = refs
+        .iter()
+        .filter(|r| !hidden.is_off(r) || r.is_checked_out)
+        .filter_map(|r| row_of.get(&r.target).copied())
+        .collect();
+    while let Some(row) = stack.pop() {
+        if std::mem::replace(&mut seen[row], true) {
+            continue;
         }
-        seen
-    };
-    let is_hidden = |r: &GitRef| hidden.contains(r) && !r.is_checked_out;
-    let by_shown = reach(
-        refs.iter()
-            .filter(|r| !is_hidden(r))
-            .map(|r| r.target)
-            .collect(),
-    );
-    let by_hidden = reach(
-        refs.iter()
-            .filter(|r| is_hidden(r))
-            .map(|r| r.target)
-            .collect(),
-    );
+        stack.extend(history[row].1.iter().filter_map(|p| row_of.get(p).copied()));
+    }
     (0..history.len())
-        .filter(|&row| by_shown[row] || !by_hidden[row])
+        .filter(|&row| seen[row])
         .map(|row| row as RowIndex)
         .collect()
 }

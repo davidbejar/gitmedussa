@@ -418,8 +418,9 @@ fn the_labels_of_a_hidden_branch_are_not_listed(cx: &mut TestAppContext) {
     let hidden = refs()[2].clone();
     rig.graph.update(cx, |g, cx| g.hide(&hidden, cx));
     cx.run_until_parked();
-    // Main and the feature are left on commit 3, and only one of them fits: the chip stays.
-    let at = centre(cx, "graph-row-3-more");
+    // Nothing shown reaches the three commits above commit 3, so it is the first row now. Main and
+    // the feature are left on it, and only one of them fits: the chip stays.
+    let at = centre(cx, "graph-row-0-more");
     move_to(cx, at);
     wait(cx, DELAY);
     assert_eq!(lines(&rig, cx), ["Labels: main, feature/search-index"]);
