@@ -14,13 +14,13 @@ pub struct Counts {
 impl Counts {
     /// Equal or lower, with a slack for system pool workers that come and go, and of a few
     /// handles for what the system opens lazily (a real leak is a thousand). The thread slack is
-    /// wide because the system's pool grows with the machine's load and its workers stay (six
-    /// more were seen on a busy Mac), and below the twenty that one thread left behind by each
-    /// batch of watchers would add.
+    /// not tighter because the system's pool grows with the machine's load and its workers stay
+    /// (six more than at the start were seen on a busy Mac). A thread left behind by each
+    /// watcher adds hundreds.
     pub fn within(&self, base: &Counts) -> bool {
         self.handles <= base.handles + 8
             && match (self.threads, base.threads) {
-                (Some(now), Some(base)) => now <= base + 16,
+                (Some(now), Some(base)) => now <= base + 10,
                 _ => true,
             }
     }
