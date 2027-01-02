@@ -17,8 +17,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The user's period of this process (the product's is 30 s).
-const USER_SILENCE: Duration = Duration::from_secs(1);
+/// The user's period of this process (the product's is 30 s). Only the run left silent is answered,
+/// but a healthy run of the same command that is slower than this would be taken for it.
+const USER_SILENCE: Duration = Duration::from_secs(2);
 
 /// The refresh's period of this process (the product's is 45 s). A refresh run is stopped with no
 /// question, so every healthy one must be quicker than this, on a busy machine too; each silent

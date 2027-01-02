@@ -37,7 +37,7 @@ A test that needs something from another thread or process waits **for that even
 - A tight bound on time stays only where time is what is guarded, for example a drop that must not wait for a hung process. Set it far above what load adds and far below what the fault would take.
 - A fake's life is 45 s. A test that waits that long for a process to be killed passes although nothing killed it.
 - "Nothing happens" can only be waited for with a length of time. Such a check can miss a fault on a slow machine, but does not fail because of one.
-- The tests of the silence watchdog (`*_silence.rs`) have no event to wait for: the product stops a `git` that has said nothing for a period. They set short periods, answer "Stop" only for the run they left silent, and keep the refresh's period, which stops a run without asking, long enough for a healthy run on a busy machine.
+- The tests of the silence watchdog (`*_silence.rs`) have no event to wait for: the product stops a `git` that has said nothing for a period. They set short periods, answer "Stop" only for the command they left silent, and keep the refresh's period, which stops a run without asking, long enough for a healthy run on a busy machine.
 
 ## How to run the tests
 
