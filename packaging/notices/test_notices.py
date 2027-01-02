@@ -214,6 +214,20 @@ class Render(Folder):
         other = self.crate("a", files={"LICENSE": MIT})
         self.assertNotIn("gitmedussa 1.0.0", self.render([own, other]))
 
+    def test_a_crate_from_a_folder_that_is_not_the_products_is_third_party(self):
+        # A copy of someone's crate kept in the repository has no source either: it is listed, and
+        # without a licence text it stops the build like any other.
+        copied = self.crate("borrowed", files={"LICENSE": MIT})
+        copied["source"] = None
+        text = self.render([copied, self.crate("gitmedussa-core", files={"README.md": "own\n"})
+                            | {"source": None}])
+        self.assertIn("borrowed 1.0.0 (MIT) https://github.com/davidbejar/gitmedussa", text)
+        self.assertNotIn("gitmedussa-core 1.0.0", text)
+        bare = self.crate("bare")
+        bare["source"] = None
+        with self.assertRaises(notices.Missing):
+            notices.collect([bare], {})
+
     def test_a_text_for_code_inside_a_crate_is_added_when_that_crate_is_shipped(self):
         self.write("texts/x-LICENSE", "Copyright (c) Borrowed. Permission is hereby granted to all who ask for it.\n")
         extra = {"title": "Code borrowed by a", "crates": ["a"], "texts": ["x-LICENSE"]}
@@ -265,6 +279,36 @@ class CommittedFiles(unittest.TestCase):
             self.assertTrue(entry["from"].startswith("https://"), key)
         for entry in supplement["extra"]:
             self.assertTrue(entry["from"].startswith("https://"), entry["title"])
+
+
+    def test_the_queue_copied_into_futures_channel_keeps_its_notice(self):
+        # futures-channel's own licence files are MIT and Apache-2.0. The queue in
+        # src/mpsc/queue.rs is Dmitry Vyukov's, under a BSD licence written only in that source
+        # file, which asks for its reproduction with a binary.
+        extras = notices.extra_texts(notices.load_supplement()["extra"], {"futures-channel"})
+        text = "\n".join(text for _, texts in extras for _, text in texts)
+        self.assertIn("Copyright (c) 2010-2011 Dmitry Vyukov", text)
+        self.assertIn("Redistributions in binary form must reproduce", text)
+
+
+    def test_the_display_link_code_in_gpuis_macos_platform_keeps_its_licence(self):
+        # crates/gpui_platform_macos/src/display_link.rs: "Derived from display-link crate under
+        # the following license", an MIT licence that the crate GPUI's files do not carry.
+        supplement = notices.load_supplement()["extra"]
+        entry = [e for e in supplement if "display-link" in e["title"]]
+        self.assertEqual(len(entry), 1)
+        self.assertEqual(entry[0]["crates"], ["gpui_platform_macos"])
+        text = "".join(t for _, texts in notices.extra_texts(entry, {"gpui_platform_macos"}) for _, t in texts)
+        self.assertIn("Permission is hereby granted", " ".join(text.split()))
+
+    def test_the_objc2_crates_without_a_licence_file_of_their_own_say_so_and_give_the_mit_text(self):
+        # At the commits these four versions were published from, upstream has LICENSE.md only,
+        # which says they are MIT and holds no MIT text.
+        supplement = notices.load_supplement()["crates"]
+        for key in ("block2 0.6.2", "objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"):
+            texts = supplement[key]["texts"]
+            self.assertEqual(texts, ["objc2-LICENSE.md", "objc2-LICENSE.txt"], key)
+            self.assertTrue(supplement[key]["also_from"].startswith("https://"), key)
 
 
 class Installers(unittest.TestCase):

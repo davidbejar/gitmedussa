@@ -30,9 +30,11 @@
     },
     "block2 0.6.2": {
       "texts": [
+        "objc2-LICENSE.md",
         "objc2-LICENSE.txt"
       ],
-      "from": "https://github.com/madsmtm/objc2/tree/b4167b582b2f75f9a1be75495c41b765344fd03c"
+      "from": "https://github.com/madsmtm/objc2/tree/b4167b582b2f75f9a1be75495c41b765344fd03c",
+      "also_from": "https://github.com/madsmtm/objc2/tree/e282618be4c3a3b9542957e0c8540e9588472ce8"
     },
     "dispatch2 0.3.1": {
       "texts": [
@@ -69,9 +71,11 @@
     },
     "objc2 0.6.5": {
       "texts": [
+        "objc2-LICENSE.md",
         "objc2-LICENSE.txt"
       ],
-      "from": "https://github.com/madsmtm/objc2/tree/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df"
+      "from": "https://github.com/madsmtm/objc2/tree/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df",
+      "also_from": "https://github.com/madsmtm/objc2/tree/e282618be4c3a3b9542957e0c8540e9588472ce8"
     },
     "objc2-app-kit 0.2.2": {
       "texts": [
@@ -116,9 +120,11 @@
     },
     "objc2-encode 4.1.0": {
       "texts": [
+        "objc2-LICENSE.md",
         "objc2-LICENSE.txt"
       ],
-      "from": "https://github.com/madsmtm/objc2/tree/8d214f5477365ffcbcbb7de058c86ed9a518efb7"
+      "from": "https://github.com/madsmtm/objc2/tree/8d214f5477365ffcbcbb7de058c86ed9a518efb7",
+      "also_from": "https://github.com/madsmtm/objc2/tree/e282618be4c3a3b9542957e0c8540e9588472ce8"
     },
     "objc2-foundation 0.2.2": {
       "texts": [
@@ -128,9 +134,11 @@
     },
     "objc2-foundation 0.3.2": {
       "texts": [
+        "objc2-LICENSE.md",
         "objc2-LICENSE.txt"
       ],
-      "from": "https://github.com/madsmtm/objc2/tree/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b"
+      "from": "https://github.com/madsmtm/objc2/tree/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+      "also_from": "https://github.com/madsmtm/objc2/tree/e282618be4c3a3b9542957e0c8540e9588472ce8"
     },
     "objc2-metal 0.3.2": {
       "texts": [
@@ -219,6 +227,26 @@
         "accesskit-LICENSE.chromium"
       ],
       "from": "https://github.com/AccessKit/accesskit/tree/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8"
+    },
+    {
+      "title": "futures-channel: the queue of its channels, by Dmitry Vyukov (BSD-2-Clause)",
+      "crates": [
+        "futures-channel"
+      ],
+      "texts": [
+        "futures-channel-queue-LICENSE"
+      ],
+      "from": "https://github.com/rust-lang/futures-rs/blob/705e6b5c0f06535b1aac1cb1989a172b3d45be8c/futures-channel/src/mpsc/queue.rs"
+    },
+    {
+      "title": "Code derived from the display-link crate (BrainiumLLC), in GPUI's macOS platform (MIT)",
+      "crates": [
+        "gpui_platform_macos"
+      ],
+      "texts": [
+        "display-link-LICENSE-MIT"
+      ],
+      "from": "https://github.com/BrainiumLLC/display-link/tree/32780138c65ee3981d0fa44f321bb9946146a580"
     },
     {
       "title": "Code adapted from Windows Terminal, in GPUI (MIT)",

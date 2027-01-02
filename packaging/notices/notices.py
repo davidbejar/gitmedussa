@@ -154,8 +154,17 @@ def crate_texts(crate, supplement, texts_dir=TEXTS):
     return texts
 
 
+def _own(crate):
+    """Whether a package of `cargo metadata` is the product itself. Having no source is not enough:
+    a copy of someone else's crate kept in the repository has none either."""
+    name = crate["name"]
+    return crate["source"] is None and (name == "gitmedussa" or name.startswith("gitmedussa-"))
+
+
 def _source(crate):
     source = crate["source"]
+    if source is None:
+        return f"{REPOSITORY} (a copy kept in gitMedussa's source)"
     if source.startswith("git+"):
         url, _, commit = source[len("git+"):].partition("#")
         return f"{url.split('?')[0]} at {commit}"
@@ -164,10 +173,10 @@ def _source(crate):
 
 def collect(crates, supplement, texts_dir=TEXTS):
     """One entry per third-party crate, in order. Every crate without a text is named at once.
-    The workspace's own crates (they have no source) are the product itself."""
+    The product's own crates are left out (`_own`)."""
     entries, missing = [], []
     for crate in sorted(crates, key=lambda c: (c["name"], c["version"])):
-        if crate["source"] is None:
+        if _own(crate):
             continue
         try:
             texts = crate_texts(crate, supplement, texts_dir)
