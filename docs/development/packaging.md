@@ -40,9 +40,13 @@ makes it after the release build; it is not committed. It needs only `python3` a
   The two need macOS or Linux: for the build-only list the script runs `cargo tree` once per target
   with a stand-in compiler that names that target as the machine, since Cargo takes build
   dependencies for the machine it runs on.
-- A new entry is read from the crate's repository at the commit in its `.cargo_vcs_info.json`.
-- After a move of the GPUI pin, read its new code for notices of code copied from elsewhere: the
-  `extra` entries of `supplement.json` are kept by hand and no check finds a new one.
+- A new entry is read from the crate's repository at the commit in its `.cargo_vcs_info.json`, given
+  as `from`. Where that commit holds no licence text, the text is taken from another commit: `from`
+  names it, or `also_from` does beside the crate's own commit.
+- The `extra` entries of `supplement.json` are for code copied from elsewhere inside a crate, whose
+  notice is not in the crate's licence files. They are kept by hand and no check finds a new one:
+  after a move of the GPUI pin, and after a dependency change, read the new code for such notices
+  (`futures-channel`'s queue has its own only in `src/mpsc/queue.rs`).
 
 ### macOS (`packaging/macos/`)
 

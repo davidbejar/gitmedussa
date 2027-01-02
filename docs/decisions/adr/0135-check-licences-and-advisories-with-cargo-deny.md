@@ -37,6 +37,11 @@ Built in iteration 7, package P8.
   on `main`.
 - `deny.toml` checks the three released targets. Its licence list is explicit; the exceptions are
   gitMedussa's own crates (GPL-3.0-only); no advisory is ignored.
+- Checking only those targets hides three hits in `Cargo.lock`, none in any released build (seen on
+  2027-01-02): the advisories RUSTSEC-2026-0192 (`ttf-parser` is unmaintained, through GPUI's web
+  platform) and RUSTSEC-2026-0752 (a deadlock in `zbus`, through GPUI's Linux platform), and the ISC
+  licence of `libloading`, which is not on the list. Whether the check stays limited to the released
+  targets was not part of the maintainer's decision.
 - Blocking means a failed check: the repository has no rule that stops a merge
   ([releases and supply chain](../../security/releases-and-supply-chain.md#dependency-checks-from-070)).
 

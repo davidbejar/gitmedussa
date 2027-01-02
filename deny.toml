@@ -5,9 +5,14 @@
 [graph]
 # Only the three targets that are released (.github/workflows/package.yml). Cargo.lock also lists
 # crates for Linux and the web, which no build of gitMedussa compiles; without this line they would
-# be checked too. Scoping hides one advisory today: RUSTSEC-2026-0192 (`ttf-parser` is
-# unmaintained), which is reached only through GPUI's web platform (gpui_platform_web), in no
-# released build. Taking a target out of, or into, package.yml means changing this list.
+# be checked too. Scoping hides three hits (as seen on 2027-01-02), none of them in any released
+# build:
+#   RUSTSEC-2026-0192  `ttf-parser` is unmaintained (through GPUI's web platform,
+#                      gpui_platform_web)
+#   RUSTSEC-2026-0752  a deadlock in `zbus` (through GPUI's Linux platform, gpui_platform_linux)
+#   licence ISC        `libloading`, not on the list below (graphics crates of GPUI's other
+#                      platforms)
+# Taking a target out of, or into, package.yml means changing this list.
 targets = [
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
