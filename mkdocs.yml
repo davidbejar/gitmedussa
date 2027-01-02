@@ -483,6 +483,7 @@ nav:
       - security/threat-model.md
       - security/threat-model-evidence.md
       - security/releases-and-supply-chain.md
+      - security/third-party-software.md
   - Development and method:
       - Development:
           - development/documentation-site.md

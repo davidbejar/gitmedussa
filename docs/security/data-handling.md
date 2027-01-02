@@ -189,6 +189,11 @@ case.
 `https://github.com/davidbejar/gitmedussa` in your default browser. That is the only address in
 gitMedussa's code, and nothing is sent unless you click it.
 
+**The About card's notices link.** From version 0.7.0 the card also asks your system to open one
+file with your program for text files: `THIRD-PARTY-NOTICES.txt` of the installation, found from
+the program's own place. No name from a repository or from your settings goes into that path, and
+nothing is sent over the network by gitMedussa.
+
 **No telemetry, no account, no update check, no crash reporting** in gitMedussa's code (same search
 as above, and no such library; this is the code, not watched traffic). gitMedussa does not know
 whether a newer version exists; you find new versions on the
@@ -269,7 +274,7 @@ here.
 | Statement | Source | Status |
 | --- | --- | --- |
 | No caller can build a Git command line; only these templates exist | `git/run.rs` (module comment); test `every_typed_run_has_exactly_the_pinned_command_line_and_environment` in [`git/run/pinning.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/pinning.rs) | Tested |
-| Only the engine's command file starts a `git` process; the benchmark mode is the one listed exception, and starts `/usr/bin/footprint` and `ps` to read its own memory ([`bench/diff.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/bench/diff.rs), `output_of`) | test `only_the_engine_command_file_starts_a_process` in [`tests/only_the_engine_starts_processes.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/only_the_engine_starts_processes.rs). It scans the text of the two product crates, so it does not cover processes that libraries or the system start, such as the browser for the About link | Tested |
+| Only the engine's command file starts a `git` process; the benchmark mode is the one listed exception, and starts `/usr/bin/footprint` and `ps` to read its own memory ([`bench/diff.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/bench/diff.rs), `output_of`) | test `only_the_engine_command_file_starts_a_process` in [`tests/only_the_engine_starts_processes.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/only_the_engine_starts_processes.rs). It scans the text of the two product crates, so it does not cover processes that libraries or the system start, such as the browser for the About link or the text editor for the notices link | Tested |
 | `GIT_OPTIONAL_LOCKS=0` on every command | `ENV` in [`git/run/command.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/command.rs) | Tested (pinning test) |
 | No command changes any file in the repository folder, Git folder included, on an armed repository with stale file times and `core.untrackedCache=true` | test `no_typed_run_starts_a_program_or_writes_whatever_the_data` in [`git/run/hostile.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/src/git/run/hostile.rs) | Tested |
 | The working-file reads leave every file under `.git` (and a submodule's Git folder) unchanged | test `no_read_starts_a_program_or_changes_anything_under_git` in [`tests/work_tree_traps.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa-core/tests/work_tree_traps.rs) | Tested |
@@ -285,6 +290,7 @@ here.
 | No web, encryption or socket library in the release builds | `cargo tree` for the three release targets; the names searched are listed below the table | Searched |
 | GPUI's web client is a placeholder that refuses every request | gitMedussa starts GPUI with `gpui_platform::application()` ([`lib.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/lib.rs)), which installs GPUI's `NullHttpClient`; gitMedussa never calls `with_http_client` or `set_http_client`. Read in GPUI's source at the pinned commit (`crates/gpui/src/app.rs`, `crates/gpui_platform`) | Read in the code |
 | The About link opens exactly `https://github.com/davidbejar/gitmedussa`, only on a click | `about.rs` (`REPOSITORY_URL`, `open_repository_page`); [`tests/about.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/tests/about.rs) checks the address GPUI's test platform records | Tested |
+| The notices link opens only `THIRD-PARTY-NOTICES.txt` of the installation, only on a click | [`third_party.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/src/third_party.rs); [`tests/about.rs`](https://github.com/davidbejar/gitmedussa/blob/main/crates/gitmedussa/tests/about.rs) checks the path GPUI's test platform records | Tested |
 | gitMedussa reads and writes no credentials and no keychain entry | search for GPUI's `read_credentials` and `write_credentials` in the product code: none | Searched |
 
 **The library search.** The command was `cargo tree --offline --locked -p gitmedussa --target <t>

@@ -30,7 +30,27 @@ The notices that travel with the program list what is in the program; crates use
 
 ## As built
 
-Not built.
+Built in iteration 7, package P8.
+
+- `packaging/notices/notices.py`, a script of our own (Python's standard library and cargo), makes
+  `THIRD-PARTY-NOTICES.txt` for one target while the installer is built; the file is not
+  committed. The crates are those `cargo tree` lists for `gitmedussa` on that target without dev
+  dependencies, build dependencies and procedural macros: 230 for macOS and 202 for each Windows
+  target when it was built. `cargo-about`, the usual tool, was not used: it would be one more tool
+  to build and pin in the release path.
+- The file holds the crates with their licence and notice texts, each text once; the Rust standard
+  library; code copied from others inside a crate (AccessKit's Chromium code, and in GPUI code
+  from Windows Terminal, Slug and Ghostty); and gitMedussa's GPL-3.0-only with its source address.
+- A shipped crate with no licence text fails the installer build. Crates that publish no text have
+  theirs from their repository in `packaging/notices/texts/`, named per version in
+  `supplement.json`.
+- macOS: `gitMedussa.app/Contents/Resources/`, put there before signing. Windows: the
+  installation folder. The smoke tests fail without it.
+- The About card's link **Third-party notices** opens it (`crates/gitmedussa/src/third_party.rs`).
+- The crates used only to build the program are listed on
+  [Third-party software](../../security/third-party-software.md), written by the script and checked
+  in CI. `unicode-properties` is named there too, and it turned out to be in no build at all: only
+  GPUI's web platform uses it.
 
 ## Related
 
