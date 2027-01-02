@@ -28,6 +28,17 @@ GPUI, the user-interface library of the project, has a test platform: a fake ope
 
 Two consequences matter. First, the window tests must run in the **debug** profile: GPUI records debug selectors only when debug assertions are on, and CI runs `cargo test` that way on purpose. In a release build `debug_bounds` is always `None`, so a window test that finds an element by it cannot work; the window tests of `screenshot_scenes` are marked to be ignored there, the other test files are not and would fail. Second, the platform cannot observe everything. Pixel painting, window size and placement, the program entry point and quit behaviour cannot be tested there. Code that only the screen can show may be written without a test (the approved standing exception of 2026-12-04), and each iteration's report lists exactly which code used it. The project's skills for agents, `gpui-rules` and `gpui-test` (see [agent tooling](agent-tooling.md)), hold the details of writing these tests.
 
+## How a test waits
+
+A test that needs something from another thread or process waits **for that event**, not for a length of time. The suite runs on busy machines (several builds at once, shared CI runners), where a thread or a `git` process can be seconds late.
+
+- Wait on a channel, on a file the fake writes, or on a condition polled until it is true. Give the wait a long limit, a minute or two: it is a safety net for an event that never comes, not a measure of speed.
+- A step that must happen while Git is still busy holds the fake back until the test releases it (`refs-until-released` in `tests/support/fake_git.rs`), instead of a delay that the test has to beat.
+- A tight bound on time stays only where time is what is guarded, for example a drop that must not wait for a hung process. Set it far above what load adds and far below what the fault would take.
+- A fake's life is 45 s. A test that waits that long for a process to be killed passes although nothing killed it.
+- "Nothing happens" can only be waited for with a length of time. Such a check can miss a fault on a slow machine, but does not fail because of one.
+- The tests of the silence watchdog (`*_silence.rs`) have no event to wait for: the product stops a `git` that has said nothing for a period. They set short periods, answer "Stop" only for the run they left silent, and keep the refresh's period, which stops a run without asking, long enough for a healthy run on a busy machine.
+
 ## How to run the tests
 
 ```sh
