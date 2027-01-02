@@ -124,8 +124,12 @@ impl LayoutKey {
     }
 }
 
-/// The sizes of the dividers and the collapsed side panels: one set for the whole application
-/// (every tab). Sizes are in logical pixels; `None` is "the program's own default". The left and
+/// The widest or tallest a saved window size may be, in unscaled points. Far over any screen: a
+/// window is fitted to its screen when it opens (see [`LayoutSettings::fit_window`]).
+const MAX_WINDOW_SIDE: f32 = 16_384.;
+
+/// The sizes of the dividers, the collapsed side panels and the window's size: one set for the
+/// whole application (every tab). Sizes are in logical pixels; `None` is "the program's own default". The left and
 /// right panel widths and the right panel's collapsed flag are the `panel.*` settings that
 /// version 0.5.0 already wrote (`panel.details_collapsed` is the right panel's flag).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -137,9 +141,56 @@ pub struct LayoutSettings {
     /// `panel.details_collapsed`. Today the right panel's collapse follows the selection, and the
     /// window does not use this stored flag; the side-panels package decides its use.
     pub right_collapsed: bool,
+    /// The size of the window's content (width, height) in unscaled points, so it does not depend
+    /// on the interface's zoom; `None` for the program's own default. The window's position is not
+    /// kept: it always opens centred (DES-0146). Saved as `window.size`.
+    window: Option<(f32, f32)>,
 }
 
 impl LayoutSettings {
+    /// The smallest content the window can have, in unscaled points (width, height). The default
+    /// panels and the centre's minimum width fit with room to spare.
+    pub const MIN_WINDOW: (f32, f32) = (1000., 600.);
+
+    /// The saved window size; `None` for the default.
+    pub fn window_size(&self) -> Option<(f32, f32)> {
+        self.window
+    }
+
+    /// Keeps `size` as the window's size. A side that is not a number, under
+    /// [`LayoutSettings::MIN_WINDOW`] or far over any screen makes it `None`: the default.
+    pub fn set_window_size(&mut self, size: Option<(f32, f32)>) {
+        let (min_width, min_height) = Self::MIN_WINDOW;
+        // A range holds neither a NaN nor an infinity.
+        self.window = size.filter(|(width, height)| {
+            (min_width..=MAX_WINDOW_SIDE).contains(width)
+                && (min_height..=MAX_WINDOW_SIDE).contains(height)
+        });
+    }
+
+    /// `size` cut to `usable`, the room a screen has for the window's content, but never below
+    /// [`LayoutSettings::MIN_WINDOW`]. A side of `usable` that is not over zero changes nothing.
+    pub fn fit_window(size: (f32, f32), usable: (f32, f32)) -> (f32, f32) {
+        let side = |size: f32, usable: f32, min: f32| {
+            if usable > 0. {
+                size.min(usable).max(min)
+            } else {
+                size
+            }
+        };
+        (
+            side(size.0, usable.0, Self::MIN_WINDOW.0),
+            side(size.1, usable.1, Self::MIN_WINDOW.1),
+        )
+    }
+
+    /// Where, on one axis, a window of `length` that wants to start at `start` does start on a
+    /// screen whose usable area starts at `area_start` and is `area_length` long: moved only as
+    /// far as it has to be to lie inside, and at the area's start when it is longer than it.
+    pub fn place_window(start: f32, length: f32, area_start: f32, area_length: f32) -> f32 {
+        start.min(area_start + area_length - length).max(area_start)
+    }
+
     /// The saved size of `key`; `None` for the default.
     pub fn size(&self, key: LayoutKey) -> Option<f32> {
         self.sizes[key.index()]

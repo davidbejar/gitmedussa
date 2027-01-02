@@ -549,6 +549,11 @@ fn open_window_with(
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<MainView>>> {
     let mut options = main_window_options(cx);
+    let saved = match &start {
+        StartState::Restored(remembered) => remembered.view.layout.window_size(),
+        _ => None,
+    };
+    crate::main_window::restore_window_size(&mut options, saved, cx);
     adjust(&mut options, cx);
     cx.open_window(options, move |window, cx| {
         // The native title bar is made dark first of all, before the root view is built and

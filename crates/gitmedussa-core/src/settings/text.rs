@@ -29,6 +29,7 @@
 //! | `layout.history_list`, `layout.blame_gutter` | a width in pixels; absent for "the default" |
 //! | `panel.details_collapsed` | `on` or `off`: the right panel is collapsed |
 //! | `layout.left_collapsed` | `on`; written only when the left panel is collapsed |
+//! | `window.size` | `<width>x<height>` of the window's content in unscaled points; absent for "the default" |
 //!
 //! The sizes of the dividers and the collapsed panels are one set for the whole application (every
 //! tab), in logical pixels. Version 0.5.1 added the `layout.*` keys and no format version: a
@@ -189,6 +190,9 @@ impl Settings {
         );
         if view.layout.left_collapsed {
             out.push_str("layout.left_collapsed = on\n");
+        }
+        if let Some((width, height)) = view.layout.window_size() {
+            let _ = writeln!(out, "window.size = {width}x{height}");
         }
         let kept: Vec<PathBuf> = self
             .tabs
@@ -457,6 +461,14 @@ impl Reader {
             "columns.narrow" => width(value).map(|w| view.columns.narrow = Some(w)),
             "panel.details_collapsed" => flag(value).map(|on| view.layout.right_collapsed = on),
             "layout.left_collapsed" => flag(value).map(|on| view.layout.left_collapsed = on),
+            "window.size" => {
+                let size = value.split_once('x').and_then(|(width, height)| {
+                    Some((width.parse::<f32>().ok()?, height.parse::<f32>().ok()?))
+                });
+                view.layout.set_window_size(size);
+                // The setter keeps only a usable size.
+                view.layout.window_size().map(|_| ())
+            }
             other => match LayoutKey::ALL.into_iter().find(|key| key.key() == other) {
                 Some(key) => width(value).map(|w| view.layout.set_size(key, Some(w))),
                 None => {

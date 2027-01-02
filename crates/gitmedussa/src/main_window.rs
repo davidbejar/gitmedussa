@@ -41,8 +41,9 @@ use gitmedussa_core::{Error, PRODUCT_NAME, SilenceAnswer, SilenceEvent};
 use gpui::PathPromptOptions;
 use gpui::{
     AnyView, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle, SharedString, Task, TitlebarOptions,
-    Window, WindowBounds, WindowHandle, WindowOptions, actions, div, prelude::*, px, size,
+    KeyBinding, Menu, MenuItem, Pixels, Result, ScrollHandle, SharedString, Size, Task,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, actions, div, point,
+    prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -1726,18 +1727,92 @@ impl Render for MainView {
     }
 }
 
+/// The size of the window's content when none is saved.
+const DEFAULT_WIDTH: Pixels = px(1280.);
+const DEFAULT_HEIGHT: Pixels = px(800.);
+
+/// Opens `options` at the saved size of the content instead, centred; GPUI cuts it to the usable
+/// area of the screen. Nothing changes without a saved size. `launch` makes room for the frame
+/// and then fits the two with [`fit_to_screen`].
+pub(crate) fn restore_window_size(
+    options: &mut WindowOptions,
+    saved: Option<(f32, f32)>,
+    cx: &App,
+) {
+    let Some((width, height)) = saved else {
+        return;
+    };
+    let content = size(px(width), px(height));
+    options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(None, content, cx)));
+}
+
+/// Cuts the window of `options`, whose content is `content`, to the usable area of the primary
+/// display (never below the minimum content), and moves it inside that area where it would reach
+/// out. The bounds may be a frame around the content (see `window_frame::make_room`): what they
+/// have over the content stays. Gives the content's size as it is now.
+pub(crate) fn fit_to_screen(
+    options: &mut WindowOptions,
+    content: Size<Pixels>,
+    cx: &App,
+) -> Size<Pixels> {
+    let (Some(WindowBounds::Windowed(bounds)), Some(display)) =
+        (&mut options.window_bounds, cx.primary_display())
+    else {
+        return content;
+    };
+    let area = display.visible_bounds();
+    let extra_width = bounds.size.width - content.width;
+    let extra_height = bounds.size.height - content.height;
+    let (width, height) = LayoutSettings::fit_window(
+        (f32::from(content.width), f32::from(content.height)),
+        (
+            f32::from(area.size.width - extra_width),
+            f32::from(area.size.height - extra_height),
+        ),
+    );
+    let fitted = size(px(width), px(height));
+    let frame = size(fitted.width + extra_width, fitted.height + extra_height);
+    // The middle stays where it was, unless the window would then leave the usable area.
+    let place = |start: Pixels, length: Pixels, area_start: Pixels, area_length: Pixels| {
+        px(LayoutSettings::place_window(
+            f32::from(start),
+            f32::from(length),
+            f32::from(area_start),
+            f32::from(area_length),
+        ))
+    };
+    *bounds = Bounds::new(
+        point(
+            place(
+                bounds.origin.x + (bounds.size.width - frame.width) * 0.5,
+                frame.width,
+                area.origin.x,
+                area.size.width,
+            ),
+            place(
+                bounds.origin.y + (bounds.size.height - frame.height) * 0.5,
+                frame.height,
+                area.origin.y,
+                area.size.height,
+            ),
+        ),
+        frame,
+    );
+    fitted
+}
+
 /// How the main window is opened: titled with the product name, in the native title bar. The size
 /// is the one of the content; `launch` makes room for the frame.
 pub fn main_window_options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+    let bounds = Bounds::centered(None, size(DEFAULT_WIDTH, DEFAULT_HEIGHT), cx);
+    let (min_width, min_height) = LayoutSettings::MIN_WINDOW;
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
             title: Some(PRODUCT_NAME.into()),
             ..Default::default()
         }),
-        // The default panels and the centre's minimum width (960 px) fit with room to spare.
-        window_min_size: Some(size(px(1000.), px(600.))),
+        window_min_size: Some(size(px(min_width), px(min_height))),
         ..Default::default()
     }
 }

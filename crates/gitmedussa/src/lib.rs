@@ -192,6 +192,11 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
         session
     });
     let is_bench = bench.is_some();
+    // A window opened at a saved size has to fit the screen with its frame too.
+    let sized = matches!(
+        &start,
+        StartState::Restored(restored) if restored.view.layout.window_size().is_some()
+    );
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
     gpui_platform::application()
@@ -218,13 +223,21 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
                     if is_bench {
                         bench::pin_window(options, cx);
                     }
-                    content.set(window_frame::make_room(options));
+                    let mut inside = window_frame::make_room(options);
+                    if sized {
+                        inside = inside.map(|size| main_window::fit_to_screen(options, size, cx));
+                    }
+                    content.set(inside);
                 },
                 move |window, cx| {
-                    if let Some(size) = wanted.get() {
-                        keep_content_size(window, size, cx);
+                    let resized = wanted
+                        .get()
+                        .filter(|&size| keep_content_size(window, size, cx));
+                    wire(window, bench, t0, store, cx);
+                    // That resize is still to come, and it is not one of the user's.
+                    if let Some(size) = resized {
+                        let _ = window.update(cx, |main, _, _| main.expect_window_size(size));
                     }
-                    wire(window, bench, t0, store, cx)
                 },
                 cx,
             );
@@ -241,16 +254,29 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
 /// Windows only, as a safety net: the visible border of a window that does not exist yet is known
 /// by rule and not from the system (see [`window_frame`]). On macOS the size is the system's own
 /// answer, and a window that it made smaller to fit the screen is to stay so. Not covered by a
-/// test (window size): the test platform's windows have no frame.
-fn keep_content_size(window: gpui::WindowHandle<MainView>, content: Size<Pixels>, cx: &mut App) {
+/// test (window size): the test platform's windows have no frame. True when it asked for a
+/// resize, which takes effect later.
+fn keep_content_size(
+    window: gpui::WindowHandle<MainView>,
+    content: Size<Pixels>,
+    cx: &mut App,
+) -> bool {
     if !cfg!(windows) {
-        return;
+        return false;
     }
-    let _ = window.update(cx, |_, window, _| {
-        if window_frame::content_is_off(window.viewport_size(), content, window.scale_factor()) {
-            window.resize(content);
-        }
-    });
+    window
+        .update(cx, |_, window, _| {
+            let off = window_frame::content_is_off(
+                window.viewport_size(),
+                content,
+                window.scale_factor(),
+            );
+            if off {
+                window.resize(content);
+            }
+            off
+        })
+        .unwrap_or(false)
 }
 
 /// The settings store of this run: none in a bench mode (nothing is read and nothing is ever

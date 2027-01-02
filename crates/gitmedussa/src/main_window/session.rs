@@ -17,6 +17,10 @@
 //! with no event (the column widths, the folds) are sampled when a write starts: they are written
 //! with the next of those, or at the quit, not the moment they change.
 //!
+//! The window's size (DES-0146) is read from the window one [`SAVE_PAUSE`] after it stopped
+//! changing, and only while the window is neither maximised nor full screen ([`WindowMemory`]);
+//! a size that is new asks for a save like any other change. Its position is not kept.
+//!
 //! The last state reaches the disk at the quit with one small synchronous write: from the quit
 //! action and from the window being closed, while the view is still alive.
 
@@ -25,8 +29,10 @@ use crate::page::PageId;
 use crate::session::{Folds, Remembered, Saver, Step, TabRow, fill, view};
 use crate::shell::messages::settings_notice_text;
 use gitmedussa_core::panel::FoldState;
-use gitmedussa_core::settings::{PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore};
-use gpui::{App, Context, SharedString, Subscription, Window};
+use gitmedussa_core::settings::{
+    LayoutSettings, PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore,
+};
+use gpui::{App, Context, Pixels, SharedString, Size, Subscription, Task, Window};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,11 +45,69 @@ pub const SAVE_PAUSE: Duration = Duration::from_millis(400);
 /// one that counts.
 pub type SaveWriter = Arc<dyn Fn(PendingSave) -> SaveDone + Send + Sync>;
 
+/// The window's size worth saving: the last one the window had while neither maximised nor full
+/// screen, and that the user or the system changed it to. The size it opened at is not one, so a
+/// saved size that was cut to a smaller screen is kept for the larger one.
+#[derive(Clone, Copy, Debug)]
+struct WindowMemory {
+    /// What goes in the settings.
+    saved: Option<(f32, f32)>,
+    /// The normal size the window was last seen at, in whole points.
+    seen: (f32, f32),
+    /// A size the program asked the window for itself, not arrived yet.
+    ours: Option<(f32, f32)>,
+}
+
+impl WindowMemory {
+    fn new(saved: Option<(f32, f32)>, opened: (f32, f32)) -> Self {
+        WindowMemory {
+            saved,
+            seen: whole(opened),
+            ours: None,
+        }
+    }
+
+    /// Takes in the window's content size. `normal` is false for a maximised or full-screen
+    /// window, whose size is never kept. True when there is a new size to save.
+    fn observe(&mut self, size: (f32, f32), normal: bool) -> bool {
+        let size = whole(size);
+        if !normal || size == self.seen {
+            return false;
+        }
+        if self.ours.take_if(|ours| *ours == size).is_some() {
+            self.seen = size;
+            return false;
+        }
+        // A size the settings would refuse (an empty window's, say) is not taken in.
+        let mut usable = LayoutSettings::default();
+        usable.set_window_size(Some(size));
+        if usable.window_size().is_none() {
+            return false;
+        }
+        self.seen = size;
+        self.saved = Some(size);
+        self.ours = None;
+        true
+    }
+}
+
+fn whole(size: (f32, f32)) -> (f32, f32) {
+    (size.0.round(), size.1.round())
+}
+
+fn content(window: &Window) -> (f32, f32) {
+    let size = window.viewport_size();
+    (f32::from(size.width), f32::from(size.height))
+}
+
 /// The store and what drives its writes.
 pub(super) struct Link {
     store: SettingsStore,
     writer: SaveWriter,
     saver: Saver,
+    window: WindowMemory,
+    /// The pause after the last change of the window's bounds; dropping it starts over.
+    settle: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -88,18 +152,27 @@ impl MainView {
             .find_map(settings_notice_text)
             .map(SharedString::from);
         cx.notify();
+        let handle = window.window_handle();
+        let memory = WindowMemory::new(store.settings().view.layout.window_size(), content(window));
         let subscriptions = vec![
+            cx.observe_window_bounds(window, Self::window_bounds_changed),
             cx.observe_window_activation(window, |this, _, cx| this.request_save(cx)),
             // The quit action: the windows are still there when this runs.
-            cx.on_app_quit(|this, cx| {
+            cx.on_app_quit(move |this, cx| {
+                // A resize that has not settled yet. There is no window left after a close,
+                // which took the size itself.
+                handle
+                    .update(cx, |_, window, _| this.take_window_size(window))
+                    .ok();
                 this.save_settings_now(cx);
                 async {}
             }),
         ];
         // The window being closed: the view may be gone by the time the app quits.
         let view = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
+        window.on_window_should_close(cx, move |window, cx| {
             view.update(cx, |this, cx| {
+                this.take_window_size(window);
                 this.save_settings_now(cx);
             })
             .ok();
@@ -109,8 +182,45 @@ impl MainView {
             store,
             writer,
             saver: Saver::default(),
+            window: memory,
+            settle: None,
             _subscriptions: subscriptions,
         });
+    }
+
+    /// The window was resized or moved: its size is looked at when that has stopped. The pause
+    /// starts over with every change, so a drag or an animated zoom is read once, at its end.
+    fn window_bounds_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(link) = self.link.as_mut() else {
+            return;
+        };
+        link.settle = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SAVE_PAUSE).await;
+            this.update_in(cx, |this, window, cx| {
+                if this.take_window_size(window) {
+                    this.request_save(cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// The program is about to resize the window to `size` itself (the safety net for the
+    /// content's size on Windows, which takes effect after the store is attached). That resize is
+    /// not the user's: its size is not saved. Does nothing without a store.
+    pub fn expect_window_size(&mut self, size: Size<Pixels>) {
+        if let Some(link) = self.link.as_mut() {
+            link.window.ours = Some(whole((f32::from(size.width), f32::from(size.height))));
+        }
+    }
+
+    /// Reads the window's size into what will be saved; true when it is a new one.
+    fn take_window_size(&mut self, window: &Window) -> bool {
+        let Some(link) = self.link.as_mut() else {
+            return false;
+        };
+        let normal = !window.is_maximized() && !window.is_fullscreen();
+        link.window.observe(content(window), normal)
     }
 
     /// Writes the settings now, on this thread, and returns what the store did: `None` without a
@@ -134,11 +244,15 @@ impl MainView {
             .as_ref()
             .map_or_else(Settings::new, |link| link.store.settings().clone());
         let tabs = self.recents.tab_set(&self.tab_rows());
+        let mut layout = self.sizes.read(cx).to_settings();
+        if let Some(link) = &self.link {
+            layout.set_window_size(link.window.saved);
+        }
         let live = view::Live {
             diff: self.diff_choices.get(),
             panels: self.panel_choices(cx),
             columns: self.columns.get(),
-            layout: self.sizes.read(cx).to_settings(),
+            layout,
         };
         fill(
             &mut settings,
@@ -302,5 +416,75 @@ impl MainView {
         if link.saver.write_done() == Step::Wait {
             self.wait_to_write(cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::main_window::fit_to_screen;
+    use gpui::{Bounds, TestAppContext, WindowBounds, WindowOptions, point, px, size};
+
+    /// The options a launch has after it made room for the system's frame: a frame larger than
+    /// the content, here by a title bar and thin borders. The test screen is 1920 by 1080.
+    #[gpui::test]
+    fn a_frame_and_its_content_are_cut_to_the_screen_together(cx: &mut TestAppContext) {
+        let content = size(px(3000.), px(2000.));
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(-540.), px(-488.)),
+                size(px(3002.), px(2031.)),
+            ))),
+            ..Default::default()
+        };
+        let fitted = cx.update(|cx| fit_to_screen(&mut options, content, cx));
+        assert_eq!(fitted, size(px(1918.), px(1049.)));
+        assert_eq!(
+            options.window_bounds,
+            Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(1920.), px(1080.)),
+            )))
+        );
+    }
+
+    /// A frame so much larger than its content that the screen has less than the smallest
+    /// window's room inside it.
+    #[gpui::test]
+    fn the_content_is_not_cut_below_the_smallest_window(cx: &mut TestAppContext) {
+        let content = size(px(1200.), px(700.));
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(2200.), px(1300.)),
+            ))),
+            ..Default::default()
+        };
+        let fitted = cx.update(|cx| fit_to_screen(&mut options, content, cx));
+        assert_eq!(fitted, size(px(1000.), px(600.)));
+        assert_eq!(
+            options.window_bounds,
+            Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(2000.), px(1200.)),
+            )))
+        );
+    }
+
+    #[gpui::test]
+    fn a_window_that_fits_stays_where_it_is(cx: &mut TestAppContext) {
+        let content = size(px(1200.), px(700.));
+        let bounds = WindowBounds::Windowed(Bounds::new(
+            point(px(360.), px(175.)),
+            size(px(1200.), px(730.)),
+        ));
+        let mut options = WindowOptions {
+            window_bounds: Some(bounds),
+            ..Default::default()
+        };
+        assert_eq!(
+            cx.update(|cx| fit_to_screen(&mut options, content, cx)),
+            content
+        );
+        assert_eq!(options.window_bounds, Some(bounds));
     }
 }
