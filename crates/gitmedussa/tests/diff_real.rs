@@ -135,7 +135,7 @@ fn wait_for_cat_files(count: usize, what: &str) {
     let start = Instant::now();
     while cat_files() != count {
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < Duration::from_secs(120),
             "{what}: {:?}",
             git_children()
         );
@@ -262,7 +262,7 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
                 break;
             }
             assert!(
-                start.elapsed() < Duration::from_secs(10),
+                start.elapsed() < Duration::from_secs(120),
                 "git processes left after closing: {left:?}"
             );
             std::thread::sleep(Duration::from_millis(20));

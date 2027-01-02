@@ -202,7 +202,10 @@ fn the_uncommitted_list_scrolls_the_open_diff_with_the_page_keys(cx: &mut TestAp
     cx.simulate_keystrokes("j j j enter");
     assert_eq!(shown_path(&rig, cx), "edit.txt");
     let view = rig.diff(cx).unwrap();
-    for _ in 0..500 {
+    // The rows come from a real `git`: the limit is a safety net only (500 looks of 10 ms,
+    // once, were about 5 s, which a busy machine can take).
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while std::time::Instant::now() < end {
         cx.run_until_parked();
         if view.read_with(cx, |v, _| v.row_count()) > 100 {
             break;

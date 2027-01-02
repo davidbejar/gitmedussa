@@ -100,7 +100,7 @@ fn retry(
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(
-            start.elapsed() < Duration::from_secs(20),
+            start.elapsed() < Duration::from_secs(120),
             "timed out waiting for {what}"
         );
     }

@@ -241,13 +241,15 @@ pub fn write(folder: &Path, name: &str, text: &str) {
     std::fs::write(folder.join(name), text).unwrap();
 }
 
-/// Like [`poll`], with a shorter limit: these tests wait for things that take milliseconds.
+/// Waits for `done`, letting the window's foreground tasks run while it waits. The limit is a
+/// safety net only: these events take milliseconds on an idle machine, and many seconds of a
+/// busy one must not fail a test.
 pub fn until(
     cx: &mut VisualTestContext,
     what: &str,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
 ) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         cx.run_until_parked();
         if done(cx) {

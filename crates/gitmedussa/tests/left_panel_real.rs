@@ -99,7 +99,7 @@ fn poll(
             return;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(20),
+            start.elapsed() < Duration::from_secs(120),
             "timed out waiting for {what}"
         );
         std::thread::sleep(Duration::from_millis(5));
@@ -208,7 +208,7 @@ fn the_real_backend_keeps_the_counts_of_an_open_repository_and_forgets_them_when
     );
     assert!(guard.is_some());
     let t = rx
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(Duration::from_secs(120))
         .expect("the counts");
     assert!(matches!(
         t.state("main"),
