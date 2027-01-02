@@ -71,7 +71,7 @@ pub enum TreeEntryKind {
 pub enum TreeListingError {
     /// The request to `git` failed or was cancelled.
     Git(Error),
-    /// The repository does not have this object (a shallow or partial clone, or a wrong id).
+    /// The repository does not have this object (a partial or damaged clone, or a wrong id).
     Missing(ObjectId),
     /// The object is neither a commit nor a folder ([`list_folder`] takes folders only).
     WrongKind {
