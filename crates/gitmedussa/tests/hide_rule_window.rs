@@ -164,3 +164,87 @@ fn a_jump_to_a_tag_that_a_solo_turned_off_asks_and_show_all_goes_to_it(cx: &mut 
         Some(oid(2))
     );
 }
+
+/// Reads the graph again with the feature soloed and a stash selected, one event at a time, with
+/// `above` commits of main over the stash. While a load runs, the row of a stash comes only when
+/// the loader says it is a stash: the selection waits for it and takes it at once.
+fn read_again_with_a_stash_selected(cx: &mut TestAppContext, above: u32) {
+    // Main's commits, the feature, the stash, the commit it was made on (no ref) and 100 older
+    // commits they all start from: a graph read again waits for a screenful under its place.
+    let (feature_at, stash_at, lost, base) = (above, above + 1, above + 2, above + 3);
+    let mut lines: Vec<Vec<u32>> = (1..above).map(|k| vec![k]).collect();
+    lines.extend([vec![base], vec![base], vec![lost], vec![base]]);
+    lines.extend((1..100).map(|k| vec![base + k]));
+    lines.push(vec![]);
+    let lines: Vec<&[u32]> = lines.iter().map(Vec::as_slice).collect();
+    let feature = branch("feature", feature_at, false);
+    let refs = vec![branch("main", 0, true), feature.clone()];
+    let events = || {
+        let mut events = vec![LoadEvent::RefsKnown(refs.clone())];
+        events.extend(history_from(&lines, true));
+        events.push(LoadEvent::StashesKnown(vec![stash(
+            stash_at,
+            lost,
+            0,
+            "WIP on main",
+        )]));
+        events.push(LoadEvent::Finished {
+            total: lines.len() as u32,
+            stashes_unresolved: false,
+        });
+        events
+    };
+    let (_, graph, cx) = open_main(cx);
+    let (tx, first) = Session::injected();
+    for event in events() {
+        tx.unbounded_send(event).unwrap();
+    }
+    graph.update(cx, |g, cx| g.rebuild(first, cx));
+    cx.run_until_parked();
+    graph.update(cx, |g, cx| g.solo(&feature, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        graph.update(cx, |g, cx| {
+            assert!(g.select_commit_id(&oid(stash_at), window, cx));
+        })
+    });
+    cx.run_until_parked();
+    graph.update(cx, |g, cx| g.scroll_to_row(0, cx));
+    cx.run_until_parked();
+
+    let (tx, again) = Session::injected();
+    graph.update(cx, |g, cx| g.rebuild(again, cx));
+    for event in events() {
+        let announced = matches!(event, LoadEvent::StashesKnown(_));
+        if announced {
+            assert!(
+                !graph.read_with(cx, |g, _| g.is_commit_visible(&oid(stash_at))),
+                "not known as a stash yet"
+            );
+        }
+        tx.unbounded_send(event).unwrap();
+        cx.run_until_parked();
+        if announced {
+            graph.read_with(cx, |g, _| {
+                assert!(g.is_loading() && !g.is_frozen());
+                assert_eq!(g.selected_commit_id(), Some(oid(stash_at)));
+            });
+        }
+    }
+    graph.read_with(cx, |g, _| {
+        assert_eq!(g.row_count(), lines.len() as u32);
+        assert_eq!(g.selected_commit_id(), Some(oid(stash_at)));
+    });
+}
+
+#[gpui::test]
+fn a_selected_stash_on_screen_is_found_when_it_is_announced_during_a_solo(cx: &mut TestAppContext) {
+    read_again_with_a_stash_selected(cx, 1);
+}
+
+#[gpui::test]
+fn a_selected_stash_off_screen_is_found_when_it_is_announced_during_a_solo(
+    cx: &mut TestAppContext,
+) {
+    read_again_with_a_stash_selected(cx, 200);
+}
