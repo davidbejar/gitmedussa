@@ -531,14 +531,16 @@ fn stashes_renumbered_or_renamed_with_the_same_rows_are_refreshed_exactly() {
 fn a_change_made_while_the_first_load_runs_is_caught_by_the_next_refresh() {
     let dir = TempDir::new("during-load");
     let repo = fixture(&dir);
-    // The fake git holds the ref listing back, so the change surely lands after the log has
-    // walked the old tips and before the refs are listed: the graph's refs are newer than its
-    // rows.
+    // The fake git holds the ref listing back until the test releases it, which it does once
+    // the change is made: the change lands after the log has walked the old tips and before the
+    // refs are listed, so the graph's refs are newer than its rows. (The listing once waited
+    // 1.5 s, which a busy machine's commit could take longer than.)
     let program = install_fake_git(
         &dir.path().join("proxy"),
-        &format!("proxy\n{}\ndelay-refs 1500\n", system_git().display()),
+        &format!("proxy\n{}\nrefs-until-released\n", system_git().display()),
     );
     warm_up(&program);
+    let release = program.with_file_name("release-refs");
     let options = LoadOptions {
         git: Some(program),
         ..options()
@@ -552,6 +554,7 @@ fn a_change_made_while_the_first_load_runs_is_caught_by_the_next_refresh() {
             commit(&repo, "made during the load");
             git(&repo, ["branch", "-f", "topic", "HEAD"]);
             new_tip = Some(git(&repo, ["rev-parse", "HEAD"]));
+            std::fs::write(&release, b"x").unwrap();
         }
         if let LoadEvent::RefsKnown(refs) = &event {
             let tip = new_tip.as_deref().expect("the change came before the refs");
