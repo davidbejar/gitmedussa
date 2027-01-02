@@ -190,6 +190,9 @@ pub fn install_fake(dir: &Path, mode: &str, log: &[u8]) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     let name = if cfg!(windows) { "git.exe" } else { "git" };
     let target = dir.join(name);
+    // A new file every time: see `install_fake_git` in `tests/support/mod.rs`.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&target);
     std::fs::copy(fake_log_git_build(), &target).expect("copy the fake git");
     std::fs::write(dir.join("mode.txt"), mode).unwrap();
     std::fs::write(dir.join("log.bin"), log).unwrap();

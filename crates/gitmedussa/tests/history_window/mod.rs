@@ -132,6 +132,9 @@ pub fn install_stand_in(dir: &Dir, mode: &str) -> PathBuf {
     let tools = dir.tools();
     std::fs::create_dir_all(&tools).unwrap();
     let target = tools.join(if cfg!(windows) { "git.exe" } else { "git" });
+    // A new file every time: macOS kills some starts of a program copied over one that has run.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&target);
     std::fs::copy(stand_in_build(), &target).expect("copy the stand-in");
     std::fs::write(tools.join("mode.txt"), mode).unwrap();
     std::fs::write(tools.join("real-git.txt"), real_git().display().to_string()).unwrap();

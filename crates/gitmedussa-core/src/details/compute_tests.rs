@@ -193,6 +193,9 @@ fn install_fake(dir: &std::path::Path, mode: &str) -> PathBuf {
         .expect("run `cargo test -p gitmedussa-core`, which builds the examples");
     std::fs::create_dir_all(dir).unwrap();
     let target = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
+    // A new file every time: macOS kills some starts of a program copied over one that has run.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&target);
     std::fs::copy(built, &target).unwrap();
     std::fs::write(dir.join("mode.txt"), mode).unwrap();
     let real = crate::find_git(None).unwrap();
