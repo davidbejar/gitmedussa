@@ -42,7 +42,10 @@ Only the rule is built so far, in iteration 7, in `crates/gitmedussa-core/src/st
 - **"Show all"** brings the tags back.
 - A tag is known by its name: one that moves stays hidden, and one that is deleted is forgotten.
 
-One choice made while building, which the maintainer has not answered: the label of a tag hidden by itself is not drawn, by "same rule as branches", while the label of a tag that a Solo turned off is.
+Two readings are the writer's. The maintainer has not answered them:
+
+- **The label of a tag hidden by itself is not drawn**, by "same rule as branches", while the label of a tag that a Solo turned off is.
+- **Solo of a tag in a repository with no branch hides nothing**, as a Solo of the only branch does: with no branch to hide, the other tags stay on.
 
 ## Related
 

@@ -10,7 +10,7 @@ use crate::visual::VisualTestContext;
 use common::*;
 use gitmedussa::{GraphView, MainView, Session, StartState, open_main_window_with_loader};
 use gitmedussa_core::{GitRef, LoadEvent, RefKind};
-use gpui::{Entity, TestAppContext};
+use gpui::{Entity, Modifiers, TestAppContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -41,7 +41,17 @@ fn main_branch() -> GitRef {
 }
 
 fn open(cx: &mut TestAppContext) -> (Entity<GraphView>, &mut VisualTestContext) {
+    let (_, graph, cx) = open_main(cx);
+    (graph, cx)
+}
+
+fn open_main(
+    cx: &mut TestAppContext,
+) -> (Entity<MainView>, Entity<GraphView>, &mut VisualTestContext) {
     cx.update(gitmedussa::bind_graph_keys);
+    cx.update(gitmedussa::bind_text_input_keys);
+    cx.update(gitmedussa::bind_main_keys);
+    cx.update(gitmedussa::bind_overlay_keys);
     let (tx, session) = Session::injected();
     let mut events = history_from(LINES, true);
     events.push(LoadEvent::RefsKnown(vec![
@@ -69,7 +79,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<GraphView>, &mut VisualTestContext) 
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
-    (graph, cx)
+    (main, graph, cx)
 }
 
 fn shown(graph: &Entity<GraphView>, cx: &mut VisualTestContext) -> Vec<u32> {
@@ -126,4 +136,31 @@ fn the_uncommitted_changes_row_stays_whatever_is_hidden(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(graph.read_with(cx, |g, _| g.has_wip_row()));
     assert_eq!(shown(&graph, cx), [1, 4], "HEAD and its history");
+}
+
+/// A Solo can hide a tag's commit, which nothing could before: a jump to it asks as a jump to a
+/// hidden branch's commit does, and "Show all" brings the tags back and goes there.
+#[gpui::test]
+fn a_jump_to_a_tag_that_a_solo_turned_off_asks_and_show_all_goes_to_it(cx: &mut TestAppContext) {
+    let (main, graph, cx) = open_main(cx);
+    graph.update(cx, |g, cx| g.solo(&feature(), cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_input("v1");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(main.read_with(cx, |m, _| m.hidden_dialog()), Some(oid(2)));
+    let show_all = cx
+        .debug_bounds("hidden-dialog-show-all")
+        .expect("the button is drawn")
+        .center();
+    cx.simulate_click(show_all, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(main.read_with(cx, |m, _| m.hidden_dialog()), None);
+    assert_eq!(shown(&graph, cx), [0, 1, 2, 3, 4]);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.selected_commit_id()),
+        Some(oid(2))
+    );
 }

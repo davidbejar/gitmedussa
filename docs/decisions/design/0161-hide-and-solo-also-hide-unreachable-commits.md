@@ -37,20 +37,29 @@ The graph can show fewer commits than 0.6.2 does with the same branches hidden. 
 
 The rule is built in iteration 7, in `crates/gitmedussa-core/src/store/visible.rs`.
 
-- **While something is hidden**, a commit is shown when a ref that is not hidden, a stash or `HEAD` reaches it, and hidden otherwise. The checked-out branch counts as `HEAD` also when it is hidden: only its label goes. The history of `HEAD` and of each stash stays with them, so no line of the graph leads nowhere.
+- **While something is hidden**, a commit is shown when a ref that is not hidden, a stash or `HEAD` reaches it, and hidden otherwise. The checked-out branch counts as `HEAD` also when it is hidden: only its label goes.
 - **The "Uncommitted changes" row** is not part of the rule: the view draws it from the state of the work tree, whatever is hidden.
-- **Solo of a branch** hides the other branches and turns the tags *off*: a tag that is off keeps no commits shown, and its label is still drawn where its commit stays. This is one flag, so a tag that a fetch brings later is off too, while a branch made later is shown, as before.
+- **Solo of a branch** hides the other branches and turns the tags *off*: a tag that is off keeps no commits shown, and its label is still drawn where its commit stays.
 
-Choices made while building, which the maintainer has not answered:
+One choice is the main agent's, made for the work package as the conservative one. The maintainer has not answered it:
 
 - **With nothing hidden, every commit is shown**, as in 0.6.2, those that no ref reaches included.
-- **The tags come back with the last hidden ref.** When the branches a Solo hid are shown again one by one, or deleted, the tags are on again with the last of them. Solo of the only branch of a repository therefore hides nothing. Otherwise commits would be missing while the count says that nothing is hidden and "Show all" is greyed out.
 
-Three limits follow from what the load knows:
+These are the writer's readings of the decision. The maintainer has not answered them either:
 
-- A tag of a tag has no label in the graph and is not among its refs, so commits that only such a tag reaches are hidden while anything is.
-- A stash that the load could not confirm as one is an ordinary commit that no ref reaches, and is hidden like one.
-- While a load runs with something hidden, the row of a stash comes a moment after the commits around it: the loader says which rows are stashes right after the batch that holds them.
+- **The history of `HEAD` and of each stash stays with them.** The maintainer's words name the checked-out commit and the stash rows only. Without their history their lines in the graph would lead nowhere.
+- **A tag that comes after the Solo is off too**, as after a fetch. A branch that comes after it is shown, as before.
+- **The tags stay off while any branch or tag is hidden.** Showing some of the branches that the Solo hid does not bring the tags back.
+- **The tags come back with the last hidden ref.** When the branches a Solo hid are shown again one by one, or deleted, the tags are on again with the last of them. Otherwise commits would be missing while the count says that nothing is hidden and "Show all" is greyed out.
+- **Solo of the only branch of a repository hides nothing**, for the same reason: the commits that only tags or nothing reach stay.
+
+Limits that follow from what the load knows, all of them only while something is hidden:
+
+- A tag of a tag that Git does not resolve to a commit has no label in the graph and is not among its refs, so commits that only such a tag reaches are hidden. The same holds for a remote's own `HEAD` (`refs/remotes/<remote>/HEAD`) when it points at a commit that no branch of the graph reaches.
+- A stash that the load could not confirm as one is an ordinary commit in the graph. It is hidden when nothing shown reaches it, although the decision says that stash rows are never hidden.
+- While a load runs, the row of a stash comes a moment after the commits around it: the loader says which rows are stashes right after the batch that holds them. Each time it does, the rows shown and their lanes are worked out again.
+
+One text of the application is no longer always true: the dialog on a jump to a hidden commit ([DES-0154](0154-hidden-commit-dialog.md)) says "Only branches you have hidden lead to it", also for a commit that only a tag or nothing leads to. Its "Show all" does bring the commit back. The text is not changed here.
 
 ## Related
 

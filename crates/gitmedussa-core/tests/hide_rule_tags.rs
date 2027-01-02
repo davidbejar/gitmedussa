@@ -1,11 +1,16 @@
 //! Hiding and soloing with tags (DES-0161, DES-0162): which refs keep their commits in the graph,
 //! which labels are drawn, and when what a Solo did to the tags ends. The rule on generated
-//! histories is in `visible_rows.rs`.
+//! histories is in `visible_rows.rs`; its oracle asks [`HiddenRefs::is_off`] which refs count, and
+//! the model at the end of this file checks that answer.
 
+mod common;
+
+use common::Rng;
 use gitmedussa_core::{
     CommitBatchBuilder, CommitStore, CommitTable, CommitView, GitRef, HiddenRefs, ObjectId,
     RefKind, VisibleRows,
 };
+use std::collections::BTreeSet;
 
 fn oid(n: u8) -> ObjectId {
     let mut bytes = [0; 20];
@@ -354,4 +359,152 @@ fn deleted_tags_are_forgotten_and_listed_ones_kept() {
     refs.pop();
     assert!(hidden.retain_listed(&refs));
     assert!(hidden.is_off(&v2));
+}
+
+/// What the rule says of each ref of a fixed list, written out ref by ref: nothing is worked out
+/// from a flag when it is asked, as [`HiddenRefs`] does.
+#[derive(Clone, Default, PartialEq)]
+struct Model {
+    /// The refs hidden themselves, by their place in the list.
+    hidden: BTreeSet<usize>,
+    /// The tags a Solo turned off, those not in the repository now included.
+    off: BTreeSet<usize>,
+    /// A Solo is in force: a tag that is made, or made again, is off.
+    solo: bool,
+}
+
+impl Model {
+    fn settle(&mut self) {
+        if self.hidden.is_empty() {
+            self.off.clear();
+            self.solo = false;
+        }
+    }
+
+    fn hide(&mut self, k: usize, is_tag: bool) -> bool {
+        if self.solo && is_tag {
+            self.off.insert(k);
+        }
+        self.hidden.insert(k)
+    }
+
+    fn show(&mut self, k: usize) -> bool {
+        let (hidden, off) = (self.hidden.remove(&k), self.off.remove(&k));
+        self.settle();
+        hidden || off
+    }
+
+    fn solo(&mut self, all: &[GitRef], listed: &BTreeSet<usize>, keep: usize) -> bool {
+        let before = self.clone();
+        let is_tag = |k: usize| all[k].kind == RefKind::Tag;
+        let is_branch =
+            |k: usize| matches!(all[k].kind, RefKind::LocalBranch | RefKind::RemoteBranch);
+        self.hidden = listed
+            .iter()
+            .copied()
+            .filter(|&k| is_branch(k) && k != keep)
+            .collect();
+        self.off = (0..all.len()).filter(|&k| is_tag(k) && k != keep).collect();
+        self.solo = true;
+        self.settle();
+        *self != before
+    }
+
+    fn forget_unlisted(&mut self, all: &[GitRef], listed: &BTreeSet<usize>) -> bool {
+        let mut forgot = false;
+        for k in (0..all.len()).filter(|k| !listed.contains(k)) {
+            forgot |= self.hidden.remove(&k);
+            if self.solo && all[k].kind == RefKind::Tag {
+                forgot |= self.off.insert(k);
+            }
+        }
+        self.settle();
+        forgot
+    }
+}
+
+#[test]
+fn any_order_of_hide_show_solo_and_deletion_agrees_with_a_model_of_each_ref() {
+    // One name as a local branch, a remote branch and a tag, and refs that cannot be hidden.
+    let all = vec![
+        checked_out("main", 1),
+        local("v1", 0),
+        local("z", 2),
+        remote("v1", 0),
+        remote("origin/main", 1),
+        tag("v1", 2),
+        tag("v2", 3),
+        tag("a", 4),
+        tag("main", 1),
+        git_ref(RefKind::Head, "HEAD", 1),
+        git_ref(RefKind::Stash, "stash@{0}", 3),
+    ];
+    let can_hide = |k: usize| k < 9;
+    for seed in 0..300u64 {
+        let mut rng = Rng::new(9_000 + seed);
+        let mut hidden = HiddenRefs::new();
+        let mut model = Model::default();
+        let mut listed: BTreeSet<usize> = (0..all.len()).collect();
+        for step in 0..40 {
+            let at = format!("seed {seed}, step {step}");
+            let k = rng.below(all.len());
+            let r = &all[k];
+            let (got, want) = match rng.below(20) {
+                0..8 => (
+                    hidden.hide(r),
+                    can_hide(k) && model.hide(k, r.kind == RefKind::Tag),
+                ),
+                8..14 => (hidden.show(r), model.show(k)),
+                14..17 if listed.contains(&k) => {
+                    let refs: Vec<GitRef> = listed.iter().map(|&k| all[k].clone()).collect();
+                    (
+                        hidden.solo_ref(&refs, r),
+                        can_hide(k) && model.solo(&all, &listed, k),
+                    )
+                }
+                17 => {
+                    let want = !model.hidden.is_empty();
+                    model.hidden.clear();
+                    model.settle();
+                    (hidden.clear(), want)
+                }
+                _ => {
+                    listed = (0..all.len()).filter(|_| rng.chance(800)).collect();
+                    let refs: Vec<GitRef> = listed.iter().map(|&k| all[k].clone()).collect();
+                    (
+                        hidden.retain_listed(&refs),
+                        model.forget_unlisted(&all, &listed),
+                    )
+                }
+            };
+            assert_eq!(got, want, "{at}: what the call said");
+            for (k, r) in all.iter().enumerate() {
+                let is_hidden = model.hidden.contains(&k);
+                assert_eq!(
+                    hidden.contains(r),
+                    is_hidden,
+                    "{at}: {:?} {}",
+                    r.kind,
+                    r.name
+                );
+                let is_off = is_hidden || model.off.contains(&k);
+                assert_eq!(hidden.is_off(r), is_off, "{at}: {:?} {}", r.kind, r.name);
+            }
+            let names = |tags: bool| -> BTreeSet<(RefKind, &str)> {
+                model
+                    .hidden
+                    .iter()
+                    .map(|&k| (all[k].kind, all[k].name.as_str()))
+                    .filter(|(kind, _)| (*kind == RefKind::Tag) == tags)
+                    .collect()
+            };
+            assert_eq!(hidden.is_empty(), model.hidden.is_empty(), "{at}");
+            assert_eq!(hidden.len(), names(false).len(), "{at}");
+            assert!(hidden.iter().eq(names(false)), "{at}");
+            assert!(
+                hidden.hidden_tags().eq(names(true).iter().map(|(_, n)| *n)),
+                "{at}"
+            );
+        }
+    }
 }

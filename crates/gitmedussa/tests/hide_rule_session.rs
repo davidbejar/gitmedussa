@@ -8,7 +8,8 @@ mod visual;
 use common::*;
 use gitmedussa::Session;
 use gitmedussa_core::{
-    CommitBatch, CommitRows, GitRef, HiddenRefs, LoadEvent, ObjectId, RefKind, check_layout,
+    CommitBatch, CommitBatchBuilder, CommitRows, CommitView, GitRef, HiddenRefs, LoadEvent,
+    ObjectId, RefKind, check_layout,
 };
 
 /// Lines that meet at the root:
@@ -160,4 +161,67 @@ fn a_stash_row_is_shown_once_the_stash_is_announced() {
     assert_eq!(shown_ids(&session), ids(&[0, 1, 2, 3, 4]));
     assert_eq!(session.rows().labels(2).last().unwrap().name, "stash@{0}");
     check_layout(session.layout()).expect("the layout joins up");
+}
+
+/// As a rebuild does: the new load is given the hidden set before it knows anything, and its refs
+/// come after its commits.
+#[test]
+fn a_solo_given_to_a_new_load_holds_when_its_refs_come_after_its_commits() {
+    let before = {
+        let mut session = session_with(refs());
+        session.set_hidden(soloing(&session, &feature()));
+        session.hidden().clone()
+    };
+    let (tx, mut session) = Session::injected();
+    assert!(session.set_hidden(before.clone()));
+    for event in history_from(LINES, false) {
+        tx.unbounded_send(event).unwrap();
+    }
+    session.drain_now();
+    assert_eq!(shown_ids(&session), ids(&[0, 1, 2, 3, 4]), "no refs yet");
+    // The tag moved meanwhile and another was made: both are off.
+    let mut later = vec![feature(), branch("main", 1, true)];
+    later.extend([tag("v1", 3), tag("v2", 2)]);
+    tx.unbounded_send(LoadEvent::RefsKnown(later)).unwrap();
+    session.drain_now();
+    assert_eq!(session.hidden(), &before);
+    assert_eq!(shown_ids(&session), ids(&[0, 1, 4]));
+    check_layout(session.layout()).expect("the layout joins up");
+}
+
+/// A change of the hidden set while the load runs that leaves the rows so far as they are still
+/// decides the rows to come.
+#[test]
+fn a_change_that_moves_no_row_yet_decides_the_rows_that_come() {
+    let mut builder = CommitBatchBuilder::new();
+    let mut batch = |numbers: std::ops::Range<u32>| {
+        for k in numbers {
+            let parents: Vec<ObjectId> = ids(LINES[k as usize]);
+            builder.push(CommitView {
+                id: oid(k),
+                parents: &parents,
+                author_name: "Ada",
+                author_email: "ada@example.org",
+                author_time: 0,
+                author_utc_offset_minutes: 0,
+                subject: "A commit",
+            });
+        }
+        LoadEvent::Commits(builder.take_batch())
+    };
+    let (tx, mut session) = Session::injected();
+    tx.unbounded_send(LoadEvent::RefsKnown(refs())).unwrap();
+    tx.unbounded_send(batch(0..2)).unwrap();
+    session.drain_now();
+    // Main is hidden by hand, but it is HEAD: both rows stay. Then the feature is soloed: both
+    // rows stay again, and the tag further down is off.
+    let mut hidden = HiddenRefs::new();
+    hidden.insert(&branch("main", 1, true));
+    assert!(session.set_hidden(hidden));
+    let epoch = session.shown_epoch();
+    assert!(session.set_hidden(soloing(&session, &feature())));
+    assert_eq!(session.shown_epoch(), epoch, "the same rows so far");
+    tx.unbounded_send(batch(2..5)).unwrap();
+    session.drain_now();
+    assert_eq!(shown_ids(&session), ids(&[0, 1, 4]));
 }
