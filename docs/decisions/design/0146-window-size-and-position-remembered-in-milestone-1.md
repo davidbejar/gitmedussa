@@ -22,7 +22,7 @@ Milestone 1 remembers the window's size and position between launches.
 
 ## Later decision (2027-01-01)
 
-The maintainer chose "Size only, always centred", which was not the recommended option. The window's **size** is remembered between launches, and the window always opens centred. Its **position is not remembered**. This narrows the "size and position" decided above; the title and the file name keep the old words, because they are permanent. It is planned for [iteration 7](../../project/iterations/iteration-7.md) and is not built.
+The maintainer chose "Size only, always centred", which was not the recommended option. The window's **size** is remembered between launches, and the window always opens centred. Its **position is not remembered**. This narrows the "size and position" decided above; the title and the file name keep the old words, because they are permanent. How it was built is under [As built](#as-built).
 
 ## Consequences
 
@@ -37,11 +37,19 @@ Built in package P7 of [iteration 7](../../project/iterations/iteration-7.md), a
 - A missing value, or one that is not two numbers, or is below the smallest window (1,000 by 600 points) or over 16,384 points, opens the window at 1,280 by 800.
 - A saved size larger than the screen's usable area is cut to it, never below the smallest window. The saved value stays as it was until the window is resized.
 - A maximised or full-screen window is not saved; the last size from before it stays.
+- On Windows, a resize the program itself makes right after the open, to get the content size it asked for, is not saved.
+
+The choices about a saved size larger than the screen and about a maximised or full-screen window are the orchestrator's conservative ones; the maintainer has not answered them, and they are open.
+
+Limits:
+
 - A window tiled by macOS or snapped by Windows is not reported as maximised by GPUI, and is saved as an ordinary size.
+- On macOS a window that fills the usable area may be reported as zoomed, and its size is then not saved.
+- The default of 1,280 by 800 is not fitted to a screen smaller than it; only a saved size is.
+- An earlier version skips the key, and drops it the next time it writes the settings file.
+- Nothing has been tried on a real window of macOS or Windows.
 
-The first two choices about a large saved size and a maximised window are the orchestrator's conservative ones; the maintainer has not answered them.
-
-The call that fits the window and its frame to the screen at launch (`launch` in `lib.rs`) is untested, as code the test platform cannot observe ([ADR-0043](../adr/0043-allow-untested-code-the-test-platform-cannot-observe.md)). The real screen and window states of macOS and Windows have not been tried by hand.
+Two pieces are untested, as code the test platform cannot observe ([ADR-0043](../adr/0043-allow-untested-code-the-test-platform-cannot-observe.md)), both in `launch` in `lib.rs`: the call that fits the window and its frame to the screen, and on Windows the correction of the content's size, with the call that says the correction is not the user's.
 
 ## Related
 

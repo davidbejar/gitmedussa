@@ -32,7 +32,7 @@ use gitmedussa_core::panel::FoldState;
 use gitmedussa_core::settings::{
     LayoutSettings, PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore,
 };
-use gpui::{App, Context, SharedString, Subscription, Task, Window};
+use gpui::{App, Context, Pixels, SharedString, Size, Subscription, Task, Window};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,6 +54,8 @@ struct WindowMemory {
     saved: Option<(f32, f32)>,
     /// The normal size the window was last seen at, in whole points.
     seen: (f32, f32),
+    /// A size the program asked the window for itself, not arrived yet.
+    ours: Option<(f32, f32)>,
 }
 
 impl WindowMemory {
@@ -61,6 +63,7 @@ impl WindowMemory {
         WindowMemory {
             saved,
             seen: whole(opened),
+            ours: None,
         }
     }
 
@@ -71,7 +74,11 @@ impl WindowMemory {
         if !normal || size == self.seen {
             return false;
         }
-        // A size the settings would refuse (a minimised window's) is not taken in.
+        if self.ours.take_if(|ours| *ours == size).is_some() {
+            self.seen = size;
+            return false;
+        }
+        // A size the settings would refuse (an empty window's, say) is not taken in.
         let mut usable = LayoutSettings::default();
         usable.set_window_size(Some(size));
         if usable.window_size().is_none() {
@@ -79,6 +86,7 @@ impl WindowMemory {
         }
         self.seen = size;
         self.saved = Some(size);
+        self.ours = None;
         true
     }
 }
@@ -195,6 +203,15 @@ impl MainView {
             })
             .ok();
         }));
+    }
+
+    /// The program is about to resize the window to `size` itself (the safety net for the
+    /// content's size on Windows, which takes effect after the store is attached). That resize is
+    /// not the user's: its size is not saved. Does nothing without a store.
+    pub fn expect_window_size(&mut self, size: Size<Pixels>) {
+        if let Some(link) = self.link.as_mut() {
+            link.window.ours = Some(whole((f32::from(size.width), f32::from(size.height))));
+        }
     }
 
     /// Reads the window's size into what will be saved; true when it is a new one.
@@ -426,6 +443,29 @@ mod tests {
             Some(WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)),
                 size(px(1920.), px(1080.)),
+            )))
+        );
+    }
+
+    /// A frame so much larger than its content that the screen has less than the smallest
+    /// window's room inside it.
+    #[gpui::test]
+    fn the_content_is_not_cut_below_the_smallest_window(cx: &mut TestAppContext) {
+        let content = size(px(1200.), px(700.));
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(2200.), px(1300.)),
+            ))),
+            ..Default::default()
+        };
+        let fitted = cx.update(|cx| fit_to_screen(&mut options, content, cx));
+        assert_eq!(fitted, size(px(1000.), px(600.)));
+        assert_eq!(
+            options.window_bounds,
+            Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(2000.), px(1200.)),
             )))
         );
     }

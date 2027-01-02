@@ -188,7 +188,7 @@ fn the_quit_saves_a_size_that_has_not_settled_yet(cx: &mut TestAppContext) {
 fn a_size_no_window_is_used_at_is_not_taken_in(cx: &mut TestAppContext) {
     let dir = folder_with("size-minimised", Some((1400., 850.)));
     let (mut rig, writes_made) = open(cx, &dir);
-    // What a minimised window reports on Windows.
+    // An empty window, as a hidden one may report.
     resize(&mut rig, 0., 0.);
     settle(&mut rig);
     // And back: nothing changed.
@@ -208,4 +208,40 @@ fn a_resize_back_to_the_first_size_is_saved_too(cx: &mut TestAppContext) {
     settle(&mut rig);
     assert_eq!(writes(&writes_made), 2);
     assert_eq!(saved(&dir), Some((1280., 800.)));
+}
+
+/// On Windows the program may resize the window right after the open, to get the content it asked
+/// for. That resize arrives after the store is attached, and it is not one of the user's: a saved
+/// size that was cut to the screen stays.
+#[gpui::test]
+fn the_programs_own_correction_of_the_size_is_not_saved(cx: &mut TestAppContext) {
+    let dir = folder_with("size-corrected", Some((3000., 2000.)));
+    let (mut rig, writes_made) = open(cx, &dir);
+    rig.main.update(rig.cx, |m, _| {
+        m.expect_window_size(size(px(1919.), px(1079.)))
+    });
+    resize(&mut rig, 1919., 1079.);
+    settle(&mut rig);
+    assert_eq!(writes(&writes_made), 0);
+    let snapshot = rig.main.read_with(rig.cx, |m, cx| m.settings_snapshot(cx));
+    assert_eq!(snapshot.view.layout.window_size(), Some((3000., 2000.)));
+    // The user's own resizes are saved as ever, the size it opened at among them.
+    resize(&mut rig, 1920., 1080.);
+    settle(&mut rig);
+    assert_eq!(saved(&dir), Some((1920., 1080.)));
+}
+
+/// A correction that never arrived must not swallow a later resize of the user's to that size.
+#[gpui::test]
+fn a_correction_that_never_came_is_forgotten_at_the_users_next_resize(cx: &mut TestAppContext) {
+    let dir = folder_with("size-never-corrected", None);
+    let (mut rig, _) = open(cx, &dir);
+    rig.main.update(rig.cx, |m, _| {
+        m.expect_window_size(size(px(1300.), px(810.)))
+    });
+    resize(&mut rig, 1500., 900.);
+    settle(&mut rig);
+    resize(&mut rig, 1300., 810.);
+    settle(&mut rig);
+    assert_eq!(saved(&dir), Some((1300., 810.)));
 }

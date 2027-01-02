@@ -1731,8 +1731,9 @@ impl Render for MainView {
 const DEFAULT_WIDTH: Pixels = px(1280.);
 const DEFAULT_HEIGHT: Pixels = px(800.);
 
-/// Opens `options` at the saved size of the content instead, centred and cut to the screen.
-/// Nothing changes without a saved size.
+/// Opens `options` at the saved size of the content instead, centred; GPUI cuts it to the usable
+/// area of the screen. Nothing changes without a saved size. `launch` makes room for the frame
+/// and then fits the two with [`fit_to_screen`].
 pub(crate) fn restore_window_size(
     options: &mut WindowOptions,
     saved: Option<(f32, f32)>,
@@ -1743,7 +1744,6 @@ pub(crate) fn restore_window_size(
     };
     let content = size(px(width), px(height));
     options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(None, content, cx)));
-    fit_to_screen(options, content, cx);
 }
 
 /// Cuts the window of `options`, whose content is `content`, to the usable area of the primary
