@@ -30,7 +30,18 @@ The design was decided in the interview of 2027-01-01 and is stated under the la
 
 ## As built
 
-Not built. Window size and placement are among the code the test platform cannot observe, which may be written without a test ([ADR-0043](../adr/0043-allow-untested-code-the-test-platform-cannot-observe.md)); what to save and restore can be tested.
+Built in package P7 of [iteration 7](../../project/iterations/iteration-7.md), as the later decision states: the size only, the window always centred.
+
+- The settings file keeps `window.size = <width>x<height>`: the window's content, without the title bar, in unscaled points. It is absent until the window has been resized.
+- The size is read 400 ms after the window's bounds stopped changing, and then saved like any other change (one more 400 ms pause). Closing the window and quitting read it at once.
+- A missing value, or one that is not two numbers, or is below the smallest window (1,000 by 600 points) or over 16,384 points, opens the window at 1,280 by 800.
+- A saved size larger than the screen's usable area is cut to it, never below the smallest window. The saved value stays as it was until the window is resized.
+- A maximised or full-screen window is not saved; the last size from before it stays.
+- A window tiled by macOS or snapped by Windows is not reported as maximised by GPUI, and is saved as an ordinary size.
+
+The first two choices about a large saved size and a maximised window are the orchestrator's conservative ones; the maintainer has not answered them.
+
+The call that fits the window and its frame to the screen at launch (`launch` in `lib.rs`) is untested, as code the test platform cannot observe ([ADR-0043](../adr/0043-allow-untested-code-the-test-platform-cannot-observe.md)). The real screen and window states of macOS and Windows have not been tried by hand.
 
 ## Related
 

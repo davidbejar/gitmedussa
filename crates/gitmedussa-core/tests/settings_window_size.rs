@@ -17,7 +17,10 @@ fn the_size_is_written_as_one_key_and_read_back() {
     let text = settings.to_text();
     assert!(text.contains("\nwindow.size = 1440x900\n"), "{text}");
     let parsed = Settings::parse(text.as_bytes());
-    assert_eq!(parsed.settings.view.layout.window_size(), Some((1440., 900.)));
+    assert_eq!(
+        parsed.settings.view.layout.window_size(),
+        Some((1440., 900.))
+    );
     assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
     assert_eq!(parsed.settings.to_text(), text);
 }

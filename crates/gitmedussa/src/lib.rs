@@ -192,6 +192,11 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
         session
     });
     let is_bench = bench.is_some();
+    // A window opened at a saved size has to fit the screen with its frame too.
+    let sized = matches!(
+        &start,
+        StartState::Restored(restored) if restored.view.layout.window_size().is_some()
+    );
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
     gpui_platform::application()
@@ -218,7 +223,11 @@ fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Inst
                     if is_bench {
                         bench::pin_window(options, cx);
                     }
-                    content.set(window_frame::make_room(options));
+                    let mut inside = window_frame::make_room(options);
+                    if sized {
+                        inside = inside.map(|size| main_window::fit_to_screen(options, size, cx));
+                    }
+                    content.set(inside);
                 },
                 move |window, cx| {
                     if let Some(size) = wanted.get() {
