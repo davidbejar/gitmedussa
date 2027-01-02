@@ -231,18 +231,23 @@ class Render(Folder):
 
 class BuildOnlyPage(Folder):
     def test_it_names_each_crate_used_only_to_build_without_versions(self):
-        built = [self.crate("syn", "2.0.0", license="MIT OR Apache-2.0"), self.crate("cc", "1.2.0"),
-                 self.crate("a")]
-        page = notices.build_only_page(built, {"a"}, {"syn", "cc", "a"})
+        build_only = [self.crate("syn", "2.0.0", license="MIT OR Apache-2.0"), self.crate("cc", "1.2.0")]
+        page = notices.build_only_page(build_only, set())
         self.assertIn("| `cc` | MIT |", page)
         self.assertIn("| `syn` | MIT OR Apache-2.0 |", page)
-        self.assertNotIn("| `a` |", page)
         self.assertNotIn("2.0.0", page)
         self.assertLess(page.index("`cc`"), page.index("`syn`"))
 
+    def test_build_only_is_judged_for_each_target_by_itself(self):
+        libc, syn, own = self.crate("libc"), self.crate("syn"), dict(self.crate("mine"), source=None)
+        built = {(c["name"], c["version"]): c for c in (libc, syn, own)}
+        # In the program on one system, there only for the build on another: still named.
+        self.assertEqual([c["name"] for c in notices.only_to_build(built, [libc])], ["syn"])
+        self.assertEqual([c["name"] for c in notices.only_to_build(built, [])], ["libc", "syn"])
+
     def test_unicode_properties_is_named_while_it_is_in_the_lock_file(self):
-        self.assertIn("unicode-properties", notices.build_only_page([], set(), {"unicode-properties"}))
-        self.assertNotIn("unicode-properties", notices.build_only_page([], set(), set()))
+        self.assertIn("unicode-properties", notices.build_only_page([], {"unicode-properties"}))
+        self.assertNotIn("unicode-properties", notices.build_only_page([], set()))
 
 
 class CommittedFiles(unittest.TestCase):

@@ -54,6 +54,8 @@ machine is quiet.
 
 - The Windows jobs (x64 and ARM64), and the Windows installer and its smoke test. Only CI builds
   those.
+- The Dependencies workflow (`deny.yml`). After a dependency change run `cargo deny --locked check`
+  and `python3 packaging/notices/notices.py --check` by hand.
 - GitHub services: installing the toolchain, the cargo cache, the artifact upload, and the
   package workflow's gate job. The toolchain is the one `cargo` finds, not CI's pin; the script
   prints the toolchain it used and warns when it differs from the pin. `CARGO_INCREMENTAL` is left

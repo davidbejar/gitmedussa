@@ -17,8 +17,9 @@ installer is built ([ADR-0134](../decisions/adr/0134-third-party-notices-file.md
 ## What is used only to build it
 
 These crates run while gitMedussa is built (build scripts, code generators and what they
-need, on at least one of the three targets) and are not part of the program, so the notices
-file does not list them. Crates used only by the tests are not listed here.
+need) for at least one of the three targets without being part of that target's program, so
+its notices file does not list them. A few are part of the program of another system, and are
+in that system's file. Crates used only by the tests are not listed here.
 
 | Crate | Licence |
 |---|---|
@@ -38,6 +39,7 @@ file does not list them. Crates used only by the tests are not listed here.
 | `gpui-macros` | Apache-2.0 |
 | `gpui_derive_refineable` | Apache-2.0 |
 | `heck` | MIT OR Apache-2.0 |
+| `libc` | MIT OR Apache-2.0 |
 | `linktime-proc-macro` | Apache-2.0 OR MIT |
 | `pin-project-internal` | Apache-2.0 OR MIT |
 | `proc-macro2` | MIT OR Apache-2.0 |
@@ -47,6 +49,7 @@ file does not list them. Crates used only by the tests are not listed here.
 | `rustc_version` | MIT OR Apache-2.0 |
 | `rustix` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `schemars_derive` | MIT |
+| `semver` | MIT OR Apache-2.0 |
 | `serde_derive` | MIT OR Apache-2.0 |
 | `serde_derive_internals` | MIT OR Apache-2.0 |
 | `serde_spanned` | MIT OR Apache-2.0 |
