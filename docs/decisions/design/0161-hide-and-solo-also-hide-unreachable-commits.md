@@ -35,7 +35,21 @@ The graph can show fewer commits than 0.6.2 does with the same branches hidden. 
 
 ## As built
 
-Not built. Version 0.6.2 shows a commit that no ref reaches (`crates/gitmedussa-core/src/store/visible.rs`).
+The rule is built in iteration 7, in `crates/gitmedussa-core/src/store/visible.rs`.
+
+- **While something is hidden**, a commit is shown when a ref that is not hidden, a stash or `HEAD` reaches it, and hidden otherwise. The checked-out branch counts as `HEAD` also when it is hidden: only its label goes. The history of `HEAD` and of each stash stays with them, so no line of the graph leads nowhere.
+- **The "Uncommitted changes" row** is not part of the rule: the view draws it from the state of the work tree, whatever is hidden.
+- **Solo of a branch** hides the other branches and turns the tags *off*: a tag that is off keeps no commits shown, and its label is still drawn where its commit stays. This is one flag, so a tag that a fetch brings later is off too, while a branch made later is shown, as before.
+
+Choices made while building, which the maintainer has not answered:
+
+- **With nothing hidden, every commit is shown**, as in 0.6.2, those that no ref reaches included.
+- **The tags come back with the last hidden ref.** When the branches a Solo hid are shown again one by one, or deleted, the tags are on again with the last of them. Solo of the only branch of a repository therefore hides nothing. Otherwise commits would be missing while the count says that nothing is hidden and "Show all" is greyed out.
+
+Two limits follow from what the load knows:
+
+- A tag of a tag has no label in the graph and is not among its refs, so commits that only such a tag reaches are hidden while anything is.
+- A stash that the load could not confirm as one is an ordinary commit that no ref reaches, and is hidden like one.
 
 ## Related
 

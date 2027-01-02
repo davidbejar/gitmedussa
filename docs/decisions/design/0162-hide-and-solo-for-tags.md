@@ -34,7 +34,15 @@ A hidden tag no longer keeps its commits shown by itself. A tag label gets a men
 
 ## As built
 
-Not built. In 0.6.2 tags have no Hide or Solo control.
+Only the rule is built so far, in iteration 7, in `crates/gitmedussa-core/src/store/visible.rs`: the core can hide, show and solo a tag. No menu, eye or chip offers it yet, and the counts speak of branches only. What a Solo of a branch does to the tags is in [DES-0161](0161-hide-and-solo-also-hide-unreachable-commits.md#as-built), and it already shows in the application.
+
+- **A hidden tag** keeps no commits shown, and its label is not drawn, as for a hidden branch.
+- **Solo of a tag** hides every branch and turns every other tag off; the commits of the tag, of `HEAD` and of the stashes stay.
+- **A tag that a Solo turned off** can be shown by itself, and then keeps its commits again.
+- **"Show all"** brings the tags back.
+- A tag is known by its name: one that moves stays hidden, and one that is deleted is forgotten.
+
+One choice made while building, which the maintainer has not answered: the label of a tag hidden by itself is not drawn, by "same rule as branches", while the label of a tag that a Solo turned off is.
 
 ## Related
 
