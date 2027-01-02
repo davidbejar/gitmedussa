@@ -43,7 +43,21 @@ Package P1, built on 2027-01-01 on the branch `it7/p1-edition`, in three code co
     - No borrow, channel, process, pipe, file or watcher is let go at another moment, and no lock is released before or after another step of the code than it was.
 
     Only the normal path was compared, not the unwinding after a panic; release builds do not unwind (`panic = "abort"`). No code was changed for the order of drops.
-- **Clippy.** From 2024 its lint `collapsible_if` asks for let chains (`if let .. && ..`), at 52 places on macOS. Rewriting them was not part of the move, so the lint is off for the workspace: `collapsible_if = "allow"` under `[workspace.lints.clippy]` in `Cargo.toml`, which the three crates now inherit and which holds nothing else. That also turns it off for a plain `if` inside an `if`, which CI refused before; the code has none today. Whether the code adopts let chains is open.
+- **Clippy.** From 2024 its lint `collapsible_if` asks for let chains (`if let .. && ..`), at 52 places on macOS. Rewriting them was not part of the move, so P1 switched the lint off for the workspace: `collapsible_if = "allow"` under `[workspace.lints.clippy]` in `Cargo.toml`, which the three crates inherited and which held nothing else. That also turned it off for a plain `if` inside an `if`, which CI refused before; the code had none then. Whether the code adopts let chains was left open, and is answered [below](#later-decision-2027-01-01).
+- **Tests:** 4,883 passed and 26 ignored on macOS, before and after.
+
+## Later decision (2027-01-01)
+
+The maintainer decided to rewrite the places Clippy flags, in one mechanical, reviewed commit, and to turn the lint `collapsible_if` back on, before the feature packages start. The code therefore uses let chains where the lint asks for them.
+
+### As built
+
+Package P1b, built on the branch `it7/p1b-letchains`; the rewrite is one commit of its own (`c1c05748`).
+
+- **The lint setting is removed.** The `[workspace.lints.clippy]` table held nothing else, so the table, its comment and the `[lints]` entry of each of the three crates are gone, as before P1. `collapsible_if` is at its default again, so CI's `-D warnings` refuses a new one.
+- **54 places in 45 files** are rewritten: the 52 in 43 files that macOS builds see, and 2 more that only Windows builds see (`git/tree.rs` and `watch/windows.rs`). Clippy made the change (`cargo clippy --fix`, once for each of macOS, Windows x64 and Windows ARM64) and `cargo fmt --all` followed. No place has an `allow`.
+- **Nothing else changed.** A comparison of the tokens before and after shows only the joined conditions, the removed braces and two pairs of parentheses around an `||`; no comment changed.
+- **Order of drops.** No `else` belongs to any of the joined pairs. Every place was read for temporaries that hold something: a lock guard (`tests/refresh_ignored.rs`), a channel's receive (`tests/history_real.rs`), a file being appended to (`tests/support/fake_log_git.rs`), a GPUI focus handle (`main_window/file_menu_slot.rs`), a thread's handle (`watch/windows.rs`). A value made by an `if let` of a chain lives to the end of the block, as it did in the inner `if let`, and nothing ran between the end of the inner `if` and of the outer one; a plain condition of a chain drops its temporaries before the next step, as the condition of an `if` does. No behaviour changes.
 - **Tests:** 4,883 passed and 26 ignored on macOS, before and after.
 
 ## Related
@@ -51,4 +65,4 @@ Package P1, built on 2027-01-01 on the branch `it7/p1-edition`, in three code co
 - [ADR-0132](0132-round-0-6-2-moves-gpui-and-the-dependencies.md)
 - [Iteration 7](../../project/iterations/iteration-7.md)
 
-Source: the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them.
+Source: the maintainer's answers of 2027-01-01 in the question dialog, as the orchestrator relayed them. The later decision is also of 2027-01-01, as the orchestrator relayed it.
