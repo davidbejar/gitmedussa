@@ -283,6 +283,7 @@ The modules below are under [`crates/gitmedussa/src/`](https://github.com/davidb
 | `session/` | Pure rules for restoring and saving tabs, recents and view choices |
 | `refresh/` | The window side of the watcher: the handoff that starts a watcher when a load opens the repository |
 | `about.rs`, `logo.rs`, `version.rs` | The About card, the logo painted as paths, the version text |
+| `third_party.rs` | Where the installation's third-party notices file is, and opening that one file |
 | `title_bar.rs` | Windows only: forces the native title bar dark |
 | `window_frame.rs` | Asks the system what its window frame adds, so that the window opens with its content at the size asked for |
 | `theme.rs` | Colours |

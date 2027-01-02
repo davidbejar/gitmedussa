@@ -8,7 +8,8 @@ to know what they are trusting, and for reviewers.
     **gitMedussa's installers are not signed.** On macOS you must approve the app by hand the first
     time ("Open Anyway"); on Windows SmartScreen may warn you, and Smart App Control, when it is
     on, blocks the installer. gitMedussa itself is a read-only viewer: it changes no repository,
-    and its own code sends nothing over the network (its About link opens your browser).
+    and its own code sends nothing over the network (its About window has a link that opens your
+    browser, and one that opens the installed third-party notices file).
 
     **How a release is made.** It is built on GitHub's machines from a version tag by a workflow.
     What protects it is the maintainer's GitHub account and the checks in that workflow: no
@@ -86,7 +87,9 @@ Step by step:
    [Package workflow](https://github.com/davidbejar/gitmedussa/blob/main/.github/workflows/package.yml)
    for three targets. Each build runs `cargo build --release --locked` from the tagged commit,
    checks that the checked-out commit is the run's commit, and uses no cache written by another
-   run. The Mac build wraps the program in `gitMedussa.app`, gives it an ad-hoc signature (a
+   run. It then makes the [third-party notices file](third-party-software.md) of its target, and
+   stops if a crate in the program has no licence text; each installer puts the file beside the
+   program. The Mac build wraps the program in `gitMedussa.app`, gives it an ad-hoc signature (a
    signature with no named publisher) and makes a `.dmg`
    ([`build-dmg.sh`](https://github.com/davidbejar/gitmedussa/blob/main/packaging/macos/build-dmg.sh));
    the Windows builds make an installer with Inno Setup, a Windows installer maker
@@ -231,6 +234,8 @@ moved; "by tag" means fixed to a name that its owner can point at new code.
 | Windows C runtime | Linked statically ([`.cargo/config.toml`](https://github.com/davidbejar/gitmedussa/blob/main/.cargo/config.toml)); CI checks the program imports no Visual C++ runtime | Part of the build, not a separate download |
 | Build machines | GitHub-hosted images `xcode-27`, `windows-latest`, `windows-11-arm`, `ubuntu-latest` | No: images change when GitHub updates them |
 | Inno Setup, `hdiutil`, `codesign` | Taken from the runner image | No |
+| `cargo-deny`, the dependency checker (from 0.7.0) | `CARGO_DENY_VERSION: "0.20.2"` in `deny.yml`, built with `cargo install --locked` and kept in the workflow cache | By version. Not part of a release build. Its advisory list is fetched fresh at each run |
+| Licence texts of crates that carry none | Copied into [`packaging/notices/`](https://github.com/davidbejar/gitmedussa/blob/main/packaging/notices/supplement.json), one entry per crate version, with the address each was read from | Yes, committed |
 | Documentation tools (MkDocs and its plugins) | `docs/requirements.lock.txt`, exact versions | By version, without hashes |
 
 GitHub Actions, per workflow:
@@ -241,6 +246,7 @@ GitHub Actions, per workflow:
 | `release.yml`, job `publish` | Publishes; the only release job that can change the repository | `actions/checkout@11d5960…` (v4.4.0), `actions/download-artifact@d3f86a1…` (v4.3.0) | Commit |
 | `package.yml`, jobs `gate` and `package` (called by the release) | Builds the three installers | `actions/checkout@v4` (twice), `Swatinem/rust-cache@v2` (skipped in a release build), `actions/upload-artifact@v4` | Tag |
 | `ci.yml` | Tests on pull requests and iteration branches | `actions/checkout@v4` (twice), `Swatinem/rust-cache@v2`, `actions/upload-artifact@v4`; also `pip install pefile` with no version | Tag |
+| `deny.yml` (from 0.7.0) | Checks the dependencies; not part of a release | `actions/checkout@11d5960…` (v4.4.0), `actions/cache@0057852…` (v4.3.0) | Commit |
 | `docs.yml`, `pages.yml` | Check and publish this site; the `deploy` job can publish the site | `actions/checkout`, `actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages` | Commit |
 | `spike-*.yml`, `watch-probe.yml` | Old probes, not part of a release | `actions/checkout@v4`, `actions/upload-artifact@v4` | Tag |
 
@@ -256,7 +262,7 @@ make a release, only the job that **publishes** pins its actions by commit.
 | CodeQL alerts | The alerts API returned no alerts, in any state, but the [roadmap](../project/roadmap.md) records three high alerts on `package.yml`, raised on the 0.4.1 pull request and fixed then. The two records disagree, and the alerts may have belonged to the pull request only. So this page does not claim that scanning found nothing | GitHub API, roadmap |
 | Secret scanning (GitHub's check for passwords and tokens pushed by mistake) | On, with push protection | GitHub API |
 | Dependabot (GitHub's service that reports libraries with known vulnerabilities) | Vulnerability alerts on (none listed); security updates on. There is no `dependabot.yml`, so no routine version updates. Whether Dependabot matches the crates that come from Git commits (GPUI and its Zed crates) was not checked | GitHub API, repository files |
-| Rust dependency audit tools (tools that check the libraries against lists of known vulnerabilities) | None: no `cargo-audit`, `cargo-deny` or `cargo-vet` in any workflow | Workflow files |
+| Rust dependency audit tools (tools that check the libraries against lists of known vulnerabilities) | On 2026-12-13: none. From version 0.7.0: `cargo deny`, as [below](#dependency-checks-from-070) | Workflow files |
 | Workflow checkout test | [`tools/test_workflows.py`](https://github.com/davidbejar/gitmedussa/blob/main/tools/test_workflows.py), run by CI, fails if a workflow that can be started by hand (or one it calls) checks out a commit named by an input; it also checks the release build's commit checks and that it skips the cache | Repository file |
 
 Dependency changes follow the project's rules for every change: they are made on a branch,
@@ -265,8 +271,34 @@ merges. From 2027-01-01 (the maintainer's decision), a fresh release of a depend
 its diff and the review confirms it. The GPUI pin is a recorded maintainer decision
 ([ADR-0040](../decisions/adr/0040-pin-gpui-to-one-zed-commit.md), "Pin GPUI to one Zed commit"),
 and so is its move
-([ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md)). No tool checks the dependencies for known
-vulnerabilities in CI.
+([ADR-0098](../decisions/adr/0098-move-the-gpui-pin-past-the-display-sleep-fix.md)).
+
+### Dependency checks (from 0.7.0)
+
+[`deny.yml`](https://github.com/davidbejar/gitmedussa/blob/main/.github/workflows/deny.yml) runs
+[`cargo deny`](https://embarkstudios.github.io/cargo-deny/) with
+[`deny.toml`](https://github.com/davidbejar/gitmedussa/blob/main/deny.toml)
+([ADR-0135](../decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md)).
+
+| Check | What fails it |
+| --- | --- |
+| Advisories | A crate with a known vulnerability, or one reported unsound or unmaintained, in the [RustSec](https://rustsec.org/) list. A withdrawn (yanked) version only warns |
+| Licences | A licence that is not on the list in `deny.toml`. GPL-3.0-only is allowed for gitMedussa's own crates only |
+| Sources | A crate from anywhere but crates.io, GPUI's repository and the two forks GPUI depends on (`async-task` and `font-kit`); a Git dependency not fixed to a commit |
+| Wildcards | A dependency with no version requirement |
+
+It runs on pushes to iteration and work branches, on pull requests into `main`, by hand, and on
+Mondays for advisories only, since an advisory can appear while nothing changes. GitHub runs a
+schedule from the default branch only, and can switch it off in a public repository with no
+activity for 60 days. No rule of the repository makes a red check stop a merge
+([who can start a release](#who-can-start-a-release)): the maintainer sees it on the pull request.
+A release does not run it again.
+
+The checks cover the three released targets. `Cargo.lock` also lists crates for Linux and the web,
+which no release compiles: on 2027-01-02 they held two advisories (RUSTSEC-2026-0192, `ttf-parser`
+unmaintained, through GPUI's web platform; RUSTSEC-2026-0752, a deadlock in `zbus`, a Linux
+library) and one licence that is not on the list (ISC, `libloading`). A build for Linux or the web
+would have to deal with them first.
 
 ## Can you rebuild it and compare?
 
@@ -298,8 +330,9 @@ build instead of the published one.
 - **Unpinned tools.** Runner images, Inno Setup, the disk-image tools and `pefile` in CI are not
   pinned; the documentation tools are pinned by version without hashes; how `rustup` verifies the
   toolchain was not examined.
-- **No dependency audit** in CI, and no check of whether Dependabot reads the crates from Git
-  commits.
+- **The dependency checks are narrow.** They know what the advisory list knows, they run from
+  0.7.0 on, nothing forces a red check to stop a merge, and whether Dependabot reads the crates
+  from Git commits was not checked.
 - **Not reproducible as far as anyone knows.** No release has been rebuilt and compared.
 
 ## Options that would raise assurance
@@ -307,7 +340,7 @@ build instead of the published one.
 None of these was decided when this list was written. They are listed for the maintainer to weigh; each has a cost. Since then, on
 2027-01-01, the maintainer decided that 0.7.0 adds a `cargo deny` job (advisories and licences) to CI, and a third-party notices file
 to the installers ([Round 0.6.2](../project/iterations/round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer), question
-17). Neither is built yet. Dependabot version updates are not decided.
+17). Both are built for 0.7.0. Dependabot version updates are not decided.
 
 - **Sign and notarise the Mac app** with a Developer ID, and **sign the Windows program and
   installer** with a code-signing certificate. Needs paid developer accounts and secrets in CI. The
@@ -322,7 +355,7 @@ to the installers ([Round 0.6.2](../project/iterations/round-0-6-2.md#assumption
   changed after it is published, and a tag ruleset can stop a version tag being moved or deleted.
   Neither stops whoever controls the maintainer's account from publishing a new release or
   switching them off.
-- **A dependency audit in CI** (`cargo-audit` or `cargo-deny`), and Dependabot version updates.
+- **Dependabot version updates.**
 - **Hashes for the documentation tools** in `docs/requirements.lock.txt` (`pip install
   --require-hashes`), and a pinned `pefile` in CI.
 - **Pin the Rust toolchain** with a `rust-toolchain.toml` for the product, or verify it by hash.

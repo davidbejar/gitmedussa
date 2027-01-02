@@ -1,0 +1,79 @@
+name: Dependencies
+
+# What gitMedussa is built from. cargo-deny checks licences, advisories, sources and wildcard
+# versions against deny.toml (ADR-0135); the notices job checks that every crate in the program has
+# its licence text and that the list of build-only crates is up to date (ADR-0134). The weekly run
+# looks at advisories only, which change without the code changing. A schedule runs from the default
+# branch only. See docs/security/releases-and-supply-chain.md.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - "iteration/**"
+      - "it[0-9]*/**"
+  schedule:
+    # Mondays, 06:23 UTC.
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: deny-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Same pin as ci.yml.
+  RUST_TOOLCHAIN: "1.100.1"
+  # One version, built from its own lock file (`--locked`). Changing it is a dependency change.
+  CARGO_DENY_VERSION: "0.20.2"
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    # Building the tool takes a few minutes, once; later runs take it from the cache.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Cache cargo-deny
+        id: tool
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cargo-deny
+          key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_DENY_VERSION }}
+      - name: Install cargo-deny
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-deny --version "$CARGO_DENY_VERSION" --locked --root "$HOME/.cargo-deny"
+      - name: Check (the weekly run checks advisories only)
+        run: |
+          deny="$HOME/.cargo-deny/bin/cargo-deny"
+          "$deny" --version
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            "$deny" --locked check advisories
+          else
+            "$deny" --locked check
+          fi
+
+  notices:
+    name: notices
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Test the notices generator
+        run: python3 -m unittest discover -s packaging/notices -p 'test_*.py'
+      - name: Check the licence texts of all three targets
+        run: python3 packaging/notices/notices.py --check

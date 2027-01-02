@@ -1,5 +1,6 @@
 ; Inno Setup script for gitMedussa. Compile with:
-;   ISCC /DAppVersion=0.0.0 /DArch=x64|arm64 /DSourceExe=<path to gitmedussa.exe> /DOutDir=<dir> gitmedussa.iss
+;   ISCC /DAppVersion=0.0.0 /DArch=x64|arm64 /DSourceExe=<path to gitmedussa.exe>
+;        /DNoticesFile=<path to THIRD-PARTY-NOTICES.txt> /DOutDir=<dir> gitmedussa.iss
 #ifndef AppVersion
   #error Pass /DAppVersion=<version>
 #endif
@@ -8,6 +9,9 @@
 #endif
 #ifndef SourceExe
   #error Pass /DSourceExe=<path to gitmedussa.exe>
+#endif
+#ifndef NoticesFile
+  #error Pass /DNoticesFile=<path to the file made by packaging/notices/notices.py>
 #endif
 #ifndef OutDir
   #define OutDir "."
@@ -44,6 +48,8 @@ CloseApplications=yes
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "gitmedussa.exe"; Flags: ignoreversion
+; The third-party notices (ADR-0134), beside the program: the About window opens this file.
+Source: "{#NoticesFile}"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\gitMedussa"; Filename: "{app}\gitmedussa.exe"

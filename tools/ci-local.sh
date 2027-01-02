@@ -2,7 +2,7 @@
 # Runs, on this Mac, the steps of the macOS arm64 jobs of CI (.github/workflows/ci.yml and
 # package.yml), in CI's order, in the git checkout it is called from. Stops at the first failure.
 #   usage: tools/ci-local.sh [--only <step>] [--skip-smoke] [--list] [--help]
-#   --only <step>   run one step; steps: fmt clippy test orphans release bench-tools package smoke
+#   --only <step>   run one step; steps: fmt clippy test orphans release bench-tools notices package smoke
 #   --skip-smoke    skip the smoke test (it opens the application window for 6 seconds)
 #   --list          print the steps and their commands
 # The commands below are the same as CI's; tools/test_ci_local.py fails when they drift apart.
@@ -24,10 +24,11 @@ CMD_test='cargo test --workspace --locked --target aarch64-apple-darwin'
 CMD_orphans='tools/check-test-orphans.sh'
 CMD_release='cargo build --release --locked --target aarch64-apple-darwin'
 CMD_bench_tools="python3 -m unittest discover -s tools/bench -p 'test_*.py'"
-CMD_package='sh packaging/macos/build-dmg.sh "$VERSION" target/aarch64-apple-darwin/release/gitmedussa out/gitmedussa-$VERSION-macos-arm64.dmg'
+CMD_notices='python3 packaging/notices/notices.py --target aarch64-apple-darwin --output target/notices/THIRD-PARTY-NOTICES.txt'
+CMD_package='sh packaging/macos/build-dmg.sh "$VERSION" target/aarch64-apple-darwin/release/gitmedussa out/gitmedussa-$VERSION-macos-arm64.dmg target/notices/THIRD-PARTY-NOTICES.txt'
 CMD_smoke='sh packaging/macos/smoke-test.sh out/gitmedussa-$VERSION-macos-arm64.dmg "$VERSION"'
 
-STEPS="fmt clippy test orphans release bench-tools package smoke"
+STEPS="fmt clippy test orphans release bench-tools notices package smoke"
 
 usage() { sed -n '2,15p' "$0"; }
 die() { echo "ci-local: $*" >&2; exit 2; }

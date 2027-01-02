@@ -41,7 +41,7 @@ python3 -m unittest discover -s tools/bench -p 'test_*.py'
 packaging/release/test-release.sh
 ```
 
-CI runs the Rust tests on three targets (macOS arm64, Windows x64 and Windows ARM64). It runs the tests of the benchmark tools, the local CI script, the orphan check, the release script and the workflow checks on Ubuntu (the `bench-tools` job of `.github/workflows/ci.yml`), and the tests of the documentation checks in the separate Docs workflow (`.github/workflows/docs.yml`). On a Mac, `tools/ci-local.sh` runs the macOS steps for you ([local CI](local-ci.md)). The tests need `git` on the machine. On the disposable Windows runners the watcher tests may create a virtual disk and drive letters; that is switched on only by the CI variable `GITMEDUSSA_TEST_MACHINE_WIDE` and is not meant for a developer's machine.
+CI runs the Rust tests on three targets (macOS arm64, Windows x64 and Windows ARM64). It runs the tests of the benchmark tools, the local CI script, the orphan check, the release script and the workflow checks on Ubuntu (the `bench-tools` job of `.github/workflows/ci.yml`), and the tests of the documentation checks in the separate Docs workflow (`.github/workflows/docs.yml`). The Dependencies workflow (`.github/workflows/deny.yml`) runs `cargo deny`, the tests of the notices script and its check of all three targets. On a Mac, `tools/ci-local.sh` runs the macOS steps for you ([local CI](local-ci.md)). The tests need `git` on the machine. On the disposable Windows runners the watcher tests may create a virtual disk and drive letters; that is switched on only by the CI variable `GITMEDUSSA_TEST_MACHINE_WIDE` and is not meant for a developer's machine.
 
 Run the ignored benchmarks in release mode and on a quiet machine, for example:
 

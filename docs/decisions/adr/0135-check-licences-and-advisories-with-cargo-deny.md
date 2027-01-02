@@ -28,7 +28,22 @@ A pull request can be stopped by a licence or by an advisory. The weekly run loo
 
 ## As built
 
-Not built.
+Built in iteration 7, package P8.
+
+- `.github/workflows/deny.yml` runs `cargo deny` 0.20.2 (`cargo install --locked`) on pushes to
+  iteration and work branches, on pull requests into `main` and by hand: advisories, licences,
+  bans (wildcards) and sources. On Mondays it checks advisories only. A second job checks the
+  notices ([ADR-0134](0134-third-party-notices-file.md)). The schedule starts once the workflow is
+  on `main`.
+- `deny.toml` checks the three released targets. Its licence list is explicit; the exceptions are
+  gitMedussa's own crates (GPL-3.0-only); no advisory is ignored.
+- Checking only those targets hides three hits in `Cargo.lock`, none in any released build (seen on
+  2027-01-02): the advisories RUSTSEC-2026-0192 (`ttf-parser` is unmaintained, through GPUI's web
+  platform) and RUSTSEC-2026-0752 (a deadlock in `zbus`, through GPUI's Linux platform), and the ISC
+  licence of `libloading`, which is not on the list. Whether the check stays limited to the released
+  targets was not part of the maintainer's decision.
+- Blocking means a failed check: the repository has no rule that stops a merge
+  ([releases and supply chain](../../security/releases-and-supply-chain.md#dependency-checks-from-070)).
 
 ## Related
 

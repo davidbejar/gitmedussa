@@ -15,6 +15,7 @@ mod refresh;
 mod session;
 mod shell;
 mod theme;
+mod third_party;
 pub mod title_bar;
 pub mod version;
 mod window_frame;
@@ -127,6 +128,7 @@ pub use shell::uncommitted::{
     StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel, UncommittedPressed,
     WorkFileHistoryRequested, WorkTreePort, build_rows as build_uncommitted_rows, real_work_tree,
 };
+pub use third_party::{NOTICES_FILE_NAME, NoticesPath};
 // For the documentation's picture rig, which opens its window the way `run` does.
 pub use window_frame::make_room;
 

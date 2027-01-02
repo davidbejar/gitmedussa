@@ -38,7 +38,8 @@ while `bench-mac.sh` is running, because a build would disturb the benchmark's t
 | `orphans` | `tools/check-test-orphans.sh` | ci.yml |
 | `release` | `cargo build --release --locked --target aarch64-apple-darwin` | ci.yml, package.yml |
 | `bench-tools` | `python3 -m unittest discover -s tools/bench -p 'test_*.py'` | ci.yml (an Ubuntu job) |
-| `package` | `build-dmg.sh` into `out/` (an ignored folder) | package.yml |
+| `notices` | `notices.py` into `target/notices/`: the third-party notices file | package.yml |
+| `package` | `build-dmg.sh` into `out/` (an ignored folder), with that file | package.yml |
 | `smoke` | `smoke-test.sh` on that dmg: starts the app for 6 seconds | package.yml |
 
 The smoke step is stricter than CI: CI only notes a missing `first frame presented` (a hosted
@@ -53,6 +54,8 @@ machine is quiet.
 
 - The Windows jobs (x64 and ARM64), and the Windows installer and its smoke test. Only CI builds
   those.
+- The Dependencies workflow (`deny.yml`). After a dependency change run `cargo deny --locked check`
+  and `python3 packaging/notices/notices.py --check` by hand.
 - GitHub services: installing the toolchain, the cargo cache, the artifact upload, and the
   package workflow's gate job. The toolchain is the one `cargo` finds, not CI's pin; the script
   prints the toolchain it used and warns when it differs from the pin. `CARGO_INCREMENTAL` is left

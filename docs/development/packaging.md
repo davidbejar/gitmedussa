@@ -21,9 +21,37 @@ exactly comparable.
 
 The version is the `[workspace.package]` version of the root `Cargo.toml`.
 
+### The third-party notices file (`packaging/notices/`)
+
+Every installer puts `THIRD-PARTY-NOTICES.txt` beside the program (ADR-0134): the crates compiled
+into that target's build with their licence and notice texts, the Rust standard library, code from
+others inside a crate, and gitMedussa's own licence. `notices.py --target <triple> --output <file>`
+makes it after the release build; it is not committed. It needs only `python3` and cargo.
+
+- The crates are those of `cargo tree` for `gitmedussa` on the target, without dev dependencies,
+  build dependencies and procedural macros.
+- The texts are the licence and notice files each crate carries. A crate that carries none has an
+  entry in `supplement.json`, for its exact version, with texts copied from its repository into
+  `texts/`. **A shipped crate with no text fails the build of the installer.**
+- After a dependency change: `python3 packaging/notices/notices.py --check` (all three targets;
+  CI runs it in the Dependencies workflow). It names each crate that needs an entry, each entry no
+  build uses any more, and says when the list of build-only crates is out of date
+  (`notices.py --write-page` writes [that page](../security/third-party-software.md)).
+  The two need macOS or Linux: for the build-only list the script runs `cargo tree` once per target
+  with a stand-in compiler that names that target as the machine, since Cargo takes build
+  dependencies for the machine it runs on.
+- A new entry is read from the crate's repository at the commit in its `.cargo_vcs_info.json`, given
+  as `from`. Where that commit holds no licence text, the text is taken from another commit: `from`
+  names it, or `also_from` does beside the crate's own commit.
+- The `extra` entries of `supplement.json` are for code copied from elsewhere inside a crate, whose
+  notice is not in the crate's licence files. They are kept by hand and no check finds a new one:
+  after a move of the GPUI pin, and after a dependency change, read the new code for such notices
+  (`futures-channel`'s queue has its own only in `src/mpsc/queue.rs`).
+
 ### macOS (`packaging/macos/`)
 
-- `build-dmg.sh` builds `gitMedussa.app` (executable, `gitmedussa.icns`, `Info.plist` from
+- `build-dmg.sh` builds `gitMedussa.app` (executable, `gitmedussa.icns`,
+  `THIRD-PARTY-NOTICES.txt` in `Contents/Resources`, `Info.plist` from
   `Info.plist.in`), ad-hoc signs it with `codesign --force --sign - --timestamp=none` and checks it
   with `codesign --verify --strict`. It then makes a compressed dmg holding the app and an
   `Applications` shortcut. `--deep` is not used: it is deprecated for signing and the bundle has no
@@ -41,7 +69,7 @@ The version is the `[workspace.package]` version of the root `Cargo.toml`.
 ### Windows (`packaging/windows/`)
 
 `gitmedussa.iss` is the Inno Setup script. It installs per user to
-`%LOCALAPPDATA%\Programs\gitMedussa`, adds a Start menu shortcut and an "Installed apps" entry
+`%LOCALAPPDATA%\Programs\gitMedussa` (the program and `THIRD-PARTY-NOTICES.txt` beside it), adds a Start menu shortcut and an "Installed apps" entry
 (`HKCU`), and uninstalls cleanly. One script serves both architectures through `/DArch=x64|arm64`:
 the x64 setup uses `ArchitecturesAllowed=x64compatible`, the ARM64 setup `arm64`. The `AppId` GUID
 must never change, because it names the uninstall entry (an upgrade replaces the old install).
@@ -89,13 +117,13 @@ matters.
 Every package job installs and starts the result, so a broken installer fails CI.
 
 - macOS (`smoke-test.sh`): mounts the dmg; checks the app, the `Applications` shortcut, the icon,
-  `Info.plist` (identifier, version, minimum macOS, high resolution), `codesign --verify --strict`,
+  the notices file, `Info.plist` (identifier, version, minimum macOS, high resolution), `codesign --verify --strict`,
   and an arm64 executable; copies the app out of the dmg (what dragging does), verifies it again and
   runs the executable for 6 seconds. On the GitHub runner the window really opened
   (`first frame presented`). Cannot prove: that Gatekeeper accepts the app after a download. The
   runner copy is never quarantined, so the dialog of the next section is not exercised.
 - Windows (`smoke-test.ps1`, both architectures): silent per-user install; checks the exe, the
-  Start menu shortcut, the `HKCU` uninstall entry (name, version, uninstall string) and that no
+  notices file, the Start menu shortcut, the `HKCU` uninstall entry (name, version, uninstall string) and that no
   `HKLM` entry exists; reads the PE header to check the installed binary is x64 or ARM64 as
   promised; runs the program for 6 seconds (first frame presented); silent uninstall; checks that exe,
   shortcut and entry are gone. Cannot prove: SmartScreen or Smart App Control behaviour (both act

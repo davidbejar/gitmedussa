@@ -296,6 +296,48 @@ class ReleaseBuild(unittest.TestCase):
         self.assertLess(found[0], names.index("Find the tagged commit"))
 
 
+class DependencyChecks(unittest.TestCase):
+    """deny.yml (ADR-0135): licences and advisories block pull requests, advisories also run every
+    week; the tool has one version, and every action is pinned to a commit."""
+
+    def text(self):
+        return strip_comments(read(WORKFLOWS, "deny.yml"))
+
+    def test_it_runs_on_pull_requests_into_main_the_iteration_branches_and_weekly(self):
+        on = self.text()
+        on = on[on.index("\non:"):on.index("\nconcurrency:")]
+        self.assertRegex(on, r"pull_request:\s*\n\s*branches:\s*\[main\]")
+        self.assertIn('- "iteration/**"', on)
+        self.assertIn('- "it[0-9]*/**"', on)
+        self.assertRegex(on, r"""schedule:\s*\n\s*-\s*cron:\s*["'][0-9]+ [0-9]+ \* \* [0-6]["']""")
+        self.assertNotIn("paths", on)
+
+    def test_the_weekly_run_checks_advisories_and_every_other_run_checks_everything(self):
+        text = self.text()
+        self.assertIn('if [ "$GITHUB_EVENT_NAME" = schedule ]; then', text)
+        self.assertRegex(text, r'"\$deny" --locked check advisories\n\s*else\n\s*"\$deny" --locked check\n')
+
+    def test_the_tool_is_one_version_installed_with_its_lock_file(self):
+        text = self.text()
+        self.assertRegex(text, r'CARGO_DENY_VERSION: "[0-9]+\.[0-9]+\.[0-9]+"')
+        self.assertIn('cargo install cargo-deny --version "$CARGO_DENY_VERSION" --locked', text)
+
+    def test_it_only_reads_and_pins_every_action_to_a_commit(self):
+        text = self.text()
+        top = re.search(r"(?m)^permissions:\n((?:[ \t]+\S.*\n)+)", text).group(1)
+        self.assertEqual(top.strip(), "contents: read")
+        self.assertEqual(text.count("permissions:"), 1)
+        uses = re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.M)
+        self.assertTrue(uses)
+        for line in uses:
+            self.assertRegex(line, r"@[0-9a-f]{40}$")
+
+    def test_the_notices_are_checked_too(self):
+        text = self.text()
+        self.assertIn("python3 packaging/notices/notices.py --check", text)
+        self.assertIn("python3 -m unittest discover -s packaging/notices -p 'test_*.py'", text)
+
+
 class DocsWorkflows(unittest.TestCase):
     """pages.yml deploys the documentation site: only on a push to main, with narrow permissions
     and every action pinned to a full commit SHA. docs.yml only reads."""

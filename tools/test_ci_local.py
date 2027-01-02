@@ -15,7 +15,7 @@ ROOT = os.path.dirname(HERE)
 SCRIPT = os.path.join(HERE, "ci-local.sh")
 TARGET = "aarch64-apple-darwin"
 SELF_TEST = "python3 -m unittest discover -s tools -p 'test_ci_local.py'"
-ALL = ["fmt", "clippy", "test", "orphans", "release", "bench-tools", "package", "smoke"]
+ALL = ["fmt", "clippy", "test", "orphans", "release", "bench-tools", "notices", "package", "smoke"]
 
 
 def script_text():
@@ -92,14 +92,15 @@ class Behaviour(Fixture):
             "orphans",
             "cargo build --release --locked --target %s" % TARGET,
             "python3 -m unittest discover -s tools/bench -p test_*.py",
-            "build-dmg 1.2.3 target/%s/release/gitmedussa out/gitmedussa-1.2.3-macos-arm64.dmg"
-            % TARGET,
+            "python3 packaging/notices/notices.py --target %s --output target/notices/THIRD-PARTY-NOTICES.txt" % TARGET,
+            "build-dmg 1.2.3 target/%s/release/gitmedussa out/gitmedussa-1.2.3-macos-arm64.dmg "
+            "target/notices/THIRD-PARTY-NOTICES.txt" % TARGET,
             "smoke-test out/gitmedussa-1.2.3-macos-arm64.dmg 1.2.3",
         ]
         self.assertEqual(len(calls), len(order), calls)
         for want, got in zip(order, calls):
             self.assertTrue(got.startswith(want), (want, got))
-        self.assertIn("mdt=27.0", calls[6])
+        self.assertIn("mdt=27.0", calls[7])
         for s in ALL:
             self.assertRegex(done.stdout, r"PASS\s+%s\b" % s)
 
@@ -200,6 +201,8 @@ def norm(s):
     s = s.replace("${{ steps.version.outputs.version }}", "$VERSION")
     # The workflows pass the matrix through the environment and quote it; the script does not.
     s = s.replace("$MATRIX_TARGET", TARGET).replace('"', "")
+    # package.yml names python by a variable, because the Windows runners call it `python`.
+    s = s.replace("$py ", "python3 ")
     return " ".join(s.replace("\\\n", " ").split())
 
 
@@ -263,8 +266,8 @@ class Drift(unittest.TestCase):
     def test_package_yml_commands_are_the_script_commands(self):
         cmds = script_commands()
         pk = workflow_commands(workflow_lines("package.yml"),
-                               ("cargo ", "sh "))
-        want = [cmds[k] for k in ("release", "package", "smoke")]
+                               ("cargo ", "sh ", '"$py" '))
+        want = [cmds[k] for k in ("release", "notices", "package", "smoke")]
         self.assertEqual(sorted(pk), sorted(want))
 
     def test_the_deployment_target_is_the_workflows(self):

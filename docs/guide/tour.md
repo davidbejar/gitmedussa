@@ -21,8 +21,8 @@ only file it writes is its own settings file, kept outside your repositories (se
 [Settings](settings.md)).
 
 Outside its window, gitMedussa only copies text to the clipboard when you ask, opens the project's
-web page in your browser from the About card (see [See the version](#see-the-version)), and opens
-the system's folder picker.
+web page in your browser or its own third-party notices file from the About card (see
+[See the version](#see-the-version)), and opens the system's folder picker.
 
 The project builds gitMedussa in four **milestones**. Milestone 1 is this read-only viewer and will
 be version 1.0.0. Milestone 2 adds writing: stage, commit, create and switch branches, fetch, pull
@@ -203,7 +203,10 @@ changed it, or **File blame** to see who last changed each line. See
 ## See the version
 
 The About card shows the logo, the name, the version and the build, as **Version 0.6.2** followed
-by a short commit hash in brackets, and a link to the project on GitHub. Open it with
+by a short commit hash in brackets, a link to the project on GitHub and the link **Third-party
+notices**, which opens the file that lists the [third-party software](../security/third-party-software.md)
+in the program, with your system's program for text files. A build that was not installed has no
+such file, and the card then says so. Open the card with
 **gitMedussa > About gitMedussa** on macOS, or with the finder command **About gitMedussa** on both
 systems. **Escape** or a click outside the card closes it.
 

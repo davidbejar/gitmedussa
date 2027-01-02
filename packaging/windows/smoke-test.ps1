@@ -23,6 +23,13 @@ if ($p.ExitCode -ne 0) { Get-Content $log; Fail "setup exit code $($p.ExitCode)"
 
 if (-not (Test-Path $exe)) { Fail "$exe is missing" }
 if (-not (Test-Path $lnk)) { Fail "Start menu shortcut $lnk is missing" }
+# The third-party notices are beside the program (the About window opens them).
+$notices = Join-Path $dir 'THIRD-PARTY-NOTICES.txt'
+if (-not (Test-Path $notices)) { Fail 'THIRD-PARTY-NOTICES.txt is missing beside the program' }
+$said = Get-Content -Raw -Encoding UTF8 $notices
+if ($said -notmatch 'GNU GENERAL PUBLIC LICENSE') { Fail "THIRD-PARTY-NOTICES.txt lacks gitMedussa's own licence" }
+if ($said -notmatch '(?m)^gpui ') { Fail 'THIRD-PARTY-NOTICES.txt does not list the libraries' }
+Write-Host "OK: THIRD-PARTY-NOTICES.txt is beside the program ($((Get-Item $notices).Length) bytes)"
 $k = Get-ItemProperty $key
 if ($k.DisplayName -ne 'gitMedussa') { Fail "DisplayName is '$($k.DisplayName)'" }
 if ($k.DisplayVersion -ne $Version) { Fail "DisplayVersion is '$($k.DisplayVersion)'" }

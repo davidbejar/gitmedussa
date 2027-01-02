@@ -154,7 +154,7 @@ Commands without a key:
 | **Show changed files as a tree** | A row for each folder, then its files | Always |
 | **Copy the commit hash** | The full hash of the selected commit | One commit is selected (not several, a stash or the uncommitted changes) |
 | **Show all branches** | Bring back the branches hidden in the graph ([Hide and solo branches](hide-and-solo.md)) | Some branches are hidden; otherwise it is listed last, greyed out |
-| **About gitMedussa** | The version of the program and its web page | Always |
+| **About gitMedussa** | The version of the program, its web page and its third-party notices | Always |
 
 The diff and file-layout commands work even with no repository open: they set the choice for the
 whole application, and it is remembered.

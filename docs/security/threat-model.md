@@ -246,7 +246,7 @@ flowchart LR
     app -->|"reads working files"| repo
     app -->|"reads, writes"| settings
     sys -->|"file change events"| app
-    app -->|"draws, copies, About link"| sys
+    app -->|"draws, copies, About links"| sys
     sys -->|"gitMedussa's only request: the About link, in your browser"| net
     git -.->|"blocked"| net
 ```
