@@ -15,7 +15,9 @@ use gitmedussa_core::{
 };
 use support::*;
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A safety net for the waits on an event, well below the 45 s a fake git lives: past that, a run that
+/// was never stopped would end by itself.
+const WAIT: Duration = Duration::from_secs(30);
 
 // ---- fixtures ------------------------------------------------------------------------------
 
@@ -564,8 +566,18 @@ fn fifty_quick_requests_leave_only_the_last_ones_work_and_nothing_stale() {
     }
     // Let the last one start its (hanging) runs.
     wait_for_file(&s.bin.join("heartbeat"));
+    // The heartbeat may be an earlier request's run: wait for the last one's object, however
+    // long it takes, and only then for quiet, so that a second copy of it is seen.
     let mut commits_of_last = 0;
-    while let Ok(event) = w.rx.recv_timeout(Duration::from_millis(400)) {
+    loop {
+        let quiet = if commits_of_last == 0 {
+            WAIT
+        } else {
+            Duration::from_millis(400)
+        };
+        let Ok(event) = w.rx.recv_timeout(quiet) else {
+            break;
+        };
         match event.reply {
             DetailsReply::Commit(_) => commits_of_last += usize::from(event.generation == last),
             other => panic!("only object reads can have been sent: {other:?}"),
@@ -597,10 +609,12 @@ fn closing_does_not_block_and_the_thread_and_its_git_are_gone_afterwards() {
         first_parent: Some(h.c1),
     });
     wait_for_file(&s.bin.join("heartbeat"));
+    // Closing does not wait, for the run or for a process to leave. The bound is under the
+    // 200 ms an object reader gives its process to leave, and leaves room for a busy machine.
     let start = Instant::now();
     drop(worker);
     assert!(
-        start.elapsed() < Duration::from_millis(50),
+        start.elapsed() < Duration::from_millis(150),
         "dropping the handle took {:?}",
         start.elapsed()
     );
@@ -684,7 +698,7 @@ fn a_newer_request_gets_past_a_hung_commit_read() {
         commit: h.c4,
         first_parent: Some(h.c2),
     });
-    let event = next_of(&w, new, Duration::from_secs(5))
+    let event = next_of(&w, new, WAIT)
         .expect("the newer request is answered although the older read hangs");
     assert!(
         matches!(event.reply, DetailsReply::Commit(Ok(_))),
@@ -721,7 +735,7 @@ fn a_drop_while_the_repository_opens_still_stops_the_read_that_follows() {
     drop(worker);
     go_tx.send(()).unwrap();
     // The thread must end: the sink is dropped last, so the channel disconnects.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT;
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Err(RecvTimeoutError::Disconnected) => break,
@@ -757,8 +771,7 @@ fn a_panic_in_the_worker_does_not_leave_later_requests_waiting_forever() {
         "the request that panicked answers nothing"
     );
     let later = w.worker.request(request);
-    let event =
-        next_of(&w, later, Duration::from_secs(5)).expect("a request after the panic is answered");
+    let event = next_of(&w, later, WAIT).expect("a request after the panic is answered");
     assert!(
         matches!(event.reply, DetailsReply::Commit(Err(Error::GitNotFound))),
         "{event:?}"

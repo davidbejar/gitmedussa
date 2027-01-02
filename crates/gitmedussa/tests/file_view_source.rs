@@ -59,7 +59,7 @@ fn world(label: &str) -> World {
 }
 
 fn next(rx: &mut UnboundedReceiver<FileMessage>) -> FileMessage {
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(120);
     loop {
         if let Ok(message) = rx.try_recv() {
             return message;
@@ -251,7 +251,7 @@ fn a_run_that_is_stopped_before_it_reads_ends_as_cancelled_and_sends_no_more() {
     // Either the run was cancelled, or it had ended before the stop; it ends once, in any case,
     // and says which run it was.
     let mut ended = 0;
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(120);
     while ended == 0 {
         match next(&mut rx) {
             FileMessage::Blame { run, .. } => assert_eq!(run, 9),

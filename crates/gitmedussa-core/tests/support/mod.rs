@@ -75,6 +75,10 @@ pub fn fake_git_build() -> PathBuf {
 pub fn install_fake_git(dir: &Path, mode: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     let target = dir.join(git_file_name());
+    // A new file every time: a program copied over one that has run keeps the same file, and
+    // macOS then kills some of its later starts (it showed as `git --version` ending by a signal).
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&target);
     std::fs::copy(fake_git_build(), &target).expect("copy the fake git");
     std::fs::write(dir.join("mode.txt"), mode).unwrap();
     target

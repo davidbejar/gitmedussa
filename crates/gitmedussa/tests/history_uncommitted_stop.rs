@@ -43,7 +43,8 @@ fn reading(rig: &Rig, cx: &mut VisualTestContext) -> (Entity<HistoryView>, Vec<P
         .filter(|file| !before.contains(file))
         .collect();
     assert_eq!(mine.len(), 1);
-    assert_eq!(beating(&mine), mine, "it hangs, waiting for Git");
+    // One look lasts 300 ms, which a busy machine may let a live process sleep through.
+    until(cx, "it hangs, waiting for Git", |_| beating(&mine) == mine);
     (history, mine)
 }
 

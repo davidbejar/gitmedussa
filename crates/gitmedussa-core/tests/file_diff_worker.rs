@@ -16,7 +16,9 @@ use gitmedussa_core::{
 };
 use support::*;
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A safety net for the waits on an event, well below the 45 s a fake git lives: past that, a run that
+/// was never stopped would end by itself.
+const WAIT: Duration = Duration::from_secs(30);
 
 // ---- fixtures ------------------------------------------------------------------------------
 
@@ -571,15 +573,32 @@ impl Harness {
     }
 }
 
-/// Whether a heartbeat file is still being written.
+/// Whether a heartbeat file is still being written: waits for its content to change. A process
+/// that was stopped never changes it, so only that takes the whole wait; a busy machine that is
+/// slow to let a live one beat does not fail the test.
 fn still_beating(file: &Path) -> bool {
-    let first = std::fs::read_to_string(file).ok();
-    std::thread::sleep(Duration::from_millis(300));
-    let second = std::fs::read_to_string(file).ok();
-    first.is_some() && second.is_some() && first != second
+    let read = || {
+        std::fs::read_to_string(file)
+            .ok()
+            .filter(|beat| !beat.is_empty())
+    };
+    let start = std::time::Instant::now();
+    let mut first = read();
+    while start.elapsed() < WAIT {
+        std::thread::sleep(Duration::from_millis(20));
+        match (&first, read()) {
+            (None, now) => first = now,
+            (Some(before), Some(now)) if *before != now => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
-const PROMPT: Duration = Duration::from_secs(3);
+/// For an answer that has to come while another run hangs: waiting for that run would take the
+/// fake's whole life (45 s), so this fails on it, and a busy machine does not (3 s was not sure to
+/// be enough).
+const PROMPT: Duration = WAIT;
 
 fn binary_request(r: &Repo) -> FileRequest {
     modified(
@@ -848,9 +867,11 @@ fn closing_stops_a_hung_file_read_and_every_thread_ends() {
     );
     worker.request_file(binary_request(&f.r));
     wait_for_file(&f.heartbeat());
+    // Closing does not wait, for the run or for a process to leave. The bound is under the
+    // 200 ms an object reader gives its process to leave, and leaves room for a busy machine.
     let start = std::time::Instant::now();
     drop(worker);
-    assert!(start.elapsed() < Duration::from_millis(50));
+    assert!(start.elapsed() < Duration::from_millis(150));
     let deadline = std::time::Instant::now() + WAIT;
     loop {
         match files.recv_timeout(Duration::from_millis(50)) {

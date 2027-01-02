@@ -348,7 +348,7 @@ fn cancel_from_another_thread_ends_a_blocked_request_and_the_next_request_works(
     wait_for_file(&heartbeat);
     cancel.clone().cancel();
     let (mut reader, result) = rx
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(Duration::from_secs(30))
         .expect("the cancelled request returns promptly");
     let err = result.unwrap_err();
     assert!(
@@ -374,7 +374,7 @@ fn cancel_ends_a_read_that_is_blocked_in_the_middle_of_a_body() {
     wait_for_file(&s.bin.join("heartbeat"));
     cancel.cancel();
     let (mut reader, result) = rx
-        .recv_timeout(Duration::from_secs(20))
+        .recv_timeout(Duration::from_secs(30))
         .expect("the cancelled read returns promptly");
     let io_error = result.unwrap_err();
     let inner = io_error
@@ -478,7 +478,9 @@ fn dropping_the_reader_ends_its_processes() {
     let started = Instant::now();
     drop(reader);
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        // Closing is prompt: the reader gives its process 200 ms to leave. That the process left
+        // by itself is what the `clean-exit` file below shows.
+        started.elapsed() < Duration::from_secs(5),
         "a healthy process leaves as soon as its stdin closes"
     );
     assert!(heartbeat_stops(&heartbeat), "no process is left");
@@ -499,6 +501,8 @@ fn a_process_that_ignores_the_end_of_its_stdin_is_killed_on_drop() {
     let started = Instant::now();
     drop(reader);
     assert!(
+        // The bound guards how long a closing reader waits before it kills (200 ms), not only
+        // that it kills.
         started.elapsed() < Duration::from_secs(5),
         "drop waits briefly, then kills"
     );

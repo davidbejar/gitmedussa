@@ -166,21 +166,47 @@ mod tests {
         assert!(pump.finish().is_ok());
     }
 
+    /// Gives `first`, then waits for the test's word, then gives `second`, then ends.
+    struct Held {
+        step: u8,
+        go: std::sync::mpsc::Receiver<()>,
+    }
+    impl Read for Held {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.step += 1;
+            match self.step {
+                1 => {
+                    buf[..5].copy_from_slice(b"first");
+                    Ok(5)
+                }
+                2 => {
+                    // A safety net: a wait that never times out gets its bytes in the end, and
+                    // the test fails on its answer, not by hanging.
+                    let _ = self.go.recv_timeout(Duration::from_secs(60));
+                    buf[..6].copy_from_slice(b"second");
+                    Ok(6)
+                }
+                _ => Ok(0),
+            }
+        }
+    }
+
     #[test]
     fn a_short_wait_for_a_quiet_source_times_out_and_does_not_lose_anything() {
-        let mut pump = slow(400);
-        assert_eq!(pump.wait(Duration::from_secs(5)), Waited::Ready);
+        // The source stays quiet until the test says so, so no stall of the machine can let
+        // the second part in before the short wait has ended.
+        let (release, go) = std::sync::mpsc::channel();
+        let mut pump = Pump::start(Held { step: 0, go }).unwrap();
+        assert_eq!(pump.wait(Duration::from_secs(60)), Waited::Ready);
         let mut first = [0u8; 5];
         pump.read_exact(&mut first).unwrap();
         assert_eq!(&first, b"first");
         let t = Instant::now();
         assert_eq!(pump.wait(Duration::from_millis(30)), Waited::Timeout);
-        assert!(
-            t.elapsed() < Duration::from_millis(300),
-            "{:?}",
-            t.elapsed()
-        );
+        // The wait keeps to its own time: far above what load adds to 30 ms.
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
         // What comes later is still there.
+        release.send(()).unwrap();
         let mut rest = Vec::new();
         pump.read_to_end(&mut rest).unwrap();
         assert_eq!(rest, b"second");

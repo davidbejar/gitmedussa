@@ -874,7 +874,7 @@ mod tests {
             .unwrap();
         hub.answer(SilenceAnswer::Stop, &named);
         let (mut reader, result) = rx
-            .recv_timeout(Duration::from_secs(20))
+            .recv_timeout(Duration::from_secs(30))
             .expect("the request ended");
         let err = result.unwrap_err();
         assert_eq!(

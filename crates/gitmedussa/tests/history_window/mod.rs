@@ -132,6 +132,9 @@ pub fn install_stand_in(dir: &Dir, mode: &str) -> PathBuf {
     let tools = dir.tools();
     std::fs::create_dir_all(&tools).unwrap();
     let target = tools.join(if cfg!(windows) { "git.exe" } else { "git" });
+    // A new file every time: macOS kills some starts of a program copied over one that has run.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&target);
     std::fs::copy(stand_in_build(), &target).expect("copy the stand-in");
     std::fs::write(tools.join("mode.txt"), mode).unwrap();
     std::fs::write(tools.join("real-git.txt"), real_git().display().to_string()).unwrap();
@@ -302,7 +305,8 @@ pub fn wait_until_beating(cx: &mut VisualTestContext, world: &World, command: &s
 }
 
 pub fn wait_until_none_beats(cx: &mut VisualTestContext, world: &World, command: &str) -> bool {
-    let end = Instant::now() + Duration::from_secs(20);
+    // Under the two minutes after which a stand-in nobody stopped ends by itself.
+    let end = Instant::now() + Duration::from_secs(60);
     while Instant::now() < end {
         cx.run_until_parked();
         if beating(&beat_files(&world.dir, command)).is_empty() {

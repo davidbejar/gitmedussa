@@ -713,7 +713,7 @@ mod tests {
             );
             assert_eq!(session.most_processes(), 0);
             drop(held);
-            let ran = finished.recv_timeout(Duration::from_secs(20)).unwrap();
+            let ran = finished.recv_timeout(Duration::from_secs(60)).unwrap();
             assert!(ran.unwrap());
         });
         assert_eq!(session.most_processes(), 1, "the listing counts as alive");

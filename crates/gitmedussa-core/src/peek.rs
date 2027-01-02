@@ -472,7 +472,7 @@ mod tests {
         let dir = TempDir::new("peek-opened-origin");
         let (reader, rx, head) = reader_on(&dir);
         reader.request(head);
-        rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        rx.recv_timeout(Duration::from_secs(60)).expect("an answer");
         let origin = *reader.shared.hooks.opened_origin.lock().unwrap();
         assert_eq!(origin, Some(RunOrigin::Refresh));
     }
@@ -487,12 +487,19 @@ mod tests {
             .panic_next_read
             .store(true, Ordering::SeqCst);
         reader.request(head);
+        // The next request comes only once the first is being read: made sooner, on a busy
+        // machine, it replaced the first and took the panic itself, and nothing was answered.
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while reader.shared.hooks.panic_next_read.load(Ordering::SeqCst) {
+            assert!(std::time::Instant::now() < end, "the read never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(
             rx.recv_timeout(Duration::from_millis(500)).is_err(),
             "the request that panicked is not answered"
         );
         let generation = reader.request(head);
-        let event = rx.recv_timeout(Duration::from_secs(20)).expect("answered");
+        let event = rx.recv_timeout(Duration::from_secs(60)).expect("answered");
         assert_eq!(event.generation, generation);
         assert!(matches!(event.answer, PeekAnswer::CoAuthors(_)));
     }

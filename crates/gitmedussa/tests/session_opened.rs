@@ -59,7 +59,7 @@ fn the_hook_of_a_real_load_runs_before_the_history_is_read() {
             &["commit", "-q", "--allow-empty", "-m", "made by the hook"],
         );
     }));
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while session.is_open() && Instant::now() < deadline {
         session.drain_now();
         std::thread::sleep(Duration::from_millis(5));

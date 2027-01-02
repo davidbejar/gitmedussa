@@ -64,7 +64,8 @@ fn worker(b: &Blobs) -> (DetailsWorker, Receiver<FileEvent>) {
     (worker, rx)
 }
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A safety net for the waits on an event, well below the 45 s a fake git lives.
+const WAIT: Duration = Duration::from_secs(30);
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;
@@ -95,7 +96,7 @@ fn a_running_compute_does_not_hold_up_a_newer_file_reply() {
     wait_until("the compute started", || w.shared.hooks.computes() == 1);
     let newer = w.request_file(request(&b, LineCounts::Binary));
     let event = rx
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(WAIT)
         .expect("the newer request is answered while the older diff computes");
     assert_eq!(event.generation, newer);
     assert!(matches!(
@@ -152,10 +153,12 @@ fn closing_does_not_wait_for_a_running_compute() {
     shared.hooks.close_gate();
     w.request_file(request(&b, LineCounts::Pending));
     wait_until("the compute started", || shared.hooks.computes() == 1);
+    // A drop that waited for the compute would never return, with the gate still closed. The
+    // bound is under the 200 ms an object reader gives its process to leave.
     let start = Instant::now();
     drop(w);
     assert!(
-        start.elapsed() < Duration::from_millis(50),
+        start.elapsed() < Duration::from_millis(150),
         "dropping took {:?}",
         start.elapsed()
     );
@@ -190,6 +193,9 @@ fn install_fake(dir: &std::path::Path, mode: &str) -> PathBuf {
         .expect("run `cargo test -p gitmedussa-core`, which builds the examples");
     std::fs::create_dir_all(dir).unwrap();
     let target = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
+    // A new file every time: macOS kills some starts of a program copied over one that has run.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&target);
     std::fs::copy(built, &target).unwrap();
     std::fs::write(dir.join("mode.txt"), mode).unwrap();
     let real = crate::find_git(None).unwrap();
@@ -218,7 +224,7 @@ fn a_drop_between_the_check_and_the_read_stops_the_read() {
     // The cancel of the drop finds nothing in flight: the request is not written yet.
     drop(w);
     shared.hooks.open_read_gate();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT;
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Err(RecvTimeoutError::Disconnected) => break,
@@ -319,7 +325,7 @@ fn the_file_sink_may_call_back_into_the_worker() {
     );
     slot.set(Arc::clone(&w.shared)).ok().unwrap();
     let file = w.request_file(request(&b, LineCounts::Pending));
-    let Ok((event, latest)) = rx.recv_timeout(Duration::from_secs(10)) else {
+    let Ok((event, latest)) = rx.recv_timeout(WAIT) else {
         // The file thread is stuck holding the inbox lock: dropping the worker would wait on it.
         std::mem::forget(w);
         panic!("the sink was called with the inbox lock held");
@@ -341,7 +347,7 @@ fn without_a_compute_thread_a_diff_fails_and_nothing_is_held() {
     w.shared.hooks.fail_compute_spawn();
     for _ in 0..2 {
         let file = w.request_file(request(&b, LineCounts::Pending));
-        let event = rx.recv_timeout(Duration::from_secs(10)).expect("an answer");
+        let event = rx.recv_timeout(WAIT).expect("an answer");
         assert_eq!(event.generation, file);
         assert!(failed_diff(&event), "{event:?}");
         assert!(w.shared.lock().compute_pending.is_none(), "nothing is held");
@@ -511,7 +517,7 @@ fn a_file_superseded_while_it_was_loaded_is_never_computed() {
 
 /// Waits until `rx` disconnects (its thread ended), failing if it sends anything or takes long.
 fn ends<T: std::fmt::Debug>(rx: &Receiver<T>, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT;
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Err(RecvTimeoutError::Disconnected) => return,

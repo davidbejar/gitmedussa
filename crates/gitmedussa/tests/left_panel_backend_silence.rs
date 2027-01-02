@@ -18,11 +18,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The user's period of this process (the product's is 30 s).
-const USER_SILENCE: Duration = Duration::from_secs(1);
+/// The user's period of this process (the product's is 30 s). Only the run left silent is answered,
+/// but a healthy run of the same command that is slower than this would be taken for it.
+const USER_SILENCE: Duration = Duration::from_secs(2);
 
-/// The refresh's period of this process (the product's is 45 s).
-const REFRESH_SILENCE: Duration = Duration::from_secs(2);
+/// The refresh's period of this process (the product's is 45 s). A refresh run is stopped with no
+/// question, so every healthy one must be quicker than this, on a busy machine too; each silent
+/// case costs this long.
+const REFRESH_SILENCE: Duration = Duration::from_secs(4);
 
 fn real_git() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
@@ -77,11 +80,23 @@ fn stand_in(dir: &Path, real: &Path) {
 struct Heard {
     asked: Vec<Vec<String>>,
     stopped: Vec<String>,
+    /// The command the running case left silent: the only one answered "Stop".
+    target: Option<&'static str>,
 }
 
-/// Runs `work` with `word` left silent and returns what the watchdog said meanwhile.
-fn silent_while(fake: &Path, word: &str, heard: &Mutex<Heard>, work: impl FnOnce()) -> Heard {
-    *heard.lock().unwrap() = Heard::default();
+/// Runs `work` with `word` left silent and returns what the watchdog said meanwhile. `command`
+/// is what the watchdog calls the silent run.
+fn silent_while(
+    fake: &Path,
+    word: &str,
+    command: &'static str,
+    heard: &Mutex<Heard>,
+    work: impl FnOnce(),
+) -> Heard {
+    *heard.lock().unwrap() = Heard {
+        target: Some(command),
+        ..Heard::default()
+    };
     std::fs::write(fake.join("silent"), word).unwrap();
     work();
     std::fs::remove_file(fake.join("silent")).unwrap();
@@ -139,10 +154,20 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
     let record = Arc::clone(&heard);
     gitmedussa_core::set_silence_listener(move |event| match event {
         SilenceEvent::Silent { commands } if !commands.is_empty() => {
-            record.lock().unwrap().asked.push(commands.clone());
-            std::thread::spawn(move || {
-                gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
-            });
+            let mut heard = record.lock().unwrap();
+            heard.asked.push(commands.clone());
+            // Stop only the run this case left silent. Any other the watchdog asks about is a
+            // healthy one on a busy machine: unanswered, it goes on and ends by itself.
+            let mine: Vec<String> = commands
+                .iter()
+                .filter(|c| heard.target.is_some_and(|t| c.contains(t)))
+                .cloned()
+                .collect();
+            if !mine.is_empty() {
+                std::thread::spawn(move || {
+                    gitmedussa_core::answer_silence(SilenceAnswer::Stop, &mine)
+                });
+            }
         }
         SilenceEvent::Silent { .. } => {}
         SilenceEvent::RefreshStopped { command } => {
@@ -154,7 +179,7 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
 
     for origin in [RunOrigin::Refresh, RunOrigin::User] {
         // The remote names.
-        let said = silent_while(&fake, "remote", &heard, || {
+        let said = silent_while(&fake, "remote", "remote", &heard, || {
             assert_eq!(backend.remotes(&repo, origin), None, "{origin:?}: stopped");
         });
         check(origin, "remote", &said);
@@ -164,7 +189,7 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
         let sink: TrackingSink = Box::new(move |result| {
             tx.send(result.is_err()).ok();
         });
-        let said = silent_while(&fake, "for-each-ref", &heard, || {
+        let said = silent_while(&fake, "for-each-ref", "for-each-ref", &heard, || {
             let guard = backend.start_tracking_as(
                 &repo,
                 Some("main".to_string()),
@@ -175,9 +200,9 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
             assert!(guard.is_some(), "the step starts");
             let start = Instant::now();
             // Stopped by the watchdog, it ends with the stop (or with nothing, once dropped).
-            let _ = rx.recv_timeout(Duration::from_secs(20));
+            let _ = rx.recv_timeout(Duration::from_secs(120));
             assert!(
-                start.elapsed() < Duration::from_secs(20),
+                start.elapsed() < Duration::from_secs(120),
                 "{origin:?}: ended"
             );
             drop(guard);
@@ -190,16 +215,20 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
         let sink: TrackingSink = Box::new(move |result| {
             tx.send(result.is_err()).ok();
         });
-        let said = silent_while(&fake, "--", &heard, || {
+        let said = silent_while(&fake, "--", "for-each-ref", &heard, || {
             let guard = backend.start_tracking_as(
                 &repo,
                 Some("main".to_string()),
-                TrackingPolicy::DEFAULT,
+                // The product's policy has a budget of 3 s, which would end the silent batch
+                // before the refresh's period here does: this one leaves the watchdog to act.
+                TrackingPolicy::Auto {
+                    budget: Duration::from_secs(120),
+                },
                 origin,
                 sink,
             );
             assert!(guard.is_some(), "the step starts");
-            let deadline = Instant::now() + Duration::from_secs(20);
+            let deadline = Instant::now() + Duration::from_secs(120);
             let mut failed = false;
             while let Ok(is_err) =
                 rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))

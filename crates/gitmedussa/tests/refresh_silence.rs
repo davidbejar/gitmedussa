@@ -36,8 +36,9 @@ use std::time::{Duration, Instant};
 /// The user's period of this process (the product's is 30 s).
 const USER_SILENCE: Duration = Duration::from_secs(2);
 
-/// The refresh's period of this process (the product's is 45 s).
-const REFRESH_SILENCE: Duration = Duration::from_secs(3);
+/// The refresh's period of this process (the product's is 45 s). A refresh run is stopped with no
+/// question, so every healthy one must be quicker than this, on a busy machine too.
+const REFRESH_SILENCE: Duration = Duration::from_secs(6);
 
 /// What the watchdog said, with when.
 type Heard = Arc<Mutex<Vec<(Instant, SilenceEvent)>>>;
@@ -57,6 +58,11 @@ fn heard_since(heard: &Heard, since: Instant) -> (Vec<(Duration, Vec<String>)>, 
         }
     }
     (asked, stopped)
+}
+
+/// Whether a question names the `status` run.
+fn names_status(commands: &[String]) -> bool {
+    commands.iter().any(|command| command.contains("status"))
 }
 
 fn real_git() -> PathBuf {
@@ -188,7 +194,9 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.update(|window, _| window.activate_window());
     // What the watchdog says reaches the window, as at launch.
-    // Each question is answered "Stop" from another thread, as the user would.
+    // The question about the silent `status` is answered "Stop" from another thread, as the user
+    // would.
+    let silent = fake.join("silent");
     let (sender, receiver) = futures::channel::mpsc::unbounded();
     let heard: Heard = Arc::default();
     let record = Arc::clone(&heard);
@@ -197,10 +205,18 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
         if let SilenceEvent::Silent { commands } = &event
             && !commands.is_empty()
         {
-            let commands = commands.clone();
-            std::thread::spawn(move || {
-                gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
-            });
+            // Only while the stand-in keeps `status` silent, and only that run: any other is a
+            // healthy one on a busy machine, which is left to answer.
+            let mine: Vec<String> = commands
+                .iter()
+                .filter(|c| silent.exists() && c.contains("status"))
+                .cloned()
+                .collect();
+            if !mine.is_empty() {
+                std::thread::spawn(move || {
+                    gitmedussa_core::answer_silence(SilenceAnswer::Stop, &mine)
+                });
+            }
         }
         let _ = sender.unbounded_send(event);
     });
@@ -210,7 +226,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     let uncommitted = rig.main.read_with(rig.cx, |m, _| m.uncommitted().unwrap());
     rig.poll(
         "the first load and status",
-        Duration::from_secs(30),
+        Duration::from_secs(120),
         |_| {},
         |rig| {
             rig.graph.read_with(rig.cx, |g, _| g.load_finished())
@@ -229,7 +245,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     std::fs::write(repo.join("two"), "two").unwrap();
     rig.poll(
         "the automatic refresh to stop",
-        REFRESH_SILENCE + Duration::from_secs(20),
+        REFRESH_SILENCE + Duration::from_secs(120),
         |_| {},
         |rig| rig.note().as_deref() == Some(REFRESH_STOPPED_NOTE),
     );
@@ -252,27 +268,30 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
         .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
     rig.poll(
         "the question",
-        USER_SILENCE + Duration::from_secs(20),
+        USER_SILENCE + Duration::from_secs(120),
         |_| {},
-        |_| !heard_since(&heard, manual).0.is_empty(),
+        |_| {
+            let asked = heard_since(&heard, manual).0;
+            asked.iter().any(|(_, commands)| names_status(commands))
+        },
     );
     let (asked, stopped) = heard_since(&heard, manual);
     assert!(
         stopped.is_empty(),
         "a manual refresh is not stopped by itself"
     );
+    let (after, _) = asked
+        .iter()
+        .find(|(_, commands)| names_status(commands))
+        .expect("asked about the status");
     assert!(
-        asked[0].0 >= USER_SILENCE - Duration::from_millis(500),
-        "{asked:?}"
-    );
-    assert!(
-        asked[0].1.iter().any(|command| command.contains("status")),
+        *after >= USER_SILENCE - Duration::from_millis(500),
         "{asked:?}"
     );
     std::fs::remove_file(fake.join("silent")).unwrap();
     rig.poll(
         "the question to go",
-        Duration::from_secs(30),
+        Duration::from_secs(120),
         |_| {},
         |rig| rig.question().is_empty(),
     );

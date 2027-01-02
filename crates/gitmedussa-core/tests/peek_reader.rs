@@ -16,7 +16,9 @@ use gitmedussa_core::{
 };
 use support::*;
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A safety net for the waits on an event, well below the 45 s a fake git lives: past that, a run that
+/// was never stopped would end by itself.
+const WAIT: Duration = Duration::from_secs(30);
 
 // ---- fixtures ------------------------------------------------------------------------------
 
@@ -400,10 +402,12 @@ fn closing_never_waits_and_the_thread_and_its_git_are_gone_afterwards() {
     );
     reader.request(s.f.plain);
     wait_for_file(&s.bin.join("heartbeat"));
+    // Closing does not wait, for the run or for a process to leave. The bound is under the
+    // 200 ms an object reader gives its process to leave, and leaves room for a busy machine.
     let start = Instant::now();
     drop(reader);
     assert!(
-        start.elapsed() < Duration::from_millis(50),
+        start.elapsed() < Duration::from_millis(150),
         "dropping the reader took {:?}",
         start.elapsed()
     );

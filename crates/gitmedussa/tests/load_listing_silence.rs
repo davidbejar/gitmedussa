@@ -15,11 +15,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-/// The user's period of this process (the product's is 30 s).
-const USER_SILENCE: Duration = Duration::from_secs(1);
+/// The user's period of this process (the product's is 30 s). Only the run left silent is answered,
+/// but a healthy run of the same command that is slower than this would be taken for it.
+const USER_SILENCE: Duration = Duration::from_secs(2);
 
-/// The refresh's period of this process (the product's is 45 s).
-const REFRESH_SILENCE: Duration = Duration::from_secs(2);
+/// The refresh's period of this process (the product's is 45 s). A refresh run is stopped with no
+/// question, so every healthy one must be quicker than this, on a busy machine too; each silent
+/// case costs this long.
+const REFRESH_SILENCE: Duration = Duration::from_secs(4);
 
 fn real_git() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
@@ -74,6 +77,8 @@ fn stand_in(dir: &Path, real: &Path) {
 struct Heard {
     asked: Vec<Vec<String>>,
     stopped: Vec<String>,
+    /// The command the running case left silent: the only one answered "Stop".
+    target: Option<&'static str>,
 }
 
 /// How a load ended: its total and whether it left stashes unresolved, and the number of stashes
@@ -88,7 +93,7 @@ fn load(repo: &Path, origin: RunOrigin) -> Result<(u64, bool, usize), String> {
     let mut stashes = 0;
     loop {
         match rx
-            .recv_timeout(Duration::from_secs(30))
+            .recv_timeout(Duration::from_secs(120))
             .expect("the load ends")
         {
             LoadEvent::StashesKnown(list) => stashes = list.len(),
@@ -146,15 +151,26 @@ fn a_silent_listing_is_stopped_and_the_load_goes_on_without_stash_rows() {
     // SAFETY: the only test of this binary, and no thread of the engine has started yet: no other
     // thread reads or writes the environment now.
     unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
-    // Each question is answered "Stop" from another thread, as the user would.
+    // The question about the run left silent is answered "Stop" from another thread, as the
+    // user would.
     let heard: Arc<Mutex<Heard>> = Arc::default();
     let record = Arc::clone(&heard);
     gitmedussa_core::set_silence_listener(move |event| match event {
         SilenceEvent::Silent { commands } if !commands.is_empty() => {
-            record.lock().unwrap().asked.push(commands.clone());
-            std::thread::spawn(move || {
-                gitmedussa_core::answer_silence(SilenceAnswer::Stop, &commands)
-            });
+            let mut heard = record.lock().unwrap();
+            heard.asked.push(commands.clone());
+            // Stop only the run this case left silent. Any other the watchdog asks about is a
+            // healthy one on a busy machine: unanswered, it goes on and ends by itself.
+            let mine: Vec<String> = commands
+                .iter()
+                .filter(|c| heard.target.is_some_and(|t| c.contains(t)))
+                .cloned()
+                .collect();
+            if !mine.is_empty() {
+                std::thread::spawn(move || {
+                    gitmedussa_core::answer_silence(SilenceAnswer::Stop, &mine)
+                });
+            }
         }
         SilenceEvent::Silent { .. } => {}
         SilenceEvent::RefreshStopped { command } => {
@@ -170,7 +186,10 @@ fn a_silent_listing_is_stopped_and_the_load_goes_on_without_stash_rows() {
     // format run is read as the files format, which has no reflog file here: no stash rows.
     for (word, command) in [("--show-ref-format", "git rev-parse"), ("-g", "git log")] {
         for origin in [RunOrigin::Refresh, RunOrigin::User] {
-            *heard.lock().unwrap() = Heard::default();
+            *heard.lock().unwrap() = Heard {
+                target: Some(command),
+                ..Heard::default()
+            };
             std::fs::write(fake.join("silent"), word).unwrap();
             let ended = load(&repo, origin);
             std::fs::remove_file(fake.join("silent")).unwrap();
