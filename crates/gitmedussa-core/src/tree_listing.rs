@@ -131,7 +131,7 @@ impl fmt::Display for TreeListingError {
             ),
             TreeListingError::Malformed { id, detail } => write!(
                 f,
-                "gitMedussa could not read the folder {}: {detail}.",
+                "gitMedussa could not read object {}: {detail}.",
                 id.short_hex(7)
             ),
         }
@@ -632,6 +632,117 @@ mod tests {
         assert_eq!(listing.get(0).unwrap().name, b"file-000000.txt");
         assert_eq!(listing.get(ENTRIES - 1).unwrap().name, b"file-049999.txt");
         assert_eq!(listing.heap_bytes(), bytes + 12 * ENTRIES);
+    }
+
+    #[test]
+    fn a_name_twice_keeps_the_order_of_the_tree_however_many_there_are() {
+        // Enough entries that an unstable sort does not happen to keep them in order.
+        const ENTRIES: u8 = 200;
+        let tree: Vec<_> = (0..ENTRIES)
+            .map(|n| raw("100644", if n % 3 == 0 { b"b" } else { b"a" }, n))
+            .collect();
+        let got: Vec<u8> = parse(&tree).iter().map(|e| e.id.as_bytes()[0]).collect();
+        let mut expected: Vec<u8> = (0..ENTRIES).filter(|n| n % 3 != 0).collect();
+        expected.extend((0..ENTRIES).filter(|n| n % 3 == 0));
+        assert_eq!(got, expected);
+    }
+
+    /// A small generator with a fixed seed (xorshift), so that a failure repeats.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % limit as u64) as usize
+        }
+
+        /// A byte that is often one the parser looks for.
+        fn byte(&mut self) -> u8 {
+            match self.below(2) {
+                0 => b" \x0001234567/89"[self.below(13)],
+                _ => self.below(256) as u8,
+            }
+        }
+
+        fn tree(&mut self) -> Vec<u8> {
+            let modes = ["100644", "100755", "120000", "160000", "40000", "0"];
+            let mut data = Vec::new();
+            for _ in 0..self.below(8) {
+                let name: Vec<u8> = (0..1 + self.below(5))
+                    .map(|_| 1 + self.below(255) as u8)
+                    .collect();
+                let mode = modes[self.below(modes.len())];
+                data.extend(raw(mode, &name, self.byte()));
+            }
+            data
+        }
+
+        fn damage(&mut self, data: &mut Vec<u8>) {
+            let at = self.below(data.len() + 1);
+            let end = at + self.below(data.len() - at + 1);
+            match self.below(5) {
+                0 if at < data.len() => data[at] = self.byte(),
+                1 => data.truncate(at),
+                2 => {
+                    data.drain(at..end);
+                }
+                3 => {
+                    let copy = data[at..end].to_vec();
+                    data.splice(at..at, copy);
+                }
+                _ => {
+                    let new: Vec<u8> = (0..1 + self.below(30)).map(|_| self.byte()).collect();
+                    data.splice(at..at, new);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn damaged_trees_never_panic_and_what_is_read_of_them_holds_together() {
+        let (mut good, mut bad) = (0, 0);
+        for seed in [1, 0x9e37_79b9_7f4a_7c15, 0x0123_4567_89ab_cdef] {
+            let mut random = Random(seed);
+            for _ in 0..10_000 {
+                let mut data = random.tree();
+                for _ in 0..random.below(4) {
+                    random.damage(&mut data);
+                }
+                // The search stops at its entry, so it may answer where the listing does not.
+                let _ = find(&data, b"a");
+                let Ok(listing) = FolderListing::parse(data.clone()) else {
+                    bad += 1;
+                    continue;
+                };
+                good += 1;
+                let entries: Vec<_> = listing.iter().collect();
+                assert_eq!(entries.len(), listing.len());
+                assert_eq!(listing.get(listing.len()), None);
+                for (index, entry) in entries.iter().enumerate() {
+                    assert_eq!(listing.get(index), Some(*entry));
+                    assert!(!entry.name.is_empty() && !entry.name.contains(&0));
+                    let (kind, _) = find(&data, entry.name).unwrap().expect("listed");
+                    // Of a name there twice the first is found, whatever its kind.
+                    if entries.iter().filter(|e| e.name == entry.name).count() == 1 {
+                        assert_eq!(kind, entry.kind);
+                    }
+                }
+                let order = |e: &TreeEntry| (e.kind == TreeEntryKind::Folder, e.name.to_vec());
+                assert!(entries.is_sorted_by_key(order));
+            }
+        }
+        // Both ways are taken, or the test says nothing.
+        assert!(good > 1_000 && bad > 1_000, "{good} good, {bad} bad");
+    }
+
+    #[test]
+    fn an_error_of_the_stream_keeps_the_engines_error() {
+        let cancelled = Error::cancelled("git cat-file --batch");
+        assert_eq!(stream_error(io::Error::other(cancelled.clone())), cancelled);
+        let plain = stream_error(io::ErrorKind::BrokenPipe.into());
+        assert!(matches!(plain, Error::GitIo { .. }), "{plain:?}");
     }
 
     #[test]

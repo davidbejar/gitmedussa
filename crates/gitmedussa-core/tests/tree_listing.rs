@@ -1,6 +1,7 @@
 //! Listing one folder of a commit's tree through the real object reader and real `git`. Trees
 //! with names a disk refuses (a line feed, bytes that are not UTF-8) are made with `git mktree`,
 //! so every test runs the same on every system.
+mod load_support;
 mod support;
 
 use std::io::Write;
@@ -8,9 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use gitmedussa_core::tree_listing::{
-    FolderListing, TreeEntryKind, TreeListingError, list_folder, list_folder_at,
+    FolderListing, MAX_TREE_READ, TreeEntryKind, TreeListingError, list_folder, list_folder_at,
 };
 use gitmedussa_core::{Error, Git, ObjectId, ObjectKind, ObjectReader, list_stashes};
+use load_support::install_fake;
 use support::*;
 
 const BLOB: TreeEntryKind = TreeEntryKind::File;
@@ -74,6 +76,27 @@ fn mktree(root: &Path, entries: &[(&str, &[u8], ObjectId)]) -> ObjectId {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "git mktree failed");
     ObjectId::from_hex(String::from_utf8(out.stdout).unwrap().trim()).unwrap()
+}
+
+/// Writes a tree of exactly these bytes (`<mode> <name>\0<20 bytes>` per entry), also one that
+/// `git mktree` would not write.
+fn raw_tree(root: &Path, entries: &[(&str, &[u8], ObjectId)]) -> ObjectId {
+    let mut data = Vec::new();
+    for (mode, name, id) in entries {
+        data.extend_from_slice(mode.as_bytes());
+        data.push(b' ');
+        data.extend_from_slice(name);
+        data.push(0);
+        data.extend_from_slice(id.as_bytes());
+    }
+    let file = root.join("raw-tree");
+    std::fs::write(&file, data).unwrap();
+    let id = git(
+        root,
+        ["hash-object", "-t", "tree", "-w", "--literally", "raw-tree"],
+    );
+    std::fs::remove_file(file).unwrap();
+    ObjectId::from_hex(&id).unwrap()
 }
 
 fn commit_tree(root: &Path, tree: ObjectId) -> ObjectId {
@@ -369,8 +392,149 @@ fn a_folder_of_fifty_thousand_files_is_listed_whole() {
 }
 
 #[test]
-fn a_commit_with_a_message_of_two_megabytes_is_listed() {
-    let (_dir, root) = nested("tree-long-message");
+fn modes_git_no_longer_writes_are_read_as_git_ls_tree_reads_them() {
+    let (_dir, root) = repo("tree-old-modes");
+    let modes = [
+        "040000",
+        "100664",
+        "100600",
+        "100700",
+        "100611",
+        "0000000100755",
+        "0",
+        "20000",
+        "140000",
+        "37777777777",
+    ];
+    let names: Vec<String> = (0..modes.len()).map(|n| format!("entry-{n}")).collect();
+    let entries: Vec<_> = modes
+        .iter()
+        .zip(&names)
+        .map(|(mode, name)| (*mode, name.as_bytes(), nowhere(1)))
+        .collect();
+    let tree = raw_tree(&root, &entries);
+    let listing = list_folder(&mut reader(&root), tree).unwrap();
+    let mut got: Vec<(String, TreeEntryKind)> = listing
+        .iter()
+        .map(|e| (String::from_utf8_lossy(e.name).into_owned(), e.kind))
+        .collect();
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut expected: Vec<(String, TreeEntryKind)> = git(&root, ["ls-tree", &tree.to_string()])
+        .lines()
+        .map(|line| {
+            let (meta, name) = line.split_once('\t').unwrap();
+            let kind = match &meta[..6] {
+                "100644" => TreeEntryKind::File,
+                "100755" => TreeEntryKind::Executable,
+                "120000" => TreeEntryKind::Symlink,
+                "160000" => TreeEntryKind::Submodule,
+                "040000" => TreeEntryKind::Folder,
+                mode => panic!("mode {mode}"),
+            };
+            (name.to_string(), kind)
+        })
+        .collect();
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(expected.len(), modes.len());
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn a_name_with_a_slash_is_opened_by_its_id_and_never_by_a_path() {
+    let (_dir, root) = repo("tree-slash-name");
+    let real = mktree(&root, &[("100644", b"real", nowhere(1))]);
+    let odd = mktree(&root, &[("100644", b"odd", nowhere(2))]);
+    let a = mktree(&root, &[("040000", b"b", real)]);
+    let tree = raw_tree(&root, &[("40000", b"a", a), ("40000", b"a/b", odd)]);
+    let mut reader = reader(&root);
+    let listing = list_folder_at(&mut reader, tree, b"").unwrap();
+    assert_eq!(listing.get(1).unwrap().name, b"a/b");
+    // The path means the folder `b` in `a`, as everywhere else.
+    let by_path = list_folder_at(&mut reader, tree, b"a/b").unwrap();
+    assert_eq!(rows(&by_path), [(b"real".as_slice(), BLOB)]);
+    let by_id = list_folder(&mut reader, listing.get(1).unwrap().id).unwrap();
+    assert_eq!(rows(&by_id), [(b"odd".as_slice(), BLOB)]);
+}
+
+#[test]
+fn a_folder_over_the_limit_is_refused_by_every_way_in() {
+    let (_dir, root) = repo("tree-over-limit");
+    // One entry whose name alone is over the limit: a few kilobytes on disk.
+    let name = vec![b'a'; MAX_TREE_READ as usize];
+    let huge = raw_tree(&root, &[("100644", &name, nowhere(1))]);
+    let size = MAX_TREE_READ + 7 + 1 + 20;
+    let above = mktree(&root, &[("040000", b"huge", huge)]);
+    let commit = commit_tree(&root, huge);
+    let refused = Err(TreeListingError::TooLarge { id: huge, size });
+    let mut reader = reader(&root);
+    assert_eq!(list_folder(&mut reader, huge), refused);
+    assert_eq!(list_folder_at(&mut reader, huge, b""), refused);
+    assert_eq!(list_folder_at(&mut reader, commit, b""), refused);
+    assert_eq!(list_folder_at(&mut reader, above, b"huge"), refused);
+    assert_eq!(list_folder(&mut reader, above).unwrap().len(), 1);
+}
+
+#[test]
+fn the_empty_tree_as_a_root_leaves_the_reader_in_step() {
+    let (_dir, root) = nested("tree-empty-root");
+    let empty = mktree(&root, &[]);
+    let mut reader = reader(&root);
+    assert!(list_folder_at(&mut reader, empty, b"").unwrap().is_empty());
+    assert!(list_folder(&mut reader, empty).unwrap().is_empty());
+    assert_eq!(
+        list_folder_at(&mut reader, empty, b"src"),
+        Err(TreeListingError::NotFound)
+    );
+    assert_eq!(
+        list_folder_at(&mut reader, id(&root, "HEAD"), b"src")
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+/// The fake `git` of the load tests in `mode`, over the real repository at `root`.
+fn fake_reader(dir: &TempDir, root: &Path, mode: &str) -> (PathBuf, ObjectReader) {
+    let bin = dir.path().join("bin");
+    let program = install_fake(&bin, mode, b"");
+    let repo = Git::at(program)
+        .expect("the fake answers --version")
+        .open(root)
+        .expect("rev-parse goes to the real git");
+    (bin, ObjectReader::new(&repo))
+}
+
+/// How many `cat-file --batch` processes the fake was started as.
+fn batch_starts(bin: &Path) -> usize {
+    std::fs::read_to_string(bin.join("runs.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with("cat-file ") && l.ends_with(" --batch"))
+        .count()
+}
+
+#[test]
+fn a_git_that_dies_fails_the_listing_once_and_the_next_one_works() {
+    let (dir, root) = nested("tree-die");
+    let (bin, mut reader) = fake_reader(&dir, &root, "die-once");
+    let commit = id(&root, "HEAD");
+    // No retry inside the call: the failure is the caller's to show or to try again.
+    let first = list_folder_at(&mut reader, commit, b"src");
+    assert!(
+        matches!(first, Err(TreeListingError::Git(Error::GitFailed { .. }))),
+        "{first:?}"
+    );
+    assert_eq!(batch_starts(&bin), 1);
+    assert_eq!(
+        list_folder_at(&mut reader, commit, b"src").unwrap().len(),
+        2
+    );
+    assert_eq!(batch_starts(&bin), 2);
+}
+
+#[test]
+fn a_commit_with_a_message_of_two_megabytes_is_not_read_whole() {
+    let (dir, root) = nested("tree-long-message");
     let message = root.join("message");
     std::fs::write(&message, "a line of text\n".repeat(140_000)).unwrap();
     git(
@@ -383,8 +547,11 @@ fn a_commit_with_a_message_of_two_megabytes_is_listed() {
             message.as_os_str(),
         ],
     );
-    let listing = list_folder_at(&mut reader(&root), id(&root, "HEAD"), b"src").unwrap();
+    let (bin, mut reader) = fake_reader(&dir, &root, "pass");
+    let listing = list_folder_at(&mut reader, id(&root, "HEAD"), b"src").unwrap();
     assert_eq!(listing.len(), 2);
+    // The rest of the commit is not read: its process is dropped and the next read starts one.
+    assert_eq!(batch_starts(&bin), 2);
 }
 
 #[test]
@@ -419,7 +586,7 @@ fn errors_say_what_happened_in_plain_words() {
                 id,
                 detail: "an entry has no name",
             },
-            "gitMedussa could not read the folder abababa: an entry has no name.",
+            "gitMedussa could not read object abababa: an entry has no name.",
         ),
         (
             TreeListingError::Git(Error::GitNotFound),
