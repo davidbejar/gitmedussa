@@ -1,5 +1,5 @@
-//! The About dialog: the card that shows the logo, the name, the version and the link to the
-//! repository. The card is an element function; the window (see `main_window::about_slot`) owns
+//! The About dialog: the card that shows the logo, the name, the version, the link to the
+//! repository and the link to the third-party notices. The card is an element function; the window (see `main_window::about_slot`) owns
 //! what exists while it is open and nothing while it is closed. The logo is painted as paths (see
 //! [`crate::logo`]).
 //!
@@ -9,6 +9,7 @@
 use crate::finder::panel_shadows;
 use crate::logo;
 use crate::theme;
+use crate::third_party;
 use gitmedussa_core::PRODUCT_NAME;
 use gpui::{
     App, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -20,6 +21,10 @@ pub const REPOSITORY_URL: &str = "https://github.com/davidbejar/gitmedussa";
 
 /// The link's text: the address without the scheme.
 pub const REPOSITORY_TEXT: &str = "github.com/davidbejar/gitmedussa";
+
+/// The line of the notices when there is a file to open, and when there is none.
+const NOTICES_TEXT: &str = "Third-party notices";
+const NOTICES_MISSING_TEXT: &str = "Third-party notices (not in this build)";
 
 /// What the card says. Made once when the dialog opens, kept while it is open, drawn by [`card`]
 /// and returned by `MainView::about_card`, so a test reads what is drawn.
@@ -39,13 +44,19 @@ pub struct AboutCard {
 
 impl AboutCard {
     /// What the card says now.
-    pub(crate) fn current() -> AboutCard {
+    pub(crate) fn current(cx: &App) -> AboutCard {
+        let notices = third_party::find(cx);
+        let notices_text = if notices.is_some() {
+            NOTICES_TEXT
+        } else {
+            NOTICES_MISSING_TEXT
+        };
         AboutCard {
             name: SharedString::new_static(PRODUCT_NAME),
             version: crate::version::version_text().into(),
             link: SharedString::new_static(REPOSITORY_TEXT),
-            notices: None,
-            notices_text: SharedString::default(),
+            notices,
+            notices_text: SharedString::new_static(notices_text),
         }
     }
 }
@@ -61,7 +72,25 @@ pub(crate) fn open_repository_page(cx: &mut App) {
     cx.open_url(REPOSITORY_URL);
 }
 
-/// The card: logo, name, version line and link. `focus` is the handle the window gives the
+/// The line of the third-party notices: a link while there is a file, else plain text that does
+/// nothing.
+fn notices_line(says: &AboutCard) -> impl IntoElement + use<> {
+    let line = div()
+        .id("about-notices")
+        .debug_selector(|| "about-notices".into())
+        .text_size(px(13.))
+        .child(says.notices_text.clone());
+    match says.notices.clone() {
+        Some(path) => line
+            .cursor_pointer()
+            .text_color(theme::link())
+            .hover(|style| style.underline())
+            .on_click(move |_, _, cx| third_party::open(&path, cx)),
+        None => line.text_color(theme::muted()),
+    }
+}
+
+/// The card: logo, name, version line and links. `focus` is the handle the window gives the
 /// keyboard to, so that Escape reaches the layer around the card.
 pub(crate) fn card(focus: &FocusHandle, says: &AboutCard) -> impl IntoElement {
     let (git, medussa) = says.name.split_at(3);
@@ -115,6 +144,7 @@ pub(crate) fn card(focus: &FocusHandle, says: &AboutCard) -> impl IntoElement {
                 .child(says.version.clone()),
         )
         .child(link)
+        .child(notices_line(says))
 }
 
 #[cfg(test)]

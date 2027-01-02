@@ -55,7 +55,7 @@ impl MainView {
         self.about.open = Some(Open {
             focus,
             restore,
-            says: AboutCard::current(),
+            says: AboutCard::current(cx),
         });
         cx.notify();
     }
