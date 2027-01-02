@@ -1548,6 +1548,17 @@ def find_previous(summary, results_root):
     return baseline or best
 
 
+def missing_baseline(summary):
+    """The warning for a round's run that was not compared with its baseline (`BASELINES`), else None."""
+    wanted = sorted(label for label, of in BASELINES.items() if of == summary["label"])
+    previous = (summary.get("comparison") or {}).get("previous") or {}
+    if summary.get("recorded_only") or not wanted or previous.get("label") in wanted:
+        return None
+    return ("WARNING: the baseline of this run is missing. No official result labelled %s, of this machine and started "
+            "before this run, is under the results folder. Add it there and run analyze.py on this run again."
+            % " or ".join("`%s`" % label for label in wanted))
+
+
 def compare(summary, previous):
     before = dict((name, value) for name, _unit, value in compared_figures(previous))
     rows = []
@@ -2140,6 +2151,10 @@ def render_markdown(s):
     lines.extend(render_speed_section(s))
     add("## Compared with the previous result")
     add("")
+    warning = missing_baseline(s)
+    if warning:
+        add("**%s**" % warning)
+        add("")
     comparison = s["comparison"]
     if comparison is None:
         add("There is no earlier official result for this machine, so there is nothing to compare with.")
@@ -2277,6 +2292,9 @@ def main(argv):
     if index:
         update_index(root or os.path.dirname(os.path.dirname(os.path.abspath(folder))))
     sys.stdout.write(render_markdown(summary))
+    warning = missing_baseline(summary)
+    if warning:
+        sys.stderr.write("analyze.py: %s\n" % warning)
     return 0
 
 

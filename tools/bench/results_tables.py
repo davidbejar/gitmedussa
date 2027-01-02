@@ -340,6 +340,8 @@ def noted(runs, figure, notes=None):
     for r in gated(runs):
         if (r["label"], figure) in notes and r["label"] not in labels:
             labels.append(r["label"])
+    if len(labels) > len(MARKS):
+        raise PageError("%d runs have a note on %s and MARKS has %d marks: add one" % (len(labels), figure, len(MARKS)))
     return dict((label, (MARKS[i], notes[(label, figure)])) for i, label in enumerate(labels))
 
 
@@ -370,12 +372,12 @@ BASELINE_FIGURES = (
 
 
 def baseline_pairs(runs):
-    """(run, baseline) for each gate run that has a baseline: the latest one started before it, else the latest."""
+    """(run, baseline) for each gate run that has a baseline: the latest one started before it, as analyze.py takes it."""
     out = []
     for r in gated(runs):
-        bases = [b for b in gated(runs) if BASELINES.get(b["label"]) == r["label"]]
+        bases = [b for b in gated(runs) if BASELINES.get(b["label"]) == r["label"] and b["start_utc"] < r["start_utc"]]
         if bases:
-            out.append((r, ([b for b in bases if b["start_utc"] < r["start_utc"]] or bases)[-1]))
+            out.append((r, bases[-1]))
     return out
 
 

@@ -623,6 +623,20 @@ class Notes(Rig):
             self.assertIn(line, section.split("```mermaid")[0])
             self.assertIn(line, section.rsplit("```", 1)[1])
 
+    def test_a_note_of_a_run_that_is_in_no_table_writes_nothing_and_takes_no_mark(self):
+        self.make()
+        write_run(self.root, "shaders-aot", 1, "20261231T100000Z", "2026-12-31T10:00:00Z")
+        notes = {("shaders-aot", "idle_memory"): "Of a comparison."}
+        self.assertEqual(rt.note_lines(rt.load_runs(self.root), "idle_memory", notes=notes), [])
+
+    def test_more_noted_runs_than_there_are_marks_is_refused_with_a_reason(self):
+        labels = ["iteration-1", "iteration-2", "iteration-3", "iteration-4", "iteration-5"]
+        for i, label in enumerate(labels):
+            write_run(self.root, label, 1, "2026120%dT100000Z" % (i + 1), "2026-12-0%dT10:00:00Z" % (i + 1))
+        notes = dict(((label, "idle_memory"), "A note.") for label in labels)
+        with self.assertRaisesRegex(rt.PageError, "MARKS"):
+            rt.idle_table(rt.load_runs(self.root), notes=notes)
+
     def test_a_note_on_a_figure_that_no_table_shows_is_refused_not_dropped(self):
         with self.assertRaisesRegex(rt.PageError, "frames"):
             rt.render_page(self.make(), notes={("iteration-6.2", "frames"): "Lost."})
@@ -680,6 +694,11 @@ class BaselinePairs(Rig):
         first = self.rows(rt.load_runs(self.root))[0]
         self.assertTrue(first.endswith("| 200 | 210 | +5.0 % |"), first)
 
+    def test_a_baseline_made_after_the_run_is_not_paired_with_it(self):
+        self.write("iteration-7", "20270110T120000Z", "2027-01-10T12:00:00Z")
+        self.write("iteration-7-baseline", "20270111T100000Z", "2027-01-11T10:00:00Z")
+        self.assertEqual(rt.baseline_table(rt.load_runs(self.root)), "")
+
     def test_the_page_has_the_section_only_when_a_pair_is_there(self):
         write_run(self.root, "iteration-6.2", 1, "20261230T052105Z", "2026-12-30T05:21:05Z")
         self.assertNotIn("same-day baseline", rt.render_page(rt.load_runs(self.root)))
@@ -714,7 +733,8 @@ class CommittedResults(unittest.TestCase):
     def test_the_shaders_comparison_does_not_displace_the_latest_version(self):
         runs = rt.load_runs(REAL_ROOT)
         self.assertEqual(sorted(r["label"] for r in runs if r["kind"] == "comparison"), ["shaders-aot", "shaders-runtime"])
-        self.assertEqual(rt.gated(runs)[-1]["label"], "iteration-6.2")
+        # The comparison runs are the last of 2026; later rounds add their own runs after them.
+        self.assertEqual([r for r in rt.gated(runs) if r["start_utc"] < "2027"][-1]["label"], "iteration-6.2")
 
     def test_the_idle_note_of_0_6_2_quotes_the_figures_of_the_committed_runs(self):
         runs = dict((r["label"], r) for r in rt.gated(rt.load_runs(REAL_ROOT)))
