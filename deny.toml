@@ -1,0 +1,72 @@
+# What CI checks about the dependencies with `cargo deny` (ADR-0135, .github/workflows/deny.yml):
+# licences block, advisories block pull requests and run weekly, and only the sources below are
+# allowed. Every exception is written here with its reason. Run it: `cargo deny --locked check`.
+
+[graph]
+# Only the three targets that are released (.github/workflows/package.yml). Cargo.lock also lists
+# crates for Linux and the web, which no build of gitMedussa compiles; without this line they would
+# be checked too. Scoping hides one advisory today: RUSTSEC-2026-0192 (`ttf-parser` is
+# unmaintained), which is reached only through GPUI's web platform (gpui_platform_web), in no
+# released build. Taking a target out of, or into, package.yml means changing this list.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+
+[advisories]
+version = 2
+# A vulnerability, an unsound crate or an unmaintained one fails the check. No advisory is ignored.
+# A yanked version is reported and does not fail: a yank is not an advisory.
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+# The licences of the third-party crates the three builds use. A licence that is not here fails the
+# check. Where a crate offers a choice (`OR`), one of these is enough, so the others it offers
+# (Unlicense, BSD-2-Clause beside MIT, CC0-1.0, 0BSD, MIT-0) are not listed.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    # The ICU4X crates (international domain names in `url`) and `unicode-ident` (build only).
+    "Unicode-3.0",
+    # `nucleo-matcher` (the finder, chosen by the maintainer on 2026-12-10) and `option-ext`
+    # (through `dirs`, which GPUI uses on macOS). File-level copyleft, compatible with GPL-3.0; the
+    # notices file says where their source is.
+    "MPL-2.0",
+]
+confidence-threshold = 0.93
+
+# gitMedussa's own crates. They are named here, and not skipped with `private.ignore`, because that
+# would skip GPUI's crates too (they are `publish = false`) and leave their licences unchecked.
+exceptions = [
+    { crate = "gitmedussa", allow = ["GPL-3.0-only"] },
+    { crate = "gitmedussa-core", allow = ["GPL-3.0-only"] },
+    { crate = "gitmedussa-testrepo", allow = ["GPL-3.0-only"] },
+]
+
+[bans]
+# Several versions of one crate come with GPUI and its platform crates and are not ours to change.
+multiple-versions = "allow"
+wildcards = "deny"
+# The workspace's own path dependencies and the pinned Git dependency name no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# A Git dependency is taken by commit, never by branch or tag.
+required-git-spec = "rev"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    # GPUI, pinned in Cargo.toml (ADR-0040, ADR-0098, ADR-0132).
+    "https://github.com/zed-industries/gpui",
+    # Two forks that GPUI itself depends on, each at one commit in GPUI's manifests; gitMedussa
+    # does not choose them.
+    "https://github.com/Veykril/async-task",
+    "https://github.com/zed-industries/font-kit",
+]
