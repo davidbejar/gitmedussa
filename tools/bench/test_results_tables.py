@@ -619,6 +619,60 @@ class ScrollFrameSeries(Rig):
         self.assertNotIn("compared like for like. A run", page)
 
 
+class BaselinePairs(Rig):
+    """The page compares a round's run with the run of the previous version made for it, on medians."""
+
+    def write(self, label, stamp, start, first=217.4, idle=78.4e6, p95=10.0, p99=15.0):
+        section = frames_section()
+        section["figures"]["p95"] = stat(p95, p95, p95 + 5)
+        section["figures"]["p99"] = stat(p99, p99, p99 + 5)
+        return write_run(self.root, label, 1, stamp, start, first=(first, first + 100), idle=(idle, idle + 9e6),
+                         extra={"scroll_frames": section})
+
+    def make(self):
+        self.write("iteration-7-baseline", "20270110T100000Z", "2027-01-10T10:00:00Z", first=200.0, idle=80.0e6, p95=10.0, p99=20.0)
+        self.write("iteration-7", "20270110T120000Z", "2027-01-10T12:00:00Z", first=210.0, idle=76.0e6, p95=11.0, p99=20.0)
+        return rt.load_runs(self.root)
+
+    def rows(self, runs):
+        return [l for l in rt.baseline_table(runs).splitlines()[2:]]
+
+    def test_each_figure_of_the_pair_is_compared_on_its_median(self):
+        rows = self.rows(self.make())
+        self.assertEqual(len(rows), 4)
+        for row, cells in zip(rows, (("First rows", "| 200 | 210 | +5.0 % |"), ("Idle memory", "| 80.0 | 76.0 | -5.0 % |"),
+                                     ("p95", "| 10.0 | 11.0 | +10.0 % |"), ("p99", "| 20.0 | 20.0 | +0.0 % |"))):
+            self.assertIn(cells[0], row)
+            self.assertTrue(row.endswith(cells[1]), row)
+            self.assertIn("[0.7.0 (iteration 7)]", row)
+            self.assertIn("[0.6.2, baseline of iteration 7]", row)
+
+    def test_a_figure_one_of_the_two_runs_lacks_is_a_dash(self):
+        self.write("iteration-7-baseline", "20270110T100000Z", "2027-01-10T10:00:00Z")
+        write_run(self.root, "iteration-7", 1, "20270110T120000Z", "2027-01-10T12:00:00Z")
+        p95 = [l for l in self.rows(rt.load_runs(self.root)) if "p95" in l][0]
+        self.assertTrue(p95.endswith("| 10.0 | - | - |"), p95)
+
+    def test_the_latest_baseline_made_before_the_run_is_the_one_compared(self):
+        self.write("iteration-7-baseline", "20270109T100000Z", "2027-01-09T10:00:00Z", first=100.0)
+        self.write("iteration-7-baseline", "20270110T100000Z", "2027-01-10T10:00:00Z", first=200.0)
+        self.write("iteration-7", "20270110T120000Z", "2027-01-10T12:00:00Z", first=210.0)
+        self.write("iteration-7-baseline", "20270111T100000Z", "2027-01-11T10:00:00Z", first=300.0)
+        first = self.rows(rt.load_runs(self.root))[0]
+        self.assertTrue(first.endswith("| 200 | 210 | +5.0 % |"), first)
+
+    def test_the_page_has_the_section_only_when_a_pair_is_there(self):
+        write_run(self.root, "iteration-6.2", 1, "20261230T052105Z", "2026-12-30T05:21:05Z")
+        self.assertNotIn("same-day baseline", rt.render_page(rt.load_runs(self.root)))
+        page = rt.render_page(self.make())
+        self.assertIn("## Against the same-day baseline", page)
+        self.assertIn("| +5.0 % |", page)
+
+    def test_a_baseline_alone_makes_no_section(self):
+        self.write("iteration-7-baseline", "20270110T100000Z", "2027-01-10T10:00:00Z")
+        self.assertEqual(rt.baseline_table(rt.load_runs(self.root)), "")
+
+
 @unittest.skipUnless(os.path.isdir(REAL_ROOT), "the committed results are not here")
 class CommittedResults(unittest.TestCase):
     """The tables are only worth having if they agree with the files they are made from."""

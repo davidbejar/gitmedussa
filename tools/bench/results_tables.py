@@ -48,6 +48,8 @@ NAMES = {
     "iteration-6-fixes": ("0.6.1 (iteration 6 fix round)", "0.6.1"),
     "iteration-6.2-baseline": ("0.6.1, baseline of round 0.6.2", "0.6.1 base"),
     "iteration-6.2": ("0.6.2", "0.6.2"),
+    "iteration-7-baseline": ("0.6.2, baseline of iteration 7", "0.6.2 base"),
+    "iteration-7": ("0.7.0 (iteration 7)", "0.7.0"),
     "shaders-runtime": ("0.6.2, shaders compiled at run time (comparison)", "shaders rt"),
     "shaders-aot": ("Shaders compiled ahead of time (comparison)", "shaders aot"),
 }
@@ -56,6 +58,13 @@ NAMES = {
 # (kind "comparison") and are in no table or chart. The shaders comparison of 2026-12-31
 # (docs/benchmarks/shaders-comparison.md).
 COMPARISONS = ("shaders-runtime", "shaders-aot")
+
+
+# A baseline: a run of the previous version made for one round, on the same day as the round's own run, and compared with
+# it on medians (the maintainer's decision of 2027-01-01, for rounds after 0.6.2). Label of the baseline -> label of the
+# round's own run. It has its own rows in the tables; it is not the release's recorded result, and analyze.py takes it as
+# the previous result of that one label and of no other.
+BASELINES = {"iteration-7-baseline": "iteration-7"}
 
 
 # A label with several official runs: the folder that is its recorded result. The other runs of the label
@@ -340,6 +349,43 @@ def note_lines(runs, figure, notes=None):
 def marked(text, run, marks):
     """The text with the run's mark behind it, or as it is."""
     return "%s %s" % (text, marks[run["label"]][0]) if run["label"] in marks else text
+
+
+def scroll_median(run, figure):
+    """The median over the 90-second launches of one frame figure, or None."""
+    return median_of(get(run["summary"], "scroll_frames", "figures", figure))
+
+
+# (name, the run's figure as a median, how it is printed) of the comparison with a baseline
+BASELINE_FIGURES = (
+    ("First rows, warm start (ms)", lambda r: median_of(first_rows_stat(r)), f0),
+    ("Idle memory, repository open (MB)", lambda r: median_of(idle_stat(r), 1e6), f1),
+    ("Scroll frames p95, median of the launches (ms)", lambda r: scroll_median(r, "p95"), f1),
+    ("Scroll frames p99, median of the launches (ms)", lambda r: scroll_median(r, "p99"), f1),
+)
+
+
+def baseline_pairs(runs):
+    """(run, baseline) for each gate run that has a baseline: the latest one started before it, else the latest."""
+    out = []
+    for r in gated(runs):
+        bases = [b for b in gated(runs) if BASELINES.get(b["label"]) == r["label"]]
+        if bases:
+            out.append((r, ([b for b in bases if b["start_utc"] < r["start_utc"]] or bases)[-1]))
+    return out
+
+
+def baseline_table(runs):
+    """Each round's run beside its baseline, figure by figure on medians; the empty string when there is no pair."""
+    rows = []
+    for run, base in baseline_pairs(runs):
+        for name, figure, fmt in BASELINE_FIGURES:
+            before, now = figure(base), figure(run)
+            change = "%+.1f %%" % ((now - before) / before * 100.0) if before and now is not None else "-"
+            rows.append([run_cell(run), run_cell(base), name, fmt(before), fmt(now), change])
+    if not rows:
+        return ""
+    return table(["Run", "Baseline", "Figure", "Median of the baseline", "Median of the run", "Change"], rows)
 
 
 def first_rows_table(runs):
@@ -835,6 +881,14 @@ def render_page(runs, notes=None):
             "used). With only two samples, one swing of the footprint can decide the figure.",
             growth_table(runs), c["growth"],
             "Lines in the chart, in order: growth, limit (%s %%). %s %s" % (growth_limit, ONE_RUN, axis_note(c["growth"])))
+    pairs = baseline_table(runs)
+    if pairs:
+        section("Against the same-day baseline",
+                "A round that could change performance also runs the previous version on the same day, and the two runs are "
+                "compared on medians (the maintainer's decision of 2027-01-01, for rounds after 0.6.2). The gates do not change: "
+                "they are applied to the round's own run, first rows and idle memory on the worst run. Nothing in this table is "
+                "a gate or a verdict. The baseline also has its own rows in the other tables.",
+                pairs)
     section("Empty window",
             "Not a gate. The window with no repository: time to the first frame and idle footprint. Iteration 0 is the only "
             "run where this was all there was to measure.",

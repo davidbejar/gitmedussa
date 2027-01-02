@@ -19,7 +19,7 @@ import math
 import os
 import sys
 
-from results_tables import COMPARISONS
+from results_tables import BASELINES, COMPARISONS
 
 SCHEMA_VERSION = 1
 
@@ -1522,8 +1522,9 @@ def compared_figures(summary):
 
 def find_previous(summary, results_root):
     """The latest earlier official result of the same machine, from the committed summary.json files.
-    A run of a comparison of two builds (`COMPARISONS`) is no version's result and is never taken."""
-    best = None
+    A run of a comparison of two builds (`COMPARISONS`) is no version's result and is never taken. A baseline
+    (`BASELINES`) is taken only for the label it was made for, and then before any other result."""
+    best, baseline = None, None
     pattern = os.path.join(results_root, "*", "attempt-*", "summary.json")
     for path in glob.glob(pattern):
         try:
@@ -1538,9 +1539,13 @@ def find_previous(summary, results_root):
             continue
         if not (other.get("start_utc") and other["start_utc"] < summary["start_utc"]):
             continue
-        if best is None or other["start_utc"] > best["start_utc"]:
-            best = other
-    return best
+        made_for = BASELINES.get(other.get("label"))
+        if made_for is None:
+            if best is None or other["start_utc"] > best["start_utc"]:
+                best = other
+        elif made_for == summary["label"] and (baseline is None or other["start_utc"] > baseline["start_utc"]):
+            baseline = other
+    return baseline or best
 
 
 def compare(summary, previous):
@@ -2140,8 +2145,11 @@ def render_markdown(s):
         add("There is no earlier official result for this machine, so there is nothing to compare with.")
     else:
         p = comparison["previous"]
-        add("Previous: `%s` (%s, attempt %s, started %s UTC): the latest earlier official result of this machine." % (
-            p["id"], p["label"], p["attempt"], p["start_utc"]))
+        what = "the latest earlier official result of this machine"
+        if BASELINES.get(p["label"]) == s["label"]:
+            what = "the baseline of this run, a run of the previous version made for it"
+        add("Previous: `%s` (%s, attempt %s, started %s UTC): %s." % (
+            p["id"], p["label"], p["attempt"], p["start_utc"], what))
         add("")
         if not comparison["figures"]:
             add("The two results have no figure in common (figures are compared only for the same scenario")

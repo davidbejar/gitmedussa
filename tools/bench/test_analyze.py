@@ -509,6 +509,62 @@ class Comparison(unittest.TestCase):
         self.assertIsNotNone(current["comparison"])
 
 
+class SameDayBaseline(unittest.TestCase):
+    """A run of the previous version made for one round (`results_tables.BASELINES`): the round's own run is compared
+    with it, and no other run ever is."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def done(self, **kwargs):
+        folder = make_folder(self.root, **kwargs)
+        return analyze.analyze_folder(folder, self.root, write=True)
+
+    def previous_of(self, summary):
+        return summary["comparison"]["previous"]["label"]
+
+    def text_of(self, label, stamp):
+        with open(os.path.join(self.root, label, "attempt-1-%s" % stamp, "summary.md")) as f:
+            return f.read()
+
+    def test_the_baseline_of_iteration_7_is_registered(self):
+        self.assertEqual(results_tables.BASELINES["iteration-7-baseline"], "iteration-7")
+        for label, of in results_tables.BASELINES.items():
+            self.assertIn(label, results_tables.NAMES)
+            self.assertIn(of, results_tables.NAMES)
+
+    def test_the_run_of_the_round_is_compared_with_its_baseline_even_when_another_result_is_later(self):
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        self.done(label="iteration-6.2", stamp="20270110T110000Z")
+        current = self.done(label="iteration-7", stamp="20270110T120000Z")
+        self.assertEqual(self.previous_of(current), "iteration-7-baseline")
+        self.assertIn("the baseline of this run", self.text_of("iteration-7", "20270110T120000Z"))
+
+    def test_a_later_run_of_another_label_never_takes_a_baseline(self):
+        self.done(label="iteration-7", stamp="20270110T100000Z")
+        self.done(label="iteration-7-baseline", stamp="20270111T100000Z")
+        current = self.done(label="iteration-6-fixes", stamp="20270210T100000Z")
+        self.assertEqual(self.previous_of(current), "iteration-7")
+        self.assertNotIn("the baseline of this run", self.text_of("iteration-6-fixes", "20270210T100000Z"))
+
+    def test_with_nothing_but_a_baseline_another_label_has_nothing_to_compare_with(self):
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        self.assertIsNone(self.done(label="iteration-6-fixes", stamp="20270210T100000Z")["comparison"])
+
+    def test_without_its_baseline_the_run_takes_the_latest_earlier_result_as_before(self):
+        self.done(label="iteration-6.2", stamp="20270110T100000Z")
+        self.assertEqual(self.previous_of(self.done(label="iteration-7", stamp="20270110T120000Z")), "iteration-6.2")
+
+    def test_a_baseline_that_is_not_official_is_not_taken(self):
+        self.done(label="iteration-6.2", stamp="20270110T090000Z")
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z", forced=True)
+        self.assertEqual(self.previous_of(self.done(label="iteration-7", stamp="20270110T120000Z")), "iteration-6.2")
+
+
 class Datasets(unittest.TestCase):
     """Figures and comparison are keyed by scenario and dataset; no dataset means iteration 0."""
 

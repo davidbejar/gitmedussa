@@ -162,11 +162,15 @@ A result is **official** when it is not a quick test run, was not forced past a 
 (`--force`), has every planned launch valid, and was made with a clean working tree. Only official
 runs are compared with each other and used on [Results](results.md). The previous result for a
 comparison is the latest earlier official result of the same machine model, chip and memory. A run made
-to compare two builds is never taken ([the shaders comparison](../benchmarks/shaders-comparison.md)).
+to compare two builds is never taken ([the shaders comparison](../benchmarks/shaders-comparison.md)). A round's baseline (below) is
+taken as the previous result of that round's run, and of no other.
 
 From 2027-01-01, by the maintainer's decision ("Same-day baseline, medians"), a round that could change performance also runs a
 baseline of the previous version on the same day and compares the medians of the two. The gates do not change: first rows and idle
 memory are still read on the worst run ([how an iteration runs](../project/iteration-process.md#speed-gates-and-the-benchmark)).
+The baseline has a results label of its own, registered in `BASELINES` in `tools/bench/results_tables.py` (for iteration 7,
+`iteration-7-baseline` beside `iteration-7`). It is committed with the round's run and made before it. [Results](results.md) then
+shows the two side by side on medians.
 
 **Scroll frames start a new series at 0.6.2** (the maintainer's decision of 2027-01-01). The GPUI of 0.6.2 can put off presenting a
 frame on macOS, so the scroll-frame figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later.
