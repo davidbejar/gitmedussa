@@ -1066,8 +1066,10 @@ mod tests {
 
     #[test]
     fn refs_that_are_not_known_in_time_hide_and_rewrite_nothing() {
-        let facts = Facts::new(Duration::from_millis(60));
+        // Taken before the facts, whose wait starts at once: a stall between the two would
+        // otherwise make the wait look shorter than it was.
         let started = Instant::now();
+        let facts = Facts::new(Duration::from_millis(60));
         let out = run_filter(vec![entry(2, 0)], &facts, &the_real_stash());
         assert!(started.elapsed() >= Duration::from_millis(50));
         assert!(started.elapsed() < Duration::from_secs(5));
