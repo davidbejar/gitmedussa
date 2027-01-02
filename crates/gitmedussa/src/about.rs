@@ -31,6 +31,10 @@ pub struct AboutCard {
     pub version: SharedString,
     /// The text of the link.
     pub link: SharedString,
+    /// The third-party notices file, when there is one to open.
+    pub notices: Option<std::path::PathBuf>,
+    /// What the line of the third-party notices says.
+    pub notices_text: SharedString,
 }
 
 impl AboutCard {
@@ -40,6 +44,8 @@ impl AboutCard {
             name: SharedString::new_static(PRODUCT_NAME),
             version: crate::version::version_text().into(),
             link: SharedString::new_static(REPOSITORY_TEXT),
+            notices: None,
+            notices_text: SharedString::default(),
         }
     }
 }

@@ -13,7 +13,8 @@ use crate::visual::VisualTestContext;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    About, MainView, REPOSITORY_URL, Session, StartLoad, StartState, open_main_window_with_loader,
+    About, AboutCard, MainView, NOTICES_FILE_NAME, NoticesPath, REPOSITORY_URL, Session, StartLoad,
+    StartState, open_main_window_with_loader,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{Entity, Focusable, Modifiers, TestAppContext, point, px};
@@ -479,4 +480,121 @@ fn the_finder_lists_the_about_command_on_every_screen(cx: &mut TestAppContext) {
     let finder = main.read_with(cx, |main, _| main.finder_view().expect("open"));
     let labels = finder.read_with(cx, |finder, _| finder.row_labels());
     assert!(labels.iter().any(|label| label == "About gitMedussa"));
+}
+
+// ---- the third-party notices ---------------------------------------------------------------------
+//
+// The test platform records the path `cx.open_with_system` was given and opens nothing: no test
+// opens a file or a window of the system.
+
+/// A folder of this test's own, removed when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Scratch {
+        let folder =
+            std::env::temp_dir().join(format!("gitmedussa-about-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        Scratch(folder)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Opens the dialog in a window whose notices file is looked for at `path`.
+fn open_about_with_notices_at(
+    cx: &mut TestAppContext,
+    path: PathBuf,
+) -> (Entity<MainView>, &mut VisualTestContext) {
+    let (main, _, cx) = open(cx);
+    cx.update(|_, cx| cx.set_global(NoticesPath(path)));
+    choose_about_in_the_menu(cx);
+    (main, cx)
+}
+
+fn click_the_notices(cx: &mut VisualTestContext) {
+    let line = cx
+        .debug_bounds("about-notices")
+        .expect("the notices line is drawn");
+    assert!(line.size.width > px(80.), "it has a text: {line:?}");
+    cx.simulate_click(line.center(), Modifiers::none());
+}
+
+fn card_of(main: &Entity<MainView>, cx: &mut VisualTestContext) -> AboutCard {
+    main.read_with(cx, |main, _| main.about_card())
+        .expect("the dialog is open")
+}
+
+#[gpui::test]
+fn a_click_on_the_notices_link_asks_to_open_the_file_beside_the_program(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("present");
+    let file = scratch.0.join(NOTICES_FILE_NAME);
+    std::fs::write(&file, "notices").expect("the file");
+    let (main, cx) = open_about_with_notices_at(cx, file.clone());
+    let card = card_of(&main, cx);
+    assert_eq!(card.notices, Some(file.clone()));
+    assert_eq!(card.notices_text.as_ref(), "Third-party notices");
+    assert_eq!(
+        cx.platform().opened_path(),
+        None,
+        "opening the dialog opens nothing"
+    );
+    click_the_notices(cx);
+    assert_eq!(cx.platform().opened_path(), Some(file));
+    assert_eq!(cx.platform().opened_url(), None, "and no address");
+    assert!(about_is_open(&main, cx), "the dialog stays open");
+}
+
+#[gpui::test]
+fn without_the_file_the_card_says_so_and_a_click_opens_nothing(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("absent");
+    let (main, cx) = open_about_with_notices_at(cx, scratch.0.join(NOTICES_FILE_NAME));
+    let card = card_of(&main, cx);
+    assert_eq!(card.notices, None);
+    assert_eq!(
+        card.notices_text.as_ref(),
+        "Third-party notices (not in this build)"
+    );
+    click_the_notices(cx);
+    assert_eq!(cx.platform().opened_path(), None);
+    assert_eq!(cx.platform().opened_url(), None);
+    assert!(about_is_open(&main, cx));
+}
+
+#[gpui::test]
+fn a_folder_of_that_name_is_not_opened(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("folder");
+    let folder = scratch.0.join(NOTICES_FILE_NAME);
+    std::fs::create_dir_all(&folder).expect("the folder");
+    let (main, cx) = open_about_with_notices_at(cx, folder);
+    assert_eq!(card_of(&main, cx).notices, None);
+    click_the_notices(cx);
+    assert_eq!(cx.platform().opened_path(), None);
+}
+
+#[gpui::test]
+fn a_test_program_has_no_notices_file_beside_it(cx: &mut TestAppContext) {
+    // With no path set, the place is worked out from the running program, as in the product.
+    let (main, _, cx) = open(cx);
+    choose_about_in_the_menu(cx);
+    assert_eq!(card_of(&main, cx).notices, None);
+    click_the_notices(cx);
+    assert_eq!(cx.platform().opened_path(), None);
+}
+
+#[gpui::test]
+fn a_click_elsewhere_on_the_card_opens_no_file(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("elsewhere");
+    let file = scratch.0.join(NOTICES_FILE_NAME);
+    std::fs::write(&file, "notices").expect("the file");
+    let (_, cx) = open_about_with_notices_at(cx, file);
+    for part in ["about-name", "about-version", "about-link"] {
+        let bounds = cx.debug_bounds(part).unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::none());
+    }
+    assert_eq!(cx.platform().opened_path(), None);
 }
