@@ -86,6 +86,7 @@ NOTES = {
         "in 0.6.1, and 44.1 against 46.8 MB without the window buffers. The cause of the third drawable is not established; "
         "see [round 0.6.2](../project/iterations/round-0-6-2.md)."),
 }
+NOTE_FIGURES = ("first_rows", "idle_memory", "memory_growth")  # the gate figures: each has a table and a chart
 MARKS = ("\u2020", "\u2021", "\u00a7", "\u00b6")  # one for each noted run of a figure, in the order of the runs
 
 
@@ -332,6 +333,9 @@ def index_table(runs):
 def noted(runs, figure, notes=None):
     """{label: (mark, note text)} of the gate runs that have a note on this figure."""
     notes = NOTES if notes is None else notes
+    unknown = sorted(set(key[1] for key in notes) - set(NOTE_FIGURES))
+    if unknown:
+        raise PageError("NOTES has a note on %s, which no table shows: use one of %s" % (", ".join(unknown), ", ".join(NOTE_FIGURES)))
     labels = []
     for r in gated(runs):
         if (r["label"], figure) in notes and r["label"] not in labels:
@@ -388,13 +392,15 @@ def baseline_table(runs):
     return table(["Run", "Baseline", "Figure", "Median of the baseline", "Median of the run", "Change"], rows)
 
 
-def first_rows_table(runs):
+def first_rows_table(runs, notes=None):
     rows = []
+    marks = noted(runs, "first_rows", notes)
     for r in gated(runs):
         st = first_rows_stat(r)
         limit = limit_of(r, "first_rows")
         rows.append([run_cell(r), date_of(r), "under %s ms" % limit if limit else "-",
-                     f0(median_of(st)), f0(st["max"] if st else None), gate_status(r, "first_rows")])
+                     f0(median_of(st)), f0(st["max"] if st else None),
+                     marked(gate_status(r, "first_rows"), r, marks)])
     return table(["Run", "Date", "Limit then", "Median (ms)", "Worst of 10 (ms)", "Gate"], rows)
 
 
@@ -416,13 +422,15 @@ def idle_table(runs, notes=None):
     return table(["Run", "Date", "Limit then", "Median (MB)", "Worst of 3 (MB)", "Window buffer level", "Gate"], rows)
 
 
-def growth_table(runs):
+def growth_table(runs, notes=None):
     rows = []
+    marks = noted(runs, "memory_growth", notes)
     for r in gated(runs):
         g = growth_of(r)
         limit = limit_of(r, "memory_growth")
         rows.append([run_cell(r), date_of(r), mb(g[0] if g else None), mb(g[1] if g else None),
-                     "%.1f %%" % g[2] if g else "-", "under %s %%" % limit if limit else "-", gate_status(r, "memory_growth")])
+                     "%.1f %%" % g[2] if g else "-", "under %s %%" % limit if limit else "-",
+                     marked(gate_status(r, "memory_growth"), r, marks)])
     return table(["Run", "Date", "At 15 s (MB)", "At 285 s (MB)", "Growth", "Limit then", "Gate"], rows)
 
 
@@ -725,17 +733,20 @@ def with_limit(rows, limit_series, gate_id):
 def charts(runs, notes=None):
     out = {}
     g = gated(runs)
+
+    def categories(figure, rows):
+        marks = noted(runs, figure, notes)
+        return [marked(short_label(r), r, marks) for r in rows]
     rows = [r for r in g if first_rows_stat(r)]
-    cats = [short_label(r) for r in rows]
+    cats = categories("first_rows", rows)
     out["first_rows"] = chart("First rows drawn, warm start (ms)", "ms", cats, with_limit(rows, [
         [median_of(first_rows_stat(r)) for r in rows], [first_rows_stat(r)["max"] for r in rows]], "first_rows"), zero=True)
     rows = [r for r in g if idle_stat(r)]
-    marks = noted(runs, "idle_memory", notes)
-    cats = [marked(short_label(r), r, marks) for r in rows]
+    cats = categories("idle_memory", rows)
     out["idle"] = chart("Idle memory with the repository open (MB)", "MB", cats, with_limit(rows, [
         [median_of(idle_stat(r), 1e6) for r in rows], [idle_stat(r)["max"] / 1e6 for r in rows]], "idle_memory"), zero=True)
     rows = [r for r in g if growth_of(r)]
-    cats = [short_label(r) for r in rows]
+    cats = categories("memory_growth", rows)
     out["growth"] = chart("Memory growth during five minutes of scrolling (%)", "%", cats, with_limit(rows, [
         [growth_of(r)[2] for r in rows]], "memory_growth"))
     rows = [r for r in g if frame_stat(r)]
@@ -841,7 +852,7 @@ def comparison_note(runs):
 
 def render_page(runs, notes=None):
     c = charts(runs, notes)
-    idle_notes = note_lines(runs, "idle_memory", notes)
+    first_notes, idle_notes, growth_notes = [note_lines(runs, figure, notes) for figure in NOTE_FIGURES]
     n_first = launch_count(runs, first_rows_stat)
     n_idle = launch_count(runs, idle_stat)
     growth_limit = next((limit_of(r, "memory_growth") for r in reversed(gated(runs)) if limit_of(r, "memory_growth")), None)
@@ -864,8 +875,9 @@ def render_page(runs, notes=None):
             "passes only if every one of the %s warm launches of the latest run is under the limit, so the worst launch is the "
             "number that decides; the median is shown beside it. %s Each row shows the limit of its own summary. Iteration 0 "
             "had no repository to open and is not in this table." % (n_first, limit_history(runs, "first_rows", "ms")),
-            first_rows_table(runs), c["first_rows"],
-            "Lines in the chart, in order: median, worst of %s, limit at the time. %s %s" % (n_first, ONE_RUN, axis_note(c["first_rows"])))
+            first_rows_table(runs, notes), *first_notes, c["first_rows"],
+            "Lines in the chart, in order: median, worst of %s, limit at the time. %s %s" % (n_first, ONE_RUN, axis_note(c["first_rows"])),
+            *first_notes)
     section("Gate 2: idle memory with the repository open",
             "Physical footprint from `/usr/bin/footprint`, read 25 s after launch, %s launches in the latest run; the worst "
             "launch decides. %s The window buffer column says which level of window buffer the runs were on (see "
@@ -879,8 +891,9 @@ def render_page(runs, notes=None):
             "Footprint at 15 s and at 285 s of one 300 s scroll; growth is the difference as a share of the first. The "
             "samples are read from the valid scroll launch in each run's `launches.jsonl` (a discarded launch is never "
             "used). With only two samples, one swing of the footprint can decide the figure.",
-            growth_table(runs), c["growth"],
-            "Lines in the chart, in order: growth, limit (%s %%). %s %s" % (growth_limit, ONE_RUN, axis_note(c["growth"])))
+            growth_table(runs, notes), *growth_notes, c["growth"],
+            "Lines in the chart, in order: growth, limit (%s %%). %s %s" % (growth_limit, ONE_RUN, axis_note(c["growth"])),
+            *growth_notes)
     pairs = baseline_table(runs)
     if pairs:
         section("Against the same-day baseline",

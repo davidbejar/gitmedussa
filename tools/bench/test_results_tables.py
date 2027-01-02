@@ -608,6 +608,25 @@ class Notes(Rig):
         self.assertIn("| PASS \u2020 |", table)
         self.assertIn("| PASS \u2021 |", table)
 
+    def test_a_note_can_be_attached_to_each_of_the_three_gate_figures(self):
+        runs = self.make()
+        for figure, table, chart, heading in (
+                ("first_rows", rt.first_rows_table, "first_rows", "## Gate 1"),
+                ("idle_memory", rt.idle_table, "idle", "## Gate 2"),
+                ("memory_growth", rt.growth_table, "growth", "## Gate 3")):
+            notes = {("iteration-6.2", figure): "About %s." % figure}
+            row = [l for l in table(runs, notes=notes).splitlines() if "[0.6.2]" in l][0]
+            self.assertTrue(row.endswith("| PASS \u2020 |"), (figure, row))
+            self.assertIn('"0.6.2 \u2020"]', rt.charts(runs, notes=notes)[chart])
+            section = rt.render_page(runs, notes=notes).split(heading)[1].split("\n## ")[0]
+            line = "\u2020 0.6.2: About %s." % figure
+            self.assertIn(line, section.split("```mermaid")[0])
+            self.assertIn(line, section.rsplit("```", 1)[1])
+
+    def test_a_note_on_a_figure_that_no_table_shows_is_refused_not_dropped(self):
+        with self.assertRaisesRegex(rt.PageError, "frames"):
+            rt.render_page(self.make(), notes={("iteration-6.2", "frames"): "Lost."})
+
 
 class ScrollFrameSeries(Rig):
     def test_the_sentence_under_the_table_of_the_launches_says_the_series_starts_again_at_0_6_2(self):
