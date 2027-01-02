@@ -325,6 +325,8 @@ fn pause_remembers_a_real_change_for_resume() {
     let root = repo(&dir);
     let w = watch(&root);
     w.watcher.pause();
+    // A set-up event that came late may have been sent before the pause took hold.
+    while w.rx.try_recv().is_ok() {}
     let heard = w.watcher.events_heard();
     git(&root, ["branch", "while-paused"]);
     let end = Instant::now() + TIMEOUT;
@@ -333,7 +335,12 @@ fn pause_remembers_a_real_change_for_resume() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(w.settle().is_empty(), "nothing is sent while paused");
-    assert!(w.watcher.resume().contains(Changes::REFS));
+    // One change of Git's is several events, and on a busy machine the one that counts can be
+    // heard after the first of them: then it was not missed while paused and comes as a signal.
+    // A pause that dropped what it heard gives neither.
+    if !w.watcher.resume().contains(Changes::REFS) {
+        w.until_class(Changes::REFS, || {});
+    }
 }
 
 /// Deleting the watched folder is a rescan, and a folder made again at its path is watched again.
