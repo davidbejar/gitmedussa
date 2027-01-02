@@ -478,9 +478,9 @@ fn dropping_the_reader_ends_its_processes() {
     let started = Instant::now();
     drop(reader);
     assert!(
-        // Far above a busy machine, far below the fake's life (45 s). That the process left by
-        // itself is what the `clean-exit` file below shows.
-        started.elapsed() < Duration::from_secs(20),
+        // Closing is prompt: the reader gives its process 200 ms to leave. That the process left
+        // by itself is what the `clean-exit` file below shows.
+        started.elapsed() < Duration::from_secs(5),
         "a healthy process leaves as soon as its stdin closes"
     );
     assert!(heartbeat_stops(&heartbeat), "no process is left");
@@ -501,8 +501,9 @@ fn a_process_that_ignores_the_end_of_its_stdin_is_killed_on_drop() {
     let started = Instant::now();
     drop(reader);
     assert!(
-        // A drop that did not kill would wait out the fake's life (45 s).
-        started.elapsed() < Duration::from_secs(20),
+        // The bound guards how long a closing reader waits before it kills (200 ms), not only
+        // that it kills.
+        started.elapsed() < Duration::from_secs(5),
         "drop waits briefly, then kills"
     );
     assert!(

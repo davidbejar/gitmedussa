@@ -243,13 +243,14 @@ pub fn write(folder: &Path, name: &str, text: &str) {
 
 /// Waits for `done`, letting the window's foreground tasks run while it waits. The limit is a
 /// safety net only: these events take milliseconds on an idle machine, and many seconds of a
-/// busy one must not fail a test.
+/// busy one must not fail a test. It stays under the two minutes after which a stand-in nobody
+/// stopped ends by itself, so that waiting for its beat to stop cannot be met that way.
 pub fn until(
     cx: &mut VisualTestContext,
     what: &str,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
 ) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         cx.run_until_parked();
         if done(cx) {

@@ -201,7 +201,10 @@ mod tests {
         let mut first = [0u8; 5];
         pump.read_exact(&mut first).unwrap();
         assert_eq!(&first, b"first");
+        let t = Instant::now();
         assert_eq!(pump.wait(Duration::from_millis(30)), Waited::Timeout);
+        // The wait keeps to its own time: far above what load adds to 30 ms.
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
         // What comes later is still there.
         release.send(()).unwrap();
         let mut rest = Vec::new();

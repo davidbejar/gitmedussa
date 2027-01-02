@@ -305,7 +305,8 @@ pub fn wait_until_beating(cx: &mut VisualTestContext, world: &World, command: &s
 }
 
 pub fn wait_until_none_beats(cx: &mut VisualTestContext, world: &World, command: &str) -> bool {
-    let end = Instant::now() + Duration::from_secs(120);
+    // Under the two minutes after which a stand-in nobody stopped ends by itself.
+    let end = Instant::now() + Duration::from_secs(60);
     while Instant::now() < end {
         cx.run_until_parked();
         if beating(&beat_files(&world.dir, command)).is_empty() {
