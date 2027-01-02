@@ -52,7 +52,7 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 - **Rust edition 2024** and its formatting, as the first code package ([ADR-0133](../../decisions/adr/0133-rust-edition-2024-first-package-of-0-7-0.md)).
 - **A third-party notices file** for the shipped crates, a file beside the program, linked from About ([ADR-0134](../../decisions/adr/0134-third-party-notices-file.md)).
 - **`cargo deny`** in CI ([ADR-0135](../../decisions/adr/0135-check-licences-and-advisories-with-cargo-deny.md)).
-- **A note in the generated benchmark chart and table** on 0.6.2's idle memory, and **a picture from the changed screenshot rig** compared with a published one (both decided with the answers on [round 0.6.2](round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer)). The note is built (P9a): a mark in the chart and the table, with its text under both, and beside it the tooling for the same-day baseline. The measurement itself is still owed and comes with the 0.7.0 benchmark. The picture is still owed.
+- **A note in the generated benchmark chart and table** on 0.6.2's idle memory, and **a picture from the changed screenshot rig** compared with a published one (both decided with the answers on [round 0.6.2](round-0-6-2.md#assumptions-and-open-questions-for-the-maintainer)). The note is built (P9a): a mark in the chart and the table, with its text under both, and beside it the tooling for the same-day baseline. The same-day baseline run itself (0.6.2 beside 0.7.0) is still owed and comes with the 0.7.0 benchmark. The picture is still owed.
 - **The timing-sensitive tests** are to be stabilised.
 - **Guide and pictures:** "Guide pages for each feature; retake every picture". The pictures are taken in one screen session at the end, at 100 % zoom, with the path redacted; the session needs the maintainer's word and the pointer parked.
 - **Benchmark:** "Recorded figures, no new gate" ([ADR-0136](../../decisions/adr/0136-record-the-0-7-0-figures-without-a-new-gate.md)).
@@ -81,7 +81,7 @@ One more fault was added later in the interview: the avatar's tooltip at 125 % a
 | P7 | The window's size | Sonnet, medium | Sonnet, medium |
 | P8 | Notices file, `cargo deny` and the About link: `THIRD-PARTY-NOTICES.txt` in the three installers, a [page](../../security/third-party-software.md) naming the build-only crates, and the Dependencies workflow; merged | Sonnet, high | Sonnet, high |
 | P9a | Benchmark tools: a note on a gate figure, written for 0.6.2's idle memory, and the [same-day baseline](../../performance/method.md), compared on medians; merged | Sonnet, high | Sonnet, medium |
-| P9b | Measuring the new features, after P10 and P6 | Sonnet, high | Sonnet, medium |
+| P9b | Measuring the new features, after P10 and P6 | not set | not set |
 | P10 | The interface of "View all files" | Sonnet, high | Sonnet, high |
 | P11 | Tab width | Sonnet, medium | Sonnet, medium |
 | P12 | Selecting and copying text | Opus, high | Sonnet, high |
@@ -135,7 +135,7 @@ A read-only mapping of the files found that two packages in different lanes, P4 
 |---|---|
 | 1 | P5, the hide and solo rule (engine only); P7, the window's size; P3, the tree reader |
 | 2 | P4, the "Uncommitted changes" end; P11, tab width |
-| 3 | P10, "View all files"; the graph faults of P15 (faults 1, 2, 3 and 7, where 7 is the avatar tooltip) |
+| 3 | P10, "View all files"; the graph faults of P15 (faults 1, 2, 3 and 7; in the main agent's numbering, fault 7 is the avatar tooltip fault) |
 | 4 | P14, menus and tag controls; P12, selecting and copying |
 | 5 | P13, "Open file" and "Show in Finder"; faults 4 and 6 of P15 (and fault 5 if its fix stays out of `main_window.rs`, else after P13) |
 | 6 | P6, zoom, alone |
@@ -146,7 +146,7 @@ Three packages are split:
 - **P15** is split by the area of code each fault sits in.
 - **P9** is split into P9a (merged) and P9b (measuring the new features, after P10 and P6).
 
-The safeguards stay unchanged: named files for each brief, a fresh base, the merge check, the end check and the crossing test suites. Where they speak of a lane, the waves now set the order.
+The safeguards stay unchanged: named files for each brief, a fresh base, the merge check, the end check and the crossing test suites.
 
 ## Open questions for the maintainer
 
@@ -165,9 +165,9 @@ The seven questions raised during the iteration on 2027-01-01 were answered on 2
 These are open:
 
 1. **The zoom level on a change.** Whether the level is still shown briefly when it changes, now that the status bar is to show it ([DES-0145](../../decisions/design/0145-interface-zoom-in-milestone-1.md#later-decision-2027-01-01)).
-2. **The looser test limits of P2.** Whether the limits and bounds listed under [work packages](#work-packages-planned) are acceptable, and Windows with one CI pass and no runs under load.
+2. **The looser test limits of P2** (2027-01-02). Whether the limits and bounds listed under [work packages](#work-packages-planned) are acceptable, and Windows with one CI pass and no runs under load.
 
-For wave 1 the main agent took the conservative choice on three points that wait for the maintainer. Each is the main agent's choice, open until the maintainer answers:
+On 2027-01-02, for wave 1, the main agent took the conservative choice on three points that wait for the maintainer. Each is the main agent's choice, open until the maintainer answers:
 
 3. **Nothing hidden.** With nothing hidden, every commit shows as today.
 4. **The saved window size.** A saved size larger than the screen is reduced to fit, and a maximised state is not remembered.
