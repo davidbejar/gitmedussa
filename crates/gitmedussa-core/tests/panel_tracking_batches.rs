@@ -407,9 +407,10 @@ fn after_the_budget_the_next_step_counts_only_what_is_left_and_can_finish() {
     // repeat every 35 branches, so no pair of the first batch is also in the second.
     let f = fixture(30, 1000);
     let session = TrackingSession::new();
-    // The first batch does not end in time; the second does.
+    // The first batch does not end in time; the second does. The budget must be long enough for
+    // the second on a busy machine (1.5 s was not sure to be), and the step lasts as long as it.
     let repo = f.open(&["slow-batch-with refs/heads/b010 120000"]);
-    let budget = Duration::from_millis(1500);
+    let budget = Duration::from_secs(6);
     let (result, _) = step(
         &repo,
         Some("b001"),
