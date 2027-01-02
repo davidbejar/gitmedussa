@@ -1,6 +1,7 @@
 """Tests of analyze.py. Run: /usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'"""
 import glob
 import io
+import contextlib
 import json
 import os
 import shutil
@@ -507,6 +508,104 @@ class Comparison(unittest.TestCase):
             text = f.read()
         self.assertIn("iteration-0", text)
         self.assertIsNotNone(current["comparison"])
+
+
+class SameDayBaseline(unittest.TestCase):
+    """A run of the previous version made for one round (`results_tables.BASELINES`): the round's own run is compared
+    with it, and no other run ever is."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def done(self, **kwargs):
+        folder = make_folder(self.root, **kwargs)
+        return analyze.analyze_folder(folder, self.root, write=True)
+
+    def previous_of(self, summary):
+        return summary["comparison"]["previous"]["label"]
+
+    def text_of(self, label, stamp):
+        with open(os.path.join(self.root, label, "attempt-1-%s" % stamp, "summary.md")) as f:
+            return f.read()
+
+    def test_the_baseline_of_iteration_7_is_registered(self):
+        self.assertEqual(results_tables.BASELINES["iteration-7-baseline"], "iteration-7")
+        for label, of in results_tables.BASELINES.items():
+            self.assertIn(label, results_tables.NAMES)
+            self.assertIn(of, results_tables.NAMES)
+
+    def test_the_run_of_the_round_is_compared_with_its_baseline_even_when_another_result_is_later(self):
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        self.done(label="iteration-6.2", stamp="20270110T110000Z")
+        current = self.done(label="iteration-7", stamp="20270110T120000Z")
+        self.assertEqual(self.previous_of(current), "iteration-7-baseline")
+        self.assertIn("the baseline of this run", self.text_of("iteration-7", "20270110T120000Z"))
+
+    def test_a_later_run_of_another_label_never_takes_a_baseline(self):
+        self.done(label="iteration-7", stamp="20270110T100000Z")
+        self.done(label="iteration-7-baseline", stamp="20270111T100000Z")
+        current = self.done(label="iteration-6-fixes", stamp="20270210T100000Z")
+        self.assertEqual(self.previous_of(current), "iteration-7")
+        self.assertNotIn("the baseline of this run", self.text_of("iteration-6-fixes", "20270210T100000Z"))
+
+    def test_with_nothing_but_a_baseline_another_label_has_nothing_to_compare_with(self):
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        self.assertIsNone(self.done(label="iteration-6-fixes", stamp="20270210T100000Z")["comparison"])
+
+    def test_without_its_baseline_the_run_takes_the_latest_earlier_result_as_before(self):
+        self.done(label="iteration-6.2", stamp="20270110T100000Z")
+        self.assertEqual(self.previous_of(self.done(label="iteration-7", stamp="20270110T120000Z")), "iteration-6.2")
+
+    def test_of_two_baselines_the_later_one_is_taken(self):
+        self.done(label="iteration-7-baseline", stamp="20270109T100000Z")
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        self.done(label="iteration-7-baseline", stamp="20270108T100000Z")
+        current = self.done(label="iteration-7", stamp="20270110T120000Z")
+        self.assertEqual(current["comparison"]["previous"]["start_utc"], "2027-01-10T10:00:00Z")
+
+    def test_a_run_whose_baseline_is_missing_says_so_loudly(self):
+        self.done(label="iteration-6.2", stamp="20270110T100000Z")
+        self.done(label="iteration-7", stamp="20270110T120000Z")
+        text = self.text_of("iteration-7", "20270110T120000Z")
+        self.assertIn("**WARNING: the baseline of this run is missing.", text)
+        self.assertIn("`iteration-7-baseline`", text)
+
+    def test_the_warning_is_there_with_nothing_at_all_to_compare_with(self):
+        self.done(label="iteration-7", stamp="20270110T120000Z")
+        self.assertIn("the baseline of this run is missing", self.text_of("iteration-7", "20270110T120000Z"))
+
+    def test_there_is_no_warning_with_the_baseline_or_for_a_run_that_has_none_registered(self):
+        self.done(label="iteration-6.2", stamp="20270110T090000Z")
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        self.done(label="iteration-7", stamp="20270110T120000Z")
+        for label, stamp in (("iteration-6.2", "20270110T090000Z"), ("iteration-7-baseline", "20270110T100000Z"),
+                             ("iteration-7", "20270110T120000Z")):
+            self.assertNotIn("WARNING: the baseline", self.text_of(label, stamp), label)
+
+    def test_a_run_that_is_not_official_and_has_its_baseline_is_not_told_it_is_missing(self):
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z")
+        current = self.done(label="iteration-7", stamp="20270110T120000Z", forced=True)
+        self.assertEqual(self.previous_of(current), "iteration-7-baseline")
+        self.assertIsNone(analyze.missing_baseline(current))
+
+    def test_a_run_of_recorded_measurements_only_compares_nothing_and_warns_of_nothing(self):
+        self.assertIsNone(analyze.missing_baseline({"label": "iteration-7", "recorded_only": True, "comparison": None}))
+
+    def test_the_command_line_warns_on_the_error_stream_too(self):
+        folder = make_folder(self.root, label="iteration-7", stamp="20270110T120000Z")
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(analyze.main([folder, "--results-root", self.root, "--no-index"]), 0)
+        self.assertIn("WARNING: the baseline of this run is missing", err.getvalue())
+
+    def test_a_baseline_that_is_not_official_is_not_taken(self):
+        self.done(label="iteration-6.2", stamp="20270110T090000Z")
+        self.done(label="iteration-7-baseline", stamp="20270110T100000Z", forced=True)
+        self.assertEqual(self.previous_of(self.done(label="iteration-7", stamp="20270110T120000Z")), "iteration-6.2")
 
 
 class Datasets(unittest.TestCase):

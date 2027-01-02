@@ -19,7 +19,7 @@ import math
 import os
 import sys
 
-from results_tables import COMPARISONS
+from results_tables import BASELINES, COMPARISONS
 
 SCHEMA_VERSION = 1
 
@@ -1522,8 +1522,9 @@ def compared_figures(summary):
 
 def find_previous(summary, results_root):
     """The latest earlier official result of the same machine, from the committed summary.json files.
-    A run of a comparison of two builds (`COMPARISONS`) is no version's result and is never taken."""
-    best = None
+    A run of a comparison of two builds (`COMPARISONS`) is no version's result and is never taken. A baseline
+    (`BASELINES`) is taken only for the label it was made for, and then before any other result."""
+    best, baseline = None, None
     pattern = os.path.join(results_root, "*", "attempt-*", "summary.json")
     for path in glob.glob(pattern):
         try:
@@ -1538,9 +1539,24 @@ def find_previous(summary, results_root):
             continue
         if not (other.get("start_utc") and other["start_utc"] < summary["start_utc"]):
             continue
-        if best is None or other["start_utc"] > best["start_utc"]:
-            best = other
-    return best
+        made_for = BASELINES.get(other.get("label"))
+        if made_for is None:
+            if best is None or other["start_utc"] > best["start_utc"]:
+                best = other
+        elif made_for == summary["label"] and (baseline is None or other["start_utc"] > baseline["start_utc"]):
+            baseline = other
+    return baseline or best
+
+
+def missing_baseline(summary):
+    """The warning for a round's run that was not compared with its baseline (`BASELINES`), else None."""
+    wanted = sorted(label for label, of in BASELINES.items() if of == summary["label"])
+    previous = (summary.get("comparison") or {}).get("previous") or {}
+    if summary.get("recorded_only") or not wanted or previous.get("label") in wanted:
+        return None
+    return ("WARNING: the baseline of this run is missing. No official result labelled %s, of this machine and started "
+            "before this run, is under the results folder. Add it there and run analyze.py on this run again."
+            % " or ".join("`%s`" % label for label in wanted))
 
 
 def compare(summary, previous):
@@ -2135,13 +2151,20 @@ def render_markdown(s):
     lines.extend(render_speed_section(s))
     add("## Compared with the previous result")
     add("")
+    warning = missing_baseline(s)
+    if warning:
+        add("**%s**" % warning)
+        add("")
     comparison = s["comparison"]
     if comparison is None:
         add("There is no earlier official result for this machine, so there is nothing to compare with.")
     else:
         p = comparison["previous"]
-        add("Previous: `%s` (%s, attempt %s, started %s UTC): the latest earlier official result of this machine." % (
-            p["id"], p["label"], p["attempt"], p["start_utc"]))
+        what = "the latest earlier official result of this machine"
+        if BASELINES.get(p["label"]) == s["label"]:
+            what = "the baseline of this run, a run of the previous version made for it"
+        add("Previous: `%s` (%s, attempt %s, started %s UTC): %s." % (
+            p["id"], p["label"], p["attempt"], p["start_utc"], what))
         add("")
         if not comparison["figures"]:
             add("The two results have no figure in common (figures are compared only for the same scenario")
@@ -2269,6 +2292,9 @@ def main(argv):
     if index:
         update_index(root or os.path.dirname(os.path.dirname(os.path.abspath(folder))))
     sys.stdout.write(render_markdown(summary))
+    warning = missing_baseline(summary)
+    if warning:
+        sys.stderr.write("analyze.py: %s\n" % warning)
     return 0
 
 

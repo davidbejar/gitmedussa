@@ -740,7 +740,11 @@ A result counts as **official** when it is not quick, not forced, complete (ever
 valid) and made with a clean working tree. **Compared with the previous result**: the latest
 earlier official result of the same machine (same model identifier, chip and memory), of any label
 or attempt except the labels of a comparison of two builds (`COMPARISONS` in
-`tools/bench/results_tables.py`, such as [the shaders comparison](shaders-comparison.md)). Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
+`tools/bench/results_tables.py`, such as [the shaders comparison](shaders-comparison.md)) and of a baseline. **A baseline** is a run of
+the previous version made for one round, before that round's own run, under a label of its own that `BASELINES` in the same file maps to
+the round's label (`iteration-7-baseline` to `iteration-7`): it is the previous result of that label's runs and of no other. Its folder
+must be committed under `docs/benchmarks/` before the round's run starts; without it the summary of the round's run warns that the
+baseline is missing and compares with the latest earlier result. Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
 dataset (`startup`, `idle`, `first-rows@synthetic-100k`, `scroll@synthetic-100k`). A figure is
 compared only with the same group of the previous result, so a run on a dataset is never compared
 with an empty-window run, and results without a dataset (iteration 0) stay comparable with each

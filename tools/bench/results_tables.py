@@ -48,6 +48,8 @@ NAMES = {
     "iteration-6-fixes": ("0.6.1 (iteration 6 fix round)", "0.6.1"),
     "iteration-6.2-baseline": ("0.6.1, baseline of round 0.6.2", "0.6.1 base"),
     "iteration-6.2": ("0.6.2", "0.6.2"),
+    "iteration-7-baseline": ("0.6.2, baseline of iteration 7", "0.6.2 base"),
+    "iteration-7": ("0.7.0 (iteration 7)", "0.7.0"),
     "shaders-runtime": ("0.6.2, shaders compiled at run time (comparison)", "shaders rt"),
     "shaders-aot": ("Shaders compiled ahead of time (comparison)", "shaders aot"),
 }
@@ -58,6 +60,13 @@ NAMES = {
 COMPARISONS = ("shaders-runtime", "shaders-aot")
 
 
+# A baseline: a run of the previous version made for one round, on the same day as the round's own run, and compared with
+# it on medians (the maintainer's decision of 2027-01-01, for rounds after 0.6.2). Label of the baseline -> label of the
+# round's own run. It has its own rows in the tables; it is not the release's recorded result, and analyze.py takes it as
+# the previous result of that one label and of no other.
+BASELINES = {"iteration-7-baseline": "iteration-7"}
+
+
 # A label with several official runs: the folder that is its recorded result. The other runs of the label
 # stay in the index (kind "extra") and are in no table or chart. Iteration 6: the first official run, on the
 # commit 0db89f31. Two later official runs were made on the left panel cache, which was then reverted; the
@@ -65,6 +74,20 @@ COMPARISONS = ("shaders-runtime", "shaders-aot")
 PINNED = {
     "iteration-6": "iteration-6/attempt-1-20261215T200551Z",
 }
+
+
+# (label of a results folder, gate id) -> a note on that figure of that run: its row is marked, and the note is written
+# under the figure's table and in the caption of its chart. The maintainer asked on 2027-01-01 for one on 0.6.2's idle
+# memory (docs/project/iterations/round-0-6-2.md).
+NOTES = {
+    ("iteration-6.2", "idle_memory"): (
+        "the rise from about 80 to 94 MB is a third window drawable (one more window buffer, 16.6 MB), held in every idle "
+        "reading with a repository loaded; this figure's runs of 0.6.1 held two. The worst run is 94.0 MB against 80.1 MB "
+        "in 0.6.1, and 44.1 against 46.8 MB without the window buffers. The cause of the third drawable is not established; "
+        "see [round 0.6.2](../project/iterations/round-0-6-2.md)."),
+}
+NOTE_FIGURES = ("first_rows", "idle_memory", "memory_growth")  # the gate figures: each has a table and a chart
+MARKS = ("\u2020", "\u2021", "\u00a7", "\u00b6")  # one for each noted run of a figure, in the order of the runs
 
 
 class UnknownLabel(Exception):
@@ -307,13 +330,79 @@ def index_table(runs):
                   "Verdict", "Raw data"], rows)
 
 
-def first_rows_table(runs):
+def noted(runs, figure, notes=None):
+    """{label: (mark, note text)} of the gate runs that have a note on this figure."""
+    notes = NOTES if notes is None else notes
+    unknown = sorted(set(key[1] for key in notes) - set(NOTE_FIGURES))
+    if unknown:
+        raise PageError("NOTES has a note on %s, which no table shows: use one of %s" % (", ".join(unknown), ", ".join(NOTE_FIGURES)))
+    labels = []
+    for r in gated(runs):
+        if (r["label"], figure) in notes and r["label"] not in labels:
+            labels.append(r["label"])
+    if len(labels) > len(MARKS):
+        raise PageError("%d runs have a note on %s and MARKS has %d marks: add one" % (len(labels), figure, len(MARKS)))
+    return dict((label, (MARKS[i], notes[(label, figure)])) for i, label in enumerate(labels))
+
+
+def note_lines(runs, figure, notes=None):
+    """'MARK name: note' for each noted run, oldest first."""
+    found = noted(runs, figure, notes)
+    return ["%s %s: %s" % (mark, NAMES[label][0], text)
+            for label, (mark, text) in sorted(found.items(), key=lambda item: MARKS.index(item[1][0]))]
+
+
+def marked(text, run, marks):
+    """The text with the run's mark behind it, or as it is."""
+    return "%s %s" % (text, marks[run["label"]][0]) if run["label"] in marks else text
+
+
+def scroll_median(run, figure):
+    """The median over the 90-second launches of one frame figure, or None."""
+    return median_of(get(run["summary"], "scroll_frames", "figures", figure))
+
+
+# (name, the run's figure as a median, how it is printed) of the comparison with a baseline
+BASELINE_FIGURES = (
+    ("First rows, warm start (ms)", lambda r: median_of(first_rows_stat(r)), f0),
+    ("Idle memory, repository open (MB)", lambda r: median_of(idle_stat(r), 1e6), f1),
+    ("Scroll frames p95, median of the launches (ms)", lambda r: scroll_median(r, "p95"), f1),
+    ("Scroll frames p99, median of the launches (ms)", lambda r: scroll_median(r, "p99"), f1),
+)
+
+
+def baseline_pairs(runs):
+    """(run, baseline) for each gate run that has a baseline: the latest one started before it, as analyze.py takes it."""
+    out = []
+    for r in gated(runs):
+        bases = [b for b in gated(runs) if BASELINES.get(b["label"]) == r["label"] and b["start_utc"] < r["start_utc"]]
+        if bases:
+            out.append((r, bases[-1]))
+    return out
+
+
+def baseline_table(runs):
+    """Each round's run beside its baseline, figure by figure on medians; the empty string when there is no pair."""
     rows = []
+    for run, base in baseline_pairs(runs):
+        for name, figure, fmt in BASELINE_FIGURES:
+            before, now = figure(base), figure(run)
+            change = "%+.1f %%" % ((now - before) / before * 100.0) if before and now is not None else "-"
+            rows.append([run_cell(run), run_cell(base), name, fmt(before), fmt(now), change])
+    if not rows:
+        return ""
+    return table(["Run", "Baseline", "Figure", "Median of the baseline", "Median of the run", "Change"], rows)
+
+
+def first_rows_table(runs, notes=None):
+    rows = []
+    marks = noted(runs, "first_rows", notes)
     for r in gated(runs):
         st = first_rows_stat(r)
         limit = limit_of(r, "first_rows")
         rows.append([run_cell(r), date_of(r), "under %s ms" % limit if limit else "-",
-                     f0(median_of(st)), f0(st["max"] if st else None), gate_status(r, "first_rows")])
+                     f0(median_of(st)), f0(st["max"] if st else None),
+                     marked(gate_status(r, "first_rows"), r, marks)])
     return table(["Run", "Date", "Limit then", "Median (ms)", "Worst of 10 (ms)", "Gate"], rows)
 
 
@@ -323,23 +412,27 @@ def level_of(run):
     return "/".join(levels) if levels else "not recorded"
 
 
-def idle_table(runs):
+def idle_table(runs, notes=None):
     rows = []
+    marks = noted(runs, "idle_memory", notes)
     for r in gated(runs):
         st = idle_stat(r)
         limit = limit_of(r, "idle_memory")
         rows.append([run_cell(r), date_of(r), "under %s MB" % limit if limit else "-",
-                     mb(median_of(st)), mb(st["max"] if st else None), level_of(r), gate_status(r, "idle_memory")])
+                     mb(median_of(st)), mb(st["max"] if st else None), level_of(r),
+                     marked(gate_status(r, "idle_memory"), r, marks)])
     return table(["Run", "Date", "Limit then", "Median (MB)", "Worst of 3 (MB)", "Window buffer level", "Gate"], rows)
 
 
-def growth_table(runs):
+def growth_table(runs, notes=None):
     rows = []
+    marks = noted(runs, "memory_growth", notes)
     for r in gated(runs):
         g = growth_of(r)
         limit = limit_of(r, "memory_growth")
         rows.append([run_cell(r), date_of(r), mb(g[0] if g else None), mb(g[1] if g else None),
-                     "%.1f %%" % g[2] if g else "-", "under %s %%" % limit if limit else "-", gate_status(r, "memory_growth")])
+                     "%.1f %%" % g[2] if g else "-", "under %s %%" % limit if limit else "-",
+                     marked(gate_status(r, "memory_growth"), r, marks)])
     return table(["Run", "Date", "At 15 s (MB)", "At 285 s (MB)", "Growth", "Limit then", "Gate"], rows)
 
 
@@ -398,7 +491,9 @@ def frames_median_blocks(runs):
     return ["From 0.6.1 a run also makes five scroll launches of 90 s, for the frame timing, because one launch varies by more "
             "than the effects being measured. Each figure below is taken per launch and shown as the median of the launches "
             "with the lowest and the highest in brackets. The table above stays the one 300 s launch, so that older and "
-            "newer runs can be compared like for like. A run's first median of the launches has no like-for-like figure "
+            "newer runs can be compared like for like, but not across the GPUI move of 0.6.2: the scroll-frame series starts again "
+            "there, so the figures of 0.6.1 and earlier are not comparable with those of 0.6.2 and later (the maintainer's "
+            "decision of 2027-01-01). A run's first median of the launches has no like-for-like figure "
             "before it: the 0.6.0 figures come from one launch. Runs that did not make the launches have no row here. "
             "\"Over 8.33 ms\" is a share of frames, and a perfect 120 Hz interval prints as 8.333 and counts as over the mark.",
             text]
@@ -637,19 +732,23 @@ def with_limit(rows, limit_series, gate_id):
     return limit_series + [[float(l) for l in limits]]
 
 
-def charts(runs):
+def charts(runs, notes=None):
     out = {}
     g = gated(runs)
+
+    def categories(figure, rows):
+        marks = noted(runs, figure, notes)
+        return [marked(short_label(r), r, marks) for r in rows]
     rows = [r for r in g if first_rows_stat(r)]
-    cats = [short_label(r) for r in rows]
+    cats = categories("first_rows", rows)
     out["first_rows"] = chart("First rows drawn, warm start (ms)", "ms", cats, with_limit(rows, [
         [median_of(first_rows_stat(r)) for r in rows], [first_rows_stat(r)["max"] for r in rows]], "first_rows"), zero=True)
     rows = [r for r in g if idle_stat(r)]
-    cats = [short_label(r) for r in rows]
+    cats = categories("idle_memory", rows)
     out["idle"] = chart("Idle memory with the repository open (MB)", "MB", cats, with_limit(rows, [
         [median_of(idle_stat(r), 1e6) for r in rows], [idle_stat(r)["max"] / 1e6 for r in rows]], "idle_memory"), zero=True)
     rows = [r for r in g if growth_of(r)]
-    cats = [short_label(r) for r in rows]
+    cats = categories("memory_growth", rows)
     out["growth"] = chart("Memory growth during five minutes of scrolling (%)", "%", cats, with_limit(rows, [
         [growth_of(r)[2] for r in rows]], "memory_growth"))
     rows = [r for r in g if frame_stat(r)]
@@ -753,8 +852,9 @@ def comparison_note(runs):
             "[the shaders comparison](../benchmarks/shaders-comparison.md).")
 
 
-def render_page(runs):
-    c = charts(runs)
+def render_page(runs, notes=None):
+    c = charts(runs, notes)
+    first_notes, idle_notes, growth_notes = [note_lines(runs, figure, notes) for figure in NOTE_FIGURES]
     n_first = launch_count(runs, first_rows_stat)
     n_idle = launch_count(runs, idle_stat)
     growth_limit = next((limit_of(r, "memory_growth") for r in reversed(gated(runs)) if limit_of(r, "memory_growth")), None)
@@ -777,23 +877,33 @@ def render_page(runs):
             "passes only if every one of the %s warm launches of the latest run is under the limit, so the worst launch is the "
             "number that decides; the median is shown beside it. %s Each row shows the limit of its own summary. Iteration 0 "
             "had no repository to open and is not in this table." % (n_first, limit_history(runs, "first_rows", "ms")),
-            first_rows_table(runs), c["first_rows"],
-            "Lines in the chart, in order: median, worst of %s, limit at the time. %s %s" % (n_first, ONE_RUN, axis_note(c["first_rows"])))
+            first_rows_table(runs, notes), *first_notes, c["first_rows"],
+            "Lines in the chart, in order: median, worst of %s, limit at the time. %s %s" % (n_first, ONE_RUN, axis_note(c["first_rows"])),
+            *first_notes)
     section("Gate 2: idle memory with the repository open",
             "Physical footprint from `/usr/bin/footprint`, read 25 s after launch, %s launches in the latest run; the worst "
             "launch decides. %s The window buffer column says which level of window buffer the runs were on (see "
             "[Lessons](lessons.md)); earlier summaries did not record it." % (n_idle, limit_history(runs, "idle_memory", "MB")),
-            idle_table(runs), c["idle"],
+            idle_table(runs, notes), *idle_notes, c["idle"],
             "Lines in the chart, in order: median, worst of %s, limit at the time. %s The 0.4.1 median and the two iteration 2 "
             "fix round worst launches sit about 16.6 MB higher, which fits a third drawing buffer. Before 0.5.0 "
             "the level was not recorded, so that reading is an inference (see [Lessons](lessons.md)), not a measurement. %s"
-            % (n_idle, ONE_RUN, axis_note(c["idle"])))
+            % (n_idle, ONE_RUN, axis_note(c["idle"])), *idle_notes)
     section("Gate 3: memory growth during five minutes of scrolling",
             "Footprint at 15 s and at 285 s of one 300 s scroll; growth is the difference as a share of the first. The "
             "samples are read from the valid scroll launch in each run's `launches.jsonl` (a discarded launch is never "
             "used). With only two samples, one swing of the footprint can decide the figure.",
-            growth_table(runs), c["growth"],
-            "Lines in the chart, in order: growth, limit (%s %%). %s %s" % (growth_limit, ONE_RUN, axis_note(c["growth"])))
+            growth_table(runs, notes), *growth_notes, c["growth"],
+            "Lines in the chart, in order: growth, limit (%s %%). %s %s" % (growth_limit, ONE_RUN, axis_note(c["growth"])),
+            *growth_notes)
+    pairs = baseline_table(runs)
+    if pairs:
+        section("Against the same-day baseline",
+                "A round that could change performance also runs the previous version on the same day, and the two runs are "
+                "compared on medians (the maintainer's decision of 2027-01-01, for rounds after 0.6.2). The gates do not change: "
+                "they are applied to the round's own run, first rows and idle memory on the worst run. Nothing in this table is "
+                "a gate or a verdict. The baseline also has its own rows in the other tables.",
+                pairs)
     section("Empty window",
             "Not a gate. The window with no repository: time to the first frame and idle footprint. Iteration 0 is the only "
             "run where this was all there was to measure.",
